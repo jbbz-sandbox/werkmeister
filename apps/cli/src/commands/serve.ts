@@ -16,6 +16,7 @@ import {
   dashboardContainerArgs,
   dashboardServeEnv,
   dashboardTeardownArgs,
+  dashboardWatchdogArgs,
   deadDashboardRuns,
   findDashboardBundle,
   SEEDED_DASHBOARD_HOST_LABEL,
@@ -83,8 +84,7 @@ function isAlive(pid: number): boolean {
   }
 }
 
-/** A task stop SIGKILLs serve mid-teardown and leaves its network (SW-1135): remove what a dead serve left. */
-// shortcut: a killed run's seeded HOME stays in the OS temp dir (no label names it) until the OS clears it; record it on the network if that piles up.
+/** A run whose serve and watchdog both died (a reboot, a killed watchdog) is left behind: remove it (SW-1135). */
 async function reapDeadRuns(): Promise<void> {
   const fmt = [
     "--filter",
@@ -126,6 +126,12 @@ export async function serveDashboard(root: string, runner: Docker = docker): Pro
     gid: process.getgid?.() ?? 0,
     env: dashboardServeEnv(home, port, process.env, "0.0.0.0"),
   });
+  // SW-1226: SIGKILL skips the finally below; the watchdog, in its own process group, tears down instead.
+  const watchdog = spawn(process.execPath, dashboardWatchdogArgs(process.pid, home, name), {
+    detached: true,
+    stdio: "ignore",
+  });
+  watchdog.unref();
   // A task stop during setup (a first node:22 pull takes a minute) ends that step, then tears down as below.
   let stopped = false;
   let current: ChildProcess | undefined;
@@ -158,6 +164,7 @@ export async function serveDashboard(root: string, runner: Docker = docker): Pro
     for (const sig of ["SIGINT", "SIGTERM"] as const) process.off(sig, stop);
     for (const step of run.teardown) await exec(step);
     fs.rmSync(home, { recursive: true, force: true });
+    watchdog.kill();
   }
 }
 

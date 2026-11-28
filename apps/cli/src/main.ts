@@ -1068,7 +1068,7 @@ const SPECS: CommandSpec[] = [
         .argument("[dir]", "A folder inside the workspace, e.g. stages")
         .option(
           "--dashboard",
-          "Serve this workspace's werkmeister worktree's built dashboard from a seeded temp HOME, host side effects stubbed",
+          "Serve this workspace's werkmeister worktree's built dashboard from a seeded temp HOME, host side effects stubbed; a watchdog tears it down within seconds even if serve is SIGKILLed",
         );
     },
     namespace: ([dir], o) => ({ dir, dashboard: o.dashboard }),
