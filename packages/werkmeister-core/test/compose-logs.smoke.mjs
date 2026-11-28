@@ -17,7 +17,7 @@ if (all === null) {
 // Inside a workspace container, use its own feature: the daemon is the host's,
 // so the list holds other workspaces too (#148).
 const feature =
-  process.env.SANDBOX_FEATURE ||
+  process.env.WERKMEISTER_FEATURE ||
   all
     .map((c) => c.labels["com.docker.compose.project"] ?? "")
     // `sandbox-` until a workspace's first `up` after SW-93; SW-11 drops it.

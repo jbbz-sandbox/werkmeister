@@ -1134,16 +1134,15 @@ function requireSecrets(
 
 /**
  * True when this process runs inside *feature*'s own container: every
- * workspace container exports `WERKMEISTER_FEATURE` (`SANDBOX_FEATURE` before
- * SW-106), and Docker writes `/.dockerenv`. Reads the caller's env about *itself*.
- * Drop `SANDBOX_FEATURE` with the transition in env.njk.
+ * workspace container exports `WERKMEISTER_FEATURE`, and Docker writes `/.dockerenv`.
+ * Reads the caller's env about *itself*.
  */
 export function insideOwnContainer(
   feature: string,
   env: NodeJS.ProcessEnv = process.env,
   dockerenv = "/.dockerenv",
 ): boolean {
-  return (env.WERKMEISTER_FEATURE ?? env.SANDBOX_FEATURE) === feature && fs.existsSync(dockerenv);
+  return env.WERKMEISTER_FEATURE === feature && fs.existsSync(dockerenv);
 }
 
 /**

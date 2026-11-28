@@ -168,10 +168,9 @@ export interface TestRunResult {
   slot: number | null;
 }
 
-// The project's playwright config reads WERKMEISTER_FEATURE (and SANDBOX_FEATURE,
-// until suites move) to attach the X-Feature cookie, so it is set whether or not
-// a slot exists: a feature with no slot still routes by header, which is why the
-// CLI warns rather than refusing.
+// The project's playwright config reads WERKMEISTER_FEATURE to attach the X-Feature
+// cookie, so it is set whether or not a slot exists: a feature with no slot still
+// routes by header, which is why the CLI warns rather than refusing.
 /**
  * Runs the workspace's Playwright suite (`npx playwright test`) against a
  * feature. It uses the first `playwright.config.{ts,js,mjs}` found in the
@@ -221,7 +220,6 @@ export async function runFeatureTests({
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     WERKMEISTER_FEATURE: feature,
-    SANDBOX_FEATURE: feature,
   };
   if (slot) {
     env["WERKMEISTER_SLOT"] = String(slot);

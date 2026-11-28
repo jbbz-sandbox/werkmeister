@@ -21,24 +21,24 @@
     },
     "test": {
       "dependsOn": ["build"],
-      "passThroughEnv": ["WERKMEISTER_FEATURE", "SANDBOX_FEATURE", "TMPDIR"]
+      "passThroughEnv": ["WERKMEISTER_FEATURE", "TMPDIR"]
     },
     // SW-405: a measurement, so never replayed: a cached run would re-report an old duration and ledger rows.
     "test:coverage": {
       "dependsOn": ["build"],
       "outputs": ["coverage/**"],
-      "passThroughEnv": ["WERKMEISTER_FEATURE", "SANDBOX_FEATURE", "TMPDIR"],
+      "passThroughEnv": ["WERKMEISTER_FEATURE", "TMPDIR"],
       "cache": false
     },
     // SW-1092: seeded-serve.smoke.mjs audits the CLI's bundled dashboard, so the CLI builds first.
     "werkmeister-dashboard#test": {
       "dependsOn": ["build", "werkmeister#build"],
-      "passThroughEnv": ["WERKMEISTER_FEATURE", "SANDBOX_FEATURE", "TMPDIR"]
+      "passThroughEnv": ["WERKMEISTER_FEATURE", "TMPDIR"]
     },
     "werkmeister-dashboard#test:coverage": {
       "dependsOn": ["build", "werkmeister#build"],
       "outputs": ["coverage/**"],
-      "passThroughEnv": ["WERKMEISTER_FEATURE", "SANDBOX_FEATURE", "TMPDIR"],
+      "passThroughEnv": ["WERKMEISTER_FEATURE", "TMPDIR"],
       "cache": false
     },
     // The merged monorepo summary, after every package's report.

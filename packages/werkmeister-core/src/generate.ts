@@ -916,7 +916,6 @@ function renderFeatureCompose(
     const environment: Record<string, string> = {
       NODE_ENV: "development",
       WERKMEISTER_FEATURE: feature,
-      SANDBOX_FEATURE: feature,
       WERKMEISTER_SLOT: String(slot),
     };
 
@@ -1307,7 +1306,6 @@ export function generateFeatureEnv(
     `# Slot: ${slot}`,
     "",
     `WERKMEISTER_FEATURE=${feature}`,
-    `SANDBOX_FEATURE=${feature}`,
     `WERKMEISTER_SLOT=${slot}`,
     `COMPOSE_PROJECT_NAME=${projectName(feature)}`,
     "",

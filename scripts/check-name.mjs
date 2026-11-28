@@ -34,7 +34,6 @@ export const KEEP = [
   /jbbz-sandbox/g, // the GitHub org
   /\bsandbox-workspace(?!s)\b/g, // the workspace record repo, local clone and GitHub repo
   /\bsandbox-tools\b/g, // the pre-rename plugin, named where it is retired and in its migration notes
-  /X-Sandbox-Feature|x-sandbox-feature|SANDBOX_FEATURE/g, // decision 2: still sent and read in transition
   /\bsandbox\.(?:d\.)?(?:ts|js)\b|werkmeister-core\/(?:src\/)?sandbox\b/g, // decision 4: the module's file name
 ];
 

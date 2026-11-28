@@ -54,7 +54,6 @@ describe("machine config writes inside a workspace container", () => {
 
   it("refuse even with the feature env unset (SW-572)", () => {
     delete process.env.WERKMEISTER_FEATURE;
-    delete process.env.SANDBOX_FEATURE;
     const cfg = { version: 1, paths: { werkmeister_root: "/app/apps/cli" } };
     expect(() => gc.save(cfg)).toThrow(expect.objectContaining({ code: "INSIDE_CONTAINER" }));
     expect(() => gc.writeEnvSh(cfg)).toThrow(expect.objectContaining({ code: "INSIDE_CONTAINER" }));

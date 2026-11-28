@@ -24,7 +24,8 @@ test("keeps identifiers, the kept names and opted-out lines", () => {
   assert.deepEqual(check('import { x } from "werkmeister-core/sandbox";'), []);
   assert.deepEqual(check('"types": "dist/sandbox.d.ts"'), []);
   assert.deepEqual(check("https://github.com/jbbz-sandbox/werkmeister"), []);
-  assert.deepEqual(check("process.env.SANDBOX_FEATURE ?? headers['x-sandbox-feature']"), []);
+  // SW-122: the transition names are gone, so they are flagged like any other old name.
+  assert.equal(check("process.env.SANDBOX_FEATURE ?? headers['x-sandbox-feature']").length, 1);
   assert.deepEqual(check("clones <org>/sandbox-workspace"), []);
   assert.deepEqual(check('"sandbox " // name-check: ignore'), []);
 });

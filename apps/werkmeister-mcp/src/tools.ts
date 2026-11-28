@@ -384,7 +384,7 @@ function registerLifecycleTools(server: McpServer): void {
       title: "Run a feature's Playwright suite",
       annotations: { readOnlyHint: false },
       description:
-        "Run the feature's Playwright tests with SANDBOX_FEATURE set, so the suite carries the " +
+        "Run the feature's Playwright tests with WERKMEISTER_FEATURE set, so the suite carries the " +
         "X-Feature routing cookie. Runs only when the workspace has a Playwright config; otherwise nothing runs " +
         "and `message` lists each service's test command and validation guidance. " +
         "A failing suite is a result (non-zero `status`), not an error.",

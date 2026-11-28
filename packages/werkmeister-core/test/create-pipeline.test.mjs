@@ -168,11 +168,11 @@ test("the extractor asks for a service whose container the issue measures (SW-28
 });
 
 test("a workspace container's own env does not leak into an unattended create (#148)", async () => {
-  const keys = ["FEATURE", "SANDBOX_FEATURE", "WERKMEISTER_SLOT"];
+  const keys = ["FEATURE", "WERKMEISTER_FEATURE", "WERKMEISTER_SLOT"];
   const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   Object.assign(process.env, {
     FEATURE: "repo-dir-drift",
-    SANDBOX_FEATURE: "repo-dir-drift",
+    WERKMEISTER_FEATURE: "repo-dir-drift",
     WERKMEISTER_SLOT: "3",
   });
   try {

@@ -30,11 +30,9 @@ import { insideOwnContainer, up } from "werkmeister-core/lifecycle";
 
 const quiet: Reporter = { passthrough: false, emit: () => {} };
 let root: string;
-// A workspace container exports WERKMEISTER_FEATURE, which wins over
-// SANDBOX_FEATURE, so both are saved and set (SW-128).
+// A workspace container exports WERKMEISTER_FEATURE, so it is saved and set (SW-128).
 const saved = {
   WERKMEISTER_FEATURE: process.env.WERKMEISTER_FEATURE,
-  SANDBOX_FEATURE: process.env.SANDBOX_FEATURE,
 };
 
 beforeEach(() => {
@@ -53,14 +51,16 @@ afterEach(() => {
 });
 
 describe("insideOwnContainer", () => {
-  it("is true only in a container whose SANDBOX_FEATURE is the target", () => {
-    expect(insideOwnContainer("demo", { SANDBOX_FEATURE: "demo" })).toBe(true);
-    expect(insideOwnContainer("demo", { SANDBOX_FEATURE: "other" })).toBe(false);
+  it("is true only in a container whose WERKMEISTER_FEATURE is the target", () => {
+    expect(insideOwnContainer("demo", { WERKMEISTER_FEATURE: "demo" })).toBe(true);
+    expect(insideOwnContainer("demo", { WERKMEISTER_FEATURE: "other" })).toBe(false);
+    // SW-122: the pre-SW-106 name alone no longer counts.
+    expect(insideOwnContainer("demo", { SANDBOX_FEATURE: "demo" })).toBe(false);
     expect(insideOwnContainer("demo", {})).toBe(false);
     expect(
       insideOwnContainer(
         "demo",
-        { SANDBOX_FEATURE: "demo" },
+        { WERKMEISTER_FEATURE: "demo" },
         path.join(os.tmpdir(), "no-such-dockerenv"),
       ),
     ).toBe(false);

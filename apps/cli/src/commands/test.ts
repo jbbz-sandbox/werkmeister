@@ -2,7 +2,7 @@
  * werkmeister feature test <feature> [--scaffold]
  *
  * Run a feature's Playwright suite, if the workspace has one. Sets the
- * SANDBOX_FEATURE environment variable so the Playwright config can
+ * WERKMEISTER_FEATURE environment variable so the Playwright config can
  * include the correct X-Feature cookie.
  *
  * `--scaffold` instead writes a starter suite into the workspace and installs
