@@ -28,6 +28,7 @@ import { github, githubTracker } from "./issue_trackers/github.js";
 import { jira, jiraTracker } from "./issue_trackers/jira.js";
 import {
   type Issue,
+  type IssueAttachment,
   type IssueTrackerStrategy,
   TRACKER_IDS,
   type TrackerId,
@@ -45,6 +46,7 @@ export {
 export { jiraSitePhrase, jiraSiteRef } from "./issue_trackers/jira.js";
 export type {
   Issue,
+  IssueAttachment,
   IssueComment,
   IssueKind,
   IssueParent,
@@ -228,6 +230,12 @@ const MAX_DESCRIPTION = 4000;
 const MAX_COMMENTS = 10;
 const MAX_COMMENT = 1000;
 
+/** `name.png (12.3 KB, image/png)`: one attachment as `issue view` lists it (issue.md has its own parseable line). */
+export function attachmentLine(a: IssueAttachment): string {
+  const size = a.size < 1024 ? `${a.size} B` : `${(a.size / 1024).toFixed(1)} KB`;
+  return `${a.filename} (${size}${a.mimeType ? `, ${a.mimeType}` : ""})`;
+}
+
 /**
  * Plain-text briefing of an issue (title, status line, description, recent
  * comments): refine's background context and the form pre-fill's input.
@@ -250,6 +258,14 @@ export function issueBriefing(issue: Issue, opts: { full?: boolean } = {}): stri
   };
   if (issue.description) describe("Description:", issue.description);
   if (parent?.description) describe("Parent description:", parent.description);
+  const files = issue.attachments ?? [];
+  if (files.length) {
+    lines.push(
+      "",
+      `Attachments (${files.length}; save them with \`issue view --attachments <dir>\`):`,
+    );
+    for (const a of files) lines.push(`- ${attachmentLine(a)}`);
+  }
   const comments = issue.comments ?? [];
   if (comments.length) {
     lines.push(

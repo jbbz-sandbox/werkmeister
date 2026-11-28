@@ -90,6 +90,7 @@ export { issueTracker, type TrackerAt } from "./issue_tracker.js";
 export type {
   Board,
   Issue,
+  IssueAttachment,
   IssueComment,
   IssueKind,
   IssueParent,

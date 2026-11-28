@@ -1653,7 +1653,7 @@ const SPECS: CommandSpec[] = [
   ),
   ...(
     [
-      ["view", "Print the issue", ["json"]],
+      ["view", "Print the issue", ["json", "attachments"]],
       ["update", "Change the issue's status and/or add a comment", ["status", "comment"]],
       [
         "create",
@@ -1682,6 +1682,10 @@ const SPECS: CommandSpec[] = [
           );
         const options: Record<string, [string, string]> = {
           json: ["--json", "Print JSON"],
+          attachments: [
+            "--attachments <dir>",
+            "Also save the issue's attachments (Jira) into <dir>, created if missing",
+          ],
           status: ["--status <name>", "Move the issue to this status"],
           comment: ["--comment <text>", "Add this comment"],
           project: [
@@ -1719,6 +1723,7 @@ const SPECS: CommandSpec[] = [
         bodyFile: o.bodyFile ?? null,
         relates: o.relates ?? [],
         attach: Boolean(o.attach),
+        attachments: o.attachments ?? null,
       }),
     }),
   ),

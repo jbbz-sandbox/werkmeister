@@ -2,7 +2,7 @@
 
 Reads or updates one issue in this machine's tracker (`werkmeister machine setup` picks it).
 
-- `view` prints the issue's briefing; `--json` prints it as JSON.
+- `view` prints the issue's briefing, its Jira attachments listed by name, size and type; `--json` prints it as JSON. `--attachments <dir>` also saves each attachment into `<dir>` (created if missing) under its own file name, prefixed with its id when that name is taken; it fails on GitHub, whose files are links in the body.
 - `update` moves its status and/or adds a comment; at least one is required.
 - `create` files a new issue and prints its URL. `--relates <key>` (repeatable) then links it "relates to" each key and prints each link; every key's format is checked (exactly one key per value, no comma lists; not that it exists) before the issue is filed. Only trackers with an API path (Jira); file GitHub issues with `gh issue create`.
 - `start` moves the workspace's issue to in progress, forward only, then fetches each code worktree's base: a branch with no commits of its own is fast-forwarded, any other gets an `N commits behind <base>` line. It exits 0 when the tracker refuses or a fetch fails, so a stage never fails on it. `start <ref>` starts that issue instead; `start <ref> --attach` first records it as the workspace's issue in `.werkmeister/workspace.yml`, without rerunning `workspace init` or touching `stages/`. With no ref and no workspace issue it warns. In an autonomous workspace only the bare `start` is pre-approved.
@@ -14,6 +14,7 @@ Inside a workspace the issue reference can be left out: it is read from `.werkme
 
 ```bash
 werkmeister issue view
+werkmeister issue view SW-961 --attachments .werkmeister/attachments
 werkmeister issue update --status "In Review" --comment "PR opened"
 werkmeister issue create --project SW --type bug --title "Short summary" --body-file body.md
 werkmeister issue create --project SW --type task --title "Follow-up" --body-file body.md --relates SW-292 --relates SW-263

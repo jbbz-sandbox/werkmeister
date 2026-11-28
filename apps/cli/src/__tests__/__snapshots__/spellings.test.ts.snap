@@ -171,6 +171,7 @@ exports[`command spellings > ["issue","create","--project","SW","--title","t","-
 {
   "action": "create",
   "attach": false,
+  "attachments": null,
   "bodyFile": null,
   "comment": null,
   "json": false,
@@ -190,6 +191,7 @@ exports[`command spellings > ["issue","create","--project","SW","--type","bug","
 {
   "action": "create",
   "attach": false,
+  "attachments": null,
   "bodyFile": null,
   "comment": null,
   "json": false,
@@ -206,6 +208,7 @@ exports[`command spellings > ["issue","update","--status","Done","--comment","c"
 {
   "action": "update",
   "attach": false,
+  "attachments": null,
   "bodyFile": null,
   "comment": "c",
   "json": false,
@@ -222,6 +225,7 @@ exports[`command spellings > ["issue","view","SW-1","--json"] 1`] = `
 {
   "action": "view",
   "attach": false,
+  "attachments": null,
   "bodyFile": null,
   "comment": null,
   "json": true,

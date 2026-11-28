@@ -186,7 +186,8 @@ const JIRA_STATUSES = ["To Do", "In Progress", "In Review", "Done"];
  * `POST …/transitions` moves it, `POST …/comment` is taken. Any other path fails 501, so a path
  * the fake doesn't cover fails loudly. Point JIRA_BASE_URL at `url` with any email and token.
  * Every key is a parentless `fixture issue`, except story SW-595 under epic SW-585 (SW-633).
- * Story SW-596's parent SW-586 answers 500 (SW-1015).
+ * Story SW-596's parent SW-586 answers 500 (SW-1015). SW-964 has two attachments, served from
+ * `GET /rest/api/2/attachment/content/<id>`.
  */
 export async function startFakeJira(): Promise<FakeDaemon> {
   const calls: string[] = [];
@@ -210,6 +211,20 @@ export async function startFakeJira(): Promise<FakeDaemon> {
       summary: "Docs: Troubleshooting leads with the skills",
       issuetype: { name: "Story" },
       parent: { key: "SW-585", fields: { summary: "Werkmeister docs overhaul" } },
+    },
+    // SW-964: two attachments; the second's name climbs out and its content URL is off-site.
+    "SW-964": {
+      summary: "Docs: an issue with a mockup",
+      attachment: [
+        { id: "10", filename: "mock.png", size: 3, mimeType: "image/png" },
+        {
+          id: "11",
+          filename: "../../escape.txt",
+          size: 4,
+          mimeType: "text/plain",
+          content: "https://evil.example.invalid/steal",
+        },
+      ],
     },
     // SW-1015: its parent can't be read.
     "SW-596": {
@@ -256,6 +271,8 @@ export async function startFakeJira(): Promise<FakeDaemon> {
       return reply(204);
     }
     if (m?.[2] === "/comment" && req.method === "POST") return reply(201, {});
+    const att = /^\/rest\/api\/2\/attachment\/content\/(\d+)$/.exec(url.pathname)?.[1];
+    if (att && req.method === "GET") return res.writeHead(200).end(`bytes of ${att}`);
     if (req.method === "GET" && url.pathname === "/rest/api/2/search/jql") {
       const keys = /key in \(([^)]*)\)/.exec(url.searchParams.get("jql") ?? "")?.[1] ?? "";
       const found = keys
