@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { initWorkspace } from "../dist/workspace_init.js";
 import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+import { assertRegenerated } from "./snapshot-format.mjs";
 
 pinWerkmeisterRoot();
 
@@ -86,17 +87,10 @@ test("jit init writes the same files, byte for byte", async () => {
     if (process.env.UPDATE_SNAPSHOT) {
       fs.writeFileSync(SNAPSHOT, JSON.stringify(files, null, 2) + "\n");
     }
-    const raw = fs.readFileSync(SNAPSHOT, "utf8");
-    // SW-895: `merge=union` keeps both sides of a conflicting line; only a regenerated file has the writer's exact format.
-    // A duplicated key fails it too: the reparse keeps one (SW-1199).
-    assert.equal(
-      raw,
-      JSON.stringify(JSON.parse(raw), null, 2) + "\n",
-      "strategy-jit.snapshot.json is not regenerated: rerun with UPDATE_SNAPSHOT=1",
-    );
+    const snapshot = assertRegenerated(fs.readFileSync(SNAPSHOT, "utf8"));
     assert.deepEqual(
       files,
-      JSON.parse(raw),
+      snapshot,
       "generated output differs from strategy-jit.snapshot.json: intended change? regenerate in packages/werkmeister-core through with-temp-home: with-temp-home env UPDATE_SNAPSHOT=1 node --test test/strategy-jit-snapshot.test.mjs",
     );
   } finally {
