@@ -957,7 +957,7 @@ test("group renders per-ticket commits, a range review and kept commits; unset k
     );
     assert.match(
       on.contracts[1],
-      /list one commit per ticket \(`<KEY> …`\) and what each holds, but do not fix their order/,
+      /list one commit per ticket \(`<KEY> …`\) and what each holds, but do not fix their order\. Put each ticket's new tests in a test file of its own, so `werkmeister pr gate --tests` can revert each commit alone\./,
     );
     assert.match(
       implement,
