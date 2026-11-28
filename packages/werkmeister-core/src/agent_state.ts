@@ -207,6 +207,19 @@ export function questionOf(text: string): string {
   return paragraphs[paragraphs.length - 1].trim().slice(0, 200);
 }
 
+/**
+ * The guessed ask in a reply that asks nothing (SW-1171): the last paragraph holding a `! ` line, a
+ * command for the person, which can sit ahead of trailing results; else the last paragraph.
+ */
+export function replyOf(text: string): string {
+  const ask = text
+    .trim()
+    .split(/\n\s*\n/)
+    .filter((p) => /^! /m.test(p))
+    .at(-1);
+  return ask ? ask.trim().slice(0, 200) : questionOf(text);
+}
+
 /** The last *bytes* of a file, as text. */
 function tailOf(file: string, bytes: number): string {
   const fd = fs.openSync(file, "r");
@@ -478,7 +491,7 @@ export function nextSession(
         s.ask = { kind: "question", what: questionOf(text), at, source: "text" };
       else if (s.ask?.via !== "wrap_up") {
         delete s.ask;
-        if (text?.trim()) s.reply = questionOf(text);
+        if (text?.trim()) s.reply = replyOf(text);
       }
       return s;
     }
