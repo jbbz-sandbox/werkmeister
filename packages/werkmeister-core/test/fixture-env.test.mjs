@@ -21,6 +21,8 @@ const EXEMPT = {
     "named in the probe guidance text only, never read by src; with-temp-home sets it (SW-1049)",
   WERKMEISTER_TELEPRESENCE_BIN:
     "read only under a test runner, the stub a test names; unset, telepresence is refused (SW-1153)",
+  WERKMEISTER_CLAUDE_TOKEN_FILE:
+    "named in the generated claude-probe script only, never read by src; with-temp-home --claude-token sets it (SW-1207)",
 };
 
 /** Every binary or path variable a src module reads: process.env.X, process.env["X"], envVar("X"), registryPath(…, "X", …). */

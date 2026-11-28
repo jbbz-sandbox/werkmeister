@@ -95,7 +95,12 @@ import {
   strategyById,
 } from "./strategies/index.js";
 import type { IssueRef } from "./strategies/types.js";
-import { workspaceScripts, writeFixtureWrapper, writeTempHomeWrapper } from "./temp_home.js";
+import {
+  workspaceScripts,
+  writeClaudeProbe,
+  writeFixtureWrapper,
+  writeTempHomeWrapper,
+} from "./temp_home.js";
 import {
   _INPUT_FIELDS,
   _WORKSPACE_CONFIG_NAMES,
@@ -914,6 +919,7 @@ async function initWorkspaceUntimed(
   success(`Wrote ${envPath}`);
   success(`Wrote ${writeTempHomeWrapper(workspaceRoot)}`);
   success(`Wrote ${writeFixtureWrapper(workspaceRoot)}`);
+  success(`Wrote ${writeClaudeProbe(workspaceRoot)}`);
   // pr-rules.md redirects `pr open` and `pr gate` here, and a shell redirect makes no folder (SW-1091).
   fs.mkdirSync(logsDir(workspaceRoot), { recursive: true });
 

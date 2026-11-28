@@ -187,7 +187,7 @@ test("--no-wait first runs at once, without wait-load, and is not passed on (SW-
     assert.equal(alone.status, 2);
     assert.match(
       alone.stderr,
-      /usage: with-temp-home \[--no-wait\] \[--clean-home\] \[--cwd <dir>\] <cmd>/,
+      /usage: with-temp-home \[--claude-token\] \[--no-wait\] \[--clean-home\] \[--cwd <dir>\] <cmd>/,
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -219,7 +219,7 @@ test("--cwd <dir> runs the command there, whatever the shell's cwd, after --no-w
     assert.equal(alone.status, 2);
     assert.match(
       alone.stderr,
-      /usage: with-temp-home \[--no-wait\] \[--clean-home\] \[--cwd <dir>\] <cmd>/,
+      /usage: with-temp-home \[--claude-token\] \[--no-wait\] \[--clean-home\] \[--cwd <dir>\] <cmd>/,
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
