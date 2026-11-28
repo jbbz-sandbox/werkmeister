@@ -144,8 +144,14 @@ test("findDashboardBundle wants exactly one built werkmeister worktree", () => {
   const dist = worktree("werkmeister");
   assert.match(findDashboardBundle(ws).error, /no built dashboard/);
   fs.mkdirSync(dist);
-  fs.writeFileSync(path.join(dist, "dashboard.js"), "");
-  fs.writeFileSync(path.join(dist, "browser.html"), "");
+  // SW-1162: dashboard-seed.js too, which serve runs to seed the HOME from the worktree.
+  const built = ["dashboard.js", "browser.html", "dashboard-seed.js"];
+  for (const missing of built) {
+    for (const f of built) fs.rmSync(path.join(dist, f), { force: true });
+    for (const f of built.filter((b) => b !== missing)) fs.writeFileSync(path.join(dist, f), "");
+    assert.match(findDashboardBundle(ws).error, /no built dashboard/, missing);
+  }
+  fs.writeFileSync(path.join(dist, "dashboard-seed.js"), "");
   assert.deepEqual(findDashboardBundle(ws), { entry: path.join(dist, "dashboard.js") });
   worktree("werkmeister-2");
   assert.match(findDashboardBundle(ws).error, /More than one/);
@@ -223,8 +229,45 @@ test("the container mounts only dist read-only and the seeded HOME: no docker so
     path.join(dist, "dashboard.js"),
   ]);
   assert.deepEqual(run.teardown, [
-    ["rm", "-f", "wm-seeded-1-app", "wm-seeded-1-fwd"],
+    ["rm", "-f", "wm-seeded-1-app", "wm-seeded-1-fwd", "wm-seeded-1-seed"],
     ["network", "rm", "wm-seeded-1"],
+  ]);
+});
+
+test("the seed runs the worktree's built seed in a locked container, not the serving CLI's (SW-1162)", () => {
+  const home = tmp("dashboard-ctr-");
+  const dist = path.join(tmp("dashboard-dist-"), "apps", "cli", "dist");
+  const run = dashboardContainerArgs({
+    name: "wm-seeded-1",
+    dist,
+    home,
+    port: 4321,
+    host: "mac-1",
+    uid: 501,
+    gid: 20,
+    env: dashboardServeEnv(home, 4321, {}, "0.0.0.0"),
+  });
+  const values = (argv, flag) => argv.flatMap((a, i) => (argv[i - 1] === flag ? [a] : []));
+  assert.ok(Array.isArray(run.seed), "a seed step");
+  assert.deepEqual(run.seed.slice(0, 2), ["run", "--rm"]);
+  assert.deepEqual(values(run.seed, "--network"), ["none"]);
+  assert.deepEqual(values(run.seed, "-v"), [`${dist}:${dist}:ro`, `${home}:${home}`]);
+  assert.deepEqual(values(run.seed, "--user"), ["501:20"]);
+  for (const f of ["--read-only", "--init"]) assert.ok(run.seed.includes(f), f);
+  assert.ok(run.seed.includes("werkmeister.seeded-dashboard.host=mac-1"));
+  assert.deepEqual(run.seed.slice(-5), [
+    "--entrypoint",
+    "/usr/local/bin/node",
+    "node:22",
+    path.join(dist, "dashboard-seed.js"),
+    home,
+  ]);
+  assert.deepEqual(run.teardown[0], [
+    "rm",
+    "-f",
+    "wm-seeded-1-app",
+    "wm-seeded-1-fwd",
+    "wm-seeded-1-seed",
   ]);
 });
 

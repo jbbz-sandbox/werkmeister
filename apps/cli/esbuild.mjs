@@ -16,8 +16,8 @@
  * `apps/werkmeister-mcp` workspace, which is private and not published, so they are
  * bundled here from source — the same reason werkmeister-core is. Without them the
  * daemon and the `werkmeister` plugin's MCP entry have no target on an
- * `npm i -g` install. `dashboard` and `form-cli` are `apps/werkmeister-dashboard`'s
- * two entries, bundled for the same reason; the single-file pages both apps'
+ * `npm i -g` install. `dashboard`, `form-cli` and `dashboard-seed` (SW-1162) are `apps/werkmeister-dashboard`'s
+ * entries, bundled for the same reason; the single-file pages both apps'
  * vite builds emit are copied in beside them (UI_PAGES).
  *
  * `dockerode` and `@anthropic-ai/claude-agent-sdk` are the exceptions, left
@@ -124,6 +124,7 @@ const options = {
     { in: "../werkmeister-mcp/src/proxy.ts", out: "mcp-proxy" },
     { in: "../werkmeister-dashboard/src/main.ts", out: "dashboard" },
     { in: "../werkmeister-dashboard/src/form-cli.ts", out: "form-cli" },
+    { in: "../werkmeister-dashboard/src/seed-cli.ts", out: "dashboard-seed" },
   ],
   bundle: true,
   splitting: true,

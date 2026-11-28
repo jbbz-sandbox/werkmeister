@@ -463,7 +463,9 @@ const FORWARD_JS = `const n=require("net");const[h,p]=process.argv.slice(1);n.cr
  * the internet; its only mounts are *dist* read-only and *home*, each at its host path so the
  * seeded paths hold. A forwarder on the default bridge and that network publishes only
  * `127.0.0.1:<port>`: a container on an internal network alone gets no published port.
- * Run in order: network, app, forwarder, connect, start, then supervise attach: the app runs in the
+ * `seed` runs the worktree's `dashboard-seed.js` under the same locks with no network (SW-1162), so the
+ * seed is the branch's code too and still never runs on the host.
+ * Run in order: network, seed, app, forwarder, connect, start, then supervise attach: the app runs in the
  * foreground there, so its output shows and its exit code is the run's. Teardown removes all three.
  */
 export function dashboardContainerArgs(o: {
@@ -477,6 +479,7 @@ export function dashboardContainerArgs(o: {
   env: NodeJS.ProcessEnv;
 }): {
   network: string[];
+  seed: string[];
   app: string[];
   forwarder: string[];
   connect: string[];
@@ -501,12 +504,21 @@ export function dashboardContainerArgs(o: {
   const env = Object.keys(o.env)
     .sort()
     .flatMap((k) => ["-e", `${k}=${o.env[k]}`]);
+  const user = ["--user", `${o.uid}:${o.gid}`];
+  const mounts = ["-v", `${o.dist}:${o.dist}:ro`, "-v", `${o.home}:${o.home}`, "-w", o.home];
   return {
     network: ["network", "create", "--internal", ...label, o.name],
+    seed: [
+      ...["run", "--rm", "--name", `${o.name}-seed`, ...label, "--network", "none", ...locked],
+      ...user,
+      ...mounts,
+      ...["--entrypoint", SEEDED_DASHBOARD_NODE, SEEDED_DASHBOARD_IMAGE],
+      ...[path.join(o.dist, "dashboard-seed.js"), o.home],
+    ],
     app: [
       ...["create", "--rm", "--name", app, ...label, "--network", o.name, ...locked],
-      ...["--user", `${o.uid}:${o.gid}`],
-      ...["-v", `${o.dist}:${o.dist}:ro`, "-v", `${o.home}:${o.home}`, "-w", o.home],
+      ...user,
+      ...mounts,
       ...env,
       // The seeded PATH holds only stubs, which hides the image's docker-entrypoint.sh: name node itself.
       ...[
@@ -528,10 +540,10 @@ export function dashboardContainerArgs(o: {
   };
 }
 
-/** Removes run *name*'s two containers, then its network (a network with containers attached stays). */
+/** Removes run *name*'s containers, then its network (a network with containers attached stays). */
 export function dashboardTeardownArgs(name: string): string[][] {
   return [
-    ["rm", "-f", `${name}-app`, `${name}-fwd`],
+    ["rm", "-f", `${name}-app`, `${name}-fwd`, `${name}-seed`],
     ["network", "rm", name],
   ];
 }
@@ -581,7 +593,9 @@ export function findDashboardBundle(workspaceRoot: string): { entry: string } | 
     };
   const dist = path.join(worktrees[0] as string, "apps", "cli", "dist");
   const entry = path.join(dist, "dashboard.js");
-  if (!fs.existsSync(entry) || !fs.existsSync(path.join(dist, "browser.html")))
+  if (
+    ![entry, "browser.html", "dashboard-seed.js"].every((f) => fs.existsSync(path.resolve(dist, f)))
+  )
     return {
       error: `${worktrees[0]} has no built dashboard: run the werkmeister-core test row's build in the container first (pnpm turbo run build --filter=werkmeister).`,
     };
