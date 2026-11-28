@@ -456,7 +456,7 @@ test("autonomous adds the headless rules on icm refresh, keeps the PR guard, and
   strategyById("icm").refresh(root);
   let settings = readSettings(root);
   for (const rule of AUTONOMOUS_RULES) assert.ok(settings.permissions.allow.includes(rule), rule);
-  assert.deepEqual(settings.permissions.deny, AUTONOMOUS_DENY);
+  assert.deepEqual(settings.permissions.deny, workspaceDenyRules(root, true));
   assert.ok(settings.permissions.allow.includes("Bash(claude plugin test:*)"));
   assert.ok(
     !readRecord(root).allow.includes("Bash(git:*)"),
@@ -500,7 +500,7 @@ test("a refresh replaces the old broad autonomous rules recorded earlier", async
   const { allow, deny } = readSettings(root).permissions;
   for (const rule of old) assert.ok(!allow.includes(rule), rule);
   assert.ok(allow.includes("mine"));
-  assert.deepEqual(deny, AUTONOMOUS_DENY);
+  assert.deepEqual(deny, workspaceDenyRules(root, true));
 });
 
 // SW-398: werkmeister-context.md names the allow rules that cover the stage test command and the

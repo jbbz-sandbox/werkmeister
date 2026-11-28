@@ -63,6 +63,7 @@ import {
   TEMP_HOME_SCRIPT,
   tempHomeWrapper,
   workspaceScripts,
+  writeClaudeProbe,
   writeFixtureWrapper,
   writeTempHomeWrapper,
 } from "./temp_home.js";
@@ -539,6 +540,7 @@ function nounGroupSteps(wsRoot: string, checkOnly: boolean): Step[] {
       if (fs.existsSync(tempHomeWrapper(dir))) {
         writeTempHomeWrapper(dir);
         writeFixtureWrapper(dir);
+        writeClaudeProbe(dir);
       }
       // All tracked: left uncommitted, a run's `git commit -a` swept them into a stage commit (SW-1244).
       commitRecord(

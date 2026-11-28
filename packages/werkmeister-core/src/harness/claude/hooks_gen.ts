@@ -801,7 +801,14 @@ export function workspaceDenyRules(
   workspaceRoot: string,
   autonomous = readAutonomous(workspaceRoot),
 ): string[] {
-  return autonomous ? AUTONOMOUS_DENY : [PATHSPEC_DENY];
+  if (!autonomous) return [PATHSPEC_DENY];
+  // SW-1207: a logged-in claude is the person's to run; the flag is only ever first, so one spelling per path.
+  // shortcut: prefix rules, so `./.werkmeister/bin/…`, `sh <wrapper> …` and `docker exec … <wrapper> …` still pass, as does a
+  // bare `claude` from the agent's own logged-in shell; a PreToolUse hook would close them if a run ever leans on this.
+  const loggedIn = [tempHomeWrapper(workspaceRoot), ".werkmeister/bin/with-temp-home"].map(
+    (w) => `Bash(${w} --claude-token*)`,
+  );
+  return [...AUTONOMOUS_DENY, ...loggedIn];
 }
 
 interface PermissionsRecord {
