@@ -1041,8 +1041,8 @@ async function initWorkspaceUntimed(
     if (!opts.quietNoSlot)
       warn(
         `Workspace initialised, but the container step did not run: no slot, so ${COMPOSE_FILE} was not (re)generated ` +
-          "(see the slot warning above). `werkmeister feature up` fails until you free a slot " +
-          "and rerun `werkmeister workspace init`.",
+          "(see the slot warning above). Free a slot, then run `werkmeister feature up`: it writes " +
+          `${COMPOSE_FILE} and the ports; .werkmeister/werkmeister-context.md already has the rest.`,
       );
     return { containers };
   }
@@ -1206,7 +1206,7 @@ export async function provisionWorkspace(
   if (!init.containers) {
     warn(
       `Workspace created at ${workspaceDir}, but its containers are not set up: it has no slot (see the slot warning above). ` +
-        "Free a slot with `werkmeister feature down <feature>`, then run `werkmeister workspace init` there.",
+        "Free a slot with `werkmeister feature down <feature>`, then run `werkmeister feature up` there.",
     );
     return workspaceDir;
   }

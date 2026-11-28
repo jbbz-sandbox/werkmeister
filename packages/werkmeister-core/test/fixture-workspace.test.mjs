@@ -9,8 +9,9 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import { jiraCreds } from "../dist/jira-rest.js";
+import { up } from "../dist/lifecycle.js";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
-import { readLeases } from "../dist/scheduler_state.js";
+import { readLeases, writeLeases } from "../dist/scheduler_state.js";
 import { initWorkspace, provisionWorkspace } from "../dist/workspace_init.js";
 import { tokensDir } from "../dist/workspace_token.js";
 import { pinWerkmeisterRoot, withFakeDaemon, withFixtureWorkspace } from "./fixtures.mjs";
@@ -95,15 +96,63 @@ test("init with every slot taken (slotsFull) says the container step did not run
       assert.doesNotMatch(out, /Workspace initialised\./);
       assert.match(out, /container step did not run/i);
       assert.match(out, /werkmeister feature down/);
-      assert.match(out, /werkmeister workspace init/);
-      // The stage contracts send the agent here for the container recipe, so it says so too.
+      assert.match(out, /then `werkmeister feature up` here/);
+      // The stage contracts send the agent here for the container recipe, so it says so too (SW-1155).
       const context = fs.readFileSync(
         path.join(fx.workspace, ".werkmeister", "werkmeister-context.md"),
         "utf8",
       );
-      assert.match(context, /container step did not run/i);
-      assert.match(context, /All 4 feature slots are occupied|No available slots/);
-      assert.match(context, /werkmeister workspace init/);
+      assert.match(context, /\*\*Slot:\*\* pending: no feature slot was free/);
+    },
+    { slotsFull: true },
+  );
+});
+
+// SW-1155: the no-slot context held only the skip note, so a run had no test command, and
+// `feature up` refused (NO_COMPOSE) until a manual init rerun rewrote the contracts.
+test("init with every slot taken still writes the slot-free context, and up fills in the rest once a slot frees", async () => {
+  await withFixtureWorkspace(
+    async (fx) => {
+      await withReporter(collectingReporter(), () =>
+        initWorkspace({}, fx.workspace, { build: false }),
+      );
+      const contextPath = path.join(fx.workspace, ".werkmeister", "werkmeister-context.md");
+      assert.ok(contextPath.startsWith(fx.root + path.sep), "written under the fixture, not ~");
+      const context = fs.readFileSync(contextPath, "utf8");
+      assert.match(context, /^## How to validate$/m);
+      assert.match(context, /^### Test commands$/m);
+      assert.match(context, /`demo-lib`/, "container names");
+      assert.match(context, /pending/i, "ports and URLs marked pending");
+      assert.match(context, /werkmeister feature up/, "the next step is up, not an init rerun");
+      assert.doesNotMatch(context, /rerun `werkmeister workspace init`/);
+
+      // A slot frees: up writes compose.yml and the ports, with no init rerun.
+      const leases = readLeases();
+      delete leases["other-1"];
+      writeLeases(leases);
+      await withReporter(collectingReporter(), () => up("demo", fx.workspace)).catch((e) =>
+        assert.notEqual(e.code, "NO_COMPOSE", e.message),
+      );
+      assert.ok(fs.existsSync(path.join(fx.workspace, "compose.yml")), "up wrote compose.yml");
+      const after = fs.readFileSync(contextPath, "utf8");
+      assert.match(after, /\*\*Slot:\*\* 1\b/);
+      assert.doesNotMatch(after, /pending/i);
+    },
+    { slotsFull: true },
+  );
+});
+
+test("up with no compose.yml and still no free slot throws SLOT_ALLOC, not NO_COMPOSE (SW-1155)", async () => {
+  await withFixtureWorkspace(
+    async (fx) => {
+      await withReporter(collectingReporter(), () =>
+        initWorkspace({}, fx.workspace, { build: false }),
+      );
+      await assert.rejects(
+        withReporter(collectingReporter(), () => up("demo", fx.workspace)),
+        (e) => e.code === "SLOT_ALLOC",
+      );
+      assert.equal(fs.existsSync(path.join(fx.workspace, "compose.yml")), false);
     },
     { slotsFull: true },
   );
@@ -125,8 +174,8 @@ test("create with every slot taken (slotsFull) names the path and prints the nex
         new RegExp(`Workspace created at ${dir}, but its containers are not set up`),
       );
       assert.doesNotMatch(out, /container step did not run/i, "init's banner is dropped");
-      // generate.ts's slot warning ("rerun … here") stays, as SW-635 asks; create's line says it once.
-      assert.equal(out.match(/then run `werkmeister workspace init` there/g)?.length, 1, out);
+      // generate.ts's slot warning ("… here") stays, as SW-635 asks; create's line says it once.
+      assert.equal(out.match(/then run `werkmeister feature up` there/g)?.length, 1, out);
     },
     { slotsFull: true },
   );
