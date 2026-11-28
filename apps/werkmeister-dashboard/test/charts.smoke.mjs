@@ -730,4 +730,34 @@ console.log("✓ gateKindBars, testTrend, slowestSuites, firstPassLine, testRegr
   console.log("✓ horizontalStackedBarView");
 }
 
+// SW-1204: a stage's colour is keyed by its name, so it holds across ranges, versions and pipelines.
+{
+  const { stageColor } = await import(path.join(pkgRoot, "dist/lib/metrics-view.js"));
+  assert.equal(typeof stageColor, "function", "stageColor is exported");
+  assert.equal(stageColor("02_spec"), stageColor("02_spec"));
+  const mixed = [
+    ...["01_research", "02_spec", "03_implement", "04_propose"],
+    ...["01_reproduce", "02_fix", "03_exercise"],
+  ];
+  assert.equal(
+    new Set(mixed.map(stageColor)).size,
+    mixed.length,
+    "feature + bugfix: no shared colour",
+  );
+  assert.match(
+    stageColor("07_unheard_of"),
+    /^var\(--sd-/,
+    "an unknown stage gets a palette colour",
+  );
+  // Each built-in pipeline's own stages differ too.
+  const { ICM_TEMPLATES, stageDirs } = await import(
+    path.join(pkgRoot, "../../packages/werkmeister-core/dist/strategies/icm_templates.js")
+  );
+  for (const [wt, stages] of Object.entries(ICM_TEMPLATES)) {
+    const dirs = stageDirs(stages);
+    assert.equal(new Set(dirs.map(stageColor)).size, dirs.length, `${wt}: a colour per stage`);
+  }
+  console.log("✓ stageColor");
+}
+
 console.log("charts smoke: OK");

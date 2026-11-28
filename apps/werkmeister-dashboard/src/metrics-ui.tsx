@@ -41,6 +41,7 @@ import {
   sliceRows,
   slowestSuites,
   slowestTickets,
+  stageColor,
   stageHeatmap,
   stageTokenBars,
   stageTrend,
@@ -205,10 +206,8 @@ function Lines({
   );
 }
 
-// By position in the stages present, so stages of every pipeline (01_reproduce, 02_fix, …) differ.
+// Row kinds and test packages, by position; stages take stageColor, by name (SW-1204).
 // `--sd-info` is left out: it equals `--sd-accent` in light mode.
-// shortcut: a stage's colour shifts with the stages present in the range and version, and repeats
-// past 6; key by stage name if that confuses.
 const STAGE_COLORS = [
   "var(--sd-ok)",
   "var(--sd-pr)",
@@ -226,6 +225,7 @@ const SPLIT: [key: "person" | "capacity" | "working", label: string, color: stri
 
 function StageTrendChart({ rows }: { rows: SlicedRow[] }) {
   const [p, setP] = useState<Pct>("p50");
+  const trend = stageTrend(rows, p);
   return (
     <Chart
       title={
@@ -236,8 +236,8 @@ function StageTrendChart({ rows }: { rows: SlicedRow[] }) {
       }
     >
       <Lines
-        trend={stageTrend(rows, p)}
-        colors={STAGE_COLORS}
+        trend={trend}
+        colors={trend.series.map((s) => stageColor(s.key))}
         p={p}
         label={`${p} minutes per ICM stage per bucket, one line per stage`}
         empty="No stage finished in this range."
@@ -430,7 +430,7 @@ function StackedBars({
   );
 }
 
-// Row kinds and suites take the stage palette by position, as stages do.
+// Row kinds take the palette by position: GATE_KINDS is fixed, so each keeps its colour.
 const GATE_FILL: Record<string, string> = Object.fromEntries(
   GATE_KINDS.map((k, i) => [k, STAGE_COLORS[i % STAGE_COLORS.length]]),
 );
@@ -619,10 +619,8 @@ function TokenSection({ rows }: { rows: SlicedRow[] }) {
   );
   const perStage = stageTokenBars(rows);
   const stageFill: Record<string, string> = Object.fromEntries(
-    perStage.keys.map((k, i) => [
-      k,
-      k === AFTER_STAGES ? "var(--sd-muted)" : STAGE_COLORS[i % STAGE_COLORS.length],
-    ]),
+    // --sd-faint, not --sd-muted: 02_fix has that one.
+    perStage.keys.map((k) => [k, k === AFTER_STAGES ? "var(--sd-faint)" : stageColor(k)]),
   );
   const ticketLines = ticketCostLines(rows, ticketMode);
   return (
