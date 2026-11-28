@@ -94,6 +94,7 @@ import {
   generateFeatureCompose,
   generateFeatureEnv,
   generateSupergraphConfig,
+  generateWorkspaceCompose,
   isFeatureComposeStale,
   loadWorkspaceEnvVars,
   onDemandServices,
@@ -154,7 +155,7 @@ import {
   requireLeasedSlot,
 } from "./slots.js";
 import { strategyFor } from "./strategies/index.js";
-import { readAutonomous } from "./workspace_prompts.js";
+import { readAutonomous, unquoteEnvValue } from "./workspace_prompts.js";
 import { commitRecord } from "./worktrees.js";
 
 /**
@@ -250,7 +251,11 @@ async function upUntimed(
   refuseInsideOwnContainer(feature, "up");
   refusePaused(feature, workspace);
   migrateWorkspaceCompose(workspace);
-  if (!fs.existsSync(path.join(workspace, COMPOSE_FILE))) {
+  // SW-1155: compose.yml alone is missing when init found no free slot; prepareSlot writes it.
+  if (
+    !fs.existsSync(path.join(workspace, COMPOSE_FILE)) &&
+    !fs.existsSync(path.join(workspace, ".env"))
+  ) {
     throw new SandboxError(
       `No ${COMPOSE_FILE} found in workspace: ${workspace}\n` +
         "       Run 'werkmeister workspace init' first to generate it.",
@@ -453,8 +458,8 @@ async function upUntimed(
 }
 
 /**
- * Allocate *feature*'s slot, preferring the one in `.env`, and rewrite the
- * compose file when the slot moved or the file predates the template or registry.
+ * Allocate *feature*'s slot, preferring the one in `.env`, and write the compose
+ * file when it is missing, the slot moved or the file predates the template or registry.
  *
  * Throws `SLOT_ALLOC` when no slot can be allocated.
  */
@@ -483,18 +488,23 @@ async function prepareSlot(
   info(`Slot ${slot} -> port range ${portStart}-${portEnd}`);
 
   const regenerated = preferredSlot !== null && slot !== preferredSlot;
+  const missing = !fs.existsSync(path.join(workspace, COMPOSE_FILE));
   let staleCompose = false;
-  if (regenerated) {
-    warn(`Slot changed (${preferredSlot} → ${slot}) — regenerating compose...`);
-    generateFeatureCompose(
+  if (regenerated || missing) {
+    warn(
+      missing
+        ? `No ${COMPOSE_FILE} yet (init found no free slot) — generating it...`
+        : `Slot changed (${preferredSlot} → ${slot}) — regenerating compose...`,
+    );
+    // The init writer, so the context file's ports follow the slot too (SW-1155); it keeps the leased slot.
+    await generateWorkspaceCompose(
       feature,
-      slot,
-      localServices,
-      config,
+      localServices.join(","),
       workspace,
+      readEnvValue(workspace, "TEST_PATH"),
+      undefined,
       "werkmeister feature up",
     );
-    generateFeatureEnv(feature, slot, localServices, config, workspace);
   } else if (isFeatureComposeStale(feature, slot, localServices, config, workspace)) {
     // Rewritten, not just warned about: the file is fully generated, and a
     // template change (SW-32's idle containers) must reach existing workspaces
@@ -543,7 +553,7 @@ export async function startService(
   refuseInsideOwnContainer(feature, "pr gate");
   migrateWorkspaceCompose(workspace);
   const composePath = path.join(workspace, COMPOSE_FILE);
-  if (!fs.existsSync(composePath)) {
+  if (!fs.existsSync(composePath) && !fs.existsSync(path.join(workspace, ".env"))) {
     throw new SandboxError(
       `No ${COMPOSE_FILE} found in workspace: ${workspace}\n` +
         "       Run 'werkmeister workspace init' first to generate it.",
@@ -1024,9 +1034,20 @@ function requireSharedNetwork(): void {
   }
 }
 
-// ponytail: two hand-rolled parsers over the same file, because `loadDotenv`
-// walks up from a start directory and these must read exactly this workspace's
-// .env. Collapse them into one read if a third key is ever needed.
+/** The value of *key* in the workspace's `.env`, unquoted; "" when it or the file is missing. */
+function readEnvValue(workspace: string, key: string): string {
+  const envFile = path.join(workspace, ".env");
+  if (!fs.existsSync(envFile)) return "";
+  const line = fs
+    .readFileSync(envFile, "utf8")
+    .split("\n")
+    .find((l) => l.trim().startsWith(`${key}=`));
+  return line ? unquoteEnvValue(line.trim().slice(key.length + 1)) : "";
+}
+
+// shortcut: readEnvValue and the two parsers below read the same file by hand, because
+// `loadDotenv` walks up from a start directory and these must read exactly this workspace's
+// .env. Fold the two into readEnvValue when one of them next changes.
 
 /** Read WERKMEISTER_SLOT from <workspace>/.env. */
 function readSlotFromWorkspace(workspace: string): number | null {

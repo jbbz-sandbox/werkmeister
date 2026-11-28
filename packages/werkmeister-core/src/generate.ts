@@ -59,6 +59,7 @@ import {
   getServicePort,
   type SlotEntry,
 } from "./slots.js";
+import { repoDirs } from "./standards.js";
 import { tempHomeWrapper } from "./temp_home.js";
 import { quoteEnvValue, readAutoStop } from "./workspace_prompts.js";
 import { ensureGeneratedIgnored } from "./worktrees.js";
@@ -1841,9 +1842,12 @@ function generateCaddyfileLocked(
 // ---------------------------------------------------------------------------
 
 /**
- * Allocate a slot and write compose.yml to the workspace root.
+ * Allocate a slot and write compose.yml, `.env` and `.werkmeister/werkmeister-context.md`
+ * to the workspace root. `workspace init` calls it, and `feature up` when compose.yml is
+ * missing or the slot moved.
  *
- * Returns the allocated slot number, or null if setup could not complete.
+ * Returns the allocated slot number, or null when no slot was free: compose.yml is
+ * then left alone, and the context file is written with its ports pending.
  *
  * Parameters
  * ----------
@@ -1857,7 +1861,8 @@ export async function generateWorkspaceCompose(
   servicesStr: string,
   workspaceRoot: string,
   testPath = "",
-  repoNames: string[] = [],
+  repoNames: string[] = repoDirs(workspaceRoot).map((d) => path.basename(d)),
+  generator = "werkmeister workspace init",
 ): Promise<number | null> {
   // Renamed rather than left behind: a stale legacy file beside the new
   // file makes a bare `docker compose` in the workspace warn about two configs.
@@ -1910,44 +1915,30 @@ export async function generateWorkspaceCompose(
     warn(`Unknown services (skipped): ${unknown.join(", ")}`);
   }
 
-  let slot: number;
+  let slot: number | null = null;
   try {
     slot = await allocateSlot(feature, null, workspaceRoot);
   } catch (exc) {
     const msg = exc instanceof Error ? exc.message : String(exc);
     warn(`Could not allocate slot: ${msg}`);
     // The lock has no distinct timeout error type — it signals one in the message.
-    const next = msg.startsWith("Timed out")
-      ? "Retry `werkmeister workspace init`, or remove the stale lock file if no werkmeister process is running."
-      : "Run `werkmeister feature down <feature>` on another feature to free a slot, then rerun `werkmeister workspace init` here.";
-    warn(next);
-    // Every stage contract sends the agent here for containers, so it sees the skip too (SW-551).
-    const sandboxDir = dotDir(workspaceRoot);
-    fs.mkdirSync(sandboxDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(sandboxDir, "werkmeister-context.md"),
-      `# Werkmeister Context: ${feature}\n\n` +
-        `The container step did not run: no slot, so ${COMPOSE_FILE} and ports were not (re)generated.\n\n` +
-        `Why: ${msg}\n\n` +
-        `Next: ${next} That rewrites this file with the container recipe.\n`,
+    warn(
+      msg.startsWith("Timed out")
+        ? "Retry `werkmeister feature up`, or remove the stale lock file if no werkmeister process is running."
+        : "Run `werkmeister feature down <feature>` on another feature to free a slot, then `werkmeister feature up` here: it writes compose.yml and the ports.",
     );
-    return null;
   }
 
-  generateFeatureCompose(
-    feature,
-    slot,
-    localServices,
-    config,
-    workspaceRoot,
-    "werkmeister workspace init",
-  );
-  generateFeatureEnv(feature, slot, localServices, config, workspaceRoot);
-  generateSupergraphConfig(feature, slot, localServices, config, workspaceRoot);
+  if (slot !== null) {
+    generateFeatureCompose(feature, slot, localServices, config, workspaceRoot, generator);
+    generateFeatureEnv(feature, slot, localServices, config, workspaceRoot);
+    generateSupergraphConfig(feature, slot, localServices, config, workspaceRoot);
+    const [portStart, portEnd] = getPortRange(slot);
+    success(`Compose ready (slot ${slot}, ports ${portStart}-${portEnd})`);
+  }
 
-  const [portStart, portEnd] = getPortRange(slot);
-  success(`Compose ready (slot ${slot}, ports ${portStart}-${portEnd})`);
-
+  // Written with no slot too: only the ports need one, and every stage contract reads this file (SW-1155).
+  const [portStart, portEnd] = slot === null ? [null, null] : getPortRange(slot);
   const reposConfig = loadReposConfig();
   const contextMd = buildSandboxContextMd(
     feature,

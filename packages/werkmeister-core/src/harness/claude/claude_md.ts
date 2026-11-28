@@ -368,13 +368,14 @@ function sharedCachesLine(caches: CacheRegistry): string {
  * ports, service topology, lifecycle commands, health checks.
  *
  * `candidates` is the workspace's services (selected, else its repos'); routing
- * and Caddy sections appear only for those with a URL.
+ * and Caddy sections appear only for those with a URL. A null `slot` (none free
+ * yet) renders the ports as pending; everything else is slot-free (SW-1155).
  */
 export function buildSandboxContextMd(
   feature: string,
-  slot: number,
-  portStart: number,
-  portEnd: number,
+  slot: number | null,
+  portStart: number | null,
+  portEnd: number | null,
   localServices: string[],
   servicesConfig: ServicesConfig,
   testPath = "",
@@ -505,14 +506,14 @@ export function buildSandboxContextMd(
       continue;
     }
     const offset = svcDef["port_offset"] ?? 0;
-    const hostPort = getServicePort(slot, offset);
-    if (firstLocalHostPort === null && urlServices.has(svc)) {
+    const hostPort = slot === null ? null : getServicePort(slot, offset);
+    if (firstLocalHostPort === null && hostPort !== null && urlServices.has(svc)) {
       firstLocalHostPort = hostPort;
     }
     const internalPort = svcDef["internal_port"] ?? 3000;
     const envVar = `${svc.toUpperCase().replace(/-/g, "_")}_URL`;
     serviceRows.push(
-      `| \`${svc}\` | local | \`${svcDef["path"] ?? "."}\` | \`${feature}-${svc}\` | ${hostPort} | \`${envVar}=http://${svc}:${internalPort}\` |`,
+      `| \`${svc}\` | local | \`${svcDef["path"] ?? "."}\` | \`${feature}-${svc}\` | ${hostPort ?? "pending"} | \`${envVar}=http://${svc}:${internalPort}\` |`,
     );
   }
   for (const svc of Object.keys(servicesConfig).sort()) {
@@ -679,14 +680,20 @@ How to exercise a change to each service in this workspace.${
 ${validationTable}${repoCommands}
 
 `;
-  const slotBlock = hasLocal
-    ? `## Slot & Port Range
+  const slotBlock = !hasLocal
+    ? ""
+    : slot === null
+      ? `## Slot & Port Range
+
+- **Slot:** pending: no feature slot was free, so \`compose.yml\` is not written yet and the host ports above are pending. \`werkmeister feature up\` allocates one once a slot frees and rewrites this file with the ports; no \`werkmeister workspace init\` rerun is needed.
+
+`
+      : `## Slot & Port Range
 
 - **Slot:** ${slot}
 - **Port range:** ${portStart}–${portEnd}
 
-`
-    : "";
+`;
   const lifecycleBlock = hasLocal
     ? `## Container Lifecycle
 
