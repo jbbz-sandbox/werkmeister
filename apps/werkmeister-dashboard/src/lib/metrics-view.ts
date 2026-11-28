@@ -178,6 +178,44 @@ export function costliestTickets(rows: SlicedRow[]): CostlyTicket[] {
     .slice(0, 5);
 }
 
+// `--sd-info` is left out: it equals `--sd-accent` in light mode.
+const STAGE_PALETTE = [
+  "var(--sd-ok)",
+  "var(--sd-pr)",
+  "var(--sd-accent)",
+  "var(--sd-warn)",
+  "var(--sd-err)",
+  "var(--sd-muted)",
+  "var(--sd-ink)",
+];
+/**
+ * Every built-in pipeline's stage dirs (core's ICM_TEMPLATES; charts.smoke checks they match), so feature and
+ * bugfix, the two that mix most, share no colour, and propose keeps one colour everywhere.
+ */
+const STAGE_COLOR: Record<string, string> = {
+  "01_research": "var(--sd-ok)",
+  "02_spec": "var(--sd-pr)",
+  "03_implement": "var(--sd-accent)",
+  "04_propose": "var(--sd-warn)",
+  "01_reproduce": "var(--sd-err)",
+  "02_fix": "var(--sd-muted)",
+  "03_exercise": "var(--sd-ink)",
+  "01_scope": "var(--sd-err)",
+  "02_implement": "var(--sd-pr)",
+  "03_propose": "var(--sd-warn)",
+  "01_questions": "var(--sd-ok)",
+  "02_findings": "var(--sd-accent)",
+};
+
+/** SW-1204: a stage's colour by its name, so it holds across ranges and versions; an unknown name hashes into the palette. */
+export function stageColor(stage: string): string {
+  const known = STAGE_COLOR[stage];
+  if (known) return known;
+  let h = 0;
+  for (const c of stage) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return STAGE_PALETTE[h % STAGE_PALETTE.length] as string;
+}
+
 export const AFTER_STAGES = "After stages";
 const ZERO_TOKENS: UsageTotals = { input: 0, output: 0, cacheCreation: 0, cacheRead: 0 };
 
