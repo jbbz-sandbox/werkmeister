@@ -74,7 +74,7 @@ Starts containers only for the services in the workspace's `.env` `SERVICES=` li
 ### Step 5 — Run the test
 
 ```bash
-cd <WORKSPACE_PATH> && SANDBOX_FEATURE=<feature-name> npx playwright test <feature-name>.spec.ts --headed
+cd <WORKSPACE_PATH> && WERKMEISTER_FEATURE=<feature-name> npx playwright test <feature-name>.spec.ts --headed
 ```
 
 Do NOT use `werkmeister feature test` (without `--scaffold`) here — run `npx playwright test` directly to ensure `--headed` is passed correctly.

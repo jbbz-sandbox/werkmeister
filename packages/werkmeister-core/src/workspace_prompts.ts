@@ -122,7 +122,7 @@ export function loadWorkspaceConfig(p: string): unknown {
 
 // Keys are [cliAttr, envName, configField], consulted in order CLI > env > config.
 // envName is read as WERKMEISTER_<envName> (envVar).
-// `feature` has no env source: every workspace container exports SANDBOX_FEATURE
+// `feature` has no env source: every workspace container exports WERKMEISTER_FEATURE
 // as its own identity, which would prefill any workspace created from inside one (#148).
 export const _INPUT_FIELDS: ReadonlyArray<[string, string | null, string]> = [
   ["feature", null, "feature"],

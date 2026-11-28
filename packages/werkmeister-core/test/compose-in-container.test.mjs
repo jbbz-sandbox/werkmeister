@@ -18,7 +18,7 @@ import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
 pinWerkmeisterRoot();
 
 // The container's shape: no relocated config, the registry under HOME, the guard env unset.
-const GUARD = ["WERKMEISTER_FEATURE", "SANDBOX_FEATURE", "WERKMEISTER_CONFIG_FILE"];
+const GUARD = ["WERKMEISTER_FEATURE", "WERKMEISTER_CONFIG_FILE"];
 const SERVICES = `services:
   backend:
     type: api

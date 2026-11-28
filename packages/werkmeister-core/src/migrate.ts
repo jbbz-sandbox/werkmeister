@@ -553,7 +553,7 @@ function nounGroupSteps(wsRoot: string, checkOnly: boolean): Step[] {
     }
   }
   const names = (list: string[]) => list.map((d) => path.basename(d)).join(", ");
-  // SW-122 removes SANDBOX_FEATURE once every workspace exports the new name; `.env` is init's to render.
+  // SW-122: containers export only WERKMEISTER_FEATURE, and a `.env` without it is init's to render.
   const oldEnv = dirs.filter((d) => {
     const env = path.join(d, ".env");
     return fs.existsSync(env) && !/^WERKMEISTER_FEATURE=/m.test(fs.readFileSync(env, "utf8"));
@@ -581,7 +581,7 @@ function nounGroupSteps(wsRoot: string, checkOnly: boolean): Step[] {
             label: "feature env",
             ok: true,
             optional: true,
-            detail: `${oldEnv.length} still export only SANDBOX_FEATURE — run \`werkmeister workspace init\` in ${names(oldEnv)}`,
+            detail: `${oldEnv.length} export no WERKMEISTER_FEATURE — run \`werkmeister workspace init\` in ${names(oldEnv)}`,
           },
         ]
       : []),

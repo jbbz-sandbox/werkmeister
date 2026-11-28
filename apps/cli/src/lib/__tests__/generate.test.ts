@@ -533,7 +533,8 @@ describe("generateFeatureEnv", () => {
     const outPath = generateFeatureEnv("myfeat", 1, ["backend"], null, tmp);
     expect(outPath).toBe(path.join(tmp, ".env"));
     const content = fs.readFileSync(outPath, "utf8");
-    expect(content).toContain("SANDBOX_FEATURE=myfeat");
+    expect(content).toContain("WERKMEISTER_FEATURE=myfeat");
+    expect(content).not.toContain("SANDBOX_FEATURE"); // SW-122 dropped the pre-SW-106 name
     expect(content).toContain("WERKMEISTER_SLOT=1");
     expect(content).toContain("http://backend:3000");
     expect(content).toContain("COMPOSE_PROJECT_NAME=werkmeister-myfeat");
