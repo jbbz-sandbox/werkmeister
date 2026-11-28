@@ -48,7 +48,7 @@ On a machine without the checkout (`$WERKMEISTER_REPO/apps/cli` missing) the scr
 
 The dev link is current when it is built from an up-to-date `main`; this machine doesn't install the npm release (that would overwrite the link). Do this only at the start of the next wave, from the root session: never after a PR merges, mid-wave, or from a feature workspace (`--pull` refuses there).
 
-1. Bring the link up to `main`: `check.sh --pull`. It pulls, installs, runs the full `turbo run build`, reinstalls the VS Code extension if its source changed, syncs the registry, restarts the daemon, and prints `PULL  main <old> -> <new>`. Note `<old>` for rollback.
+1. Bring the link up to `main`: `check.sh --pull`. It pulls, installs, runs the full `turbo run build`, reinstalls the VS Code extension if its source changed, syncs the registry, restarts the daemon, and prints `PULL  main <old> -> <new>`. Note `<old>` for rollback. Once the registry syncs, it records the pulled HEAD in `~/.werkmeister/wave.json` as the wave's start commit: until the next `--pull`, `werkmeister issue start` reads a link that contains it as current, however far `origin/main` moves on (SW-1261).
 2. After a release: the Changesets version PR merged and npm shows the version (`npm view werkmeister version`). Releases are daily (the version PR is queued at 06:00 UTC and carries every merge since the last one); force one with `gh workflow run queue-version-pr.yml`. Then `check.sh --pull`, as above; the pull brings the version commit.
 3. `werkmeister --version` prints no stale-build warning. Running MCP servers keep the old build: `/mcp` to reconnect them.
 

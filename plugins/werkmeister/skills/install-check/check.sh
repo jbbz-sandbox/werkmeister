@@ -139,7 +139,12 @@ fi
 
 # 7. --pull: regenerate the registry from the repos' fragments, then restart the daemon on the new build.
 if [ $PULL = 1 ]; then
-  if out="$("$CLI/werkmeister" registry sync 2>&1)"; then ok "registry synced"
+  if out="$("$CLI/werkmeister" registry sync 2>&1)"; then
+    ok "registry synced"
+    # SW-1261: the wave starts here; `issue start` accepts this commit until the next wave's --pull.
+    wave="$(git -C "$REPO" rev-parse HEAD)"
+    mkdir -p "$HOME/.werkmeister" && printf '{"commit":"%s","at":"%s"}\n' "$wave" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$HOME/.werkmeister/wave.json" &&
+      ok "wave start recorded: $wave (~/.werkmeister/wave.json)"
   else echo "ERROR werkmeister registry sync failed: $(tail -3 <<<"$out" | tr '\n' ' ')"; drift=1; fi
   if out="$("$CLI/werkmeister" daemon restart 2>&1)"; then ok "daemon restarted"
   else echo "ERROR werkmeister daemon restart failed: $(tail -3 <<<"$out" | tr '\n' ' ')"; drift=1; fi
