@@ -1,6 +1,7 @@
 /**
  * Is the installed werkmeister current (SW-290)? Current = the latest release, or a
- * link whose checkout is on `main` and contains `origin/main`.
+ * link whose checkout is on `main` and contains the recorded wave's start commit, else
+ * (no wave recorded) `origin/main`.
  *
  * shortcut: no dist-vs-src freshness check, so a pulled but unbuilt link reads current;
  * add one if a stale build bites again.
@@ -8,6 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { sandboxHome } from "werkmeister-core/config";
 import { run as procRun } from "werkmeister-core/proc";
 
 type Run = (
@@ -25,9 +27,24 @@ export interface CurrencyDeps {
   run?: Run;
   cliDir?: string;
   version?: string;
+  /** The wave's start commit; `null` for none. Default: read from `~/.werkmeister/wave.json`. */
+  wave?: string | null;
 }
 
 const cliRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+/** `install-check`'s `check.sh --pull` writes it at a wave's start; the next wave's overwrites it. */
+export const waveFile = () => path.join(sandboxHome(), "wave.json");
+
+/** The recorded wave's start commit, or null when none is recorded or the file is unreadable. */
+export function readWaveCommit(): string | null {
+  try {
+    const commit = JSON.parse(fs.readFileSync(waveFile(), "utf8"))?.commit;
+    return typeof commit === "string" && /^[0-9a-f]{7,40}$/.test(commit) ? commit : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Dotted numeric compare: negative when a < b. */
 const cmp = (a: string, b: string): number => {
@@ -93,6 +110,18 @@ export function checkCliCurrent(deps: CurrencyDeps = {}): CliCurrency {
         text: `stale: linked checkout ${repo} is on '${branch}', not main. Fix: ${fix}`,
       };
     const behind = git("rev-list", "--count", "HEAD..origin/main")?.stdout.trim();
+    // SW-1261: mid-wave, main moves on but rebuilding is not allowed (SW-1228), so the wave's start commit is the bar.
+    const wave = deps.wave === undefined ? readWaveCommit() : deps.wave;
+    if (wave)
+      return git("merge-base", "--is-ancestor", wave, "HEAD")?.status === 0
+        ? {
+            current: true,
+            text: `current: linked checkout ${repo} contains this wave's start commit ${wave.slice(0, 12)} (origin/main is ${behind || "some"} commits ahead; the next wave rebuilds)`,
+          }
+        : {
+            current: false,
+            text: `stale: linked checkout ${repo} is older than this wave's start commit ${wave.slice(0, 12)}. Fix: ${fix}`,
+          };
     if (git("merge-base", "--is-ancestor", "origin/main", "HEAD")?.status === 0)
       return { current: true, text: `current: linked checkout ${repo} contains origin/main` };
     const log = git("log", "-p", "--format=", "HEAD..origin/main");

@@ -184,6 +184,28 @@ test("--pull reinstalls a stale VS Code extension, then syncs the registry and r
   assert.match(r.stdout, /^OK {4}daemon restarted/m);
 });
 
+// SW-1261: `issue start` takes the commit the wave started from as current, not origin/main.
+test("--pull records the pulled HEAD as the wave's start commit, under the temp HOME", () => {
+  behindOrigin();
+  fake("pnpm");
+  fake("corepack");
+  const r = run("--pull");
+  const head = spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" });
+  const wave = path.join(t, "home/.werkmeister/wave.json");
+  assert.ok(fs.existsSync(wave), r.stdout);
+  assert.equal(JSON.parse(fs.readFileSync(wave, "utf8")).commit, head.stdout.trim());
+  assert.match(r.stdout, /^OK {4}wave start recorded: [0-9a-f]{40}/m);
+});
+
+test("--pull whose registry sync fails records no wave", () => {
+  write(path.join(repo, "apps/cli/werkmeister"), "#!/bin/sh\nexit 1\n", 0o755);
+  behindOrigin();
+  fake("pnpm");
+  fake("corepack");
+  run("--pull");
+  assert.equal(fs.existsSync(path.join(t, "home/.werkmeister/wave.json")), false);
+});
+
 test("--fix never installs the extension, syncs the registry or restarts the daemon", () => {
   extension(60_000);
   fake("pnpm");

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { checkCliCurrent } from "../cli_currency.js";
+import { type CurrencyDeps, checkCliCurrent as check } from "../cli_currency.js";
+
+// No wave unless a test names one, so a wave.json in HOME never decides these (SW-1261).
+const checkCliCurrent = (deps: CurrencyDeps) => check({ wave: null, ...deps });
 
 type Answer = { status: number; stdout?: string; stderr?: string } | "throw";
 /** A fake `run` answering by the git/npm subcommand it is asked. */
