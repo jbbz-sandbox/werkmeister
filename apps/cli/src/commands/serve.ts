@@ -70,6 +70,10 @@ function docker(
   });
 }
 
+type Docker = typeof docker;
+/** What serveDashboard and its reaper run docker with: serveDashboard's *runner* (SW-1201). */
+let exec: Docker = docker;
+
 function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -91,17 +95,19 @@ async function reapDeadRuns(): Promise<void> {
     `{{.Label "${SEEDED_DASHBOARD_LABEL}"}}`,
   ];
   const labels =
-    (await docker(["ps", "-a", ...fmt])).stdout + (await docker(["network", "ls", ...fmt])).stdout;
+    (await exec(["ps", "-a", ...fmt])).stdout + (await exec(["network", "ls", ...fmt])).stdout;
   for (const name of deadDashboardRuns(labels, isAlive)) {
-    for (const step of dashboardTeardownArgs(name)) await docker(step);
+    for (const step of dashboardTeardownArgs(name)) await exec(step);
     console.error(`removed ${name}, left by a serve that was killed before its teardown`);
   }
 }
 
-async function serveDashboard(root: string): Promise<number> {
+/** Exported with its docker *runner* injectable, so a test can fail each step and read the teardown (SW-1201). */
+export async function serveDashboard(root: string, runner: Docker = docker): Promise<number> {
+  exec = runner;
   const bundle = findDashboardBundle(root);
   if ("error" in bundle) fail(bundle.error);
-  if ((await docker(["version", "--format", "{{.Server.Version}}"])).code !== 0)
+  if ((await exec(["version", "--format", "{{.Server.Version}}"])).code !== 0)
     fail(
       "workspace serve --dashboard needs Docker: the seeded dashboard runs in a throwaway container (SW-1135). Start Docker (OrbStack/Docker Desktop) and rerun.",
     );
@@ -131,7 +137,7 @@ async function serveDashboard(root: string): Promise<number> {
   try {
     for (const step of [run.network, run.seed, run.app, run.forwarder, run.connect, run.start]) {
       if (stopped) return 130;
-      const res = await docker(step, (c) => {
+      const res = await exec(step, (c) => {
         current = c;
       });
       if (stopped) return 130;
@@ -150,7 +156,7 @@ async function serveDashboard(root: string): Promise<number> {
     );
   } finally {
     for (const sig of ["SIGINT", "SIGTERM"] as const) process.off(sig, stop);
-    for (const step of run.teardown) await docker(step);
+    for (const step of run.teardown) await exec(step);
     fs.rmSync(home, { recursive: true, force: true });
   }
 }
