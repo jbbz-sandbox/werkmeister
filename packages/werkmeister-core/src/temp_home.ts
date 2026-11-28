@@ -156,6 +156,13 @@ export function fixtureWrapper(workspaceRoot: string): string {
   return path.join(dotDir(workspaceRoot), "bin", "with-fixture-workspace");
 }
 
+/** Both generated scripts, relative to *workspaceRoot*, as the record branch tracks them. */
+export function workspaceScripts(workspaceRoot: string): string[] {
+  return [tempHomeWrapper(workspaceRoot), fixtureWrapper(workspaceRoot)].map((p) =>
+    path.relative(workspaceRoot, p),
+  );
+}
+
 /** Write the wrapper, executable, over any earlier copy; returns its path. */
 export function writeFixtureWrapper(workspaceRoot: string): string {
   const target = fixtureWrapper(workspaceRoot);

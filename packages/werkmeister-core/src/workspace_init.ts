@@ -95,7 +95,7 @@ import {
   strategyById,
 } from "./strategies/index.js";
 import type { IssueRef } from "./strategies/types.js";
-import { writeFixtureWrapper, writeTempHomeWrapper } from "./temp_home.js";
+import { workspaceScripts, writeFixtureWrapper, writeTempHomeWrapper } from "./temp_home.js";
 import {
   _INPUT_FIELDS,
   _WORKSPACE_CONFIG_NAMES,
@@ -940,7 +940,12 @@ async function initWorkspaceUntimed(
     if (id === strategy.id) continue;
     reportLeftovers(workspaceRoot, strategyById(id), strategy, Boolean(args["prune_context"]));
   }
-  if (rerun) recordRegeneratedContracts(workspaceRoot, strategy.ownedPaths());
+  // SW-1244: the scripts written above are tracked too; left out, a run swept them into its own commit.
+  if (rerun)
+    recordRegeneratedContracts(workspaceRoot, [
+      ...strategy.ownedPaths(),
+      ...workspaceScripts(workspaceRoot),
+    ]);
 
   // 6d needs the present archetypes whichever strategy ran.
   const [servicesConfig, reposConfig] = loadSandboxServiceConfigs();

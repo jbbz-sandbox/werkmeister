@@ -62,11 +62,13 @@ import { syncRegistry } from "./registry_sync.js";
 import {
   TEMP_HOME_SCRIPT,
   tempHomeWrapper,
+  workspaceScripts,
   writeFixtureWrapper,
   writeTempHomeWrapper,
 } from "./temp_home.js";
 import { writeWorkspaceConfig } from "./workspace_init.js";
 import { readModel, readWorkspaceField } from "./workspace_prompts.js";
+import { commitRecord } from "./worktrees.js";
 
 export const LEGACY_DOT_DIR = ".sandbox";
 
@@ -538,6 +540,16 @@ function nounGroupSteps(wsRoot: string, checkOnly: boolean): Step[] {
         writeTempHomeWrapper(dir);
         writeFixtureWrapper(dir);
       }
+      // All tracked: left uncommitted, a run's `git commit -a` swept them into a stage commit (SW-1244).
+      commitRecord(
+        dir,
+        "chore: regenerate workspace scripts",
+        [
+          ".claude/settings.json",
+          ".werkmeister/claude-permissions.json",
+          ...workspaceScripts(dir),
+        ].filter((p) => fs.existsSync(path.join(dir, p))),
+      );
     }
   }
   const names = (list: string[]) => list.map((d) => path.basename(d)).join(", ");
