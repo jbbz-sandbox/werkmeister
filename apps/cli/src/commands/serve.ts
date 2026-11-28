@@ -20,8 +20,6 @@ import {
   findDashboardBundle,
   SEEDED_DASHBOARD_HOST_LABEL,
   SEEDED_DASHBOARD_LABEL,
-  SEEDED_DASHBOARD_NODE,
-  seedDashboardHome,
 } from "werkmeister-core/dashboard_seed";
 import { findRecordRoot } from "werkmeister-core/pr_guard";
 import { staticServer } from "werkmeister-core/serve_static";
@@ -131,8 +129,7 @@ async function serveDashboard(root: string): Promise<number> {
   };
   for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, stop);
   try {
-    seedDashboardHome(home, Date.now(), SEEDED_DASHBOARD_NODE);
-    for (const step of [run.network, run.app, run.forwarder, run.connect, run.start]) {
+    for (const step of [run.network, run.seed, run.app, run.forwarder, run.connect, run.start]) {
       if (stopped) return 130;
       const res = await docker(step, (c) => {
         current = c;

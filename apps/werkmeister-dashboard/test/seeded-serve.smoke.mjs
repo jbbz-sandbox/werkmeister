@@ -11,7 +11,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { dashboardServeEnv, seedDashboardHome } from "werkmeister-core/dashboard_seed";
+import { dashboardServeEnv } from "werkmeister-core/dashboard_seed";
 import { connectInMemoryClient, createServer } from "werkmeister-mcp/server";
 
 const pkgRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -121,7 +121,42 @@ syncBuiltinESMExports();
 const auditFile = path.join(tmp, "audit.mjs");
 fs.writeFileSync(auditFile, AUDIT);
 
-seedDashboardHome(home);
+// SW-1162: seeded by the built dashboard-seed.js serve runs, not this test's import. A second copy of dist
+// renames one seed event, so the HOME can only hold it if the seed came from those built files.
+const seedDist = path.join(tmp, "seed-dist");
+fs.cpSync(path.join(app, "dist"), seedDist, { recursive: true });
+const seedChunk = fs
+  .readdirSync(seedDist)
+  .map((f) => path.join(seedDist, f))
+  .find(
+    (f) =>
+      f.endsWith(".js") &&
+      fs.readFileSync(f, "utf8").includes("is stubbed in the seeded dashboard"),
+  );
+assert.ok(seedChunk, "the built seed is in dist");
+const built = fs.readFileSync(seedChunk, "utf8");
+assert.ok(built.includes('"workspace.create"'));
+fs.writeFileSync(
+  seedChunk,
+  built.replaceAll('"workspace.create"', '"workspace.sw1162-built-seed"'),
+);
+await new Promise((resolve, reject) =>
+  spawn(process.execPath, [path.join(seedDist, "dashboard-seed.js"), home], {
+    stdio: "inherit",
+  }).on("exit", (code) =>
+    code === 0 ? resolve() : reject(new Error(`dashboard-seed.js exited ${code}`)),
+  ),
+);
+const metricsDir = path.join(home, ".werkmeister", "metrics");
+const eventLogs = fs.readdirSync(metricsDir).map((f) => path.join(metricsDir, f));
+assert.ok(
+  eventLogs.some((f) =>
+    fs.readFileSync(f, "utf8").includes('"event":"workspace.sw1162-built-seed"'),
+  ),
+  "the served HOME's events log holds the built seed's event",
+);
+for (const f of eventLogs)
+  assert.ok(!path.relative(home, f).startsWith(".."), `${f} is under the temp HOME`);
 const port = await new Promise((resolve) => {
   const probe = net.createServer().listen(0, "127.0.0.1", () => {
     const p = probe.address().port;
