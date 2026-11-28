@@ -153,6 +153,13 @@ test("hooks: each event writes the session's state, `at` only when its status ch
   assert.equal(rec(dir).reply, "Shipped: PR #12 is open.");
   fire("UserPromptSubmit");
   assert.equal(rec(dir).reply, undefined, "a new turn clears it");
+  // SW-1171: the ask for the person sits mid-reply, ahead of the results.
+  fire("Stop", {
+    last_assistant_message:
+      "Fixed it.\n\nRun this on the host:\n! sh check.sh\n\nTest results: 12 passed, 0 failed.",
+  });
+  assert.equal(rec(dir).reply, "Run this on the host:\n! sh check.sh", "the `! ` paragraph wins");
+  fire("UserPromptSubmit");
   fire("Stop", { last_assistant_message: "Which one do **you** want?**" });
   assert.equal(badge(dir).agent, "needs-you", "last_assistant_message wins when sent");
 
