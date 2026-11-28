@@ -96,6 +96,34 @@ export interface Issue {
   comments?: IssueComment[];
   /** The parent issue (a Jira epic), when it has one; absent otherwise. */
   parent?: IssueParent;
+  /** Files attached to the issue (Jira only); absent when it has none or the tracker has no attachments. */
+  attachments?: IssueAttachment[];
+}
+
+/**
+ * A file attached to an issue: what `issue view` lists and `issue view --attachments <dir>` saves.
+ *
+ * @example
+ * ```ts
+ * import { type IssueAttachment, issueTracker } from "werkmeister-core/sdk";
+ *
+ * const tracker = issueTracker();
+ * const issue = await tracker.fetchIssue("PROJ-42");
+ * const shots: IssueAttachment[] = (issue?.attachments ?? []).filter((a) =>
+ *   a.mimeType.startsWith("image/"),
+ * );
+ * for (const a of shots) console.log(await tracker.downloadAttachment?.(a, "/tmp/proj-42"));
+ * ```
+ */
+export interface IssueAttachment {
+  /** The tracker's attachment id; the download is built from it, never from a URL the tracker returns. */
+  id: string;
+  /** The file name as uploaded. */
+  filename: string;
+  /** Size in bytes. */
+  size: number;
+  /** MIME type, e.g. `image/png`. */
+  mimeType: string;
 }
 
 /**
@@ -265,6 +293,12 @@ export interface IssueTrackerStrategy {
    * Rejects with the tracker's reason.
    */
   createIssue?(issue: NewIssue): Promise<Issue>;
+  /**
+   * Saves one attachment into `dir` (created if missing) under its own file name, never outside
+   * `dir`, and resolves with the path written. Absent on GitHub, whose files are links in the body.
+   * Rejects with the tracker's reason.
+   */
+  downloadAttachment?(attachment: IssueAttachment, dir: string): Promise<string>;
   /** Links `ref` "relates to" `to`. Only trackers with `createIssue` have it. Rejects with the tracker's reason. */
   linkIssue?(ref: string, to: string): Promise<void>;
   /**

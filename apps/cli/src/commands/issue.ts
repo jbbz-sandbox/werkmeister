@@ -1,5 +1,5 @@
 /**
- * werkmeister issue <view|update> [ref] [--json] [--status <name>] [--comment <text>]
+ * werkmeister issue <view|update> [ref] [--json] [--attachments <dir>] [--status <name>] [--comment <text>]
  * werkmeister issue create --project <key> --type <bug|feature|task> --title <text> --body-file <path|-> [--relates <ref>]...
  * werkmeister issue start
  * werkmeister issue ready [--project <name>] [--json]
@@ -8,7 +8,8 @@
  * picks it). Every call goes through `issueTracker()`, so nothing here names a
  * tracker.
  *
- * view:   print the issue's briefing (`--json`: the Issue as JSON).
+ * view:   print the issue's briefing (`--json`: the Issue as JSON); `--attachments <dir>` also
+ *         saves its attachments there (Jira; SW-964).
  * update: move its status and/or add a comment; at least one is required.
  * create: file a new issue and print its URL, then link it "relates to" each
  *         --relates ref (SW-432). Only trackers with an API path (Jira); GitHub
@@ -48,7 +49,7 @@ import { loadConfigFile, readAutonomous } from "werkmeister-core/workspace_promp
 import { listRepoWorktrees, syncToBase } from "werkmeister-core/worktrees";
 import { checkCliCurrent } from "../lib/cli_currency.js";
 
-import { error, success, warn } from "../lib/config.js";
+import { error, info, success, warn } from "../lib/config.js";
 
 /** The update to send, or the reason the arguments are unusable. */
 export function updateFromArgs(
@@ -267,4 +268,16 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   if (!issue)
     fail(`Could not read ${ref} from ${tracker.label}${why.length ? `: ${why.join("; ")}` : ""}.`);
   console.log(args.json ? JSON.stringify(issue, null, 2) : issueBriefing(issue, { full: true }));
+  const dir = args.attachments as string | null;
+  if (!dir) return;
+  if (!tracker.downloadAttachment)
+    fail(`${tracker.label} issues have no attachments; files are linked in the body.`);
+  for (const a of issue.attachments ?? []) {
+    try {
+      success(`Saved ${await tracker.downloadAttachment(a, dir)}`);
+    } catch (e) {
+      fail(`Could not save ${a.filename} from ${ref}: ${(e as Error).message}`);
+    }
+  }
+  if (!issue.attachments?.length) info(`${ref} has no attachments.`);
 }

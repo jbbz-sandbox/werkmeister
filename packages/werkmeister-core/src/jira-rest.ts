@@ -84,7 +84,12 @@ export async function jiraCreds(): Promise<JiraCreds | null> {
 }
 
 /** A Jira REST call (path already query-encoded). Throws on HTTP/network failure. */
-async function jiraFetch(creds: JiraCreds, restPath: string, body?: unknown): Promise<Response> {
+async function jiraFetch(
+  creds: JiraCreds,
+  restPath: string,
+  body?: unknown,
+  { accept = "application/json", timeoutMs = 10_000 } = {},
+): Promise<Response> {
   const method = body === undefined ? "GET" : "POST";
   const start = Date.now();
   let status: number | undefined;
@@ -93,11 +98,11 @@ async function jiraFetch(creds: JiraCreds, restPath: string, body?: unknown): Pr
       method,
       headers: {
         Authorization: "Basic " + Buffer.from(`${creds.email}:${creds.token}`).toString("base64"),
-        Accept: "application/json",
+        Accept: accept,
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     status = res.status;
     if (!res.ok) {
@@ -141,10 +146,11 @@ export interface JiraRestIssue {
       comments?: Array<{ author?: { displayName?: string }; body?: string; created?: string }>;
     };
     parent?: { key?: string; fields?: { summary?: string } } | null;
+    attachment?: Array<{ id?: string; filename?: string; size?: number; mimeType?: string }>;
   };
 }
 
-const ISSUE_FIELDS = "summary,description,status,issuetype,assignee,comment,parent";
+const ISSUE_FIELDS = "summary,description,status,issuetype,assignee,comment,parent,attachment";
 
 /**
  * Fetch one issue (summary/description/status/type/assignee/comments). Null on any failure,
@@ -165,6 +171,22 @@ export async function fetchIssueRest(key: string, why?: string[]): Promise<JiraR
     why?.push(restFailure(e));
     return null;
   }
+}
+
+/**
+ * One attachment's bytes. The URL is built on the configured site from the id, never the `content`
+ * URL Jira returns, so the token only goes to that host (SW-964). Throws on HTTP/network failure.
+ */
+export async function fetchJiraAttachment(id: string): Promise<Uint8Array> {
+  const creds = await jiraCreds();
+  if (!creds) throw new Error("no Jira REST credentials");
+  const res = await jiraFetch(
+    creds,
+    `/rest/api/2/attachment/content/${encodeURIComponent(id)}`,
+    undefined,
+    { accept: "*/*", timeoutMs: 120_000 },
+  );
+  return new Uint8Array(await res.arrayBuffer());
 }
 
 /** jiraFetch's own message, or fetch's network error with its cause (`fetch failed (ECONNRESET)`). */

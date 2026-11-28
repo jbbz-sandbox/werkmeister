@@ -8,6 +8,7 @@ import * as path from "node:path";
 
 import { dotDir } from "./config.js";
 import {
+  type IssueAttachment,
   type IssueComment,
   type IssueTrackerStrategy,
   issueTracker,
@@ -69,6 +70,8 @@ export interface IssueSnapshot {
     /** Its body as text; empty when it has none or could not be fetched. */
     body: string;
   };
+  /** Files attached to the issue (Jira only); absent when it has none. */
+  attachments?: IssueAttachment[];
   /** ISO time the copy was taken. */
   fetchedAt: string;
 }
@@ -90,6 +93,7 @@ export async function fetchIssueSnapshot(
     status: issue.status ?? "",
     body: issue.description ?? "",
     comments: issue.comments ?? [],
+    ...(issue.attachments?.length ? { attachments: issue.attachments } : {}),
     ...(issue.parent && {
       parent: {
         ref: issue.parent.ref,
@@ -124,8 +128,22 @@ export function renderIssueCopy(s: IssueSnapshot): string {
   const comments = s.comments
     .map((c) => `\n### ${c.author} · ${c.created ?? ""}\n\n${c.body}\n`)
     .join("");
-  return `${head}${parent}${COMMENTS}${comments}`;
+  // SW-964: listed, not downloaded; the brief otherwise called an attached mockup unavailable.
+  const files = s.attachments?.length
+    ? `${ATTACHMENTS}${s.attachments
+        .map(
+          (a) =>
+            `- ${a.filename} (${a.size} bytes${a.mimeType ? `, ${a.mimeType}` : ""}) · id ${a.id}`,
+        )
+        .join("\n")}\n\n${ATTACHMENTS_HOW}`
+    : "";
+  return `${head}${parent}${files}${COMMENTS}${comments}`;
 }
+
+const ATTACHMENTS = "\n\n## Attachments\n\n";
+const ATTACHMENTS_HOW =
+  "Save them with `werkmeister issue view --attachments <dir>` (from the workspace root).";
+const ATTACHMENT_LINE = /^- (.*) \((\d+) bytes(?:, (.*))?\) · id (\S+)$/;
 
 export function parseIssueCopy(text: string): IssueSnapshot | null {
   const m =
@@ -146,6 +164,17 @@ export function parseIssueCopy(text: string): IssueSnapshot | null {
     comments.push({ author: c[1], ...(c[2] ? { created: c[2] } : {}), body: c[3] });
   }
   let body = rest.slice(0, at);
+  // shortcut: like Parent, the last Attachments heading wins; a body quoting it mis-splits.
+  const aAt = body.lastIndexOf(ATTACHMENTS);
+  const attachments: IssueAttachment[] = [];
+  if (aAt >= 0) {
+    for (const line of body.slice(aAt + ATTACHMENTS.length).split("\n")) {
+      const a = ATTACHMENT_LINE.exec(line);
+      if (a)
+        attachments.push({ filename: a[1], size: Number(a[2]), mimeType: a[3] ?? "", id: a[4] });
+    }
+    body = body.slice(0, aAt);
+  }
   let parent: IssueSnapshot["parent"];
   // shortcut: like Comments, the last Parent heading wins; a body quoting "\n\n## Parent\n\nParent: " mis-splits.
   const pAt = body.lastIndexOf(PARENT);
@@ -165,6 +194,7 @@ export function parseIssueCopy(text: string): IssueSnapshot | null {
     body,
     comments,
     ...(parent && { parent }),
+    ...(attachments.length ? { attachments } : {}),
   };
 }
 

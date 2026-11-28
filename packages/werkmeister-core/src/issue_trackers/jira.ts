@@ -4,6 +4,9 @@
  * the same machine's `claude` has connected.
  */
 
+import * as fs from "node:fs";
+import * as path from "node:path";
+
 import { loadJira, loadSandboxIssuesProject } from "../global_config.js";
 // biome-ignore lint/suspicious/noImportCycles: jira→harness→…→issue_tracker (SW-188); SW-411
 import { harness } from "../harness/index.js";
@@ -11,6 +14,7 @@ import {
   boardColumnRest,
   createIssueRest,
   fetchIssueRest,
+  fetchJiraAttachment,
   fetchStatusesRest,
   isJiraPlaceholder,
   type JiraRestIssue,
@@ -21,6 +25,7 @@ import {
 } from "../jira-rest.js";
 import type {
   Issue,
+  IssueAttachment,
   IssueComment,
   IssueKind,
   IssueTrackerStrategy,
@@ -69,8 +74,31 @@ const CATEGORIES = ["new", "indeterminate", "done"] as const;
 const category = (v: unknown): Issue["statusCategory"] =>
   CATEGORIES.find((c) => c === str(v)?.toLowerCase());
 
+/**
+ * Where *a* lands in *dir*: its own base name, never a path out of *dir* (a filename is
+ * whatever the uploader typed), prefixed with its id when that name is taken or unusable.
+ */
+export function attachmentPath(dir: string, a: IssueAttachment): string {
+  const root = path.resolve(dir);
+  const base = path.basename(a.filename.replaceAll("\\", "/"));
+  const usable = base && base !== "." && base !== ".." ? base : "attachment";
+  const named = path.join(root, usable);
+  const target =
+    fs.existsSync(named) || usable !== base ? path.join(root, `${a.id}-${usable}`) : named;
+  if (path.dirname(target) !== root) throw new Error(`attachment ${a.id}: unsafe file name`);
+  return target;
+}
+
+const attachmentsOf = (f: JiraRestIssue["fields"]): IssueAttachment[] =>
+  (f.attachment ?? []).flatMap((a) =>
+    a.id && a.filename
+      ? [{ id: a.id, filename: a.filename, size: a.size ?? 0, mimeType: a.mimeType ?? "" }]
+      : [],
+  );
+
 function fromRest(r: JiraRestIssue): Issue {
   const f = r.fields ?? {};
+  const attachments = attachmentsOf(f);
   const comments: IssueComment[] = (f.comment?.comments ?? []).flatMap((c) => {
     const body = c.body?.trim();
     return body
@@ -93,6 +121,7 @@ function fromRest(r: JiraRestIssue): Issue {
     description: f.description ? wikiToMarkdown(String(f.description)) : str(f.description),
     url: jiraBrowseUrl(r.key) ?? undefined,
     comments,
+    ...(attachments.length ? { attachments } : {}),
     ...(f.parent?.key && {
       parent: {
         ref: f.parent.key,
@@ -367,6 +396,14 @@ export function jiraTracker(scope: TrackerScope = {}): IssueTrackerStrategy {
 
     async linkIssue(ref, to) {
       if (!(await linkIssueRest(ref, to))) throw new Error(NO_REST);
+    },
+
+    async downloadAttachment(attachment, dir) {
+      const bytes = await fetchJiraAttachment(attachment.id);
+      fs.mkdirSync(dir, { recursive: true });
+      const target = attachmentPath(dir, attachment);
+      fs.writeFileSync(target, bytes, { flag: "wx" });
+      return target;
     },
 
     async listReady(board) {
