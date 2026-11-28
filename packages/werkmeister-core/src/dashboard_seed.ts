@@ -548,6 +548,18 @@ export function dashboardTeardownArgs(name: string): string[][] {
   ];
 }
 
+// The watchdog's whole program, inline like FORWARD_JS: argv is <serve pid> <home> <teardown argv JSON>.
+const WATCHDOG_JS = `const{execFileSync:x}=require("child_process"),fs=require("fs");const[p,h,t]=process.argv.slice(1);const alive=()=>{try{process.kill(+p,0);return true}catch(e){return e.code==="EPERM"}};const i=setInterval(()=>{if(alive())return;clearInterval(i);for(const a of JSON.parse(t))try{x("docker",a,{stdio:"ignore"})}catch{}fs.rmSync(h,{recursive:true,force:true})},1000)`;
+
+/**
+ * `node` argv for run *name*'s watchdog (SW-1226): a SIGKILLed serve runs no teardown, so a detached
+ * process polls serve's *pid* each second and, once it is gone, removes the run's containers, its
+ * network and the seeded *home*.
+ */
+export function dashboardWatchdogArgs(pid: number, home: string, name: string): string[] {
+  return ["-e", WATCHDOG_JS, String(pid), home, JSON.stringify(dashboardTeardownArgs(name))];
+}
+
 /**
  * Runs left by a serve that died before its teardown (a task stop's SIGKILL), from the label values
  * `docker ps -a` and `docker network ls` print: names are `<prefix>-<pid>-<port>`, and only a run whose
