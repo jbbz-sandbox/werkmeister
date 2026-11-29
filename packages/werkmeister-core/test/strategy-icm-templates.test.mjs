@@ -68,6 +68,17 @@ test("init with an unknown work_type warns and names the valid keys (SW-874)", a
   }
 });
 
+// SW-1286: the stages that must carry a step, by stage-dir suffix; a text guard skipped its asserts once the wording changed.
+const EXERCISE_STAGES = ["_implement", "_exercise"];
+const TEST_STAGES = ["_implement", "_fix"];
+/** True when *d* is one of *suffixes*' stages, whose contract *c* must then hold *anchor* (a string or RegExp). */
+const stageHas = (c, d, wt, anchor, suffixes) => {
+  if (!suffixes.some((s) => d.endsWith(s))) return false;
+  const found = typeof anchor === "string" ? c.includes(anchor) : anchor.test(c);
+  assert.ok(found, `${wt}/${d}: missing ${anchor}`);
+  return true;
+};
+
 test("each template renders with no undefined and a route per stage", async () => {
   for (const wt of Object.keys(EXPECTED)) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), `icm-${wt}-`));
@@ -197,9 +208,18 @@ test("each template renders with no undefined and a route per stage", async () =
           /paired, alternating A\/B runs \(A1 B1 A2 B2 A3 B3, at least 3 each\).*load wait on, in a Linux container .*never from a single run or `--no-wait`; record every run's numbers and the host load/;
         if (d.endsWith("_research"))
           assert.match(c, new RegExp(`^3\\. .*${timing.source}`, "m"), `${wt}/${d}`);
-        if (c.includes("Write `output/exercise.md`")) assert.match(c, timing, `${wt}/${d}`);
+        if (stageHas(c, d, wt, "Write `output/exercise.md`", EXERCISE_STAGES))
+          assert.match(c, timing, `${wt}/${d}`);
         // SW-612: the exercise step stops for `machine setup` on the unresolved-hostname warning, and names no service.
-        if (/Reload the running code|reload and exercise the service/.test(c)) {
+        if (
+          stageHas(
+            c,
+            d,
+            wt,
+            /Reload the running code|reload and exercise the service/,
+            EXERCISE_STAGES,
+          )
+        ) {
           assert.match(
             c,
             /warns that a routed hostname does not resolve to 127\.0\.0\.1.*stop before any browser check and ask the person to run `werkmeister machine setup`.*Never click through or bypass a certificate warning/,
@@ -236,7 +256,7 @@ test("each template renders with no undefined and a route per stage", async () =
         if (/_(implement|fix)$/.test(d))
           assert.match(c, /`pr gate --tests` result for each service it tested/, `${wt}/${d}`);
         // SW-764: a background review subagent or test job that goes quiet is stopped and relaunched once.
-        if (c.includes("Review the diff: for each code worktree")) {
+        if (stageHas(c, d, wt, "Review the diff: for each code worktree", EXERCISE_STAGES)) {
           // SW-844: the review checks a dirty generated file's record, mtime and the person before blaming werkmeister.
           assert.match(
             c,
@@ -268,7 +288,7 @@ test("each template renders with no undefined and a route per stage", async () =
             `${wt}/${d}`,
           );
         // SW-746: a host-only check is a logged script the person runs with one `! sh` line.
-        if (c.includes("Write `output/exercise.md`"))
+        if (stageHas(c, d, wt, "Write `output/exercise.md`", EXERCISE_STAGES))
           assert.match(
             c,
             /one `! sh <absolute path>` line with the script.s commands shown beside it, then read the log.*Never ask the person to copy commands out of the transcript/,
@@ -335,28 +355,28 @@ test("each template renders with no undefined and a route per stage", async () =
           assert.doesNotMatch(c, /runCapture|execRun|childEnv|execFileSync|runAsync/, `${wt}/${d}`);
         }
         // SW-691: a workaround the exercise needs is a FAIL row, not a silent filter.
-        if (c.includes("Write `output/exercise.md`"))
+        if (stageHas(c, d, wt, "Write `output/exercise.md`", EXERCISE_STAGES))
           assert.match(
             c,
             /A filter, workaround or special case the exercise needs before the change passes is a finding: write it into `exercise\.md` as a `FAIL` row/,
             `${wt}/${d}`,
           );
         // SW-562: stages that write exercise.md collect each MANUAL row's result before approval.
-        if (c.includes("Write `output/exercise.md`"))
+        if (stageHas(c, d, wt, "Write `output/exercise.md`", EXERCISE_STAGES))
           assert.match(
             c,
             /Before asking for approval, list the exercise rows only a person can run .* one question per row \(pass \/ fail \/ not run\).*`MANUAL: not run \(person's reason\)`/,
             `${wt}/${d}`,
           );
         // SW-613: each manual-row question names the URL, how to reach this workspace's copy, and what PASS looks like.
-        if (c.includes("Write `output/exercise.md`"))
+        if (stageHas(c, d, wt, "Write `output/exercise.md`", EXERCISE_STAGES))
           assert.match(
             c,
             /Each question states the URL to open, how to reach this workspace's copy \(the `X-Feature` cookie or selector.*direct published port, `localhost:<port>`.*\), and the visible before → after that means PASS/,
             `${wt}/${d}`,
           );
         // SW-1066: the MANUAL step (and its host script for the person) follows the review and the exercise.md write in every stage.
-        if (c.includes("Write `output/exercise.md`")) {
+        if (stageHas(c, d, wt, "Write `output/exercise.md`", EXERCISE_STAGES)) {
           const manual = c.indexOf("Before asking for approval, list the exercise rows");
           const review = c.indexOf("Review the diff: for each code worktree");
           assert.ok(review > -1 && manual > review, `${wt}/${d}: MANUAL after review`);
@@ -510,7 +530,7 @@ test("each template renders with no undefined and a route per stage", async () =
         if (d.endsWith("_reproduce"))
           assert.match(c, /^1\. Reproduce .*Judge each run by its exit code/m, `${wt}/${d}`);
         // SW-124: every test step, and the subagents it briefs, go through the wrapper.
-        if (c.includes("run the tests the change reaches")) {
+        if (stageHas(c, d, wt, "run the tests the change reaches", TEST_STAGES)) {
           assert.match(c, /through `\.werkmeister\/bin\/with-temp-home`/, `${wt}/${d}`);
           assert.match(c, /A subagent you brief to run tests/, `${wt}/${d}`);
           // SW-316: the host run misses the container env; the tests-only gate runs where pr open will.
@@ -575,7 +595,15 @@ test("each template renders with no undefined and a route per stage", async () =
         }
         // SW-143: every exercise step defers a library/CLI to its Validation text, and the
         // templates stay app-agnostic — the werkmeister recipe lives in its services.yaml.
-        if (c.includes("Reload")) {
+        if (
+          stageHas(
+            c,
+            d,
+            wt,
+            /Reload the running code|reload and exercise the service/,
+            EXERCISE_STAGES,
+          )
+        ) {
           assert.match(c, /A library or CLI has no service to restart/, `${wt}/${d}`);
           assert.match(c, /as its Validation text in `werkmeister-context\.md`/, `${wt}/${d}`);
           // SW-720: and names the one probe form that is not denied.
@@ -595,7 +623,9 @@ test("each template renders with no undefined and a route per stage", async () =
           );
         }
         // SW-506: the host-test step yields to a container recipe in the service's validate text.
-        if (c.includes("through `.werkmeister/bin/with-temp-home`, which gives"))
+        if (
+          stageHas(c, d, wt, "through `.werkmeister/bin/with-temp-home`, which gives", TEST_STAGES)
+        )
           assert.match(
             c,
             /says to run in its container \(`docker exec`\), follow that text instead/,
@@ -680,7 +710,7 @@ test("each template renders with no undefined and a route per stage", async () =
         }
         assert.doesNotMatch(c, /WERKMEISTER_CONFIG_FILE|skills check/, `${wt}/${d}`);
         // SW-286: every exercise.md writer states the exact-cell rule the gate enforces.
-        if (c.includes("Write `output/exercise.md`")) {
+        if (stageHas(c, d, wt, "Write `output/exercise.md`", EXERCISE_STAGES)) {
           const col = d.endsWith("_exercise") ? "detail" : "evidence";
           assert.ok(c.includes(`\`| check | result | ${col} |\``), `${wt}/${d}`);
           assert.match(c, /result cell is exactly `PASS` or `FAIL` — nothing else/, `${wt}/${d}`);
