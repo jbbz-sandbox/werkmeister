@@ -117,6 +117,15 @@ type EventBody =
       result: Result;
       duration_ms?: number;
     }
+  /** SW-1221: one GitHub Actions job of a PR head whose checks all finished; *run* the Actions run id, *job* the check's name. */
+  | {
+      event: "ci.job";
+      workspace: string;
+      run: string;
+      job: string;
+      duration_ms: number;
+      result: Result;
+    }
   /** SW-1172: a Claude session in the workspace started (new, or resumed after it ended) or ended. */
   | { event: "session.start" | "session.stop"; workspace: string; session: string }
   /** One package's unit-test coverage for one run (SW-405); a CI row has no workspace. *version* is `<package version>+<short sha>`. */

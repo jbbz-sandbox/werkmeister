@@ -3125,6 +3125,25 @@ function recordCiResult(ws: string, pr: string, view: PrView): void {
     },
     new Date(end).toISOString(),
   );
+  // SW-1221: each Actions job of the head, under the same once-per-head guard; the rollup holds the same times as `gh run view --json jobs`.
+  for (const c of checks) {
+    const run = /\/actions\/runs\/(\d+)\//.exec(c.detailsUrl ?? "")?.[1];
+    const [start, stop] = [Date.parse(c.startedAt ?? ""), Date.parse(c.completedAt ?? "")];
+    if (c.__typename !== "CheckRun" || !run || Number.isNaN(start) || Number.isNaN(stop)) continue;
+    recordEvent(
+      {
+        event: "ci.job",
+        workspace: path.basename(ws),
+        run,
+        job: c.name ?? "",
+        // A skipped job can end before it starts.
+        duration_ms: Math.max(0, stop - start),
+        result: FAILED_RUN.has(c.conclusion ?? "") ? "error" : "ok",
+        ...runTag(ws),
+      },
+      new Date(stop).toISOString(),
+    );
+  }
 }
 
 /** Logs a PR metrics event at GitHub's or the tag's time *at*; with no time or URL, warns and logs nothing rather than use the local clock (SW-779). */

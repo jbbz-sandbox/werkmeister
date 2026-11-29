@@ -798,6 +798,63 @@ test("pr status logs one ci.result per PR head once its checks finish", async ()
   );
 });
 
+// SW-1221: with a head's ci.result, one ci.job per Actions job in the rollup; statuses and non-Actions checks are not jobs.
+test("pr status logs one ci.job per Actions job when a head's checks finish", async () => {
+  await withFixtureWorkspace(
+    async (fx) => {
+      await withReporter(collectingReporter(), () =>
+        initWorkspace({}, fx.workspace, { build: false }),
+      );
+      const open = await openPrs(fx.workspace, undefined, undefined, { wait: false });
+      assert.equal(open.ok, true, open.lines.join("\n"));
+      const job = (name, conclusion, startedAt, completedAt, detailsUrl) => ({
+        __typename: "CheckRun",
+        name,
+        conclusion,
+        startedAt: `2026-01-03T${startedAt}Z`,
+        completedAt: `2026-01-03T${completedAt}Z`,
+        detailsUrl,
+      });
+      const actions = (run, id) => `https://github.com/o/app/actions/runs/${run}/job/${id}`;
+      const view = {
+        headRefOid: "a1",
+        statusCheckRollup: [
+          job("core-test (1)", "SUCCESS", "10:00:00", "10:05:00", actions(111, 1)),
+          job("core-test (2)", "FAILURE", "10:00:00", "10:09:00", actions(111, 2)),
+          // GitHub gives a skipped job an end before its start.
+          job("queued", "SKIPPED", "10:09:05", "10:09:00", actions(222, 3)),
+          job("external", "SUCCESS", "10:00:00", "10:01:00", "https://ci.example.com/x"),
+          { __typename: "StatusContext", context: "lint", state: "SUCCESS" },
+        ],
+      };
+      const base = defaultDeps();
+      const deps = {
+        ...base,
+        run: async (cmd, args, cwd) => {
+          const r = await base.run(cmd, args, cwd);
+          if (cmd !== "gh" || args[1] !== "view" || r.code !== 0) return r;
+          return { ...r, stdout: JSON.stringify({ ...JSON.parse(r.stdout), ...view }) };
+        },
+      };
+      await refreshPrStatus(fx.workspace, deps);
+      await refreshPrStatus(fx.workspace, deps);
+      const { run_id } = runTag(fx.workspace);
+      assert.deepEqual(
+        eventsOf(fx, "ci.job").map((e) => {
+          assert.ok(validate(e), JSON.stringify(validate.errors));
+          return [e.job, e.run, e.duration_ms, e.result, e.run_id];
+        }),
+        [
+          ["core-test (1)", "111", 300000, "ok", run_id],
+          ["core-test (2)", "111", 540000, "error", run_id],
+          ["queued", "222", 0, "ok", run_id],
+        ],
+      );
+    },
+    { gate: true },
+  );
+});
+
 // SW-1189: a poll over a head whose ci.result is logged reads the one month file it would be in, not the whole log.
 test("a repeat status pass over a finished head reads one metrics file, and logs ci.result once", async () => {
   await withFixtureWorkspace(
@@ -1272,6 +1329,22 @@ test("gate.row with row_kind and wait_ms and test.run pass the schema; test.run 
   assert.ok(validate(task), JSON.stringify(validate.errors));
   const { cached: _, ...noCached } = task;
   assert.equal(validate(noCached), false, "test.run without cached");
+});
+
+test("ci.job passes the schema; ci.job needs duration_ms", () => {
+  const job = {
+    v: 1,
+    at: "2026-11-25T10:00:00Z",
+    event: "ci.job",
+    workspace: "ws",
+    run: "111",
+    job: "core-test (1)",
+    duration_ms: 300000,
+    result: "ok",
+  };
+  assert.ok(validate(job), JSON.stringify(validate.errors));
+  const { duration_ms: _, ...noDuration } = job;
+  assert.equal(validate(noDuration), false, "ci.job without duration_ms");
 });
 
 /** A turbo 2.x run summary, the shape probed in SW-1101's research (turbo 2.10.6). */
