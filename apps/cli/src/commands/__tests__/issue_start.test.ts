@@ -9,6 +9,9 @@ const s = vi.hoisted(() => ({
   started: [] as Array<string[] | undefined>,
   said: [] as string[],
   warned: [] as string[],
+  wave: null as string | null,
+  waveRunning: async (): Promise<boolean> => false,
+  currency: [] as unknown[],
 }));
 vi.mock("../../lib/config.js", () => ({
   error: () => {},
@@ -16,8 +19,13 @@ vi.mock("../../lib/config.js", () => ({
   warn: (m: string) => s.warned.push(m),
 }));
 vi.mock("../../lib/cli_currency.js", () => ({
-  checkCliCurrent: () => ({ current: true, text: "current" }),
+  readWaveCommit: () => s.wave,
+  checkCliCurrent: (deps: unknown) => {
+    s.currency.push(deps);
+    return { current: true, text: "current" };
+  },
 }));
+vi.mock("werkmeister-core", () => ({ waveRunning: () => s.waveRunning() }));
 vi.mock("werkmeister-core/gate", async (real) => ({
   ...(await real<object>()),
   findWorkspaceRoot: () => s.ws,
@@ -91,4 +99,25 @@ it("--attach records the key in workspace.yml and leaves stages/ byte-identical"
   expect(fs.readFileSync(contract).equals(before)).toBe(true);
   // The attached key is now the workspace's own, so the move reads it from workspace.yml.
   expect(s.started).toEqual([undefined]);
+});
+
+// SW-1293: the recorded wave relaxes the CLI check only while a focus workspace is open.
+it("passes whether the recorded wave still runs to the CLI check", async () => {
+  s.wave = "abc1234";
+  s.currency = [];
+  for (const [answer, want] of [
+    [async () => false, false],
+    [async () => true, true],
+    [async () => Promise.reject(new Error("no workspaces root")), true], // unreadable keeps the wave
+  ] as const) {
+    s.waveRunning = answer;
+    await start("sw-1293");
+    expect(s.currency.at(-1)).toEqual({ waveOpen: want });
+  }
+  s.wave = null; // no wave recorded: the workspaces are not scanned
+  s.waveRunning = async () => {
+    throw new Error("scanned");
+  };
+  await start("sw-1293");
+  expect(s.currency.at(-1)).toEqual({ waveOpen: true });
 });

@@ -2289,6 +2289,15 @@ export interface CheckInTriage {
 
 const WAVE_ENDED = new Set<Lifecycle>(["merged", "shipped", "abandoned", "closed-out"]);
 
+/**
+ * Is a wave still running (SW-1293)? Yes while any `focus` workspace has not merged, shipped,
+ * been abandoned or closed out: the rule {@link checkInTriage} uses for a wave's release.
+ */
+export async function waveRunning(): Promise<boolean> {
+  const { workspaces } = await listWorkspaces();
+  return workspaces.some((w) => w.labels.includes("focus") && !WAVE_ENDED.has(w.lifecycle));
+}
+
 /** {@link CheckInTriage.release} for the kept rows and their workspace *dirs*. */
 async function waveRelease(
   rows: CheckInRow[],

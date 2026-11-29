@@ -52,7 +52,7 @@ describe("readWaveCommit", () => {
     vi.stubEnv("HOME", home);
     vi.stubEnv("WERKMEISTER_CONFIG_FILE", path.join(home, ".werkmeister", "config.yaml"));
     try {
-      // Where check.sh --pull writes it: $HOME/.werkmeister/wave.json.
+      // sandboxHome(), where check.sh --pull writes it (SW-1293).
       expect(waveFile()).toBe(path.join(home, ".werkmeister", "wave.json"));
       expect(readWaveCommit()).toBeNull();
       fs.mkdirSync(path.dirname(waveFile()), { recursive: true });
@@ -66,5 +66,23 @@ describe("readWaveCommit", () => {
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
     }
+  });
+});
+
+// SW-1293: wave.json stayed until the next --pull, so a ticket started after the wave ended was
+// still checked against the old wave commit, not origin/main.
+describe("checkCliCurrent once the wave has ended", () => {
+  it("no open focus workspace: the check is against origin/main, and says the wave ended", () => {
+    const r = checkCliCurrent({ cliDir: "/r", wave: WAVE, waveOpen: false, run: run(true) });
+    expect(r.current).toBe(false);
+    expect(r.text).toMatch(
+      /49 commits behind origin\/main \(wave abc1234def56 has ended: no open `focus` workspace\)\. Fix:/,
+    );
+  });
+
+  it("while the wave runs, its start commit is still the bar", () => {
+    const r = checkCliCurrent({ cliDir: "/r", wave: WAVE, waveOpen: true, run: run(true) });
+    expect(r.current).toBe(true);
+    expect(r.text).toMatch(/contains this wave's start commit abc1234def56/);
   });
 });
