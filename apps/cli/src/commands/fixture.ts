@@ -165,11 +165,14 @@ export function parse(argv: string[], base = cliWorktree()) {
       )
         return { bad: a };
       opts.prFields = { ...opts.prFields, [m[1] as string]: m[2] as string };
+      // SW-1262: only --gate seeds the PR file the field goes in.
+      opts.gate = true;
     } else if (a === "--pr-line") {
       // Written unquoted, so a test can seed what YAML.stringify would quote (SW-851); --pr-field's keys but status, one line.
       const l = argv[++i] ?? "";
       if (!new RegExp(`^(${PR_LINE_KEYS}): \\S`).test(l) || LINE_BREAK.test(l)) return { bad: a };
       opts.prLines = [...(opts.prLines ?? []), l];
+      opts.gate = true;
     } else if (a === "--print" && argv[i + 1] !== undefined) print.push(argv[++i] as string);
     else if (
       (a === "--services" ||
@@ -359,9 +362,9 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
               : parsed.bad === "--workflow-in"
                 ? "--workflow-in: only repo (the default is the temp HOME)"
                 : parsed.bad === "--pr-field"
-                  ? "--pr-field: skip_release, skip_exercise, skip_review, release, status (one line) or url (https://github.com/o/<repo>/pull/<n>) =<value>, with --gate"
+                  ? "--pr-field: skip_release, skip_exercise, skip_review, release, status (one line) or url (https://github.com/o/<repo>/pull/<n>) =<value>"
                   : parsed.bad === "--pr-line"
-                    ? '--pr-line: one raw line "<key>: <value>", key skip_release, skip_exercise, skip_review or release (status: --pr-field), with --gate'
+                    ? '--pr-line: one raw line "<key>: <value>", key skip_release, skip_exercise, skip_review or release (status: --pr-field)'
                     : parsed.bad === "--issue"
                       ? "--issue: a GitHub issue as owner/repo#number, e.g. o/app#1"
                       : parsed.bad === "--change"
@@ -385,9 +388,6 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
     if (!opts.workflow && steps.some((s) => "append" in s && s.append.startsWith("workflow:")))
       throw new Error("--then-append workflow:<path> needs --workflow");
     seed = fixturePreset({ ...opts, daemon: undefined, jira: undefined });
-    // Only --gate seeds a PR file, so the fields would otherwise vanish silently.
-    if (opts.prFields && !seed.prFile) throw new Error("--pr-field needs --gate");
-    if (opts.prLines && !seed.prFile) throw new Error("--pr-line needs --gate");
     // Both shape the change --gate's PR file gates; without one they would go unexercised.
     if ((opts.change || opts.fragmentChange !== undefined) && !opts.gate)
       throw new Error("--change and --fragment-change need --gate");

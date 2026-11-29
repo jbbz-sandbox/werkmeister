@@ -139,15 +139,13 @@ it("--pr-line keeps a raw line unquoted, only for --pr-field's keys and one line
     "",
   ])
     expect(parse(["--pr-line", f, "pr", "gate"])).toEqual({ bad: "--pr-line" });
-  const error = vi.spyOn(console, "error").mockImplementation(() => {});
-  try {
-    await run(["--pr-line", line, "--version"]);
-    expect(process.exitCode).toBe(2);
-    expect(error.mock.calls[0]?.[0]).toMatch(/--pr-line needs --gate/);
-  } finally {
-    error.mockRestore();
-    process.exitCode = 0;
-  }
+});
+
+it("--pr-field and --pr-line imply --gate, the only fixture with a PR file (SW-1262)", () => {
+  expect(
+    parse(["--pr-field", "url=https://github.com/o/app/pull/7", "pr", "status"]).opts?.gate,
+  ).toBe(true);
+  expect(parse(["--pr-line", "release: none", "pr", "status"]).opts?.gate).toBe(true);
 });
 
 it("--issue takes only owner/repo#number, never a gh flag (SW-509)", () => {
