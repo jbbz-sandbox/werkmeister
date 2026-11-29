@@ -55,6 +55,11 @@ test("has no runtime imports, so no DOM dependency", () => {
   assert.doesNotMatch(js, /\b(document|window)\b/);
 });
 
+test("an agent word with no time leaves no dangling 'since' (SW-1276)", () => {
+  assert.equal(model(chipState("done")).agent.time, "idle");
+  assert.equal(model(chipState("needs-you", null, "ICM or JIT?")).agent.time, "asked a question");
+});
+
 test("agent states", () => {
   const cases = {
     "needs-you": ["● Needs you", "needs", "warn", "circle-filled", "asked a question 12 min ago"],

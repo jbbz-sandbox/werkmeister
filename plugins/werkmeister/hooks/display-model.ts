@@ -247,7 +247,11 @@ function agentTime(ws: DisplayInput, now: Date): string {
   const { id: agent, since: at } = ws.workspaceState?.agent ?? NO_AGENT;
   if (agent === "needs-you") return `asked a question ${ago(at, now)}`.trim();
   if (agent === "working") return `last activity ${ago(ws.lastActivity ?? at, now)}`.trim();
-  if (agent === "done") return `idle since ${ago(at ?? ws.lastActivity, now)}`.trim();
+  if (agent === "done") {
+    // "idle since" alone dangles when neither time is known (SW-1276).
+    const t = ago(at ?? ws.lastActivity, now);
+    return t ? `idle since ${t}` : "idle";
+  }
   return "no live turn, nothing asked";
 }
 
