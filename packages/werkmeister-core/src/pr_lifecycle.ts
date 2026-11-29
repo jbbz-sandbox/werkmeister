@@ -1048,10 +1048,14 @@ export async function runGate(
   } finally {
     clearInterval(beat);
     // A dirty-tree pass tested the uncommitted tree, not HEAD: it neither writes nor drops the record.
-    if (pass.key && !pass.reused && !(result?.ok && !pass.key.clean)) {
+    // SW-1277: a --tests table row reads the record branch, not the code, and `pr open` rechecks it, so it keeps the test pass.
+    const passed = !!result?.checks.every(
+      (c) => c.ok || (testsOnly && (c.name === "exercise" || c.name === "review")),
+    );
+    if (pass.key && !pass.reused && !(passed && !pass.key.clean)) {
       const { clean: _clean, ...key } = pass.key;
       const by = testsOnly ? "pr gate --tests" : rebase ? "pr open" : "pr gate";
-      saveGatePass(ws, file.dir, result?.ok ? { ...key, at: new Date().toISOString(), by } : null);
+      saveGatePass(ws, file.dir, passed ? { ...key, at: new Date().toISOString(), by } : null);
     }
     fs.rmSync(path.join(ws, GATE_COMPOSE_FILE), { force: true });
     const feature = String(loadConfigFile(ws, null)["feature"] ?? readEnv(ws, "FEATURE")).trim();
@@ -1411,6 +1415,38 @@ async function gateChecks(
         : { name, ok, detail },
     );
   };
+  /** The exercise and review table rows; `pr gate --tests` runs them only on a file already written (SW-1277). */
+  const tableRows = (onlyIfPresent: boolean) => {
+    const skipExercise = reason(file.fm["skip_exercise"]);
+    const evidence = skipExercise ? null : exerciseFile(ws);
+    if (skipExercise) add("exercise", true, `skipped: ${skipExercise}`);
+    else if (evidence || !onlyIfPresent) {
+      const evidenceProblem = evidence
+        ? passTable(dropBaseline(fs.readFileSync(evidence, "utf8")))
+        : "is missing";
+      add(
+        "exercise",
+        evidenceProblem === null,
+        evidence
+          ? `${path.relative(ws, evidence)} ${evidenceProblem ?? "all PASS"}`
+          : "no exercise.md — record the exercise checks first",
+      );
+    }
+    const skipReview = reason(file.fm["skip_review"]);
+    if (skipReview) add("review", true, `skipped: ${skipReview}`);
+    else if (onlyIfPresent ? fs.existsSync(path.join(ws, "stages")) : reviewRequired(ws)) {
+      const review = stageOutput(ws, ["review.md"]);
+      if (!review && onlyIfPresent) return;
+      const problem = review ? passTable(fs.readFileSync(review, "utf8")) : null;
+      add(
+        "review",
+        review !== null && problem === null,
+        review
+          ? `${path.relative(ws, review)} ${problem ?? "all PASS"}`
+          : "no review.md — run the build stage's review step first",
+      );
+    }
+  };
   // A capacity wait gives up, or fails to restart what it released (SW-675), only with these codes.
   let released = false;
   const startFailed = (name: string, e: unknown, prefix = "") => {
@@ -1571,34 +1607,7 @@ async function gateChecks(
       add("group", true, await groupCheck(ws, wsCfg, file, deps));
     }
     // exercise.md is a file read too, so a malformed table fails before the tests (SW-286).
-    const skipExercise = reason(file.fm["skip_exercise"]);
-    if (skipExercise) add("exercise", true, `skipped: ${skipExercise}`);
-    else {
-      const evidence = exerciseFile(ws);
-      const evidenceProblem = evidence
-        ? passTable(dropBaseline(fs.readFileSync(evidence, "utf8")))
-        : "is missing";
-      add(
-        "exercise",
-        evidenceProblem === null,
-        evidence
-          ? `${path.relative(ws, evidence)} ${evidenceProblem ?? "all PASS"}`
-          : "no exercise.md — record the exercise checks first",
-      );
-    }
-    const skipReview = reason(file.fm["skip_review"]);
-    if (skipReview) add("review", true, `skipped: ${skipReview}`);
-    else if (reviewRequired(ws)) {
-      const review = stageOutput(ws, ["review.md"]);
-      const problem = review ? passTable(fs.readFileSync(review, "utf8")) : null;
-      add(
-        "review",
-        review !== null && problem === null,
-        review
-          ? `${path.relative(ws, review)} ${problem ?? "all PASS"}`
-          : "no review.md — run the build stage's review step first",
-      );
-    }
+    tableRows(false);
     // Push auth fails only after the whole gate otherwise (SW-408); a dry run writes nothing.
     // --no-verify: a dry run still fires the pre-push hook, a test run on the host in a quick row.
     const branch = String(file.fm["branch"] ?? "") || "HEAD";
@@ -1751,6 +1760,8 @@ async function gateChecks(
   // Outside the block above, so `pr gate --tests` in the stage that commits catches it (SW-1139).
   if (groupOf(loadConfigFile(ws, null)).length)
     add("revert", ...(await revertAloneCheck(dir, base, deps)));
+  // Reported, not a stop: the lint and test rows still run, as for the revert row.
+  if (testsOnly) tableRows(true);
 
   // The shared registry holds main's fragment; a branch that renames packages
   // must be tested with its own `test:` filters and path mappings (SW-25).

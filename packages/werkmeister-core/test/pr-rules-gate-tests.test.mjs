@@ -13,7 +13,7 @@ test("rule 3 says `pr gate --tests` skips the PR-file checks and runs before a P
     assert.ok(rule3, "rule 3");
     assert.match(
       rule3,
-      /the gate stops before any test command\. `pr gate --tests` skips those checks and the release check \(it needs no PR file\), so it reaches its lint and test rows in a build stage, before the PR file exists\./,
+      /the gate stops before any test command\. `pr gate --tests` skips those checks and the release check \(it needs no PR file\), except the exercise and review table checks, which it runs on any exercise\.md or review\.md already written, so it reaches its lint and test rows in a build stage, before the PR file exists\./,
     );
   }
 });
