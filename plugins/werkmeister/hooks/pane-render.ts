@@ -19,14 +19,27 @@ test("render the pane for the demo workspaces", async ($, on) => {
   on("ui.toast", () => ({ value: undefined }));
   on("command.register", (_$, e) => ({ value: { command: e.name } }));
   on("tool.register", (_$, e) => ({ value: { tool: `mcp__werkmeister__${e.name}` } }));
-  // Every core op is the node child's; the one bash child is the install check.
+  // Every core op is a node child's: a press's one-shot, or the polled ops' long-lived one over its socket (SW-1283).
+  // The one bash child is the install check.
+  const demo = (req: string | undefined) => {
+    const { op } = JSON.parse(req ?? "{}") as { op: string };
+    return op in DEMO ? { ok: true, result: DEMO[op] } : { ok: false, error: `no demo ${op}` };
+  };
   on("process.run", (_$, e) => {
     if (e.argv[0] === "bash") return { value: { exitCode: 0, stdout: "RESULT clean\n", ...done } };
-    const { op } = JSON.parse(e.init?.stdin ?? "{}") as { op: string };
-    const line =
-      op in DEMO ? { ok: true, result: DEMO[op] } : { ok: false, error: `no demo ${op}` };
-    return { value: { exitCode: 0, stdout: `${JSON.stringify(line)}\n`, ...done } };
+    return { value: { exitCode: 0, stdout: `${JSON.stringify(demo(e.init?.stdin))}\n`, ...done } };
   });
+  on("process.spawn", async function* () {
+    yield {
+      stream: "stdout" as const,
+      text: `${JSON.stringify({ ok: true, sock: "/demo.sock" })}\n`,
+    };
+    await new Promise(() => undefined);
+    return { value: { code: 0, signal: null } };
+  });
+  on("http.fetch", (_$, e) => ({
+    value: { status: 200, ok: true, headers: {}, text: JSON.stringify(demo(String(e.init?.body))) },
+  }));
   on("mcp.call", () => ({
     value: { content: [{ type: "text" as const, text: "[]" }], isError: false },
   }));
