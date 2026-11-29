@@ -163,3 +163,59 @@ test("the shipped file puts only jaeger and redisinsight behind a profile, each 
   );
   assert.deepEqual(profiled, { jaeger: ["jaeger"], redisinsight: ["redisinsight"] });
 });
+
+// SW-1284: the forwarder got all of secrets.env as an env_file, Jira and AWS
+// keys included. It reads only MONGO_PASSWORD and MONGO_USER (entrypoint.sh).
+test("k8s-forwards gets no env_file, only KUBECONFIG and the two Mongo keys", () => {
+  const file = path.join(infraRoot(), "compose", "shared-infra.yml");
+  const fwd = parseYaml(readFileSync(file, "utf8")).services["k8s-forwards"];
+  assert.equal(fwd.env_file, undefined);
+  assert.deepEqual(fwd.environment, ["KUBECONFIG=/tmp/kubeconfig", "MONGO_PASSWORD", "MONGO_USER"]);
+});
+
+/** Run *fn* with *vars* set in process.env (undefined deletes), then restore them. */
+function withShellEnv(vars, fn) {
+  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  for (const [k, v] of Object.entries(vars)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  try {
+    return fn();
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+const NO_SHELL_SECRETS = {
+  JIRA_API_TOKEN: undefined,
+  GITHUB_INGEST_SECRET_ACCESS_KEY: undefined,
+  MONGO_PASSWORD: undefined,
+  MONGO_USER: undefined,
+};
+
+test("env carries the Mongo keys from secrets.env, not the other secrets", async () => {
+  await writeFile(
+    path.join(home, "secrets.env"),
+    "JIRA_API_TOKEN=jira\nGITHUB_INGEST_SECRET_ACCESS_KEY=aws\nMONGO_PASSWORD=pw\nMONGO_USER=u\n",
+  );
+  const { env } = withShellEnv(NO_SHELL_SECRETS, () => composeInvocation());
+  assert.equal(env.MONGO_PASSWORD, "pw");
+  assert.equal(env.MONGO_USER, "u");
+  assert.equal(env.JIRA_API_TOKEN, undefined);
+  assert.equal(env.GITHUB_INGEST_SECRET_ACCESS_KEY, undefined);
+});
+
+// As env_file did, only secrets.env sets the forwarder's Mongo keys: a shell's own MONGO_USER
+// must not reach it through the bare `- MONGO_USER` entry (SW-1284 review).
+test("a Mongo key the shell exports but secrets.env lacks stays out of env", async () => {
+  await writeFile(path.join(home, "secrets.env"), "MONGO_PASSWORD=pw\n");
+  const { env } = withShellEnv({ ...NO_SHELL_SECRETS, MONGO_USER: "shell" }, () =>
+    composeInvocation(),
+  );
+  assert.equal(env.MONGO_PASSWORD, "pw");
+  assert.equal(env.MONGO_USER, undefined);
+});

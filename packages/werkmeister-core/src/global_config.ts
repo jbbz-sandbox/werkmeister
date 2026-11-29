@@ -151,8 +151,8 @@ export function standardsDirProblem(): string {
  * Path to the hand-edited secrets file (sibling of the config).
  *
  * Lives in `~/.werkmeister` (outside the repo) so real credentials never sit in
- * the checkout. Docker Compose reads it directly as an `env_file`; the CLI
- * reads it via `lib/secrets`.
+ * the checkout. The CLI reads it via `lib/secrets`, and passes containers only
+ * the keys each needs (SW-1284), never the whole file as an `env_file`.
  */
 export function secretsPath(): string {
   return path.join(sandboxHome(), "secrets.env");

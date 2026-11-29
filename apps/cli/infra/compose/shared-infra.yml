@@ -60,16 +60,18 @@ services:
       - ${WERKMEISTER_STATE_DIR}/k8s-port-forward/kubeconfig:/tmp/kubeconfig:ro
       # Forward table generated from services.yaml by `werkmeister infra connect`.
       - ${WERKMEISTER_STATE_DIR}/k8s-port-forward/forwards:/tmp/forwards:ro
-    env_file:
-      - ${WERKMEISTER_STATE_DIR}/../secrets.env
     # OrbStack's API server is https://127.0.0.1:26443 on the host; from inside
     # this container 127.0.0.1 is the container itself. connect.ts rewrites the
     # pinned kubeconfig's server to host.docker.internal, which this mapping
     # points at the host gateway (as caddy already does).
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # Only what entrypoint.sh reads, never all of secrets.env (SW-1284): composeInvocation()
+    # fills these two from it; a name left unset stays out of the container.
     environment:
       - KUBECONFIG=/tmp/kubeconfig
+      - MONGO_PASSWORD
+      - MONGO_USER
     deploy:
       resources:
         limits:
