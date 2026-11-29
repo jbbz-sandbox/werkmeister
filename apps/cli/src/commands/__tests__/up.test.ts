@@ -17,11 +17,12 @@ import { withReporter } from "werkmeister-core/reporter";
 import { makeRecorder } from "./helpers/recorder.js";
 
 vi.mock("werkmeister-core/lifecycle", () => ({ up: vi.fn() }));
-vi.mock("../../lib/dotenv.js", () => ({ loadDotenv: () => ({}) }));
+vi.mock("../../lib/dotenv.js", () => ({ loadDotenv: vi.fn(() => ({})) }));
 vi.mock("../connect.js", () => ({ run: vi.fn() }));
 
 import type { UpResult } from "werkmeister-core/lifecycle";
 import { up as upFeature } from "werkmeister-core/lifecycle";
+import { loadDotenv } from "../../lib/dotenv.js";
 import { run as runConnect } from "../connect.js";
 import { run as runUp } from "../up.js";
 
@@ -102,6 +103,17 @@ describe("sandbox up", () => {
 
     expect(vi.mocked(runConnect)).toHaveBeenCalled();
     expect(vi.mocked(upFeature)).not.toHaveBeenCalled();
+  });
+
+  // SW-1257: bare `feature up` is pre-approved, so FEATURE=infra from a .env must not reach shared infra.
+  it("bare up refuses FEATURE=infra from a .env", async () => {
+    vi.mocked(loadDotenv).mockReturnValueOnce({ FEATURE: "infra" });
+    vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw new Error(`exit ${code}`);
+    }) as never);
+
+    await expect(go({ feature: null })).rejects.toThrow("exit 1");
+    expect(vi.mocked(runConnect)).not.toHaveBeenCalled();
   });
 
   it("hands the library the workspace, so it never resolves one from cwd", async () => {

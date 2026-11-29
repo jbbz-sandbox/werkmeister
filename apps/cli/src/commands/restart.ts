@@ -22,6 +22,11 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   console.log(`\n${Colors.BOLD}=== werkmeister restart: ${feature} ===${Colors.RESET}\n`);
 
   if (feature === "infra") {
+    // SW-1257: the bare form is pre-approved, so shared infra takes the explicit argument only, as stop does.
+    if (!args.feature) {
+      error("FEATURE=infra from a .env: run `werkmeister infra restart` to restart shared infra.");
+      process.exit(1);
+    }
     // False is a Docker failure infraRestart already logged; scripts read the exit code (SW-950).
     if (!(await infraRestart())) process.exit(1);
     console.log();

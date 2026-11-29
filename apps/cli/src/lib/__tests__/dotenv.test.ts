@@ -14,7 +14,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { loadDotenv } from "../dotenv.js";
+import { findDotenv, loadDotenv } from "../dotenv.js";
 
 let tmp: string;
 
@@ -58,6 +58,49 @@ describe("loadDotenv", () => {
     fs.writeFileSync(path.join(tmp, ".env"), "DATABASE_URL=postgres://u:p@h/db?x=1\n");
 
     expect(loadDotenv(tmp)["DATABASE_URL"]).toBe("postgres://u:p@h/db?x=1");
+  });
+
+  // SW-1257: bare `feature up|restart|stop` are pre-approved; an agent-written .env below the workspace root
+  // must not pick their FEATURE.
+  describe("inside a workspace", () => {
+    let home: string | undefined;
+    let ws: string;
+    beforeEach(() => {
+      home = process.env.HOME;
+      process.env.HOME = tmp;
+      ws = path.join(tmp, "workspace", "own");
+      fs.mkdirSync(path.join(ws, ".werkmeister"), { recursive: true });
+      fs.writeFileSync(path.join(ws, ".env"), "FEATURE=own\n");
+    });
+    afterEach(() => {
+      process.env.HOME = home;
+    });
+
+    it.each(["other", "infra"])("ignores a nested .env naming %s", (name) => {
+      const nested = path.join(ws, "repo", "x");
+      fs.mkdirSync(nested, { recursive: true });
+      fs.writeFileSync(path.join(nested, ".env"), `FEATURE=${name}\n`);
+
+      expect(loadDotenv(nested)["FEATURE"]).toBe("own");
+      expect(findDotenv(nested)).toBe(path.join(ws, ".env"));
+    });
+
+    it("steps over a code worktree's own .werkmeister/ and .env", () => {
+      const repo = path.join(ws, "repo");
+      fs.mkdirSync(path.join(repo, ".werkmeister"), { recursive: true });
+      fs.writeFileSync(path.join(repo, ".env"), "FEATURE=other\n");
+
+      expect(loadDotenv(repo)["FEATURE"]).toBe("own");
+    });
+
+    it("reads nothing when the workspace root has no .env", () => {
+      fs.rmSync(path.join(ws, ".env"));
+      const nested = path.join(ws, "repo");
+      fs.mkdirSync(nested, { recursive: true });
+      fs.writeFileSync(path.join(nested, ".env"), "FEATURE=other\n");
+
+      expect(loadDotenv(nested)).toEqual({});
+    });
   });
 
   it("treats an unstattable .env as absent instead of throwing", () => {

@@ -81,6 +81,11 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   }
 
   if (feature === "infra") {
+    // SW-1257: the bare form is pre-approved, so shared infra takes the explicit argument only, as stop does.
+    if (!args.feature) {
+      error("FEATURE=infra from a .env: run `werkmeister infra up` to start shared infra.");
+      process.exit(1);
+    }
     // `werkmeister infra up` is `werkmeister infra connect` — the command, not
     // `werkmeister-core/infra`'s `up()`, because this path prints connect's whole
     // rendering (banner, health table, tools block) and `up()` returns before
