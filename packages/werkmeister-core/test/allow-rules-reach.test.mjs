@@ -7,13 +7,7 @@ import { test } from "node:test";
 import { cli } from "../dist/harness/autonomous_deny.js";
 import { autonomousRules, buildAllowRules } from "../dist/harness/claude/hooks_gen.js";
 import { ICM_TEMPLATES, stageGrants } from "../dist/strategies/icm_templates.js";
-
-// Claude Code's matching: `:*` is a word-boundary prefix, any other rule exact (SW-560's probe).
-const claudeAllows = (rules, cmd) =>
-  rules.some((r) => {
-    const m = /^Bash\((.*?)(:\*)?\)$/.exec(r);
-    return m && (m[2] ? cmd === m[1] || cmd.startsWith(`${m[1]} `) : cmd === m[1]);
-  });
+import { claudeAllows } from "./fixtures.mjs";
 
 const REACHES_OUT = [
   "daemon restart",

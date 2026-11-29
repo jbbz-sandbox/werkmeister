@@ -39,6 +39,13 @@ const PORTS = `feature_slots:
   ports_per_slot: 20
 `;
 
+/** Claude Code's matching: `:*` is a word-boundary prefix, any other rule exact (SW-560's probe). */
+export const claudeAllows = (rules, cmd) =>
+  rules.some((r) => {
+    const m = /^Bash\((.*?)(:\*)?\)$/.exec(r);
+    return m && (m[2] ? cmd === m[1] || cmd.startsWith(`${m[1]} `) : cmd === m[1]);
+  });
+
 /**
  * Pin `WERKMEISTER_ROOT` to this checkout's `apps/cli` for the calling test file.
  *
