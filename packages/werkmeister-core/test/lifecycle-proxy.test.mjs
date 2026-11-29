@@ -137,3 +137,14 @@ test("a routed host that does not resolve is warned about after the Caddyfile is
   assert.equal(result.ok, true);
   assert.ok(text.includes('echo "127.0.0.1 x.local.test" | sudo tee -a /etc/hosts'), text);
 });
+
+// SW-1302: `feature up --service` warned about every routed host in the registry; it passes
+// the hosts of the services it started (and their deps), and only those are checked.
+test("given hosts, the unresolved-host warning names only those", async () => {
+  const { text } = await transcript(
+    { hosts: ["started.test"] },
+    fakeOps({ hosts: ["started.test", "other.test"] }),
+  );
+  assert.match(text, /started\.test: no address/);
+  assert.doesNotMatch(text, /other\.test/);
+});
