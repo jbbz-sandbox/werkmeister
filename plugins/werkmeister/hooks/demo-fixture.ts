@@ -90,17 +90,22 @@ export const DEMO: Record<string, unknown> = {
         label: "Thinking",
         since: before(12),
       }),
-      status("demo-15-search-facets", "needs-you", { id: "idle", label: "Idle", since: null }, [
-        {
-          id: "question:demo",
-          kind: "question",
-          what: "Should the facet panel collapse on phone widths?",
-          since: before(14 * 60),
-          action: "Answer it",
-          source: "session",
-        },
-      ]),
-      status("demo-19-login-copy", "done", { id: "idle", label: "Idle", since: null }),
+      status(
+        "demo-15-search-facets",
+        "needs-you",
+        { id: "idle", label: "Idle", since: before(14 * 60) },
+        [
+          {
+            id: "question:demo",
+            kind: "question",
+            what: "Should the facet panel collapse on phone widths?",
+            since: before(14 * 60),
+            action: "Answer it",
+            source: "session",
+          },
+        ],
+      ),
+      status("demo-19-login-copy", "done", { id: "idle", label: "Idle", since: before(3 * 60) }),
     ],
     infra: { state: "up", running: 1, total: 1, services: [] },
   },
