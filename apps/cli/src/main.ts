@@ -257,7 +257,7 @@ const SPECS: CommandSpec[] = [
         .argument(
           "[feature]",
           "Feature name (arbitrary label for slot/proxy routing). " +
-            "If omitted, read from FEATURE in a .env file in the current directory tree.",
+            "If omitted, read from FEATURE in the workspace root's .env file.",
         )
         .option(
           "-w, --workspace <path>",
@@ -324,7 +324,10 @@ const SPECS: CommandSpec[] = [
     configure: (cmd) => {
       cmd
         .description("Route header-scoped k8s dev traffic to a local service (Telepresence OSS).")
-        .argument("[feature]", "Feature name (defaults to FEATURE from a .env file in CWD).")
+        .argument(
+          "[feature]",
+          "Feature name (defaults to FEATURE from the workspace root's .env file).",
+        )
         .option(
           "-s, --service <name>",
           "Local service to intercept (must be in the workspace's SERVICES and running via `werkmeister feature up`).",

@@ -99,6 +99,14 @@ it("bare stop refuses FEATURE=infra from a .env", async () => {
   expect(infraStop).not.toHaveBeenCalled();
 });
 
+// SW-1257: bare `feature restart` is pre-approved too.
+it("bare restart refuses FEATURE=infra from a .env", async () => {
+  vi.mocked(infraRestart).mockClear();
+  vi.mocked(loadDotenv).mockReturnValueOnce({ FEATURE: "infra" });
+  await expect(go(() => runRestart({ feature: null }))).rejects.toEqual(new Exited(1));
+  expect(infraRestart).not.toHaveBeenCalled();
+});
+
 describe("sandbox stop", () => {
   it("prints the start-it hint after the error, then exits 1", async () => {
     vi.mocked(stopFeature).mockRejectedValue(

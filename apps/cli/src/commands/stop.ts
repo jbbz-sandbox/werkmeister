@@ -102,7 +102,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   console.log(`\n${Colors.BOLD}=== werkmeister stop: ${feature} ===${Colors.RESET}\n`);
 
   if (feature === "infra") {
-    // SW-1215: the bare form is pre-approved, and the nearest `.env` can be an agent-written one below the workspace.
+    // SW-1215: the bare form is pre-approved, so shared infra takes the explicit argument only.
     if (!args.feature) {
       error("FEATURE=infra from a .env: run `werkmeister infra stop` to stop shared infra.");
       process.exit(1);
