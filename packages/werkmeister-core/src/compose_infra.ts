@@ -20,9 +20,13 @@ import type Dockerode from "dockerode";
 import { baselineOverridePath } from "./baseline.js";
 import { infraRoot, isFixture, loadConfig, stateInfraRoot } from "./config.js";
 import { docker } from "./docker.js";
-import { insideContainer } from "./global_config.js";
+import { insideContainer, secretsPath } from "./global_config.js";
 import { generateK8sForwards, overrideFilePath } from "./k8s_forwards.js";
 import { warn } from "./reporter.js";
+import { loadSecrets } from "./secrets.js";
+
+/** The secrets.env keys the k8s-forwards entrypoint reads; shared-infra.yml lists the same names (SW-1284). */
+const FORWARDER_SECRETS = ["MONGO_PASSWORD", "MONGO_USER"];
 
 /** The Compose project name for shared infra (shared-infra.yml's `name:`). */
 export const INFRA_PROJECT = "w9r-infra";
@@ -59,6 +63,13 @@ export function composeInvocation(): { argv: string[]; env: NodeJS.ProcessEnv; c
   // Only `connect` writes this one: generating it here would let a bad
   // infra.baseline entry break `status` and `down` too (SW-102).
   const baseline = baselineOverridePath();
+  const secrets = loadSecrets(secretsPath());
+  // As env_file did: only secrets.env sets these, never the shell running compose.
+  const env: NodeJS.ProcessEnv = { ...process.env, WERKMEISTER_STATE_DIR: stateInfraRoot() };
+  for (const k of FORWARDER_SECRETS) {
+    if (secrets[k]) env[k] = secrets[k];
+    else delete env[k];
+  }
   return {
     argv: [
       "docker",
@@ -77,7 +88,7 @@ export function composeInvocation(): { argv: string[]; env: NodeJS.ProcessEnv; c
       INFRA_PROJECT,
       ...infraProfiles().flatMap((p) => ["--profile", p]),
     ],
-    env: { ...process.env, WERKMEISTER_STATE_DIR: stateInfraRoot() },
+    env,
     // Compose v5 builds through `buildx bake`, which refuses a secret file
     // outside the working directory unless granted `--allow=fs.read`. The
     // shipped file's corp_ca secret is `${WERKMEISTER_STATE_DIR}/../corp-ca.crt`.
