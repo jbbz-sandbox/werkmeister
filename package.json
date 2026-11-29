@@ -19,11 +19,13 @@
     "name:check": "node scripts/check-name.mjs",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
+    "lint:workflows": "node-actionlint",
     "test:coverage": "node scripts/coverage-summary.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
     "@changesets/cli": "^2.27.0",
+    "@tktco/node-actionlint": "1.6.0",
     "c8": "11.0.0",
     "turbo": "^2.5.0"
   },
