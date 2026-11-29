@@ -567,3 +567,19 @@ test("a removed template folder reads as a template change, and sync removes the
     assert.deepEqual(icm.check(root), []);
   }, "bugfix");
 });
+
+// SW-1287: a folder for a type with no built-in falls back to feature, so its own stages read as foreign.
+test("a removed folder with foreign stages is still reported, and sync leaves stages and lock alone", async () => {
+  await withLockedWs(async (root, dir) => {
+    const contract = path.join(root, "stages", "01_triage", "CONTEXT.md");
+    const before = fs.readFileSync(contract, "utf8");
+    fs.rmSync(dir, { recursive: true });
+    assert.deepEqual(icm.check(root), [`template changed since init: ${dir}`]);
+    const log = collectingReporter();
+    assert.deepEqual(withReporter(log, () => icm.sync(root)).wrote, []);
+    assert.match(log.text(), /is gone .*restore the folder, or move stages\/ aside and rerun init/);
+    assert.ok(fs.existsSync(lockFile(root)), "workflow.lock kept");
+    assert.equal(fs.readFileSync(contract, "utf8"), before, "foreign stage not re-rendered");
+    assert.deepEqual(icm.check(root), [`template changed since init: ${dir}`]);
+  });
+});

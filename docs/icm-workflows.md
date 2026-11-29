@@ -197,7 +197,7 @@ Or let werkmeister do steps 2–4: `werkmeister workflow export <workspace> --to
    Workflow template /home/me/.werkmeister/workflows/review changed since init — run `werkmeister skills sync` to re-render its stage contracts.
    ```
 
-   `werkmeister skills sync` re-renders them and updates the lock. A sync with nothing to re-render leaves the lock as it is. A workspace built from a built-in has no lock. If the stage list changed during a run, init and sync leave the stages alone. Move `stages/` aside to regenerate them.
+   `werkmeister skills sync` re-renders them and updates the lock. A sync with nothing to re-render leaves the lock as it is. A workspace built from a built-in has no lock. If the stage list changed during a run, init and sync leave the stages alone. Move `stages/` aside to regenerate them. A removed workflow folder is still reported, as `template changed since init: <folder>`, even when the stage list changed: restore the folder, or move `stages/` aside and rerun init.
 
 A workflow that stops loading after init (an edit with a mistake) pre-approves nothing until it is fixed, and `skills check` and `sync` fail with its error.
 
