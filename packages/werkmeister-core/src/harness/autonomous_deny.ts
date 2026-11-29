@@ -38,8 +38,8 @@ export const AUTONOMOUS_DENY = [
   // `--upload-pack` do (`-lO`, `--open`, `--upl`), so grep isn't allowed and fetch is exact instead.
   ...["--output", "--no-index"].map((flag) => `Bash(git * ${flag}*)`),
   PATHSPEC_DENY,
-  // SW-521: a registered test chain's bare `node --test` segment (buildAllowRules) runs any file
-  // with the real HOME; npx and pnpm exec segments name their tool, so they stay allowed.
+  // SW-521: `node` and `python3` run any file with the real HOME. SW-627 dropped the bare segment
+  // rules that once allowed a chain's `node --test`; the deny stays for a person's own allow rule.
   "Bash(node:*)",
   "Bash(python3:*)",
   ...[
