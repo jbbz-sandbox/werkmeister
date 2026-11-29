@@ -157,7 +157,8 @@ export interface FakeDaemon {
 
 /**
  * A stand-in for the daemon's HTTP API, as the CLI's daemon client speaks it (SW-426, SW-263):
- * `GET /api/status`, and `POST /api/tool` answered from *tools* (name → structuredContent).
+ * `GET /api/status`, and `POST /api/tool` answered from *tools* (name → structuredContent, or a
+ * function of the call's arguments that returns it; one that throws answers 500).
  * Any other tool fails with code FAKE_DAEMON, so a path the fake doesn't cover fails loudly.
  */
 export async function startFakeDaemon(tools: Record<string, unknown> = {}): Promise<FakeDaemon> {
@@ -170,8 +171,22 @@ export async function startFakeDaemon(tools: Record<string, unknown> = {}): Prom
       res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(json));
     if (req.url === "/api/status") return reply(200, { pid: process.pid, loaded: "fake" });
     if (req.method === "POST" && req.url === "/api/tool") {
-      const { name } = JSON.parse(body || "{}") as { name?: string };
-      if (name && name in tools) return reply(200, { structuredContent: tools[name], text: "" });
+      const { name, arguments: args } = JSON.parse(body || "{}") as {
+        name?: string;
+        arguments?: Record<string, unknown>;
+      };
+      if (name && name in tools) {
+        const tool = tools[name];
+        try {
+          const value = typeof tool === "function" ? await tool(args ?? {}) : tool;
+          return reply(200, { structuredContent: value, text: "" });
+        } catch (e) {
+          return reply(500, {
+            error: e instanceof Error ? e.message : String(e),
+            code: "FAKE_DAEMON",
+          });
+        }
+      }
       return reply(501, { error: `fake daemon: unhandled tool ${name}`, code: "FAKE_DAEMON" });
     }
     reply(404, { error: `fake daemon: unhandled ${req.method} ${req.url}`, code: "FAKE_DAEMON" });

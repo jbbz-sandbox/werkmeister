@@ -1846,6 +1846,8 @@ function generateCaddyfileLocked(
  *
  * Returns the allocated slot number, or null when no slot was free: compose.yml is
  * then left alone, and the context file is written with its ports pending.
+ * With *heldSlot* (`feature up`, which already holds a lease) it allocates nothing
+ * and writes for that slot, so it never returns null (SW-1295).
  *
  * Parameters
  * ----------
@@ -1861,6 +1863,7 @@ export async function generateWorkspaceCompose(
   testPath = "",
   repoNames: string[] = repoDirs(workspaceRoot).map((d) => path.basename(d)),
   generator = "werkmeister workspace init",
+  heldSlot?: number,
 ): Promise<number | null> {
   // Renamed rather than left behind: a stale legacy file beside the new
   // file makes a bare `docker compose` in the workspace warn about two configs.
@@ -1913,9 +1916,9 @@ export async function generateWorkspaceCompose(
     warn(`Unknown services (skipped): ${unknown.join(", ")}`);
   }
 
-  let slot: number | null = null;
+  let slot: number | null = heldSlot ?? null;
   try {
-    slot = await allocateSlot(feature, null, workspaceRoot);
+    if (slot === null) slot = await allocateSlot(feature, null, workspaceRoot);
   } catch (exc) {
     const msg = exc instanceof Error ? exc.message : String(exc);
     warn(`Could not allocate slot: ${msg}`);

@@ -158,6 +158,37 @@ test("up with no compose.yml and still no free slot throws SLOT_ALLOC, not NO_CO
   );
 });
 
+// SW-1295: prepareSlot held a slot, then generateWorkspaceCompose allocated again; a failed second
+// allocation returned null, was ignored, and up went on with no compose.yml.
+test("up with no compose.yml writes it from the slot it holds, with no second allocation", async () => {
+  const ops = [];
+  const scheduler = ({ op }) => {
+    ops.push(op);
+    if (op !== "allocate") return { value: null };
+    if (ops.filter((o) => o === "allocate").length > 1)
+      throw new Error("Timed out (second allocation)");
+    return { value: 1 };
+  };
+  await withFakeDaemon(
+    (daemon) =>
+      withFixtureWorkspace(
+        async (fx) => {
+          await withReporter(collectingReporter(), () =>
+            initWorkspace({}, fx.workspace, { build: false }),
+          );
+          assert.equal(fs.existsSync(path.join(fx.workspace, "compose.yml")), false);
+          // From here the scheduler runs in the (fake) daemon: it needs a token.
+          fs.writeFileSync(path.join(path.dirname(fx.configFile), "mcp-token"), "t\n");
+          await withReporter(collectingReporter(), () => up("demo", fx.workspace)).catch(() => {});
+          assert.equal(ops.filter((o) => o === "allocate").length, 1, `ops: ${ops}`);
+          assert.ok(fs.existsSync(path.join(fx.workspace, "compose.yml")), "up wrote compose.yml");
+        },
+        { slotsFull: true, daemon: daemon.url },
+      ),
+    { scheduler },
+  );
+});
+
 // SW-635: only init was covered, so create could go back to "Workspace ready." on a full machine;
 // and init's next-step banner repeated create's.
 test("create with every slot taken (slotsFull) names the path and prints the next step once", async () => {
