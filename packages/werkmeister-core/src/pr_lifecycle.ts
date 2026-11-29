@@ -105,7 +105,8 @@ import {
   // biome-ignore lint/suspicious/noImportCycles: pr_lifecycle↔sandbox.ts↔usage_snapshot; SW-411
 } from "./sandbox.js";
 import {
-  loadNow,
+  hostLoadLimit,
+  loadReading,
   lowMemory,
   portHolders,
   readHostLoad,
@@ -1506,8 +1507,10 @@ async function gateChecks(
       saved = `full log not saved: ${e instanceof Error ? e.message : String(e)}`;
     }
     if (res.code) lines.push(failedRowExcerpt(res.stdout + res.stderr, tail), saved);
+    // One reading for the note and the rerun line below, so they can't disagree (SW-1249).
+    const reading = res.code ? await loadReading(deps, process.platform) : null;
     if (res.code) {
-      const { load, cores } = deps.hostLoad();
+      const { load, cores } = reading ?? deps.hostLoad();
       lines.push(loadNote(load, cores));
     }
     const gone = res.code ? await stoppedUnder(container, began) : null;
@@ -1519,8 +1522,8 @@ async function gateChecks(
       push({ name, ok: false, detail: lines.join("\n"), retry: true });
     } else {
       const { load, limit } =
-        res.code && loadAware && loadOnlyFailure(res.stdout + res.stderr)
-          ? await loadNow(deps, process.platform)
+        reading && loadAware && loadOnlyFailure(res.stdout + res.stderr)
+          ? { load: reading.load[0], limit: hostLoadLimit(reading.cores) }
           : { load: 0, limit: 0 };
       // shortcut: a change that makes a test hang reads as load while the host stays over the limit; count
       // load retries per PR file (as gate.start's retry does) if a run ever loops on it.
