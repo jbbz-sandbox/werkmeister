@@ -105,8 +105,9 @@ const IMPLEMENT_STEPS = [
 ];
 
 // SW-1021: sw-1008's person asked "I don't see the logs from the running tests"; the agent's own `tail -f` never returns.
+// SW-1288: a `!` command's output enters the session, so `! tail -f` held the prompt and then dumped a 10–16 min gate log into it.
 const BACKGROUND_LOG =
-  "In the reply that starts a background test or gate job, give the person the log's absolute path and a `! tail -f <absolute log path>` line to follow it; never run `tail -f` from your own Bash: it never returns.";
+  "In the reply that starts a background test or gate job, give the person the log's absolute path, a bare `tail -f <absolute log path>` line to follow it in their own terminal, and `! tail -n 50 <absolute log path>` for a quick look in this session (a `!` command's output enters the session, and a follow holds the prompt until Ctrl-C); never run `tail -f` from your own Bash: it never returns.";
 
 // SW-619: sw-597's decision rested on a ticket that merged to main between research and implement; only `issue start` fetched the base.
 const baseCheck = (doc: string) =>
