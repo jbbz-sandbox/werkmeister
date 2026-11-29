@@ -6,7 +6,7 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 
 import {
   readNudge,
@@ -1120,8 +1120,8 @@ test("enqueue: a preempted feature keeps its place ahead of later waiters (SW-10
 });
 
 // SW-1028: the budget tool ran a `docker run` per call (one per pane poll) only to learn the VM's cores.
-// SW-1236: it now reads the VM's load too, still at most once a minute.
-test("hostLoads: two reads within a minute run docker once (SW-1028, SW-1236)", async () => {
+// SW-1236: it now reads the VM's load too. SW-1256: at most once every 5 minutes, since the probe is itself load.
+test("hostLoads: reads within 5 minutes run docker once (SW-1028, SW-1236, SW-1256)", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vm-cores-"));
   const calls = path.join(dir, "calls");
   const bin = path.join(dir, "docker");
@@ -1137,7 +1137,19 @@ test("hostLoads: two reads within a minute run docker once (SW-1028, SW-1236)", 
       assert.equal(vm.load, 0.5);
       assert.equal(vm.limit, hostLoadLimit(6));
     }
-    assert.equal(fs.readFileSync(calls, "utf8").split("\n").filter(Boolean).length, 1);
+    const runs = () => fs.readFileSync(calls, "utf8").split("\n").filter(Boolean).length;
+    assert.equal(runs(), 1);
+    mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    try {
+      mock.timers.tick(4 * 60_000);
+      await hostLoads("darwin");
+      assert.equal(runs(), 1, "4 min on: still cached");
+      mock.timers.tick(2 * 60_000);
+      await hostLoads("darwin");
+      assert.equal(runs(), 2, "6 min on: read again");
+    } finally {
+      mock.timers.reset();
+    }
   } finally {
     if (prev === undefined) delete process.env.WERKMEISTER_DOCKER_BIN;
     else process.env.WERKMEISTER_DOCKER_BIN = prev;

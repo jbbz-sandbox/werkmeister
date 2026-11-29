@@ -19,13 +19,13 @@ import {
   waiters,
 } from "./scheduler_state.js";
 
-const VM_READ_MS = 60_000;
+const VM_READ_MS = 5 * 60_000;
 let vmRead: { at: number; read: Promise<{ load: number[]; cores: number } | null> } | undefined;
 let vmCores: number | undefined;
 
 /**
- * The Docker VM's load and cores, read at most once a minute: `readVmLoad` runs a container, and the pane
- * polls the `budget` tool every 30 s (SW-1028). A failed read keeps the last good core count.
+ * The Docker VM's load and cores, read at most once every 5 minutes: `readVmLoad` runs a container, which is
+ * itself load, and the pane polls the `budget` tool every 30 s (SW-1028, SW-1256). A failed read keeps the last good core count.
  */
 function vmReading(): Promise<{ load: number[]; cores: number } | null> {
   if (!vmRead || Date.now() - vmRead.at > VM_READ_MS)
