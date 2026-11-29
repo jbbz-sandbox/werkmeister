@@ -496,7 +496,8 @@ async function prepareSlot(
         ? `No ${COMPOSE_FILE} yet (init found no free slot) — generating it...`
         : `Slot changed (${preferredSlot} → ${slot}) — regenerating compose...`,
     );
-    // The init writer, so the context file's ports follow the slot too (SW-1155); it keeps the leased slot.
+    // The init writer, so the context file's ports follow the slot too (SW-1155); handed the
+    // leased slot, so no second allocation can fail and leave no compose.yml (SW-1295).
     await generateWorkspaceCompose(
       feature,
       localServices.join(","),
@@ -504,6 +505,7 @@ async function prepareSlot(
       readEnvValue(workspace, "TEST_PATH"),
       undefined,
       "werkmeister feature up",
+      slot,
     );
   } else if (isFeatureComposeStale(feature, slot, localServices, config, workspace)) {
     // Rewritten, not just warned about: the file is fully generated, and a
