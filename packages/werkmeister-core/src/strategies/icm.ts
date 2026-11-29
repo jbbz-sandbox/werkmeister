@@ -534,13 +534,20 @@ function stale(root: string): {
   drift: Array<[string, string]>;
   changed: string | null;
   ext: string | null;
+  foreign: boolean;
 } {
   const ctx = contextFromDisk(root);
   const wt = (ctx.inputs["work_type"] ?? "").trim().toLowerCase();
-  if (foreignStageDirs(root, templateFor(wt, root)).length)
-    return { drift: [], changed: null, ext: null };
-  const ext = findWorkflow(root, wt);
   const lock = readWorkflowLock(root);
+  // SW-1287: a removed non-built-in folder falls back to feature, so its own stages read as foreign; still name it.
+  if (foreignStageDirs(root, templateFor(wt, root)).length)
+    return {
+      drift: [],
+      changed: lock && !fs.existsSync(lock.source) ? lock.source : null,
+      ext: null,
+      foreign: true,
+    };
+  const ext = findWorkflow(root, wt);
   // A removed folder (now the built-in) is named by the lock: there is no current one to name.
   const changed = !lock
     ? null
@@ -556,7 +563,7 @@ function stale(root: string): {
       return true;
     }
   });
-  return { drift, changed, ext };
+  return { drift, changed, ext, foreign: false };
 }
 
 function init(ctx: InitContext): void {
@@ -820,7 +827,11 @@ export const icm: ContextStrategy = {
     return [...(changed ? [`${TEMPLATE_CHANGED}: ${changed}`] : []), ...drift.map(([rel]) => rel)];
   },
   sync(root) {
-    const { drift, changed, ext } = stale(root);
+    const { drift, changed, ext, foreign } = stale(root);
+    if (foreign && changed)
+      info(
+        `${changed} is gone and stages/ no longer match the fallback template: restore the folder, or move stages/ aside and rerun init.`,
+      );
     const wrote: string[] = [];
     for (const [rel, body] of drift) {
       writeRel(root, rel, body);
@@ -829,7 +840,8 @@ export const icm: ContextStrategy = {
     }
     // Only a sync that re-renders moves the lock; a template edit that renders the same text still counts.
     const lock = ext ? workflowLock(ext) : null;
-    if ((wrote.length || changed) && (lock || changed)) {
+    // Foreign stages re-render nothing, so the lock stays and check keeps naming the removed folder (SW-1287).
+    if (!foreign && (wrote.length || changed) && (lock || changed)) {
       writeWorkflowLock(root, lock);
       info(`${lock ? "wrote" : "removed"} ${WORKFLOW_LOCK}`);
       wrote.push(WORKFLOW_LOCK);
