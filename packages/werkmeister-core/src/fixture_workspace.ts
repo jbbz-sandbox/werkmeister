@@ -49,6 +49,8 @@ export interface FixtureOptions {
   fragment?: string;
   /** WERKMEISTER_HOST for the fixture (a fake daemon's URL). Default, and whatever the caller exports: a dead address. */
   daemon?: string;
+  /** DOCKER_HOST for the fixture (a fake Engine's `unix://` URL, `startFakeEngine`). Default: a dead socket. */
+  engine?: string;
   /** The fake docker runs each `docker exec` command in the first repo, so the gate's lint and test rows pass or fail for real (SW-473). */
   execRuns?: boolean;
   /** Merged over the fixture's workspace.yml, e.g. `{ group: ["SW-2"], work_type: "refactor", context_strategy: "icm" }` (SW-464). */
@@ -256,7 +258,10 @@ export function fixturePreset({
   const unlisted = Object.keys(opts.workspace ?? {}).filter((k) => !WORKSPACE_KEYS.includes(k));
   if (unlisted.length)
     throw new Error(
-      `--workspace may not set ${unlisted.join(", ")}: only ${WORKSPACE_KEYS.join(", ")}`,
+      `--workspace may not set ${unlisted.join(", ")}: only ${WORKSPACE_KEYS.join(", ")}` +
+        (unlisted.includes("harness")
+          ? "; for a non-claude harness pass `workspace init --harness <h>` as the werkmeister args"
+          : ""),
     );
   for (const c of opts.containers ?? []) {
     const bad = !NAME.test(c.feature)
@@ -570,7 +575,7 @@ ${githubProject(repos.map((r) => r.name))}${opts.config ? YAML.stringify(opts.co
       WERKMEISTER_DOCKER_BIN: fakes.docker,
       // dockerode honours DOCKER_HOST before any context, so no engine call reaches the host (SW-164).
       // A fixed short path: one under a deep temp root passes macOS's 104-byte socket limit and crashes with EINVAL.
-      DOCKER_HOST: "unix:///nonexistent/werkmeister-fixture-docker.sock",
+      DOCKER_HOST: opts.engine ?? "unix:///nonexistent/werkmeister-fixture-docker.sock",
       // jiraCreds() reads these before config; blank, the fixture config's missing `jira:` wins, so
       // only the fake Jira (`jira`) is ever reached.
       JIRA_BASE_URL: opts.jira ?? "",
