@@ -1,5 +1,21 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.118.0
+
+### Minor Changes
+
+- 62f7bab: SW-1221: a new `ci.job` metrics event. When `pr status` or `pr watch` logs a PR head's `ci.result`, it also logs one `ci.job` per GitHub Actions job of that head, with the Actions `run` id, the `job` name, `duration_ms` from the job's start to its end, and `result` ok or error. The times come from the PR's check list the pass already reads, so no extra `gh` call is made. The event is described in the events schema.
+- 93bc623: The dashboard's Metrics tab draws a cumulative flow diagram: how many workspaces sat in each Flow column (working, ready, PR open, awaiting release, done) at the end of each day or week, as stacked areas, with each bucket's counts on hover (SW-1107). The `metrics-trends` MCP tool gives every row, and each `byVersion` entry, a `flow` field with those counts and an `abandoned` count. A merge in a repo that ships without a tag counts as done at the merge; `done` and `abandoned` count from the range's start.
+- aff361e: SW-1220: `werkmeister budget fits <workspace> [--wait] [--json]` says whether a workspace's `feature up` would be admitted now with nobody queued, using the scheduler's own sizing and admission (the Mac's load over `budget.host_load_mac` counts as doesn't fit). A fit reserves its cost for 10 minutes or until its containers run, so a session started on it counts before its first `feature up`. Exit 0 fits, 75 not yet, 1 never fits. Core exports `fitsNow`. The next-wave skill's `start-rest.sh` starts the rest of a wave in rank order as the budget fits, at most 4 sessions at once.
+
+### Patch Changes
+
+- d79cc40: A done workspace card whose session left no time now reads `idle` instead of a dangling `idle since`, in the /workspaces pane, the VS Code view and the dashboard (SW-1276). The docs' pane image now shows a time on every card.
+- 75e6afc: The /workspaces pane and each session's band no longer start a fresh werkmeister-core node process on every refresh (SW-1283). Each session now keeps one long-lived core child for its polled reads, which answers on a private Unix socket. Before, each poll cost about a second of CPU, around 2 cores with seven sessions open. The child restarts when it exits or when the CLI is rebuilt or upgraded. Button actions (connect, close-out, create) still run in a child of their own.
+- d58979e: SW-1284: the `w9r-k8s-forwards` container no longer gets all of `~/.werkmeister/secrets.env` as its `env_file`, so the Jira token and the `GITHUB_INGEST_*` AWS keys no longer show in its `docker inspect` or `docker exec env`. It gets only the two keys its entrypoint reads, `MONGO_PASSWORD` and `MONGO_USER`, when secrets.env sets them. The change reaches a running forwarder the next time `werkmeister infra connect` recreates it.
+- d0fe9f4: SW-1295: `werkmeister feature up` on a workspace with no `compose.yml` (init found no free slot) writes it for the slot `up` already holds, instead of allocating a second time. When that second allocation timed out (many `up`s at a wave start), `up` went on to start containers with no `compose.yml`, and the context file said the ports were pending while a slot was held.
+- 6e4c9ea: SW-1302: `werkmeister feature up --service <name>`, and a queued service start when it is granted, warn about `/etc/hosts` only for the routed hostnames of that service and the services compose starts with it, not every route in the registry. `feature up`, `feature down` and `infra proxy-reload` still check every routed hostname.
+
 ## 0.117.1
 
 ### Patch Changes

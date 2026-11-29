@@ -1,5 +1,17 @@
 # sandbox-core
 
+## 0.118.0
+
+### Minor Changes
+
+- 62f7bab: SW-1221: a new `ci.job` metrics event. When `pr status` or `pr watch` logs a PR head's `ci.result`, it also logs one `ci.job` per GitHub Actions job of that head, with the Actions `run` id, the `job` name, `duration_ms` from the job's start to its end, and `result` ok or error. The times come from the PR's check list the pass already reads, so no extra `gh` call is made. The event is described in the events schema.
+- aff361e: SW-1220: `werkmeister budget fits <workspace> [--wait] [--json]` says whether a workspace's `feature up` would be admitted now with nobody queued, using the scheduler's own sizing and admission (the Mac's load over `budget.host_load_mac` counts as doesn't fit). A fit reserves its cost for 10 minutes or until its containers run, so a session started on it counts before its first `feature up`. Exit 0 fits, 75 not yet, 1 never fits. Core exports `fitsNow`. The next-wave skill's `start-rest.sh` starts the rest of a wave in rank order as the budget fits, at most 4 sessions at once.
+
+### Patch Changes
+
+- 5490155: SW-627: a service's registered test command is no longer allowed segment by segment on the host, and an autonomous gate outside a person's terminal refuses a branch-rewritten `test:`, `lint:` or `release_check:` in a container that holds the docker socket or host folders. Existing workspaces drop the old rules on refresh or `werkmeister machine migrate`.
+- 10f3399: SW-1229: once every `focus` workspace has merged and one still waits for a release, the `check-in` result's `release` names each repo's open Changesets version PR (head `changeset-release/main`) with its changeset lines, CI state and the wave PRs it does not list. The check-in and next-wave skills show it and ask the person to release it; nothing merges it.
+
 ## 0.117.1
 
 ### Patch Changes
