@@ -57,14 +57,18 @@ beforeEach(() => {
 });
 afterEach(() => {
   cwd = undefined;
+  configFile = undefined;
   fs.rmSync(t, { recursive: true, force: true });
 });
 
 let cwd; // SW-1228: `--pull` refuses inside a workspace, so the default cwd is a temp dir, not this checkout
+let configFile;
 function run(...args) {
   const env = { ...process.env, HOME: path.join(t, "home"), WERKMEISTER_REPO: repo };
   env.PATH = `${bin}:${process.env.PATH}`;
   delete env.CLAUDE_CODE_PLUGIN_DIRS;
+  delete env.WERKMEISTER_CONFIG_FILE; // a test that wants a relocated home sets configFile
+  if (configFile) env.WERKMEISTER_CONFIG_FILE = configFile;
   const r = spawnSync("bash", [CHECK, ...args], { env, encoding: "utf8", cwd: cwd ?? t });
   const calls = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : [];
   return { ...r, calls };
@@ -195,6 +199,20 @@ test("--pull records the pulled HEAD as the wave's start commit, under the temp 
   assert.ok(fs.existsSync(wave), r.stdout);
   assert.equal(JSON.parse(fs.readFileSync(wave, "utf8")).commit, head.stdout.trim());
   assert.match(r.stdout, /^OK {4}wave start recorded: [0-9a-f]{40}/m);
+});
+
+// SW-1293: the CLI reads wave.json beside $WERKMEISTER_CONFIG_FILE (sandboxHome()), so --pull writes it there.
+test("--pull writes wave.json beside a relocated WERKMEISTER_CONFIG_FILE, not under HOME", () => {
+  behindOrigin();
+  fake("pnpm");
+  fake("corepack");
+  configFile = path.join(t, "alt", "config.yaml");
+  const r = run("--pull");
+  const head = spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" });
+  const wave = path.join(t, "alt", "wave.json");
+  assert.equal(JSON.parse(fs.readFileSync(wave, "utf8")).commit, head.stdout.trim(), r.stdout);
+  assert.equal(fs.existsSync(path.join(t, "home/.werkmeister/wave.json")), false);
+  assert.ok(r.stdout.includes(`wave start recorded: ${head.stdout.trim()} (${wave})`), r.stdout);
 });
 
 test("--pull whose registry sync fails records no wave", () => {

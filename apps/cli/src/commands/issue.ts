@@ -47,7 +47,7 @@ import {
 import { loadProjects } from "werkmeister-core/projects";
 import { loadConfigFile, readAutonomous } from "werkmeister-core/workspace_prompts";
 import { listRepoWorktrees, syncToBase } from "werkmeister-core/worktrees";
-import { checkCliCurrent } from "../lib/cli_currency.js";
+import { checkCliCurrent, readWaveCommit } from "../lib/cli_currency.js";
 
 import { error, info, success, warn } from "../lib/config.js";
 
@@ -229,7 +229,11 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     (line.includes("not moved") || line === "no issue" ? warn : success)(`Issue: ${line}`);
     for (const r of syncToBase(await listRepoWorktrees(workspace)))
       (r.ok ? success : warn)(`Worktree: ${r.text}`);
-    const cli = checkCliCurrent();
+    // SW-1293: the wave applies only while it runs; an unreadable workspaces root keeps it.
+    const waveOpen = readWaveCommit()
+      ? await (await import("werkmeister-core")).waveRunning().catch(() => true)
+      : true;
+    const cli = checkCliCurrent({ waveOpen });
     (cli.current === true ? success : warn)(`CLI: ${cli.text}`);
     return;
   }

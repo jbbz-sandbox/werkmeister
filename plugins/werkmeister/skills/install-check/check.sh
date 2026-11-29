@@ -141,10 +141,12 @@ fi
 if [ $PULL = 1 ]; then
   if out="$("$CLI/werkmeister" registry sync 2>&1)"; then
     ok "registry synced"
-    # SW-1261: the wave starts here; `issue start` accepts this commit until the next wave's --pull.
+    # SW-1261: the wave starts here; `issue start` accepts this commit while the wave runs (SW-1293).
     wave="$(git -C "$REPO" rev-parse HEAD)"
-    mkdir -p "$HOME/.werkmeister" && printf '{"commit":"%s","at":"%s"}\n' "$wave" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$HOME/.werkmeister/wave.json" &&
-      ok "wave start recorded: $wave (~/.werkmeister/wave.json)"
+    home="$(dirname "${WERKMEISTER_CONFIG_FILE:-$HOME/.werkmeister/config.yaml}")" # where the CLI reads it: sandboxHome()
+    home="${home/#\~/$HOME}" # configPath() expands a leading ~
+    mkdir -p "$home" && printf '{"commit":"%s","at":"%s"}\n' "$wave" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$home/wave.json" &&
+      ok "wave start recorded: $wave ($home/wave.json)"
   else echo "ERROR werkmeister registry sync failed: $(tail -3 <<<"$out" | tr '\n' ' ')"; drift=1; fi
   if out="$("$CLI/werkmeister" daemon restart 2>&1)"; then ok "daemon restarted"
   else echo "ERROR werkmeister daemon restart failed: $(tail -3 <<<"$out" | tr '\n' ' ')"; drift=1; fi

@@ -1,7 +1,7 @@
 /**
  * Is the installed werkmeister current (SW-290)? Current = the latest release, or a
  * link whose checkout is on `main` and contains the recorded wave's start commit, else
- * (no wave recorded) `origin/main`.
+ * (no wave recorded, or no `focus` workspace left open in it) `origin/main`.
  *
  * shortcut: no dist-vs-src freshness check, so a pulled but unbuilt link reads current;
  * add one if a stale build bites again.
@@ -27,8 +27,10 @@ export interface CurrencyDeps {
   run?: Run;
   cliDir?: string;
   version?: string;
-  /** The wave's start commit; `null` for none. Default: read from `~/.werkmeister/wave.json`. */
+  /** The wave's start commit; `null` for none. Default: read from `wave.json` beside the machine config. */
   wave?: string | null;
+  /** Is the wave still running (core `waveRunning`)? Default true: the wave applies. */
+  waveOpen?: boolean;
 }
 
 const cliRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -112,7 +114,9 @@ export function checkCliCurrent(deps: CurrencyDeps = {}): CliCurrency {
     const behind = git("rev-list", "--count", "HEAD..origin/main")?.stdout.trim();
     // SW-1261: mid-wave, main moves on but rebuilding is not allowed (SW-1228), so the wave's start commit is the bar.
     const wave = deps.wave === undefined ? readWaveCommit() : deps.wave;
-    if (wave)
+    // SW-1293: once the wave has ended, a single ticket between waves is checked against origin/main.
+    const ended = !!wave && deps.waveOpen === false;
+    if (wave && !ended)
       return git("merge-base", "--is-ancestor", wave, "HEAD")?.status === 0
         ? {
             current: true,
@@ -132,7 +136,7 @@ export function checkCliCurrent(deps: CurrencyDeps = {}): CliCurrency {
         }
       : {
           current: false,
-          text: `stale: linked checkout ${repo} is ${behind || "some"} commits behind origin/main. Fix: ${fix}`,
+          text: `stale: linked checkout ${repo} is ${behind || "some"} commits behind origin/main${ended ? ` (wave ${wave?.slice(0, 12)} has ended: no open \`focus\` workspace)` : ""}. Fix: ${fix}`,
         };
   }
 
