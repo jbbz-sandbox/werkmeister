@@ -24,7 +24,8 @@ repo:
   format: pnpm exec biome check --write {files}
   # SW-636: werkmeister-context.md runs this ahead of each test command. Measured warm in the werkmeister-core container,
   # a format error fails it in ~7 s (licenses 2.7 s + biome ci 4.4 s), before docs:links (10.9 s) or docs:sdk (9.2 s).
-  lint: pnpm run licenses && pnpm exec biome ci --diagnostic-level=error . && pnpm --filter werkmeister-core run docs:links && pnpm --filter werkmeister-core run docs:sdk && pnpm turbo run build --filter=werkmeister && pnpm run docs:check && pnpm run name:check
+  # SW-1269: lint:workflows is actionlint (WASM, pinned in package.json) on .github/workflows; .github runs no service tests, so this is its only check.
+  lint: pnpm run licenses && pnpm exec biome ci --diagnostic-level=error . && pnpm run lint:workflows && pnpm --filter werkmeister-core run docs:links && pnpm --filter werkmeister-core run docs:sdk && pnpm turbo run build --filter=werkmeister && pnpm run docs:check && pnpm run name:check
   # Changes here touch no service, so the gate runs no service tests for them.
   # scripts/: its tests and checks all run in the lint row above (licenses, docs:check, name:check); SW-563.
   # Anything else outside a service's `path` still touches every service, and the gate's tests row names it.

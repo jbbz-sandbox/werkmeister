@@ -14,6 +14,9 @@ importers:
       '@changesets/cli':
         specifier: ^2.27.0
         version: 2.31.1(@types/node@22.20.1)
+      '@tktco/node-actionlint':
+        specifier: 1.6.0
+        version: 1.6.0
       c8:
         specifier: 11.0.0
         version: 11.0.0
@@ -1963,6 +1966,11 @@ packages:
 
   '@textlint/types@15.7.1':
     resolution: {integrity: sha512-Vye/GmFNBTgVzZFtIFJTmLB+s2A7oIADxNG6r9UhfPuY+Czv0z5G3xeyFZZudPlfxURsKUyPIU5XsjOFqVp33A==}
+
+  '@tktco/node-actionlint@1.6.0':
+    resolution: {integrity: sha512-fk0UKkws3QOnnpwbVtYLW5eZUozktdassXGQYeWvX5sLlPZIby4XRXDnHxaqnfNxH3b3DZJ/xNA23wf2L2Y1JQ==}
+    engines: {node: '>=20.0.0'}
+    hasBin: true
 
   '@turbo/darwin-64@2.10.6':
     resolution: {integrity: sha512-S+yIyZkmjYBQbIM7sTqMAwnLeMjSK60Q9grUDPbTWvkRjbsn5k1Rt5sPvTX80M4PnlYQBwLiYsjlu6tHsuIqQQ==}
@@ -6346,6 +6354,12 @@ snapshots:
   '@textlint/types@15.7.1':
     dependencies:
       '@textlint/ast-node-types': 15.7.1
+
+  '@tktco/node-actionlint@1.6.0':
+    dependencies:
+      '@babel/code-frame': 7.29.7
+      chalk: 5.6.2
+      fast-glob: 3.3.3
 
   '@turbo/darwin-64@2.10.6':
     optional: true
