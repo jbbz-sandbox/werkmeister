@@ -1,5 +1,13 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.117.1
+
+### Patch Changes
+
+- abd9629: SW-1247: `with-fixture-workspace --then-write <path> <text>` is a step that creates (or replaces) a stage output, `stages/<stage>/output/<name>.md` (never a `pr-*` PR file), in a folder that already exists, such as `stages/<first>/output/decisions.md`, so a gate exercise can seed the follow-ups check. `--then-append` still refuses a missing file.
+- 237df2a: SW-1255: `with-fixture-workspace` usage says `feature up`, `pr gate` and `pr open` need the compose.yml only `workspace init` writes, with the working forms `workspace init --no-build --then feature up` and `--gate workspace init --no-build --then pr open`.
+- 44c5f2c: SW-1262: `with-fixture-workspace --pr-field` and `--pr-line` imply `--gate`, the only fixture with a PR file to put them in, so `--pr-field url=https://github.com/o/app/pull/1 pr status` runs instead of exiting 2.
+
 ## 0.117.0
 
 ### Minor Changes
