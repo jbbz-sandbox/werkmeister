@@ -445,6 +445,12 @@ const noCommitPlan = (group: string[]) =>
     ? " The implement stage makes those commits; plan the work and its checks, not finer commits."
     : " Code changes stay uncommitted until the propose stage, so plan the work and its checks, not commits.";
 
+// SW-1268: sw-1266 and sw-1162 decided fixes with two tickets on adjacent lines; the gate's revert check failed and both commits were rebuilt.
+const groupTouchPoints = (group: string[]) =>
+  group.length
+    ? ` This is a grouped PR: the proposed fix names, for each ticket (the workspace's issue, then ${keys(group)}), the files, functions and workflow steps it edits, and states that no two tickets edit the same or adjacent lines, so each commit reverts alone (\`werkmeister pr gate --tests\` reverts each in a throwaway worktree and fails on a conflict). Where tickets must touch one line (one \`if:\`), give each condition a step or file of its own.`
+    : "";
+
 const feature: Stage[] = [
   {
     name: "research",
@@ -624,7 +630,7 @@ const bugfix: Stage[] = [
           KEPT_RULE_PROBES +
           " " +
           OPTION_REACH,
-        `Write \`output/repro.md\`: steps 1–7, and a proposed fix in one paragraph under a \`status: proposed\` line.${noCommitPlan(v.group)} Check the proposed fix against the standards rows above and name any rule that already prescribes it. ${CRITERION_REACH}`,
+        `Write \`output/repro.md\`: steps 1–7, and a proposed fix in one paragraph under a \`status: proposed\` line.${noCommitPlan(v.group)}${groupTouchPoints(v.group)} Check the proposed fix against the standards rows above and name any rule that already prescribes it. ${CRITERION_REACH}`,
       ],
       outputs: ["`output/repro.md`", "One failing test, uncommitted"],
       humanCheck: `Read \`output/repro.md\`. Correct the root cause or the proposed fix if needed, then change \`status: proposed\` to \`status: decided\`. That is the approval — the next session starts the fix without asking again. ${CHAT_APPROVAL}`,
