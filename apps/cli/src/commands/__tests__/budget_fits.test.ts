@@ -1,0 +1,114 @@
+/**
+ * `werkmeister budget fits` (SW-1220) on the built CLI, under a temp HOME. A stub docker lists no
+ * containers, so nothing runs; room is taken by a reservation in `starting.json` instead.
+ */
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { execAsync } from "../../lib/__tests__/helpers/exec_async.js";
+
+const CLI_DIR = path.resolve(fileURLToPath(import.meta.url), "../../../..");
+/** Built by the `test` script. */
+const MAIN = path.join(CLI_DIR, "dist/main.js");
+const G = 2 ** 30;
+
+let home: string;
+let ws: string;
+const starting = () => path.join(home, ".werkmeister", "scheduler", "starting.json");
+const reserve = (memory: number) =>
+  fs.writeFileSync(
+    starting(),
+    JSON.stringify({ other: { cost: { memory, cpus: 0 }, at: Date.now() } }),
+  );
+
+beforeEach(() => {
+  home = fs.mkdtempSync(path.join(os.tmpdir(), "budget-fits-"));
+  const dot = path.join(home, ".werkmeister");
+  fs.mkdirSync(path.join(dot, "scheduler"), { recursive: true });
+  fs.writeFileSync(path.join(dot, "config.yaml"), "budget:\n  memory: 4G\n  host_load_mac: 0\n");
+  fs.writeFileSync(path.join(home, "docker"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  ws = path.join(home, "sw-9");
+  fs.mkdirSync(path.join(ws, ".werkmeister"), { recursive: true });
+  fs.writeFileSync(path.join(ws, ".env"), "FEATURE=sw-9-feature\n");
+  fs.writeFileSync(
+    path.join(ws, "compose.yml"),
+    "services:\n  api:\n    deploy:\n      resources:\n        reservations: { memory: 1G }\n",
+  );
+});
+afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
+
+const env = (docker = path.join(home, "docker"), extra: Record<string, string> = {}) => ({
+  ...process.env,
+  HOME: home,
+  WERKMEISTER_CONFIG_FILE: path.join(home, ".werkmeister", "config.yaml"),
+  WERKMEISTER_MCP_TOKEN: "",
+  PATH: path.dirname(process.execPath),
+  WERKMEISTER_DOCKER_BIN: docker,
+  ...extra,
+});
+const fits = (argv: string[], e = env()) =>
+  execAsync(process.execPath, [MAIN, "budget", "fits", ws, ...argv], { cwd: home, env: e });
+
+it("exits 0 when it fits, reserving its room under the feature name `feature up` uses", async () => {
+  const res = await fits([]);
+  expect(res.stdout).toContain("fits: sw-9-feature (needs 1.0 GiB)");
+  expect(res.status).toBe(0);
+  expect(starting().startsWith(home)).toBe(true);
+  expect(JSON.parse(fs.readFileSync(starting(), "utf8"))).toHaveProperty(
+    "sw-9-feature.cost.memory",
+    G,
+  );
+});
+
+it("exits 75 with what it needs against what is free when it doesn't fit", async () => {
+  reserve(3.5 * G);
+  const res = await fits([]);
+  expect(res.status).toBe(75);
+  expect(res.stdout).toContain("doesn't fit: sw-9-feature");
+  expect(res.stdout).toContain("this start needs 1.0 GiB; free 0.5 GiB of the budget's 4.0 GiB");
+  expect(res.stdout).not.toContain("Exit 75");
+});
+
+it("--json prints the answer as one JSON line", async () => {
+  reserve(3.5 * G);
+  const res = await fits(["--json"]);
+  expect(res.status).toBe(75);
+  expect(JSON.parse(res.stdout)).toEqual({
+    feature: "sw-9-feature",
+    workspace: ws,
+    fits: false,
+    kind: "wait",
+    cpus: 0,
+    memory: G,
+    position: 1,
+    queued: 0,
+    load: null,
+  });
+});
+
+it("--wait says why once and returns when the room frees", async () => {
+  reserve(3.5 * G);
+  const run = fits(["--wait"], env(undefined, { WERKMEISTER_FITS_POLL_MS: "50" }));
+  await new Promise((r) => setTimeout(r, 1000));
+  fs.writeFileSync(starting(), "{}");
+  const res = await run;
+  expect(res.status).toBe(0);
+  expect(res.stdout.match(/doesn't fit/g)).toHaveLength(1);
+  expect(res.stdout).toContain("fits: sw-9-feature");
+}, 15_000);
+
+it("exits 1 when Docker can't be read, and when it is bigger than the whole budget", async () => {
+  const noDocker = await fits([], env(path.join(home, "no-docker")));
+  expect(noDocker.status).toBe(1);
+  expect(noDocker.stderr).toContain("Docker unavailable");
+  fs.writeFileSync(
+    path.join(ws, "compose.yml"),
+    "services:\n  api:\n    deploy:\n      resources:\n        reservations: { memory: 9G }\n",
+  );
+  const big = await fits([]);
+  expect(big.status).toBe(1);
+  expect(big.stdout).toContain("never fits: sw-9-feature");
+});

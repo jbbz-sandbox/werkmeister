@@ -150,7 +150,8 @@ const NOUNS: Record<string, { description: string; help?: string; alias?: string
   infra: { description: "Shared infrastructure: Caddy, k8s port-forwards and Telepresence" },
   machine: { description: "Machine-wide setup, config, migration and housekeeping" },
   budget: {
-    description: "The scheduler's budget, the slots held and the features Waiting for room",
+    description:
+      "The scheduler's budget, the slots held, the features Waiting for room, and whether a workspace fits",
     help: budgetHelp,
   },
   daemon: { description: "The host daemon (the MCP server on port 3002)", help: daemonHelp },
@@ -1329,6 +1330,22 @@ const SPECS: CommandSpec[] = [
         .option("--json", "Print JSON");
     },
     namespace: (_a, o) => ({ json: Boolean(o.json) }),
+  },
+  {
+    name: "budget fits",
+    group: "Machine:",
+    help: "",
+    load: () => import("./commands/budget_fits.js"),
+    configure: (cmd) => {
+      cmd
+        .description(
+          "Exit 0 when a workspace's feature up would be admitted now with nobody queued, and reserve its room",
+        )
+        .argument("<workspace>", "Workspace path or feature name")
+        .option("--wait", "Re-check every 30 s until it fits")
+        .option("--json", "Print JSON");
+    },
+    namespace: ([workspace], o) => ({ workspace, wait: Boolean(o.wait), json: Boolean(o.json) }),
   },
   {
     name: "metrics rebuild",

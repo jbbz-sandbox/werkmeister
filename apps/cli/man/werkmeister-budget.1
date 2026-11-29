@@ -1,6 +1,6 @@
 .TH WERKMEISTER-BUDGET 1 "" "werkmeister" "Werkmeister Manual"
 .SH NAME
-werkmeister\-budget \- The scheduler's budget, the slots held and the features Waiting for room
+werkmeister\-budget \- The scheduler's budget, the slots held, the features Waiting for room, and whether a workspace fits
 .SH SYNOPSIS
 \fBwerkmeister budget\fR [command]
 .SH DESCRIPTION
@@ -8,12 +8,15 @@ werkmeister\-budget \- The scheduler's budget, the slots held and the features W
 Shows the scheduler's budget and who is using it: the memory and CPUs a feature's containers may take in total (\fBbudget:\fR in \fB~/.werkmeister/config.yaml\fR, else the Docker engine's memory less 1 GiB and no CPU limit: a CPU limit is a cap, not use, so the CPU\-heavy steps, a setup install and \fBwith\-temp\-home\fR, wait on measured host load instead; \fBbudget.cpus\fR still caps the sum of the CPU limits. A setup whose install stamp is current costs nothing, since it only checks the stamp), the host\-load ceiling \fBwith\-temp\-home\fR, and a start that runs a setup service, wait under (not on macOS), whether a start that doesn't fit may stop features whose session is idle or waiting on a person (and a person's \fBfeature up\fR a working autonomous one), the features holding a slot, each \fBRunning\fR feature with the CPUs and memory it holds, its session state (idle, waiting on a person, working, a person's workspace) and whether a run is in flight (a \fBdocker exec\fR running in its containers, or a paused session; such a feature is never stopped for room or as idle), and the features \fBWaiting\fR for room in admission order (gate starts first), each with what it waits to start, what that costs, and how long it has waited.
 .PP
 It reads only: with the host daemon up it asks the daemon for the queue, otherwise it reads \fB~/.werkmeister/scheduler/\fR itself.
+.PP
+\fBbudget fits <workspace>\fR answers whether that workspace's \fBfeature up\fR would be admitted now: its cost from its compose services, sized as the scheduler sizes it, checked by the scheduler's own admission against what runs and what admitted starts have reserved, with the Mac's load under \fBbudget.host_load_mac\fR and nobody in the waiting queue. A fit reserves that cost in \fB~/.werkmeister/scheduler/starting.json\fR for 10 minutes or until its containers run, so a session started on it counts before its first \fBfeature up\fR. It exits 0 when it fits, 75 when it doesn't yet (it prints what it needs against what is free, the Mac's load and limit when that holds it, and the waiter it is behind), and 1 when it never fits the whole budget or Docker can't be read. \fB\-\-wait\fR re\-checks every 30 seconds until it fits, printing the reason again only when it changes. \fB\-\-json\fR prints one line per answer.
 .SH EXAMPLES
 .PP
 .nf
 .RS 4
 werkmeister budget status
 werkmeister budget status \-\-json
+werkmeister budget fits ~/features/sw\-1203\-capacity \-\-wait
 .RE
 .fi
 .SH SEE ALSO

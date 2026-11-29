@@ -1,0 +1,69 @@
+#!/bin/bash
+# Start the rest of a wave in rank order as the budget fits (SW-1220): next-wave step 5 runs it once,
+# in the background, after the first two starts. One workspace at a time, each only while fewer than
+# --cap of these workspaces have a session running and `werkmeister budget fits --wait` has said yes.
+# Usage: start-rest.sh [--cap N] [<started dir>... --] <workspace dir>...
+#   Dirs before `--` (the wave's starts so far) only count toward the cap; the rest start, in rank order.
+set -uo pipefail
+
+CAP=4
+[ "${1:-}" = --cap ] && { CAP=$2; shift 2; }
+POLL=${NEXT_WAVE_POLL_S:-30}
+CONFIRM=${NEXT_WAVE_CONFIRM_S:-5}
+S=${NEXT_WAVE_SCRATCH:-${TMPDIR:-/tmp}/next-wave}
+mkdir -p "$S"
+ALL=("$@")
+START=("$@")
+for i in "${!ALL[@]}"; do
+  [ "${ALL[$i]}" = -- ] && { START=("${ALL[@]:$((i + 1))}"); unset 'ALL[i]'; break; }
+done
+
+running() {
+  local n=0 d
+  for d in "${ALL[@]}"; do pgrep -f -- "--remote-control $(basename "$d")" >/dev/null && n=$((n + 1)); done
+  echo "$n"
+}
+
+# node, not jq as step 5 has it: werkmeister always has node, and the plugin's tests run where jq isn't.
+js() { node -e "const fs = require('fs'), [a, b] = process.argv.slice(1), j = () => JSON.parse(fs.readFileSync(a, 'utf8')); $1" "${@:2}"; }
+
+launch() {
+  local D=$1 W L m
+  W=$(basename "$D")
+  werkmeister workspace prompt --args --start "$D" >"$S/$W.json" || return 1
+  js "console.log([j().background, j().prompt].filter(Boolean).join('\n\n'))" "$S/$W.json" >"$S/$W.prompt"
+  # The interactive decisions next-wave appends by hand for the first two starts.
+  [ -f "$D/.werkmeister/next-wave-decisions.txt" ] &&
+    printf '\n%s\n' "$(cat "$D/.werkmeister/next-wave-decisions.txt")" >>"$S/$W.prompt"
+  case "${WERKMEISTER_LAUNCHER:-}" in vscode|terminal) L=$WERKMEISTER_LAUNCHER ;;
+    *) [ "${CLAUDE_CODE_ENTRYPOINT:-}" = claude-vscode ] || [ "${TERM_PROGRAM:-}" = vscode ] && L=vscode || L=terminal ;; esac
+  if [ "$L" = vscode ]; then
+    open "vscode://jbbz.werkmeister-vscode/claude?$(js "console.log('workspace=' + encodeURIComponent(b) + '&mode=new&remote_control=1&prompt=' + encodeURIComponent(fs.readFileSync(a, 'utf8')))" "$S/$W.prompt" "$W")"
+  else
+    m=$(js "console.log(j().model || '')" "$S/$W.json")
+    printf '#!/bin/bash\ncd %q && exec claude "$(cat %q)" --remote-control %q%s\n' "$D" "$S/$W.prompt" "$W" "${m:+ --model $m}" >"$S/$W.command"
+    chmod +x "$S/$W.command" && open -a Terminal "$S/$W.command"
+  fi
+}
+
+for D in "${START[@]}"; do
+  W=$(basename "$D")
+  said=
+  while [ "$(running)" -ge "$CAP" ]; do
+    [ -n "$said" ] || { echo "waiting: $(running) wave sessions running (cap $CAP), next is $W"; said=1; }
+    sleep "$POLL"
+  done
+  werkmeister budget fits "$D" --wait
+  case $? in
+    0) ;;
+    75) echo "skipped $W: budget fits stopped waiting"; continue ;;
+    *) echo "skipped $W: it never fits the budget, or the budget can't be read"; continue ;;
+  esac
+  launch "$D" || { echo "skipped $W: its start prompt could not be made"; continue; }
+  ok=
+  for _ in $(seq 12); do
+    pgrep -f -- "--remote-control $W" >/dev/null && { ok=1; break; }
+    sleep "$CONFIRM"
+  done
+  [ -n "$ok" ] && echo "started $W" || echo "not confirmed $W: no --remote-control process after 60 s"
+done

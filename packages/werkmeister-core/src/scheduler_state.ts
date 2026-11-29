@@ -785,6 +785,56 @@ export function requestAdmission(
   );
 }
 
+/** {@link fitsNow}'s answer: `preempt` reads as `wait`, since `budget fits` never stops anyone. */
+export interface Fit {
+  fits: boolean;
+  kind: "admit" | "wait" | "never-fits";
+  cost: Cost;
+  /** The queue position admission would give it; 0 when it fits. */
+  position: number;
+  load: { load: number; limit: number } | null;
+  /** Other features in the waiting queue. */
+  queued: number;
+}
+
+/**
+ * Would a plain `up` of *workspace* be admitted now, with nobody queued (SW-1220)? `admit()` on the inputs
+ * {@link requestAdmission} gives it, without touching the queue. A fit reserves its cost in `starting.json`
+ * as an admit does, so the next check counts this start until its containers run or `RESERVED_MS` passes.
+ */
+export function fitsNow(
+  feature: string,
+  workspace: string,
+  running: Lease[],
+  budget: Budget,
+): Promise<Fit> {
+  const cost = featureCost(workspace);
+  return sandboxLock(
+    "scheduler",
+    async () => {
+      const queue = withoutDeadWaiters(readQueue());
+      const held = [...running, ...reservedLeases(running, feature)];
+      const load = macLoadOver();
+      const d = admit({ ...budget, loadOver: !!load }, held, waiters(queue, held), {
+        feature,
+        cost,
+        byPerson: false,
+      });
+      // Stricter than admit()'s backfill: never start past a queued waiter.
+      const queued = queue.filter((f) => f !== feature).length;
+      // A start of no containers takes no room, so no queue holds it (as requestAdmission admits it);
+      // its session still adds load, so the Mac's load still does.
+      const fits = !cost.memory && !cost.cpus ? !load : d.kind === "admit" && !queued;
+      if (fits && !running.some((l) => l.feature === feature))
+        writeJson(startingPath(), { ...readReserved(), [feature]: { cost, at: Date.now() } });
+      const kind = fits ? "admit" : d.kind === "never-fits" ? "never-fits" : "wait";
+      const position = fits ? 0 : d.kind === "wait" ? d.position : queued + 1;
+      return { fits, kind, cost, position, load, queued };
+    },
+    { timeout: LOCK_TIMEOUT },
+  );
+}
+
 /** Host ports *workspace*'s compose publishes for services that start on `up`. */
 function publishedPorts(workspace: string, services?: string[]): number[] {
   const ports: number[] = [];

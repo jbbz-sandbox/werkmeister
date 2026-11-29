@@ -82,6 +82,14 @@ fi
 
 `vscode` opens an integrated terminal named `claude <W>` in the workspace, with the model from its `.claude/settings.json`. `terminal` opens a `.command` file in Terminal.
 
+Start the first two in rank order this way. Then start the rest, still in rank order, with **one** background command (SW-1220): `start-rest.sh` beside this file runs the launcher above for each, one at a time, once fewer than 4 of the wave's sessions run and `werkmeister budget fits "$D" --wait` says yes. That check prices the workspace's services as the scheduler does, waits while anyone is queued or the Mac's load is over `budget.host_load_mac`, and reserves the room it takes for 10 minutes, so a session that hasn't reached `feature up` yet still counts. For an interactive run, write each one's decisions to `<D>/.werkmeister/next-wave-decisions.txt` first; the script appends them to its prompt.
+
+```bash
+"<this skill's dir>/start-rest.sh" --cap 4 "$D1" "$D2" -- "$D3" "$D4" "$D5"   # before --: already started, counted only
+```
+
+Report each `started <W>` line as it comes. When it prints `waiting: …` or `budget fits`'s `doesn't fit` lines, tell the person what it waits for; `skipped <W>` names a workspace that never fits the budget.
+
 Confirm each one with `pgrep -f -- "--remote-control $W"`. Under heavy load a window can take a minute to open. If a `vscode` session opens without it, the installed werkmeister extension predates `remote_control` (SW-499): tell the person to update it (`packages/werkmeister-vscode/README.md` § Install) and to type `/remote-control` in that session. Report each session's Remote Control name (`$W`).
 
 When the person asks for Claude Desktop instead: `start_session` with `title`, `model`, `prompt` and `background` unchanged, `initiation: "user_asked"`, `cwd` = the workspace dir, `use_worktree: false`, `context: "fresh"`, one message each preceded by a bold title line, with a chapter marked first when starting two or more. It has no Remote Control option, so tell the person to type `/remote-control` in each session it opens.
@@ -98,6 +106,7 @@ Everything started carries the `focus` label (set at create, or `werkmeister wor
 | Starting a ticket that waits on an unmerged or unreleased one | Wasted run, or a PR built on stale main | Classify it Blocked |
 | Running headless (`claude-send`), or a launcher without Remote Control | Nothing to watch or answer from claude.ai/code or the app | The step 5 launcher with `--remote-control` |
 | Putting the prompt inline in `osascript … do script` | Its quotes and newlines break the command; the window runs nothing | The `.command` launcher in step 5 |
+| One background `budget fits --wait` per remaining workspace | They race: starts go out of rank order and past the cap | One `start-rest.sh` run for all of them (step 5) |
 | Putting a `claude …` command in the VS Code URI | The extension builds the command from the URI's fields and never runs shell text from it | `prompt=` and `remote_control=1`, as in step 5 |
 
 ## Stop when
