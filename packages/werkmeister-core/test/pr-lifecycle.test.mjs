@@ -59,150 +59,25 @@ import { removeWorkspace, WorkspaceError } from "../dist/sandbox.js";
 import { lowMemory as lowMemoryNote } from "../dist/scheduler_state.js";
 import { TEMP_HOME_SCRIPT } from "../dist/temp_home.js";
 import { withFakeGh, withSandboxHome, writeSessions } from "./fixtures.mjs";
-
-// The host-load wait tests need it to wait; a caller exporting it for a quick run would skip it (SW-425).
-delete process.env.WERKMEISTER_NO_WAIT;
-// A status pass over finished checks logs ci.result (SW-1172): under a temp HOME, never the runner's real ~/.werkmeister.
-process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), "pr-life-home-"));
-
-const PASS_BODY = "## Acceptance\n| criterion | result |\n|---|---|\n| works | PASS |\n";
-
-function prFile({ status = "approved", body = PASS_BODY, extra = "" } = {}) {
-  return `---\nrepo: o/app\nbranch: me/ws\nbase: main\nstatus: ${status}\n${extra}---\n# feat: the title\n\n${body}`;
-}
-
-/** A temp ICM workspace: stages 01_research (done), 02_implement (exercise.md), 03_propose. */
-function icmWorkspace({
-  files = { app: prFile() },
-  exercise = "| smoke | PASS |\n",
-  researchDone = true,
-  postmortem = "Problems: none\n",
-} = {}) {
-  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "pr-life-"));
-  const out = (d) => path.join(ws, "stages", d, "output");
-  for (const d of ["01_research", "02_implement", "03_propose"])
-    fs.mkdirSync(out(d), { recursive: true });
-  if (researchDone) fs.writeFileSync(path.join(out("01_research"), "decisions.md"), "x");
-  if (exercise !== null) fs.writeFileSync(path.join(out("02_implement"), "exercise.md"), exercise);
-  for (const [dir, text] of Object.entries(files))
-    fs.writeFileSync(path.join(out("03_propose"), `pr-${dir}.md`), text);
-  fs.mkdirSync(dotDir(ws), { recursive: true });
-  fs.writeFileSync(
-    path.join(dotDir(ws), "workspace.yml"),
-    "feature: feat\nservices: api,lib\nissue_id: o/app#7\nwork_type: feature\n",
-  );
-  fs.writeFileSync(path.join(ws, ".env"), "FEATURE=feat\nSANDBOX_SLOT=1\n");
-  if (postmortem !== null) fs.writeFileSync(path.join(ws, "postmortem.md"), postmortem);
-  return ws;
-}
-
-/** Stub `run`: the first [pattern, result] whose pattern matches `bin args…` wins; records every call. */
-function stubRun(table) {
-  const calls = [];
-  const raw = [];
-  const run = async (bin, args) => {
-    raw.push([bin, ...args].join(" "));
-    const line = [bin, ...bare(args)].join(" ");
-    calls.push(line);
-    for (const [re, res] of table)
-      if (re.test(line)) return { stdout: "", stderr: "", code: 0, ...res };
-    // The origin the PR file's `repo: o/app` must match (SW-194).
-    const origin = /remote get-url origin$/.test(line) ? "git@github.com:o/app.git\n" : "";
-    return { stdout: origin, stderr: "", code: 0 };
-  };
-  return { run, calls, raw };
-}
-
-// SW-329 wraps each gate exec in the inline temp-HOME script, and SW-1101 sets TURBO_RUN_SUMMARY; matchers read the bare `sh -c <cmd>`.
-function bare(args) {
-  const i = args.indexOf(TEMP_HOME_SCRIPT);
-  if (i < 0) return args;
-  const head = args
-    .slice(0, i - 2)
-    .filter(
-      (a, j, all) => a !== "TURBO_RUN_SUMMARY=true" && all[j + 1] !== "TURBO_RUN_SUMMARY=true",
-    );
-  return [...head, ...args.slice(i + 4)];
-}
-
-const REGISTRY = {
-  services: {
-    api: { type: "api", port_offset: 2, health_endpoint: "/health", test: "npm test -w api" },
-    lib: { type: "library", port_offset: 3 },
-  },
-  repos: {
-    app: {
-      services: ["api", "lib"],
-      path_mappings: { "apps/api": "api", "packages/lib": "lib" },
-      no_service_paths: ["docs", ".changeset/", "README.md"],
-      ship: "tag",
-      release_tag: "v*",
-      release_check: "npx changeset status",
-    },
-  },
-};
-
-function deps(table, over = {}) {
-  const r = stubRun([[/^docker ps/, { stdout: "feat-api\nfeat-lib\n" }], ...table]);
-  const stopped = [];
-  const started = [];
-  return {
-    calls: r.calls,
-    raw: r.raw,
-    stopped,
-    started,
-    run: r.run,
-    probe: async () => ({ ok: true, detail: "HTTP 200" }),
-    services: REGISTRY.services,
-    archetypes: {},
-    repos: REGISTRY.repos,
-    tracker: {
-      fetchIssue: async () => ({ ref: "o/app#7", status: "OPEN" }),
-      updateIssue: async () => {},
-    },
-    statuses: resolveIssueStatuses({ issue_review_status: "Peer Review" }, "github"),
-    commitRecord: async () => ({ ok: true, message: "record pushed" }),
-    remove: async () => ({ output: "removed" }),
-    terminals: async () => [],
-    sourceOf: async () => "/src/app",
-    session: async () => ({}),
-    sessionBusy: async () => false,
-    branchRegistry: () => null,
-    syncRegistry: () => {
-      throw new Error("unexpected registry sync");
-    },
-    runningServices: () => [],
-    stop: async (ws) => {
-      stopped.push(ws);
-      return "containers stopped";
-    },
-    prWatch: () => ({
-      kind: "launchd",
-      installed: true,
-      current: true,
-      where: "/p",
-      logFile: "/l",
-    }),
-    reapIdle: async () => ({ lines: [] }),
-    startService: async (_ws, feature, service, composeName) => {
-      started.push(`${feature}-${service}`);
-      r.calls.push(`start ${feature}-${service} from ${composeName ?? "compose.yml"}`);
-    },
-    gateCompose: () => [],
-    portHolders: async () => [],
-    hostLoad: () => ({ load: [0.5, 0.5, 0.5], cores: 4 }),
-    vmLoad: async () => ({ load: [0.5, 0.5, 0.5], cores: 4 }),
-    hostMemory: () => ({ free: 8 * 2 ** 30, total: 16 * 2 ** 30 }),
-    sleep: async () => {},
-    ...over,
-  };
-}
-
-const clean = (ws) => fs.rmSync(ws, { recursive: true, force: true });
-// The baseline check reads ports.yaml for host ports; CI has no ~/.werkmeister.
-const gate = (ws, d) => withSandboxHome(() => runGate(ws, readPrFiles(ws)[0], d));
-const open = (ws, d) => withSandboxHome(() => openPrs(ws, undefined, d));
-const failed = (g) => g.checks.filter((c) => !c.ok).map((c) => c.name);
+import {
+  API_EXEC,
+  answer,
+  clean,
+  DIFF_API,
+  deps,
+  failed,
+  gate,
+  icmWorkspace,
+  loaded,
+  open,
+  PASS_BODY,
+  plentyMemory,
+  prFile,
+  REGISTRY,
+  stubRun,
+  testRow,
+  VITEST_RPC_TIMEOUT,
+} from "./gate-helpers.mjs";
 
 test("PR file: title and body split, writePrFields keeps the body", () => {
   const ws = icmWorkspace();
@@ -324,11 +199,6 @@ test("mapTouched: no_service_paths touch nothing; other unmapped files still tou
     "a file prefix matches only that file",
   );
 });
-
-const DIFF_API = [
-  /git -C \S+ diff --name-only origin\/main\.\.\.HEAD/,
-  { stdout: "apps/api/x.ts\n" },
-];
 
 // SW-478: check-in approves a PR by flipping the file with its note; the gate must read that as approved.
 test("gate passes on a PR file approved via check-in, the note a YAML comment", async () => {
@@ -2873,28 +2743,6 @@ test("runGate: touches the idle reaper's exec marker before docker exec (SW-39)"
     clean(ws);
   }
 });
-
-/** A host whose 1-min load reads *loads* in turn (the last one repeats), on 4 cores: limit 8. */
-const plentyMemory = () => ({ free: 8 * 2 ** 30, total: 16 * 2 ** 30 });
-
-function loaded(loads) {
-  const slept = [];
-  let i = 0;
-  const read = () => {
-    const l = loads[Math.min(i++, loads.length - 1)];
-    return { load: [l, l, l], cores: 4 };
-  };
-  return {
-    slept,
-    hostLoad: read,
-    vmLoad: async () => read(), // the Docker VM, read in place of hostLoad on macOS and Windows (SW-888)
-    hostMemory: plentyMemory,
-    sleep: async (ms) => {
-      slept.push(ms);
-    },
-  };
-}
-const testRow = (g) => g.checks.find((c) => c.name === "test api");
 
 test("runGate: a failed test row ends with the host load (SW-209)", async () => {
   const ws = icmWorkspace();
@@ -6904,19 +6752,6 @@ test("gate: a lockfile change maps per importer; root, shared and unreadable cha
 
 // ---- gate test rows the host killed or starved (SW-739, SW-744) ----
 
-/** Answer the calls matching *re* with *results* in turn (the last repeats), before *d*'s own table. */
-function answer(d, re, results) {
-  const run = d.run;
-  let i = 0;
-  d.run = async (bin, args) => {
-    const line = [bin, ...bare(args)].join(" ");
-    if (!re.test(line)) return run(bin, args);
-    d.calls.push(line);
-    return { stdout: "", stderr: "", code: 0, ...results[Math.min(i++, results.length - 1)] };
-  };
-  return d;
-}
-const API_EXEC = /^docker exec feat-api sh -c npm test -w api$/;
 const execs = (d) => d.calls.filter((c) => API_EXEC.test(c)).length;
 
 test("runGate: a test row killed with exit 137 is retried once after the host-load wait (SW-739)", async () => {
@@ -6946,14 +6781,6 @@ test("runGate: a test row killed twice with exit 137 fails, saying it was retrie
     clean(ws);
   }
 });
-
-const VITEST_RPC_TIMEOUT = [
-  " Test Files  96 passed (96)",
-  "      Tests  744 passed | 2 skipped (746)",
-  "     Errors  1 error",
-  'Error: [vitest-worker]: Timeout calling "onTaskUpdate"',
-  " ❯ Object.onTimeoutError …/vitest@3.2.7/dist/chunks/rpc.-pEldfrD.js:53:10",
-].join("\n");
 
 test("runGate: a test row whose only error is vitest's worker RPC timeout is retried once (SW-744)", async () => {
   const ws = icmWorkspace();
