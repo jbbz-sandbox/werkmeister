@@ -1169,7 +1169,7 @@ werkmeister registry --check --from ./werkmeister --out /tmp/services.yaml  # is
 
 #### werkmeister budget
 
-The scheduler's budget, the slots held and the features Waiting for room
+The scheduler's budget, the slots held, the features Waiting for room, and whether a workspace fits
 
 `werkmeister budget [command]`
 
@@ -1177,11 +1177,14 @@ Shows the scheduler's budget and who is using it: the memory and CPUs a feature'
 
 It reads only: with the host daemon up it asks the daemon for the queue, otherwise it reads `~/.werkmeister/scheduler/` itself.
 
+`budget fits <workspace>` answers whether that workspace's `feature up` would be admitted now: its cost from its compose services, sized as the scheduler sizes it, checked by the scheduler's own admission against what runs and what admitted starts have reserved, with the Mac's load under `budget.host_load_mac` and nobody in the waiting queue. A fit reserves that cost in `~/.werkmeister/scheduler/starting.json` for 10 minutes or until its containers run, so a session started on it counts before its first `feature up`. It exits 0 when it fits, 75 when it doesn't yet (it prints what it needs against what is free, the Mac's load and limit when that holds it, and the waiter it is behind), and 1 when it never fits the whole budget or Docker can't be read. `--wait` re-checks every 30 seconds until it fits, printing the reason again only when it changes. `--json` prints one line per answer.
+
 **Examples**
 
 ```sh
 werkmeister budget status
 werkmeister budget status --json
+werkmeister budget fits ~/features/sw-1203-capacity --wait
 ```
 
 #### werkmeister budget status
@@ -1190,6 +1193,15 @@ Show the budget, the slots held and the features Waiting for room
 
 `werkmeister budget status`
 
+- `--json`: Print JSON
+
+#### werkmeister budget fits
+
+Exit 0 when a workspace's feature up would be admitted now with nobody queued, and reserve its room
+
+`werkmeister budget fits <workspace>`
+
+- `--wait`: Re-check every 30 s until it fits
 - `--json`: Print JSON
 
 #### werkmeister metrics rebuild
