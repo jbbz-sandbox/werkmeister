@@ -18,6 +18,7 @@ import {
   insideOwnContainer,
   refreshWorkspaceSettings,
   reloadProxy,
+  serviceHosts,
   startService,
   up as upFeature,
 } from "werkmeister-core/lifecycle";
@@ -116,7 +117,8 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     // park: a timed-out wait keeps its queue place and the grant starts it (SW-701).
     await startService(feature, workspace, service, undefined, { park: true });
     // startService skips Caddy (gate path); unrouted, the cookie hits another feature (SW-338).
-    await reloadProxy();
+    // Only this service's routes (and its deps') are checked in /etc/hosts (SW-1302).
+    await reloadProxy({ hosts: serviceHosts(workspace, service) });
     console.log(`${Colors.GREEN}Started ${feature}-${service}${Colors.RESET}`);
     return;
   }

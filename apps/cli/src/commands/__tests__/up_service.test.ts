@@ -14,6 +14,7 @@ vi.mock("werkmeister-core/lifecycle", () => ({
   startService: vi.fn(),
   up: vi.fn(),
   reloadProxy: vi.fn(),
+  serviceHosts: (_ws: string, service: string) => [`${service}.test`],
   refreshWorkspaceSettings: vi.fn(),
   insideOwnContainer: () => h.inside,
 }));
@@ -60,6 +61,8 @@ it("starts only the named service in the feature's workspace", async () => {
 it("regenerates and reloads the proxy after the service starts", async () => {
   await run({ feature: "f", workspace: null, dev: false, service: "smart-app" });
   expect(reloadProxy).toHaveBeenCalledOnce();
+  // SW-1302: the /etc/hosts check covers this service's routes, not the registry's.
+  expect(reloadProxy).toHaveBeenCalledWith({ hosts: ["smart-app.test"] });
   expect(vi.mocked(startService).mock.invocationCallOrder[0]).toBeLessThan(
     vi.mocked(reloadProxy).mock.invocationCallOrder[0],
   );

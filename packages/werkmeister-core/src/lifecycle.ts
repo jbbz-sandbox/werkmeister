@@ -1758,7 +1758,7 @@ async function startParked(feature: string, workspace: string, service: string):
     return false;
   }
   // startService skips Caddy, as `feature up --service` does before its own reload (SW-338).
-  await reloadProxy().catch((e: Error) =>
+  await reloadProxy({ hosts: serviceHosts(workspace, service) }).catch((e: Error) =>
     warn(`Proxy not reloaded for '${feature}': ${e.message}`),
   );
   return true;
@@ -2328,6 +2328,22 @@ const REAL_PROXY_OPS: ProxyOps = {
   hosts: () => ingressHostnames(),
 };
 
+/**
+ * The routed hostnames of *service* and what compose starts with it, from the workspace's
+ * registry: what a one-service start checks in /etc/hosts, not every route (SW-1302).
+ *
+ * @param workspace - The workspace folder, holding the compose.yml the start used.
+ * @param service - The service started.
+ * @returns The hostnames, sorted; empty when none of them is routed.
+ */
+export function serviceHosts(workspace: string, service: string): string[] {
+  const starts = serviceStarts(workspace, service);
+  const services = workspaceServices(loadServices(), workspace);
+  return ingressHostnames(
+    Object.fromEntries(Object.entries(services).filter(([name]) => starts.includes(name))),
+  );
+}
+
 // Separate from `down` so a multi-feature teardown pays for one reload rather
 // than one per feature. `start` selects the whole `werkmeister infra
 // proxy-reload` spelling (its progress wording and feature list), not just the
@@ -2340,6 +2356,8 @@ const REAL_PROXY_OPS: ProxyOps = {
  *
  * @param options - `start`: when Caddy is not running, start it (and list the
  *   features written) instead of skipping the reload. Defaults to false.
+ *   `hosts`: the hostnames to check resolve to 127.0.0.1, e.g. `serviceHosts(workspace, service)`
+ *   after starting one service. Defaults to every host the Caddyfile routes.
  * @param ops - The side effects to use. Leave it out for the real Caddyfile,
  *   Docker and Caddy; see {@link ProxyOps}.
  * @returns The features written and whether Caddy took the config; see
@@ -2356,7 +2374,7 @@ const REAL_PROXY_OPS: ProxyOps = {
  * ```
  */
 export async function reloadProxy(
-  { start = false }: { start?: boolean } = {},
+  { start = false, hosts }: { start?: boolean; hosts?: string[] } = {},
   ops: ProxyOps = REAL_PROXY_OPS,
 ): Promise<ProxyReloadResult> {
   // SW-555: the Caddyfile routes every workspace, so a branch build under internal branch-cli must not write it.
@@ -2368,7 +2386,7 @@ export async function reloadProxy(
   }
   info(start ? "Regenerating Caddyfile..." : "Updating reverse proxy configuration...");
   await ops.generate();
-  await warnUnresolvedHosts(ops.hosts(), ops.lookup);
+  await warnUnresolvedHosts(hosts ?? ops.hosts(), ops.lookup);
 
   const allFeatures = await ops.slots();
   const features = Object.keys(allFeatures)
