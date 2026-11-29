@@ -39,6 +39,7 @@
         "call.slow",
         "containers.healthy",
         "ci.result",
+        "ci.job",
         "session.start",
         "session.stop",
         "test.run"
@@ -46,7 +47,11 @@
     },
     "result": {
       "enum": ["ok", "error"],
-      "description": "workspace.*, gate.row, call.slow: whether the timed step succeeded (SW-404); test.run: whether the turbo task exited 0 (SW-1101); ci.result: whether every check passed (SW-1172)"
+      "description": "workspace.*, gate.row, call.slow: whether the timed step succeeded (SW-404); test.run: whether the turbo task exited 0 (SW-1101); ci.result: whether every check passed (SW-1172); ci.job: whether the job's conclusion was not a failure (SW-1221)"
+    },
+    "job": {
+      "type": "string",
+      "description": "ci.job: the CI job's check name (SW-1221)"
     },
     "row": {
       "type": "string",
@@ -135,7 +140,7 @@
     },
     "run": {
       "type": "string",
-      "description": "gate.*: id shared by a gate.start and its gate.end; gate.row, test.run: the gate run they belong to; coverage: the gate run or CI run id"
+      "description": "gate.*: id shared by a gate.start and its gate.end; gate.row, test.run: the gate run they belong to; coverage: the gate run or CI run id; ci.job: the GitHub Actions run id (SW-1221)"
     },
     "exit": {
       "type": "integer",
@@ -187,7 +192,7 @@
     "duration_ms": {
       "type": "integer",
       "minimum": 0,
-      "description": "coverage: wall time of the test command; workspace.*, gate.row, call.slow: wall time of the step (SW-404); test.run: the turbo task's start to end (SW-1101); containers.healthy: since the up began; ci.result: first check's start to last check's end (SW-1172)"
+      "description": "coverage: wall time of the test command; workspace.*, gate.row, call.slow: wall time of the step (SW-404); test.run: the turbo task's start to end (SW-1101); containers.healthy: since the up began; ci.result: first check's start to last check's end (SW-1172); ci.job: the job's start to end, 0 when GitHub gives an end before the start (SW-1221)"
     }
   },
   "additionalProperties": false,
@@ -284,6 +289,10 @@
     {
       "if": { "properties": { "event": { "const": "ci.result" } } },
       "then": { "required": ["pr", "commit", "result"] }
+    },
+    {
+      "if": { "properties": { "event": { "const": "ci.job" } } },
+      "then": { "required": ["run", "job", "duration_ms", "result"] }
     },
     {
       "if": { "properties": { "event": { "enum": ["session.start", "session.stop"] } } },
@@ -458,6 +467,16 @@
       "commit": "01168bdeaa11223344556677889900aabbccddee",
       "result": "ok",
       "duration_ms": 540000
+    },
+    {
+      "v": 1,
+      "at": "2026-11-25T07:20:00Z",
+      "event": "ci.job",
+      "workspace": "sw-1158-metrics-run-id",
+      "run": "46275856549",
+      "job": "core-test (1)",
+      "duration_ms": 312000,
+      "result": "ok"
     },
     {
       "v": 1,
