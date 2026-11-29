@@ -72,8 +72,6 @@ function docker(
 }
 
 type Docker = typeof docker;
-/** What serveDashboard and its reaper run docker with: serveDashboard's *runner* (SW-1201). */
-let exec: Docker = docker;
 
 function isAlive(pid: number): boolean {
   try {
@@ -85,7 +83,7 @@ function isAlive(pid: number): boolean {
 }
 
 /** A run whose serve and watchdog both died (a reboot, a killed watchdog) is left behind: remove it (SW-1135). */
-async function reapDeadRuns(): Promise<void> {
+async function reapDeadRuns(exec: Docker): Promise<void> {
   const fmt = [
     "--filter",
     `label=${SEEDED_DASHBOARD_LABEL}`,
@@ -102,16 +100,18 @@ async function reapDeadRuns(): Promise<void> {
   }
 }
 
-/** Exported with its docker *runner* injectable, so a test can fail each step and read the teardown (SW-1201). */
-export async function serveDashboard(root: string, runner: Docker = docker): Promise<number> {
-  exec = runner;
+/**
+ * Exported with its docker runner *exec* injectable, so a test can fail each step and read the
+ * teardown (SW-1201). The reaper gets the same *exec* as an argument, not a module-level one (SW-1303).
+ */
+export async function serveDashboard(root: string, exec: Docker = docker): Promise<number> {
   const bundle = findDashboardBundle(root);
   if ("error" in bundle) fail(bundle.error);
   if ((await exec(["version", "--format", "{{.Server.Version}}"])).code !== 0)
     fail(
       "workspace serve --dashboard needs Docker: the seeded dashboard runs in a throwaway container (SW-1135). Start Docker (OrbStack/Docker Desktop) and rerun.",
     );
-  await reapDeadRuns();
+  await reapDeadRuns(exec);
   // Real path: the engine mounts what the host path resolves to (/var → /private/var on macOS).
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "werkmeister-dashboard-")));
   const port = await freeLoopbackPort();
