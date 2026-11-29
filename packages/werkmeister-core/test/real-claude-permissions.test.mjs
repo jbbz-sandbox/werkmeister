@@ -80,9 +80,15 @@ async function setup(f) {
   await run("git", ["-C", f.repo, "commit", "-q", "-m", "init"], { env });
 }
 
+// SW-1258: an empty token otherwise fails the first probe with only `Command failed`. Darwin keeps its login in the Keychain.
+const loggedIn = () =>
+  Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN || process.env.ANTHROPIC_API_KEY) ||
+  fs.existsSync(path.join(os.homedir(), ".claude", ".credentials.json")) ||
+  process.platform === "darwin";
+
 /** Ask claude to run *cmd* once; returns the commands it was refused. */
 async function probe(f, cmd) {
-  const { stdout } = await run(
+  const call = run(
     process.env.CLAUDE_BIN || "claude",
     [
       "-p",
@@ -105,6 +111,13 @@ async function probe(f, cmd) {
       maxBuffer: 16 * 1024 * 1024,
     },
   );
+  // An open stdin makes claude wait 3 s and warn.
+  call.child.stdin.end();
+  const { stdout } = await call.catch((e) => {
+    // Its JSON holds the reason, e.g. an auth error; node:test prints only the message.
+    e.message += `\nclaude stdout: ${e.stdout}`;
+    throw e;
+  });
   return (JSON.parse(stdout).permission_denials ?? []).map((d) => d.tool_input?.command ?? "");
 }
 
@@ -113,6 +126,7 @@ const calls = (f) => (fs.existsSync(f.log) ? fs.readFileSync(f.log, "utf8") : ""
 test("SW-632: everyday commands run under the real matcher; escapes are refused", {
   skip: !REAL && "set WERKMEISTER_REAL_CLAUDE=1",
 }, async () => {
+  assert.ok(loggedIn(), "WM_CLAUDE_TOKEN is empty: set it (claude setup-token) and rerun");
   const f = fixture();
   await setup(f);
   const mustRun = [
