@@ -22,6 +22,8 @@ const VARS = [
   "PATH",
   "DOCKER_HOST",
   "WERKMEISTER_TIMEOUT_SCALE",
+  "WERKMEISTER_TEMP_HOME",
+  "WERKMEISTER_FIXTURE",
 ];
 const SAVED = Object.fromEntries(VARS.map((v) => [v, process.env[v]]));
 
@@ -34,6 +36,9 @@ function stub(bin, dir, script) {
 }
 
 beforeEach(async () => {
+  // Under with-temp-home or a fixture, hostSessionSkipReason() returns "healthy" before the repair runs (SW-1291).
+  delete process.env.WERKMEISTER_TEMP_HOME;
+  delete process.env.WERKMEISTER_FIXTURE;
   home = await mkdtemp(path.join(tmpdir(), "sandbox-k8s-repair-"));
   process.env.WERKMEISTER_CONFIG_FILE = path.join(home, "config.yaml");
   writeFileSync(path.join(home, "services.yaml"), "services: {}\n");
