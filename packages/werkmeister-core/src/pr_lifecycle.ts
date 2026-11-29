@@ -1992,10 +1992,17 @@ async function gateChecks(
   // A branch id maps to the compose id that owns the same path.
   const toRendered = (s: string): string | undefined => {
     if (rendered.includes(s)) return s;
+    // The service's own path first: a repo: block's paths (SW-450) come earlier in path_mappings, and the
+    // machine registry may not know them (SW-498).
+    const ownPath = String(services[s]?.["path"] ?? "").replace(/^\/+|\/+$/g, "");
     // A list mapping (SW-1087) names no one owner, so only a one-service path renames.
-    const at = Object.entries(repo["path_mappings"] ?? {}).find(([, name]) => name === s)?.[0];
-    const id = at === undefined ? undefined : machineRepo["path_mappings"]?.[at];
-    return typeof id === "string" ? id : undefined;
+    const paths = Object.entries(repo["path_mappings"] ?? {})
+      .filter(([, name]) => name === s)
+      .map(([at]) => at)
+      .sort((a, b) => Number(b === ownPath) - Number(a === ownPath));
+    return paths
+      .map((at) => machineRepo["path_mappings"]?.[at])
+      .find((id): id is string => typeof id === "string");
   };
   const repoServices = (repo["services"] ?? []) as string[];
   const repoContainer = () =>
