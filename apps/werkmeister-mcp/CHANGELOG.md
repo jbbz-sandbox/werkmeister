@@ -1,5 +1,23 @@
 # sandbox-mcp
 
+## 0.11.0
+
+### Minor Changes
+
+- 64d9492: SW-122: workspaces no longer export `SANDBOX_FEATURE`, the pre-SW-106 name for `WERKMEISTER_FEATURE`. It is gone from the generated `.env`, the compose environment, `werkmeister feature test`'s env and turbo's `passThroughEnv`, and the own-container guard reads only `WERKMEISTER_FEATURE`. A Playwright suite or script that still reads `SANDBOX_FEATURE` must read `WERKMEISTER_FEATURE`; an existing workspace drops the old line at its next `werkmeister workspace init`. The feature-test skill's host command now sets `WERKMEISTER_FEATURE` (the scaffolded config never read the old name). `machine migrate` now lists any workspace whose `.env` has no `WERKMEISTER_FEATURE`.
+
+### Patch Changes
+
+- Updated dependencies [50c24dd]
+- Updated dependencies [64d9492]
+- Updated dependencies [7ed2032]
+- Updated dependencies [85415b4]
+- Updated dependencies [c1a9a62]
+- Updated dependencies [c19f845]
+- Updated dependencies [334f9cb]
+  - werkmeister-core@0.117.0
+  - werkmeister-ui@0.7.108
+
 ## 0.10.12
 
 ### Patch Changes
