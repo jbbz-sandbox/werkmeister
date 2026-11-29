@@ -928,6 +928,21 @@ export function check(cfg: GlobalConfig): string[] {
     problems.push(`${envPath} is stale — run \`werkmeister machine config --write\` to regenerate`);
   }
 
+  // Only save() moves credentials (SW-1285), so a config never rewritten still holds them in plain text.
+  const inYaml = Object.entries(SECRET_KEYS).flatMap(([section, keys]) => {
+    const block = cfg[section];
+    return isDict(block)
+      ? Object.keys(keys)
+          .filter((key) => !isEmpty(block[key]))
+          .map((key) => `${section}.${key}`)
+      : [];
+  });
+  if (inYaml.length) {
+    problems.push(
+      `credential in config.yaml (${inYaml.join(", ")}) — run \`werkmeister machine config --write\` to move it to secrets.env`,
+    );
+  }
+
   // A relocated home never writes ~/.zshenv (SW-866), so it can't drift there.
   const zpath = zshenvPath();
   if (

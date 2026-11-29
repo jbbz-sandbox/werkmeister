@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
-import { loadJira, save } from "../dist/global_config.js";
+import { check, loadJira, save } from "../dist/global_config.js";
 import { jiraCreds } from "../dist/jira-rest.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jira-token-"));
@@ -71,4 +71,21 @@ test("a token pasted on a second line wins, as loadSecrets reads it; writeSecret
   assert.equal(loadJira().api_token, "pasted-tok");
   writeSecret("JIRA_API_TOKEN", "new-tok");
   assert.equal(fs.readFileSync(secrets, "utf8"), "OTHER=keep\nJIRA_API_TOKEN=new-tok\n");
+});
+
+// SW-1285: save() is the only mover, so `machine config --check` says when one is still there.
+test("check flags a credential still in config.yaml by key, never by value", () => {
+  const rows = (yaml) => {
+    fs.writeFileSync(file, yaml);
+    return check(parse(yaml)).filter((p) => p.startsWith("credential in config.yaml"));
+  };
+  const jira = rows(BLOCK);
+  assert.equal(jira.length, 1);
+  assert.match(jira[0], /jira\.api_token\).*machine config --write.*secrets\.env/);
+  assert.doesNotMatch(jira[0], /legacy-tok/);
+  assert.deepEqual(rows(`${BLOCK}github_ingest:\n  access_key_id: AKIAEXAMPLE\n`), [
+    "credential in config.yaml (github_ingest.access_key_id, jira.api_token) — run `werkmeister machine config --write` to move it to secrets.env",
+  ]);
+  assert.deepEqual(rows(`${BLOCK.replace("legacy-tok", "''")}github_ingest: {}\n`), []);
+  assert.deepEqual(rows("jira:\n  base_url: https://x.atlassian.net\n  email: a@b.c\n"), []);
 });
