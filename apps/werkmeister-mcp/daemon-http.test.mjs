@@ -436,7 +436,9 @@ test("the scheduler tool leases, reads and releases a slot, on /api/tool only", 
 /** allocateSlot in a fresh client process whose own registry home is *clientHome*. */
 function clientAllocate(feature, workspace, { host, clientHome }) {
   // The client reads the daemon token from its own state home (SW-622): same machine, same token.
-  fs.copyFileSync(path.join(tmp, "registry", "mcp-token"), path.join(clientHome, "mcp-token"));
+  // Once per home: a second copy truncates it while a client started first reads it (SW-1275).
+  const token = path.join(clientHome, "mcp-token");
+  if (!fs.existsSync(token)) fs.copyFileSync(path.join(tmp, "registry", "mcp-token"), token);
   const script = `
     import { ttyReporter, withReporter } from "werkmeister-core/reporter";
     import { allocateSlot } from "werkmeister-core/slots";
