@@ -148,3 +148,111 @@ test("the sweep skips shipping while a callback pass holds the lock", async () =
     fs.rmSync(lockFile, { force: true });
   }
 });
+
+// SW-1229: the wave-end release prompt. The wave is the `focus` workspaces; earlier tests'
+// workspaces carry no `focus`, so the label filter drops them here.
+const VERSION_PR = JSON.stringify([
+  {
+    number: 7,
+    url: "https://github.com/o/app/pull/7",
+    title: "chore: version packages",
+    body: "# Releases\n## app@1.3.0\n\n### Patch Changes\n\n- abc1234: SW-1: one\n",
+    statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS" }],
+  },
+]);
+const mergedFm = (n, sha) =>
+  `repo: o/app\nbranch: me/w${n}\nbase: main\nstatus: merged\nurl: https://x/pr/${n}\nmerge_sha: ${sha}`;
+
+/** Seed the wave's workspaces, run *fn*, then remove them so the next test's wave is its own. */
+async function withWave(specs, fn) {
+  const dirs = specs.map(([name, fm]) => workspace(name, fm, { labels: ["focus"] }));
+  try {
+    await fn();
+  } finally {
+    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
+  }
+}
+const twoMerged = [
+  ["w1-merged", mergedFm(1, "abc1234ffff")],
+  ["w2-merged", mergedFm(2, "def5678ffff")],
+];
+const mergeCall = (c) => /pr merge|enqueuePullRequest|workflow run/.test(c);
+
+test("an ended wave surfaces its version PR, changesets and CI, and merges nothing", () =>
+  withWave(twoMerged, async () => {
+    const d = deps([[/pr list --repo o\/app --head changeset-release\/main/, VERSION_PR]]);
+    const r = await checkInTriage(d);
+    assert.deepEqual(r.release, [
+      {
+        repo: "o/app",
+        waiting: ["https://x/pr/1", "https://x/pr/2"],
+        versionPr: {
+          number: 7,
+          url: "https://github.com/o/app/pull/7",
+          title: "chore: version packages",
+          ci: "pass",
+          failingChecks: 0,
+          changesets: ["- abc1234: SW-1: one"],
+          unlisted: ["https://x/pr/2"],
+        },
+        error: null,
+      },
+    ]);
+    assert.deepEqual(d.calls.filter(mergeCall), []);
+  }));
+
+test("a wave with one PR still open gets no release prompt", () =>
+  withWave(
+    [...twoMerged, ["w3-open", prFm("open").replace("url: https://x/pr/1", "url: https://x/pr/3")]],
+    async () => {
+      const d = deps([[/changeset-release/, VERSION_PR]]);
+      const r = await checkInTriage(d);
+      assert.equal(r.release, null);
+      assert.deepEqual(
+        d.calls.filter((c) => c.includes("changeset-release")),
+        [],
+      );
+    },
+  ));
+
+test("once the release tag ships the wave, its tickets move and close-outs are offered", () =>
+  withWave(twoMerged, async () => {
+    const d = deps([
+      [/tag --contains (abc|def)/, "v1.3.0\n"],
+      [/changeset-release/, VERSION_PR],
+    ]);
+    const r = await checkInTriage(d);
+    assert.equal(r.release, null);
+    assert.deepEqual(
+      r.workspaces.map((w) => [w.name, w.lifecycle]),
+      [
+        ["w1-merged", "shipped"],
+        ["w2-merged", "shipped"],
+      ],
+    );
+    assert.deepEqual(r.readyToClose, ["w1-merged", "w2-merged"]);
+    assert.deepEqual(
+      d.updates.map(([, u]) => u.comment.split(" — ")[0]),
+      ["Shipped: v1.3.0", "Shipped: v1.3.0"],
+    );
+  }));
+
+test("an ended wave with no open version PR, or a failing gh, reports that instead", () =>
+  withWave(twoMerged, async () => {
+    const none = await checkInTriage(deps([[/changeset-release/, "[]"]]));
+    assert.deepEqual(
+      none.release.map((e) => [e.versionPr, e.error]),
+      [[null, null]],
+    );
+    const d = deps([]);
+    const run = d.run;
+    d.run = async (bin, args) =>
+      args.includes("changeset-release/main")
+        ? { stdout: "", stderr: "HTTP 502\nmore", code: 1 }
+        : run(bin, args);
+    const failed = await checkInTriage(d);
+    assert.deepEqual(
+      failed.release.map((e) => [e.versionPr, e.error]),
+      [[null, "HTTP 502"]],
+    );
+  }));
