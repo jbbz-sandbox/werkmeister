@@ -81,7 +81,8 @@ type CheckAnswer = { exitCode: number; stdout: string };
 const CLEAN: CheckAnswer = { exitCode: 0, stdout: "RESULT clean\n" };
 
 function world(on: On, stubs: McpStub = {}, check: CheckAnswer = CLEAN) {
-  const calls: { key: string; args: Record<string, unknown>; via: "mcp" | "process" }[] = [];
+  const calls: { key: string; args: Record<string, unknown>; via: "mcp" | "process" | "child" }[] =
+    [];
   const toasts: string[] = [];
   const logs: string[] = [];
   const opens: { columns?: number }[] = [];
@@ -92,8 +93,21 @@ function world(on: On, stubs: McpStub = {}, check: CheckAnswer = CLEAN) {
   });
   on("ui.close", () => ({ value: undefined }));
   on("ui.panes", () => ({ value: [] }));
+  /** One core request answered from `stubs` by `${WS}/${op}`, as the node child's { ok, result | error } line. */
+  const answer = async (via: "process" | "child", req: Record<string, unknown>) => {
+    const { op, timeoutMs: _t, ...args } = req as { op: string; timeoutMs?: number };
+    const key = `${WS}/${op}`;
+    calls.push({ key, args, via });
+    const stub = stubs[key];
+    const a = stub
+      ? await stub(args)
+      : { content: [{ type: "text" as const, text: `no stub for ${key}` }], isError: true };
+    return a.isError
+      ? { ok: false, error: a.content[0]?.text }
+      : { ok: true, result: a.structuredContent };
+  };
   // The workspace server's tools run in a node child (the auto-mode gate refuses a plugin's own MCP call):
-  // the request rides on stdin as { op, ...args }; the same `stubs` map answers by `${WS}/${op}`.
+  // a press's request rides on stdin as { op, ...args }; the same `stubs` map answers by `${WS}/${op}`.
   on("process.run", async (_$, e) => {
     // The install check is the one bash child; everything else is the workspace server's node child.
     if (e.argv[0] === "bash") {
@@ -102,28 +116,50 @@ function world(on: On, stubs: McpStub = {}, check: CheckAnswer = CLEAN) {
         value: { ...check, stderr: "", isStdoutTruncated: false, isStderrTruncated: false },
       };
     }
-    const { op, ...args } = JSON.parse(e.init?.stdin ?? "{}") as { op: string } & Record<
-      string,
-      unknown
-    >;
-    const key = `${WS}/${op}`;
-    calls.push({ key, args, via: "process" });
-    const stub = stubs[key];
-    const a = stub
-      ? await stub(args)
-      : { content: [{ type: "text" as const, text: `no stub for ${key}` }], isError: true };
-    const line = a.isError
-      ? { ok: false, error: a.content[0]?.text }
-      : { ok: true, result: a.structuredContent };
+    const line = await answer("process", JSON.parse(e.init?.stdin ?? "{}"));
     return {
       value: {
         exitCode: 0,
-        stdout: JSON.stringify(line) + "\n",
+        stdout: `${JSON.stringify(line)}\n`,
         stderr: "",
         isStdoutTruncated: false,
         isStderrTruncated: false,
       },
     };
+  });
+  // The polled ops' long-lived child (SW-1283): it names its socket on stdout, then answers POSTs there until it exits.
+  const children: { sock: string; exit: () => void; stale: boolean }[] = [];
+  const live = new Set<string>();
+  on("process.spawn", async function* (_$, e, next) {
+    if (e.argv[0] !== "node") throw new Error(`unexpected spawn ${e.argv[0]}`);
+    let exit: () => void = () => undefined;
+    const gone = new Promise<void>((r) => {
+      exit = r;
+    });
+    const child = { sock: `/tmp/wm-core-${children.length + 1}.sock`, exit, stale: false };
+    children.push(child);
+    live.add(child.sock);
+    try {
+      yield {
+        stream: "stdout" as const,
+        text: `${JSON.stringify({ ok: true, sock: child.sock })}\n`,
+      };
+      // The plugin ending its loop (return()) aborts the dispatch: the child is killed.
+      next.signal.addEventListener("abort", () => exit());
+      await gone;
+    } finally {
+      live.delete(child.sock);
+    }
+    return { value: { code: 0, signal: null } };
+  });
+  on("http.fetch", async (_$, e) => {
+    const sock = e.init?.socketPath ?? "";
+    if (!live.has(sock)) throw new Error(`connect ECONNREFUSED ${sock}`);
+    const child = children.find((c) => c.sock === sock);
+    const reply = child?.stale
+      ? { stale: true }
+      : await answer("child", JSON.parse(String(e.init?.body ?? "{}")));
+    return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify(reply) } };
   });
   on("ui.log", (_$, e) => {
     logs.push(e.text);
@@ -145,7 +181,7 @@ function world(on: On, stubs: McpStub = {}, check: CheckAnswer = CLEAN) {
       };
     return { value: await stub(e.args) };
   });
-  return { calls, toasts, logs, clock, opens };
+  return { calls, toasts, logs, clock, opens, children, live };
 }
 
 function ok(structuredContent: unknown, text = "ok"): McpAnswer {
@@ -375,7 +411,7 @@ test("workspace data comes from the node child, not an MCP call", async ($, on) 
   expect(w.calls.filter((c) => c.via === "mcp" && c.key.startsWith(WS))).toHaveLength(0);
   expect(
     w.calls
-      .filter((c) => c.via === "process")
+      .filter((c) => c.via !== "mcp")
       .map((c) => c.key)
       .sort(),
   ).toEqual([
@@ -1471,6 +1507,105 @@ test("polls every 5 s while open", async ($, on) => {
   expect(count()).toBe(n + 2);
 });
 
+/** Node children the module started: one-shot presses plus long-lived spawns (SW-1283). */
+const nodeChildren = (w: ReturnType<typeof world>) =>
+  w.calls.filter((c) => c.via === "process" && c.key !== "install-check").length +
+  w.children.length;
+
+test("pane ticks start no node child per tick: one child serves them all (SW-1283)", async ($, on) => {
+  const w = world(on, stubs());
+  await openPane($);
+  await w.clock.settle();
+  const n = nodeChildren(w);
+  const served = w.calls.filter((c) => c.via === "child").length;
+  for (let i = 0; i < 4; i++) await w.clock.advance(5000);
+  expect(nodeChildren(w) - n).toBe(0);
+  expect(w.children).toHaveLength(1);
+  // Each tick's intercepts, list-workspaces and workspace-status reached that one child.
+  expect(w.calls.filter((c) => c.via === "child").length - served).toBeGreaterThanOrEqual(12);
+});
+
+test("band ticks start no node child per tick (SW-1283)", async ($, on) => {
+  const { w } = heldWakeSession(on);
+  await $.session.start({ cwd: "/ws/abc/repo", surface: "terminal", isInteractive: true });
+  await w.clock.settle();
+  const n = nodeChildren(w);
+  for (let i = 0; i < 4; i++) await w.clock.advance(15000);
+  expect(nodeChildren(w) - n).toBe(0);
+  expect(w.children).toHaveLength(1);
+});
+/** How many list-workspaces reads a core child answered. */
+const listsServed = (w: ReturnType<typeof world>) =>
+  w.calls.filter((c) => c.via === "child" && c.key === `${WS}/list-workspaces`).length;
+
+test("a core child that exits is replaced on the next call, which still answers (SW-1283)", async ($, on) => {
+  const w = world(on, stubs());
+  await openPane($);
+  await w.clock.settle();
+  const n = listsServed(w);
+  must(w.children[0]).exit();
+  await w.clock.advance(5000);
+  expect(w.children).toHaveLength(2);
+  expect(listsServed(w)).toBe(n + 1);
+});
+
+test("a core child whose core was rebuilt answers stale, exits, and a fresh child answers (SW-1283)", async ($, on) => {
+  const w = world(on, stubs());
+  await openPane($);
+  await w.clock.settle();
+  const n = listsServed(w);
+  must(w.children[0]).stale = true;
+  await w.clock.advance(5000);
+  expect(w.children).toHaveLength(2);
+  expect(listsServed(w)).toBe(n + 1);
+  await w.clock.advance(5000);
+  expect(w.children).toHaveLength(2);
+});
+
+test("a stale core child is kept until the request already in flight on it answers (SW-1283)", async ($, on) => {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  let prsCalls = 0;
+  const w = world(
+    on,
+    stubs({
+      [`${WS}/workspace-prs`]: async () => {
+        if (prsCalls++ === 1) await held;
+        return ok([]);
+      },
+    }),
+  );
+  await openPane($);
+  await w.clock.settle();
+  const first = must(w.children[0]);
+  await w.clock.advance(60000); // the second PR poll now waits on `held`, in flight on the first child
+  first.stale = true;
+  await w.clock.advance(5000);
+  expect(w.children).toHaveLength(2);
+  expect(w.live.has(first.sock)).toBe(true);
+  release();
+  await w.clock.settle();
+  expect(w.live.has(first.sock)).toBe(false);
+});
+
+test("a request with no answer 5 s past its timeout retires the child; the next call gets a fresh one (SW-1283)", async ($, on) => {
+  const w = world(
+    on,
+    stubs({ [`${WS}/workspace-resources`]: () => new Promise<McpAnswer>(() => undefined) }),
+  );
+  await openPane($);
+  await w.clock.settle();
+  const first = must(w.children[0]);
+  await w.clock.advance(35000);
+  await w.clock.settle();
+  expect(w.live.has(first.sock)).toBe(false);
+  await w.clock.advance(5000);
+  expect(w.children).toHaveLength(2);
+  expect(w.live.has(must(w.children[1]).sock)).toBe(true);
+});
+
 // The kit's $ cannot raise ui.close itself; a helper plugin's $.ui.close raises it the way the engine does.
 const CLOSER: Plugin = {
   name: "closer",
@@ -1982,7 +2117,7 @@ test("Create with an issue and empty fields fills from the issue on the session 
 });
 
 test("a signed-out tracker shows on the infra line", async ($, on) => {
-  world(
+  const w = world(
     on,
     stubs({
       [`${WS}/tracker-auth`]: () =>
@@ -1990,6 +2125,7 @@ test("a signed-out tracker shows on the infra line", async ($, on) => {
     }),
   );
   await openPane($);
+  await w.clock.settle();
   const ui = await $.ui.mount({
     plugin: "werkmeister",
     surface: "terminal",
@@ -2358,6 +2494,7 @@ test("a failed PR poll says PRs unavailable on the card, and the lifecycle keeps
     }),
   );
   await openPane($);
+  await w.clock.settle();
   const ui = await $.ui.mount({
     plugin: "werkmeister",
     surface: "desktop",
@@ -2950,7 +3087,7 @@ test("SW-41: the card's vitals join on the project, and a crash loop is an error
 
 test("SW-41: the pane shows the host line and each card's vitals and crash line", async ($, on) => {
   const [ab, ...rest] = STATUS.statuses;
-  world(
+  const w = world(
     on,
     stubs({
       [`${WS}/workspace-status`]: () =>
@@ -2968,6 +3105,7 @@ test("SW-41: the pane shows the host line and each card's vitals and crash line"
     }),
   );
   await openPane($);
+  await w.clock.settle();
   const ui = await $.ui.mount({
     plugin: "werkmeister",
     surface: "desktop",
@@ -3165,11 +3303,12 @@ const BAND_PROPS = {
 };
 
 test("a session inside a workspace draws its card above the prompt, without buttons; elsewhere nothing", async ($, on) => {
-  world(on, stubs());
+  const w = world(on, stubs());
   on("fs.list", () => ({ value: [] }));
   on("fs.exists", (_$, e) => ({ value: e.path === "/ws/abc/.werkmeister/workspace.yml" }));
   on("session.start", (_$, e) => ({ cwd: e.cwd }));
   await $.session.start({ cwd: "/ws/abc/repo", surface: "terminal", isInteractive: true });
+  await w.clock.settle();
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({
       plugin: "werkmeister",
