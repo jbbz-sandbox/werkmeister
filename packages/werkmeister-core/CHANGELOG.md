@@ -1,5 +1,20 @@
 # sandbox-core
 
+## 0.117.0
+
+### Minor Changes
+
+- 64d9492: SW-122: workspaces no longer export `SANDBOX_FEATURE`, the pre-SW-106 name for `WERKMEISTER_FEATURE`. It is gone from the generated `.env`, the compose environment, `werkmeister feature test`'s env and turbo's `passThroughEnv`, and the own-container guard reads only `WERKMEISTER_FEATURE`. A Playwright suite or script that still reads `SANDBOX_FEATURE` must read `WERKMEISTER_FEATURE`; an existing workspace drops the old line at its next `werkmeister workspace init`. The feature-test skill's host command now sets `WERKMEISTER_FEATURE` (the scaffolded config never read the old name). `machine migrate` now lists any workspace whose `.env` has no `WERKMEISTER_FEATURE`.
+- 334f9cb: SW-964: Jira attachments. `werkmeister issue view` lists an issue's attachments (name, size, type; `--json` carries them as `attachments`), and `issue view --attachments <dir>` saves them into `<dir>`. Each download is built on the configured Jira site from the attachment's id, so the token never goes to a URL the tracker returned, and a file name can't write outside `<dir>`. `workspace init` writes an `## Attachments` list into `.werkmeister/issue.md`, so a brief points to an attached mockup instead of calling it unavailable. GitHub issues have no attachments (their files are links in the body). The SDK exports `IssueAttachment` and the optional `IssueTrackerStrategy.downloadAttachment`.
+
+### Patch Changes
+
+- 50c24dd: SW-1155: `workspace init` with no free feature slot now still writes `.werkmeister/werkmeister-context.md` in full (How to validate, Test commands, container names), with only the slot, host ports and localhost health check marked pending. Once a slot frees, `werkmeister feature up` (and the PR gate) writes `compose.yml`, `.env` and the context file's ports itself, so the workspace no longer needs a `workspace init` rerun. When `feature up` moves a feature to another slot, it now rewrites the context file's ports too.
+- 7ed2032: SW-1244: `werkmeister machine migrate` now commits what it regenerates in each workspace (`.werkmeister/bin/with-temp-home`, `with-fixture-workspace`, `.claude/settings.json` and its permission record) on the record branch as `chore: regenerate workspace scripts`, and a `workspace init` rerun commits the two scripts with the contracts. A running workspace's record branch no longer shows generated files its session didn't write.
+- 85415b4: A failed `pr gate` row reads the load once and uses it for both its `failed under host load N (over L): rerun` line and its closing `host load a / b / c … on N cores` note. On macOS and Windows that is the Docker VM's load, so the note no longer shows the Mac's near-0 loadavg under a rerun line that says 90 (SW-1249).
+- c1a9a62: SW-1256: `budget status` and the pane's `budget` tool now read the Docker VM's load at most once every 5 minutes (was 1), so an open pane no longer starts a `docker run alpine` probe every minute on the machine whose load it reports. Admission and `with-temp-home` read the load as before.
+- c19f845: `pr gate` maps a service a branch renames to its compose id through the service's own `path:` first. A `repo:` block's `path_mappings` entry for the same service (SW-450) comes earlier in the merged registry, and when the machine registry had no entry for that path the rename went undetected and the gate tested from the old container (SW-498).
+
 ## 0.116.0
 
 ### Minor Changes

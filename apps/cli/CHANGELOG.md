@@ -1,5 +1,26 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.117.0
+
+### Minor Changes
+
+- 64d9492: SW-122: workspaces no longer export `SANDBOX_FEATURE`, the pre-SW-106 name for `WERKMEISTER_FEATURE`. It is gone from the generated `.env`, the compose environment, `werkmeister feature test`'s env and turbo's `passThroughEnv`, and the own-container guard reads only `WERKMEISTER_FEATURE`. A Playwright suite or script that still reads `SANDBOX_FEATURE` must read `WERKMEISTER_FEATURE`; an existing workspace drops the old line at its next `werkmeister workspace init`. The feature-test skill's host command now sets `WERKMEISTER_FEATURE` (the scaffolded config never read the old name). `machine migrate` now lists any workspace whose `.env` has no `WERKMEISTER_FEATURE`.
+- 334f9cb: SW-964: Jira attachments. `werkmeister issue view` lists an issue's attachments (name, size, type; `--json` carries them as `attachments`), and `issue view --attachments <dir>` saves them into `<dir>`. Each download is built on the configured Jira site from the attachment's id, so the token never goes to a URL the tracker returned, and a file name can't write outside `<dir>`. `workspace init` writes an `## Attachments` list into `.werkmeister/issue.md`, so a brief points to an attached mockup instead of calling it unavailable. GitHub issues have no attachments (their files are links in the body). The SDK exports `IssueAttachment` and the optional `IssueTrackerStrategy.downloadAttachment`.
+
+### Patch Changes
+
+- 50c24dd: SW-1155: `workspace init` with no free feature slot now still writes `.werkmeister/werkmeister-context.md` in full (How to validate, Test commands, container names), with only the slot, host ports and localhost health check marked pending. Once a slot frees, `werkmeister feature up` (and the PR gate) writes `compose.yml`, `.env` and the context file's ports itself, so the workspace no longer needs a `workspace init` rerun. When `feature up` moves a feature to another slot, it now rewrites the context file's ports too.
+- 6297680: SW-1162: `werkmeister workspace serve --dashboard` seeds its temp HOME with the worktree's own built seed (`apps/cli/dist/dashboard-seed.js`), run in a throwaway container with no network, instead of the installed CLI's. A seed change on a branch now shows in that branch's dashboard check.
+- cad8e5f: SW-1171: when an autonomous workspace stops without asking, its guessed Needs-you text is the reply's last paragraph holding a `! ` command for the person, not whatever paragraph ends the reply (often test results).
+- a36c5d5: SW-1204: on the dashboard's Metrics tab, each ICM stage keeps one colour by name in every range and version, and a mixed feature and bugfix range shows no two stages in one colour.
+- 231eda2: `with-temp-home --claude-token` logs in only the `claude` on PATH, with the caller's `CLAUDE_CODE_OAUTH_TOKEN`, and keeps the temp HOME for it and everything it starts. A generated `.werkmeister/bin/claude-probe` runs one `claude -p --output-format json` turn and prints its result and `permission_denials`, failing on "Not logged in" or output that is not JSON. The host-script rule says a real-claude probe uses them and never the real HOME, and an autonomous run denies the flag.
+- 7e6a488: SW-1226: a `werkmeister workspace serve --dashboard` killed with SIGKILL (a task stop) no longer leaves its Docker network, containers or seeded HOME behind: a detached watchdog removes them within a few seconds of the serve process going away.
+- 7ed2032: SW-1244: `werkmeister machine migrate` now commits what it regenerates in each workspace (`.werkmeister/bin/with-temp-home`, `with-fixture-workspace`, `.claude/settings.json` and its permission record) on the record branch as `chore: regenerate workspace scripts`, and a `workspace init` rerun commits the two scripts with the contracts. A running workspace's record branch no longer shows generated files its session didn't write.
+- c1a9a62: SW-1256: `budget status` and the pane's `budget` tool now read the Docker VM's load at most once every 5 minutes (was 1), so an open pane no longer starts a `docker run alpine` probe every minute on the machine whose load it reports. Admission and `with-temp-home` read the load as before.
+- 2d69908: SW-1257: inside a workspace, a bare `werkmeister feature up`, `restart` or `stop` (and the other commands that default FEATURE from a `.env`) reads only the workspace root's `.env`, never one in a subfolder. Bare `up` and `restart` refuse `FEATURE=infra` from a `.env`, as `stop` already did; pass `infra` or use `werkmeister infra up|restart`.
+- cfdd89f: The ICM 02_spec contract of a grouped PR says to put each ticket's new tests in a test file of its own, so `werkmeister pr gate --tests` can revert each commit alone.
+- 42a00f0: SW-1261: `werkmeister issue start`'s CLI check now accepts the commit the current wave started from. `install-check`'s `check.sh --pull` records it in `~/.werkmeister/wave.json` once the registry syncs, and a dev link that contains it reads current however far `origin/main` has moved since, so a mid-wave start no longer stops on "N commits behind origin/main". A link older than the wave's commit still reads stale; with no wave recorded, the check compares with `origin/main` as before.
+
 ## 0.116.0
 
 ### Minor Changes
