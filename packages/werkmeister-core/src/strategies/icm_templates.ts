@@ -225,7 +225,7 @@ const reviewStep = (rerun: string, { group, questionTool }: IcmVars) =>
   // SW-764: sw-753's background review wrote its transcript once and never reported; the session waited 3.5 h.
   "Run that subagent in the foreground when nothing else is pending. When it runs in the background, check its transcript's last-write time; after 10 minutes with no write, stop it and relaunch it once, and tell the person if the relaunch stalls too. " +
   // SW-431: a diff-scoped review missed two trust-boundary holes in a newly pre-approved wrapper (sw-292).
-  'If the change adds or widens an allow rule or another pre-approved command, add to the brief: "this change pre-approves a command: list every file, env var, network address or process it can reach from its arguments, and treat each that leaves the workspace or its temp HOME as Must fix". ' +
+  `If the change adds or widens an allow rule or another pre-approved command, add to the brief: "this change pre-approves a command: list every file, env var, network address or process it can reach from its arguments, and treat each that leaves the workspace or its temp HOME as Must fix. ${FILE_WRITE_REACH}". ` +
   // SW-479: an exercise script that could restart the host daemon was rated Should fix and left open (sw-439).
   'Always add: "any finding where the change can restart or write the host daemon, the real `~/.werkmeister` or another workspace, whether through an allow rule, a script or a test, is Must fix". ' +
   // SW-1188: sw-1158's reviewer read the real ~/.werkmeister metrics to size a finding; the brief only forbade writes.
@@ -245,9 +245,14 @@ const implementReview = (v: IcmVars) =>
     v,
   );
 
+// SW-1301: sw-1258 listed the one file `--then-write` wrote, not that `pr status` and `workspace close` act on a PR file's front matter.
+const FILE_WRITE_REACH =
+  "For a value that writes or edits a file, also list which later commands read that file and what its content can steer them to (paths, branches, statuses, commands), and treat each as reachable.";
+
 // SW-687: sw-634 decided a blocklist for a pre-approved wrapper's input; one key it let through sent auth to any host.
 const PREAPPROVED_INPUT =
-  "When the change adds or widens an input to a pre-approved command (an allow rule, or a wrapper an allow rule covers), the decision defaults to an allowlist of accepted values and lists what each accepted value can reach: files, env vars, network addresses, processes. A blocklist needs a stated reason.";
+  "When the change adds or widens an input to a pre-approved command (an allow rule, or a wrapper an allow rule covers), the decision defaults to an allowlist of accepted values and lists what each accepted value can reach: files, env vars, network addresses, processes. A blocklist needs a stated reason. " +
+  FILE_WRITE_REACH;
 
 // SW-1208: sw-1156 carried auto mode into headless turns with no deny list; only the 03 review caught it.
 const UNATTENDED_PATH =

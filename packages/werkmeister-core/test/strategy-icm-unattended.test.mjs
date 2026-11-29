@@ -11,7 +11,7 @@ import { strategyById } from "../dist/strategies/index.js";
 import { withSandboxHome } from "./fixtures.mjs";
 
 const LINE =
-  "A blocklist needs a stated reason. Does the widened path run with no person present (headless, unattended, a relay or callback)? If so, it gets the unattended deny floor (the deny list an autonomous run gets) unless the design says why not.";
+  "A blocklist needs a stated reason. For a value that writes or edits a file, also list which later commands read that file and what its content can steer them to (paths, branches, statuses, commands), and treat each as reachable. Does the widened path run with no person present (headless, unattended, a relay or callback)? If so, it gets the unattended deny floor (the deny list an autonomous run gets) unless the design says why not.";
 
 for (const workType of ["feature", "bugfix", "incident"]) {
   test(`${workType}: the design stage asks about a path with no person present (SW-1208)`, async () => {
