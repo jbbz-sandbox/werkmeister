@@ -1,5 +1,5 @@
 /**
- * werkmeister internal fixture [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <args> [--then <args> | --then-append <path> <text>]...
+ * werkmeister internal fixture [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <args> [--then <args> | --then-append <path> <text> | --then-write <path> <text>]...
  *
  * What `.werkmeister/bin/with-fixture-workspace` runs (SW-292): seeds a fixture in a temp folder,
  * runs this same build with each `<args>` from the fixture workspace (stopping at the first
@@ -23,7 +23,7 @@ import {
 import YAML from "yaml";
 
 const USAGE =
-  "usage: with-fixture-workspace [--no-wait] [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <werkmeister args> [--then <werkmeister args> | --then-append <path> <text>]...\n(fixture options come first: the first other argument starts the werkmeister args)";
+  "usage: with-fixture-workspace [--no-wait] [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <werkmeister args> [--then <werkmeister args> | --then-append <path> <text> | --then-write <path> <text>]...\n(fixture options come first: the first other argument starts the werkmeister args)";
 
 /** PR-file keys the pre-approved wrapper may set: none reaches a git or Claude call (SW-514). */
 const PR_KEYS = "skip_release|skip_exercise|skip_review|release|status|url";
@@ -246,22 +246,28 @@ export function parse(argv: string[], base = cliWorktree()) {
     const a = argv[j] as string;
     const last = steps.at(-1) as Step;
     if (a === "--then") steps.push([]);
-    else if (a === "--then-append") {
+    else if (a === "--then-append" || a === "--then-write") {
       const [target, text] = [argv[j + 1], argv[j + 2]];
-      if (target === undefined || text === undefined || !appendable(target))
-        return { bad: "--then-append" };
-      steps.push({ append: target, text });
+      // --then-write: a stage output only, never a PR file, whose front matter (worktree:, branch:) sends pr steps out of the fixture.
+      if (
+        target === undefined ||
+        text === undefined ||
+        !appendable(target) ||
+        (a === "--then-write" && !/^stages\/[\w.-]+\/output\/(?!pr)[\w.-]+\.md$/i.test(target))
+      )
+        return { bad: a };
+      steps.push(a === "--then-append" ? { append: target, text } : { write: target, text });
       j += 2;
     } else if (Array.isArray(last)) last.push(a);
-    // Werkmeister args right after an append, with no --then between them.
-    else return { bad: "--then-append" };
+    // Werkmeister args right after an edit, with no --then between them.
+    else return { bad: "append" in last ? "--then-append" : "--then-write" };
   }
   if (opts.workflow && opts.workflowIn) opts.workflow.in = opts.workflowIn;
   return { opts, print, steps };
 }
 
-/** A werkmeister step's args, or a `--then-append` edit (SW-1108). */
-type Step = string[] | { append: string; text: string };
+/** A werkmeister step's args, a `--then-append` edit (SW-1108), or a `--then-write` file (SW-1247). */
+type Step = string[] | { append: string; text: string } | { write: string; text: string };
 
 /**
  * The wrapper is pre-approved, so an edit may reach only text nothing executes: the seeded workflow's
@@ -304,6 +310,30 @@ export function append(step: { append: string; text: string }, fx: Fixture): num
   return 0;
 }
 
+/** A `--then-write` step: creates or replaces a fixture .md; exit 2 when its folder is missing or it resolves out of the fixture. */
+export function write(step: { write: string; text: string }, fx: Fixture): number {
+  const root = fs.realpathSync(fx.workspace);
+  const file = inside(root, step.write);
+  const dir = file && path.dirname(file);
+  const realDir = dir && fs.existsSync(dir) ? fs.realpathSync(dir) : null;
+  // inside() realpaths only what exists: check the folder too, and refuse a dangling link, which the write would follow.
+  const dangling = file && fs.lstatSync(file, { throwIfNoEntry: false }) && !fs.existsSync(file);
+  if (
+    !file ||
+    !realDir ||
+    (realDir !== root && !inside(root, realDir)) ||
+    dangling ||
+    (fs.existsSync(file) && !fs.statSync(file).isFile())
+  ) {
+    console.error(
+      `--then-write: ${step.write}: no such folder in the fixture, or not a file in it`,
+    );
+    return 2;
+  }
+  fs.writeFileSync(file, `${step.text}\n`);
+  return 0;
+}
+
 function show(label: string, file: string): void {
   const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "(none)\n";
   process.stdout.write(`--- ${label}\n${text}${text.endsWith("\n") ? "" : "\n"}`);
@@ -318,8 +348,8 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
           ? parsed.bad === "--workflow"
             ? `--workflow: ${parsed.file} is not a folder (resolved against ${parsed.base}, the worktree of the running CLI): pass a folder under it holding workflow.yaml`
             : `${parsed.bad}: a file under the worktree; ${parsed.file} is not under ${parsed.base} (the worktree, as this process sees it): pass it relative to the worktree`
-          : parsed.bad === "--then-append"
-            ? "--then-append <path> <text>: after a werkmeister step, followed by --then or the end; <path> an existing .md in the fixture workspace (no .git), or workflow:workflow.yaml / workflow:stages/<name>.md"
+          : parsed.bad.startsWith("--then-")
+            ? "--then-append|--then-write <path> <text>: after a werkmeister step, followed by --then or the end; <path> a .md in the fixture workspace (no .git), an existing file for --then-append, a stage output, stages/<stage>/output/<name>.md (not pr-*), in an existing folder for --then-write; --then-append also takes workflow:workflow.yaml / workflow:stages/<name>.md"
             : parsed.bad === "--workflow"
               ? "--workflow: a folder under the worktree holding workflow.yaml (and stages/*.md)"
               : parsed.bad === "--workflow-in"
@@ -348,7 +378,7 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
   let seed: ReturnType<typeof fixturePreset>;
   try {
     if (workflowIn && !opts.workflow) throw new Error("--workflow-in needs --workflow");
-    if (!opts.workflow && steps.some((s) => !Array.isArray(s) && s.append.startsWith("workflow:")))
+    if (!opts.workflow && steps.some((s) => "append" in s && s.append.startsWith("workflow:")))
       throw new Error("--then-append workflow:<path> needs --workflow");
     seed = fixturePreset({ ...opts, daemon: undefined, jira: undefined });
     // Only --gate seeds a PR file, so the fields would otherwise vanish silently.
@@ -387,7 +417,11 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
     for (const step of code === 0 ? steps : []) {
       // Close-out deletes the workspace folder; a later step runs from the fixture root (SW-1126).
       const cwd = fs.existsSync(fx.workspace) ? fx.workspace : fx.root;
-      code = Array.isArray(step) ? await runStep(step, cwd, env) : append(step, fx);
+      code = Array.isArray(step)
+        ? await runStep(step, cwd, env)
+        : "append" in step
+          ? append(step, fx)
+          : write(step, fx);
       if (code !== 0) break;
     }
     for (const p of print) {
