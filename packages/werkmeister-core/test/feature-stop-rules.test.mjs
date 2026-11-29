@@ -7,14 +7,7 @@ import { test } from "node:test";
 
 import { dotDir } from "../dist/config.js";
 import { autonomousRules, workspaceAllowRules } from "../dist/harness/claude/hooks_gen.js";
-import { withSandboxHome } from "./fixtures.mjs";
-
-// Claude Code's matching: `:*` is a word-boundary prefix, any other rule exact (SW-560's probe).
-const claudeAllows = (rules, cmd) =>
-  rules.some((r) => {
-    const m = /^Bash\((.*?)(:\*)?\)$/.exec(r);
-    return m && (m[2] ? cmd === m[1] || cmd.startsWith(`${m[1]} `) : cmd === m[1]);
-  });
+import { claudeAllows, withSandboxHome } from "./fixtures.mjs";
 
 function check(label, rules) {
   for (const name of ["werkmeister", "w9r"]) {

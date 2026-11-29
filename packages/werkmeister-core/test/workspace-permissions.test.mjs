@@ -20,6 +20,7 @@ import {
   workspaceDenyRules,
   writeWorkspacePermissions,
 } from "../dist/harness/claude/hooks_gen.js";
+import { claudeAllows } from "./fixtures.mjs";
 
 // SW-958: the rules every workspace gets, from the builder, so a test pins what it is about, not this set.
 const BASE = buildAllowRules("", [], {}, {});
@@ -902,13 +903,6 @@ test("SW-807: an ICM run pre-approves only its own issue's start and view, exact
   const autonomous = workspaceAllowRules(root, true);
   for (const r of grants) assert.ok(autonomous.includes(r), r);
 });
-
-// Claude Code's matching: `:*` is a word-boundary prefix, any other rule exact (SW-560's probe).
-const claudeAllows = (rules, cmd) =>
-  rules.some((r) => {
-    const m = /^Bash\((.*?)(:\*)?\)$/.exec(r);
-    return m && (m[2] ? cmd === m[1] || cmd.startsWith(`${m[1]} `) : cmd === m[1]);
-  });
 
 test("SW-843: `feature up --service` is pre-approved only for this workspace's own feature", async () => {
   // *core* is an on-demand service of the workspace's repos, not in SERVICES.
