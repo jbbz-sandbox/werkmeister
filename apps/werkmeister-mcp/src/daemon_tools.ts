@@ -238,6 +238,14 @@ const TREND_SLICE = z.object({
     byKind: z.record(z.string(), z.number()),
   }),
   tests: z.record(z.string(), COUNTED.extend({ cached: z.number(), failed: z.number() })),
+  flow: z.object({
+    working: z.number(),
+    ready: z.number(),
+    "pr-open": z.number(),
+    "awaiting-release": z.number(),
+    done: z.number(),
+    abandoned: z.number(),
+  }),
 });
 const TRENDS_OUTPUT = {
   range: z.enum(METRICS_RANGES as [MetricsRange, ...MetricsRange[]]),
@@ -365,7 +373,8 @@ export function registerDaemonTools(server: McpServer): void {
         "(p50, p90, unpriced count) with the five costliest tickets, spend on abandoned workspaces, active and wall minutes, and gate runs, gate minutes (also by row kind: " +
         "setup, lint, test, release, checks) and first-pass rate (exit-75 capacity retries left out), and " +
         "test minutes per package (p50, p90, count, cached and failed runs; cached runs left out of the " +
-        "percentiles), with suites: the same per package over the whole range, for the slowest suites. Each item counts in the bucket it ended in: a workspace by " +
+        "percentiles), with suites: the same per package over the whole range, for the slowest suites, and flow: workspaces per Flow column at the " +
+        "bucket's end (working, ready, pr-open, awaiting-release, and done and abandoned counted from the range's start). Each item counts in the bucket it ended in: a workspace by " +
         "its close-out, a stage when it finished, a lead time at its merge or release, a gate run at its " +
         "end. Every row also has byVersion: the same numbers per werkmeister version from each " +
         "workspace's usage.json, `unknown` when it has none. With work_type, only that type's runs. Reads the metrics event log, workspace state " +

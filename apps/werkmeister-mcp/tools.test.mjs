@@ -316,9 +316,20 @@ test("the daemon tools are listed, and clean/cache prune default to a dry run", 
     "perTicket",
     "costliest",
     "abandonedSpend",
+    // SW-1107: workspaces per Flow column at the bucket's end.
+    "flow",
   ])
     assert.ok(row?.properties?.[k], `rows[] has ${k}`);
   assert.equal(row?.properties?.byVersion?.type, "object");
+  assert.deepEqual(Object.keys(row?.properties?.flow?.properties ?? {}).sort(), [
+    "abandoned",
+    "awaiting-release",
+    "done",
+    "pr-open",
+    "ready",
+    "working",
+  ]);
+  assert.ok(row?.properties?.byVersion?.additionalProperties?.properties?.flow, "byVersion flow");
   // SW-1101: gate minutes by row kind, and the range-wide suites for the slowest-suites table.
   assert.ok(row?.properties?.gate?.properties?.byKind, "gate.byKind");
   for (const k of ["suites", "suitesByVersion"])

@@ -136,6 +136,43 @@ export function stackedBarView(bars: StackBar[], keys: string[], h: number): Sta
   };
 }
 
+export interface StackedAreaView {
+  yMax: number;
+  /** One closed path per key, bottom-up in *keys* order. */
+  layers: { key: string; d: string }[];
+  /** One full-height hover slot per point. */
+  slots: { label: string; x: number; width: number; values: Record<string, number> }[];
+}
+
+/** Stacked areas over *points*, bottom-up in *keys* order (SW-1107); one point spans the whole width. */
+export function stackedAreaView(points: StackBar[], keys: string[], h: number): StackedAreaView {
+  const total = (p: StackBar) => keys.reduce((a, k) => a + Math.max(0, p.values[k] ?? 0), 0);
+  const yMax = Math.max(1, ...points.map(total));
+  const n = points.length;
+  const xs = n === 1 ? [0, W] : points.map((_, i) => r1(slotX(i, n)));
+  // With one point both x's read it, so its layers are flat bands across the chart.
+  const at = (j: number) => points[n === 1 ? 0 : j];
+  const below = (p: StackBar, k: number) =>
+    keys.slice(0, k).reduce((a, key) => a + Math.max(0, p.values[key] ?? 0), 0);
+  const y = (v: number) => r1(h - (v / yMax) * h);
+  return {
+    yMax,
+    layers: n
+      ? keys.map((key, k) => {
+          const top = xs.map((x, j) => `${j ? "L" : "M"}${x} ${y(below(at(j), k + 1))}`);
+          const bottom = xs.map((x, j) => `L${x} ${y(below(at(j), k))}`).reverse();
+          return { key, d: `${[...top, ...bottom].join(" ")} Z` };
+        })
+      : [],
+    slots: points.map((p, i) => ({
+      label: p.label,
+      x: r1((i * W) / n),
+      width: r1(W / n),
+      values: p.values,
+    })),
+  };
+}
+
 export interface HorizontalStackedBarView {
   xMax: number;
   rows: {

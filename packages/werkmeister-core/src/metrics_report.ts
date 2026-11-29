@@ -1342,6 +1342,29 @@ export interface SlowTicket {
   leadToReleaseMinutes: number | null;
 }
 /**
+ * How many workspaces sat in each Flow column at a bucket's end. The four work columns
+ * are a snapshot and include runs that started before the range; `done` and `abandoned` count only
+ * runs that reached them at or after the range's start (`MetricsTrends.from`; all time for `all`).
+ *
+ * @example
+ * ```ts
+ * import { type FlowCounts, metricsTrends } from "werkmeister-core/sdk";
+ *
+ * const { rows } = await metricsTrends({ range: "90d" });
+ * const flow: FlowCounts | undefined = rows.at(-1)?.flow;
+ * if (flow) console.log(flow.working, flow["pr-open"], flow.done);
+ * ```
+ */
+export type FlowCounts = Record<FlowColumn | "done" | "abandoned", number>;
+const zeroFlow = (): FlowCounts => ({
+  working: 0,
+  ready: 0,
+  "pr-open": 0,
+  "awaiting-release": 0,
+  done: 0,
+  abandoned: 0,
+});
+/**
  * One bucket's numbers, for every version or for one.
  *
  * @example
@@ -1413,6 +1436,8 @@ export interface TrendSlice {
   };
   /** Test minutes per package: percentiles over uncached test-task runs, from `test.run` (else a `test <svc>` gate row). */
   tests: Record<string, SuiteTrend>;
+  /** Workspaces per Flow column at the bucket's end (see {@link FlowCounts}). */
+  flow: FlowCounts;
 }
 /**
  * One bucket of {@link MetricsTrends}.
@@ -1542,7 +1567,7 @@ function stageTokenSum(runs: Extract<TrendItem, { kind: "stage" }>[]) {
   return { tokens, tokenRuns };
 }
 
-function trendSlice(items: TrendItem[]): TrendSlice {
+function trendSlice(items: TrendItem[], flow: FlowCounts): TrendSlice {
   const closed = items.flatMap((i) => (i.kind === "closed" ? [i.usage] : []));
   const minutesOf = (kind: TrendItem["kind"]) =>
     items.flatMap((i) => (i.kind === kind && "minutes" in i ? [i.minutes] : []));
@@ -1635,6 +1660,7 @@ function trendSlice(items: TrendItem[]): TrendSlice {
         },
       ]),
     ),
+    flow,
   };
 }
 
@@ -1745,6 +1771,9 @@ export function trendSeries(
   }
   const lastMerged = new Map<string, string>();
   const lastRelease = new Map<string, string>();
+  // flowCore's other two column edges (SW-1107); events are oldest first, so the first set wins.
+  const firstGate = new Map<string, string>();
+  const firstOpen = new Map<string, string>();
   const gateStart = new Map<string, string>();
   const firstFinished = new Set<string>();
   // A capacity retry's rows are left out, as its wall minutes are.
@@ -1761,6 +1790,8 @@ export function trendSeries(
   for (const e of events) {
     const at = String(e["at"]);
     const ws = String(e["workspace"]);
+    if (e["event"] === "gate.start" && !firstGate.has(ws)) firstGate.set(ws, at);
+    if (e["event"] === "pr.open" && !firstOpen.has(ws)) firstOpen.set(ws, at);
     if (e["event"] === "pr.merged") lastMerged.set(ws, max(lastMerged.get(ws), at));
     else if (e["event"] === "release") lastRelease.set(ws, max(lastRelease.get(ws), at));
     else if (e["event"] === "gate.row" && !retried.has(String(e["run"]))) {
@@ -1836,9 +1867,90 @@ export function trendSeries(
         });
     }
 
+  // SW-1107: each run's Flow column edges. A closed run is done (or abandoned) by its close-out at
+  // the latest; a merge with no release is done unless the workspace still waits for its tag.
+  type Run = Partial<Record<keyof FlowCounts, string>> & { version: string };
+  const lifecycle = new Map(input.open.map((o) => [o.workspace, o.lifecycle]));
+  const newest = new Map<string, UsageRow>();
+  for (const u of input.usages) {
+    const seen = newest.get(u.workspace);
+    if (!seen || ms(u.closedAt) > ms(seen.closedAt)) newest.set(u.workspace, u);
+  }
+  const runs: Run[] = [];
+  for (const ws of new Set([
+    ...firstTurn.keys(),
+    ...firstGate.keys(),
+    ...firstOpen.keys(),
+    ...lastMerged.keys(),
+    ...lastRelease.keys(),
+    ...newest.keys(),
+  ])) {
+    // An open workspace is a new run of its name: its snapshots are earlier runs, counted below.
+    const snap = lifecycle.has(ws) ? undefined : newest.get(ws);
+    const merged = lastMerged.get(ws);
+    // shortcut: a tag-repo run closed out before its release was logged reads as done at its merge; log a release-pending marker if that bites.
+    let done =
+      lastRelease.get(ws) ??
+      (merged && lifecycle.get(ws) !== "merged" ? merged : undefined) ??
+      (snap && snap.outcome !== "abandoned" ? snap.closedAt : undefined);
+    if (done && snap && ms(snap.closedAt) < ms(done)) done = snap.closedAt;
+    // Neither open, closed on record nor done (a closed folder with no usage.json, a record branch
+    // not on this machine): its end is unknown, so it never counts as work in progress.
+    if (!lifecycle.has(ws) && !snap && !done) continue;
+    runs.push({
+      version: versionOf(ws),
+      working: firstTurn.get(ws),
+      ready: firstGate.get(ws),
+      "pr-open": firstOpen.get(ws),
+      "awaiting-release": merged,
+      done,
+      abandoned: snap?.outcome === "abandoned" ? snap.closedAt : undefined,
+    });
+  }
+  // shortcut: an earlier run of a reused name counts only at its close-out; its events were filtered out by runEvents.
+  for (const u of input.usages)
+    if (u !== newest.get(u.workspace) || lifecycle.has(u.workspace))
+      runs.push({
+        version: u.werkmeister?.version ?? "unknown",
+        [u.outcome === "abandoned" ? "abandoned" : "done"]: u.closedAt,
+      });
+  // Top to bottom: the first column a run has reached by *end* (exclusive) is where it sits.
+  const LATEST_FIRST: (keyof FlowCounts)[] = [
+    "abandoned",
+    "done",
+    "awaiting-release",
+    "pr-open",
+    "ready",
+    "working",
+  ];
+  const flowAt = (rs: Run[], end: number): FlowCounts => {
+    const flow = zeroFlow();
+    for (const r of rs)
+      for (const col of LATEST_FIRST) {
+        const t = r[col];
+        if (t === undefined || Number.isNaN(ms(t)) || ms(t) >= end) continue;
+        // Done and abandoned are cumulative from the range's start (SW-1107 Q4); the rest are WIP.
+        if ((col !== "done" && col !== "abandoned") || from === null || ms(t) >= from) flow[col]++;
+        break;
+      }
+    return flow;
+  };
+  const runsByVersion = groupBy(runs, (r) => r.version);
+
   const kept = items.filter((i) => inRange(i.at));
   const byBucket = new Map<string, TrendItem[]>();
-  const first = from ?? (kept.length ? Math.min(...kept.map((i) => ms(i.at))) : null);
+  // For `all`, rows also start at the oldest column edge, so work on the board with nothing
+  // finished yet still has rows to draw.
+  const starts = [
+    ...kept.map((i) => ms(i.at)),
+    ...runs.flatMap((r) =>
+      LATEST_FIRST.flatMap((c) => {
+        const t = r[c];
+        return inRange(t) ? [ms(t)] : [];
+      }),
+    ),
+  ];
+  const first = from ?? (starts.length ? Math.min(...starts) : null);
   if (first !== null)
     for (let d = ms(bucketOf(first)); d <= to; d += (bucket === "week" ? 7 : 1) * DAY_MS)
       byBucket.set(bucketOf(d), []);
@@ -1856,13 +1968,25 @@ export function trendSeries(
         suitePercentiles(kept.filter((i) => i.version === v)),
       ]),
     ),
-    rows: [...byBucket].map(([b, its]) => {
+    rows: [...byBucket].map(([b, its], k, buckets) => {
+      // The instant the next bucket starts, or just after now for the last one.
+      const end = k + 1 < buckets.length ? ms(buckets[k + 1][0]) : to + 1;
       const versions = new Map<string, TrendItem[]>();
       for (const i of its) versions.set(i.version, [...(versions.get(i.version) ?? []), i]);
+      const flows = new Map<string, FlowCounts>();
+      for (const [v, rs] of runsByVersion) {
+        const f = flowAt(rs, end);
+        if (!Object.values(f).some((n) => n > 0)) continue;
+        flows.set(v, f);
+        // A version with work on the board but nothing finished in the bucket still gets its entry.
+        if (!versions.has(v)) versions.set(v, []);
+      }
       return {
         bucket: b,
-        ...trendSlice(its),
-        byVersion: Object.fromEntries([...versions].map(([v, vi]) => [v, trendSlice(vi)])),
+        ...trendSlice(its, flowAt(runs, end)),
+        byVersion: Object.fromEntries(
+          [...versions].map(([v, vi]) => [v, trendSlice(vi, flows.get(v) ?? zeroFlow())]),
+        ),
       };
     }),
   };
@@ -1873,7 +1997,8 @@ export function trendSeries(
  * workspaces, ICM stage minutes p50/p90, lead time from the first turn to merge and to release,
  * tokens and cost by model, cache-read share, tokens per ICM stage and after the last stage, tokens
  * and cost per shipped ticket (p50, p90) with the five costliest, abandoned spend, active and wall minutes, gate runs, minutes (also by
- * row kind) and first-pass rate, and test minutes per package, each row also split by werkmeister
+ * row kind) and first-pass rate, test minutes per package, and workspaces per Flow column at each
+ * bucket's end ({@link FlowCounts}), each row also split by werkmeister
  * version; `suites` holds the per-package test minutes over the whole range. Reads what {@link metricsReport}
  * reads; never fetches.
  *
