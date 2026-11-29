@@ -235,6 +235,7 @@ Before it reports, it ships merged PRs: for each kept workspace with a `merged` 
 | `workspaces[].prs[]` | one per PR file: `repo` (its worktree dir), `url`, `status`, `release` (the tag that shipped it, or null) |
 | `readyToClose` | lifecycle `shipped` or `abandoned` and no Claude turn working. Listed whether or not the transcript moved, and never also in `candidates`. A workspace the label filter dropped is not listed. |
 | `workspaces[].paused` | true while the workspace is [paused](#pause-and-resume). A paused workspace is never in `candidates` or `readyToClose`. |
+| `release` | null until every workspace the label filter kept under `focus` is merged, shipped, abandoned or closed out and one merged PR waits for a release tag. Then, per repo, its open `changeset-release/main` PR (`versionPr`: `url`, `ci`, `changesets` lines, `unlisted` wave PRs) or null with `error`. Nothing merges it: the check-in skill asks the person. |
 
 The skill asks the person before `werkmeister workspace close` ([Close-out](#close-out)).
 

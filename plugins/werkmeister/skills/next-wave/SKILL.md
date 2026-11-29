@@ -11,6 +11,8 @@ No UI: don't call the werkmeister MCP tools that render the workspaces dashboard
 
 ## 0. Bring the CLI current (wave start, from the root only)
 
+First, release the last wave (SW-1229): call the `check-in` werkmeister MCP tool (the one MCP call here; it renders no UI, and it marks the last check-in, so the next `/check-in` reports only transcripts that moved after this call). If its `release` is not null, the last wave merged but has not shipped: show it and ask exactly as the check-in skill's **Release** block says, never merging or queueing it yourself, and pull no new tickets until the person has answered.
+
 Before any create: bring the CLI to the latest release, or main on the dev link (`install-check`'s `check.sh --pull`), then run `werkmeister registry sync`. Note the old version or commit for rollback. `check.sh --pull` also records the wave's start commit, so mid-wave `issue start` runs don't read the link as stale when main moves (SW-1261). Do it only here, at the start of the wave: never between staggered starts or after a merge mid-wave, and never from a feature workspace session, since it changes contracts under running workspaces.
 
 ## 1. Read the tickets

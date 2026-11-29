@@ -153,9 +153,11 @@ import {
   abandonWorkspace,
   commitsAhead,
   type Deps,
+  defaultDeps,
   type Lifecycle,
   lifecycleOf,
   originBase,
+  readPrFiles,
   removalBlockers,
   shipMerged,
   // biome-ignore lint/suspicious/noImportCycles: pr_lifecycle↔sandbox.ts↔usage_snapshot; SW-411
@@ -2252,6 +2254,110 @@ export interface CheckInTriage {
   candidates: string[];
   /** Workspaces shipped or abandoned with no agent turn working: ask whether to close them out. */
   readyToClose: string[];
+  /**
+   * Wave-end release: null until the wave (the `focus` workspaces) has ended —
+   * every one merged, shipped, abandoned or closed out, and at least one merged PR not yet
+   * in a release tag. Then one entry per GitHub repo holding such a PR, with its open
+   * Changesets version PR (head `changeset-release/main`). Nothing here merges it.
+   */
+  release: Array<{
+    /** `owner/name`, from the PR files' `repo:`. */
+    repo: string;
+    /** URLs of the wave's merged PRs that no release tag contains yet. */
+    waiting: string[];
+    /** The open version PR; null when there is none or `gh` failed (`error`). */
+    versionPr: {
+      /** The version PR's number. */
+      number: number;
+      /** The version PR's URL. */
+      url: string;
+      /** The version PR's title. */
+      title: string;
+      /** The CI verdict (`ciOf`) on its `statusCheckRollup`. */
+      ci: CiStatus["ci"];
+      /** Checks that failed. */
+      failingChecks: number;
+      /** Its body's changeset lines (`- <hash>: <summary>`), as written. */
+      changesets: string[];
+      /** `waiting` URLs whose `merge_sha` short hash starts no changeset line. */
+      unlisted: string[];
+    } | null;
+    /** The `gh pr list` error line, or null. */
+    error: string | null;
+  }> | null;
+}
+
+const WAVE_ENDED = new Set<Lifecycle>(["merged", "shipped", "abandoned", "closed-out"]);
+
+/** {@link CheckInTriage.release} for the kept rows and their workspace *dirs*. */
+async function waveRelease(
+  rows: CheckInRow[],
+  dirs: string[],
+  focus: boolean,
+  deps?: Deps,
+): Promise<CheckInTriage["release"]> {
+  if (!focus || !rows.every((r) => WAVE_ENDED.has(r.lifecycle))) return null;
+  if (!rows.some((r) => r.lifecycle === "merged")) return null;
+  const byRepo = new Map<string, Array<{ url: string; sha: string }>>();
+  for (const dir of dirs)
+    for (const f of readPrFiles(dir)) {
+      if (String(f.fm["status"] ?? "").trim() !== "merged" || !f.fm["repo"]) continue;
+      const repo = String(f.fm["repo"]);
+      byRepo.set(repo, [
+        ...(byRepo.get(repo) ?? []),
+        { url: String(f.fm["url"] ?? ""), sha: String(f.fm["merge_sha"] ?? "") },
+      ]);
+    }
+  const run = (deps ?? defaultDeps()).run;
+  return Promise.all(
+    [...byRepo].map(async ([repo, prs]) => {
+      const waiting = prs.map((p) => p.url);
+      const r = await run("gh", [
+        "pr",
+        "list",
+        "--repo",
+        repo,
+        "--head",
+        "changeset-release/main",
+        "--state",
+        "open",
+        "--json",
+        "number,url,title,body,statusCheckRollup",
+      ]);
+      if (r.code !== 0)
+        return {
+          repo,
+          waiting,
+          versionPr: null,
+          error: r.stderr.trim().split("\n")[0] || "gh failed",
+        };
+      let pr: Record<string, unknown> | undefined;
+      try {
+        pr = (JSON.parse(r.stdout || "[]") as Array<Record<string, unknown>>)[0];
+      } catch {
+        return { repo, waiting, versionPr: null, error: "gh pr list printed no JSON" };
+      }
+      if (!pr) return { repo, waiting, versionPr: null, error: null };
+      const changesets = String(pr["body"] ?? "")
+        .split("\n")
+        .filter((l) => /^- [0-9a-f]{7,40}: /.test(l));
+      const listed = (sha: string) =>
+        !!sha && changesets.some((l) => l.startsWith(`- ${sha.slice(0, 7)}`));
+      return {
+        repo,
+        waiting,
+        versionPr: {
+          number: Number(pr["number"]),
+          url: String(pr["url"]),
+          title: String(pr["title"] ?? ""),
+          ...ciOf(pr["statusCheckRollup"]),
+          changesets,
+          unlisted: prs.filter((p) => !listed(p.sha)).map((p) => p.url),
+        },
+        error: null,
+      };
+    }),
+  );
 }
 
 const mtimeOf = (file: string) =>
@@ -2431,6 +2537,12 @@ export async function checkInTriage(deps?: Deps): Promise<CheckInTriage> {
       )
       .map((r) => r.name),
     readyToClose,
+    release: await waveRelease(
+      rows,
+      kept.map((w) => w.path),
+      focus,
+      deps,
+    ),
   };
 }
 

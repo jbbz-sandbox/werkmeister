@@ -1087,6 +1087,8 @@ export function registerWorkspaceTools(server: McpServer): void {
         "(and non-`focus` ones when any carry `focus`), names the `candidates` that need a " +
         "courier and the `readyToClose` ones (shipped or abandoned, no Claude turn working). " +
         "Each row's `workspaceState` is the card's phase, activity and needs-you list. " +
+        "When every focus workspace has merged and one still waits for a release, `release` " +
+        "names each repo's open Changesets version PR, its changesets and CI; it never merges it. " +
         "Marks now as the last check-in.",
       inputSchema: {},
     },
