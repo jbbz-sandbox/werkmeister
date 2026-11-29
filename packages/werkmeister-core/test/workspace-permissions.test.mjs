@@ -123,11 +123,53 @@ for (const [name, body] of [
   });
 }
 
-test("buildAllowRules: container form + bare prefix per command, then git; no rule invented", () => {
+test("buildAllowRules: container form per command, then git; no bare segment, no rule invented (SW-627)", () => {
   assert.deepEqual(
     buildAllowRules("feat", ["svc", "nocmd"], { svc: { test: "npm test" }, nocmd: {} }, {}),
-    ["Bash(docker exec feat-svc sh -c 'npm test')", "Bash(npm test:*)", ...BASE],
+    ["Bash(docker exec feat-svc sh -c 'npm test')", ...BASE],
   );
+});
+
+test("SW-627: no registered test runs bare on the host, for any service", () => {
+  const w = "/ws/w/.werkmeister/bin/with-temp-home";
+  const chain = "pnpm lint && pnpm turbo run test --filter=x";
+  const cfg = {
+    box: { test: chain },
+    sock: { test: chain, extra_volumes: ["/var/run/docker.sock:/var/run/docker.sock"] },
+    host: { test: chain },
+  };
+  for (const tempHome of ["", w]) {
+    const rules = buildAllowRules("feat", ["box", "sock"], cfg, {}, tempHome, [], ["host"]);
+    for (const seg of ["pnpm lint", "pnpm turbo run"])
+      assert.ok(
+        !rules.some((r) => r.startsWith(`Bash(${seg}`)),
+        `${seg} (${tempHome || "no wrapper"})`,
+      );
+    for (const r of rules.filter((r) => r.includes("turbo run test")))
+      assert.ok(r.startsWith("Bash(docker exec feat-box sh -c '") || r.startsWith(`Bash(${w} `), r);
+  }
+});
+
+// SW-627's criterion 1 over every root hostAccess checks; SW-845 made it true, so this pins it rather than failing first.
+test("SW-845, SW-627: a host-mounted service gets no rule that runs its test in its container", async () => {
+  const { withSandboxHome } = await import("./fixtures.mjs");
+  const { getReposRoot, sandboxHome, workspacesRoot } = await import("../dist/config.js");
+  await withSandboxHome(async () => {
+    const mounts = {
+      sock: "/var/run/docker.sock:/var/run/docker.sock",
+      wmhome: `${sandboxHome()}:${sandboxHome()}`,
+      features: `${workspacesRoot()}:${workspacesRoot()}`,
+      repos: `${getReposRoot()}:${getReposRoot()}`,
+    };
+    const cfg = Object.fromEntries(
+      Object.entries(mounts).map(([k, v]) => [k, { test: `pnpm test:${k}`, extra_volumes: [v] }]),
+    );
+    const rules = buildAllowRules("feat", Object.keys(cfg), cfg, {});
+    for (const k of Object.keys(mounts)) {
+      assert.ok(!rules.some((r) => r.startsWith(`Bash(docker exec feat-${k}`)), k);
+      assert.ok(!rules.some((r) => r.includes(`test:${k}`)), k);
+    }
+  });
 });
 
 test("buildAllowRules: the command through the temp-HOME wrapper, never the wrapper alone (SW-124)", () => {
@@ -185,10 +227,7 @@ test("buildAllowRules: an archetype's {service} template is expanded", () => {
     { api: { archetype: "node" } },
     { node: { test: "npx turbo run test --filter={service}" } },
   );
-  assert.deepEqual(rules.slice(0, 2), [
-    "Bash(docker exec feat-api sh -c 'npx turbo run test --filter=api')",
-    "Bash(npx turbo run test --filter=api:*)",
-  ]);
+  assert.equal(rules[0], "Bash(docker exec feat-api sh -c 'npx turbo run test --filter=api')");
 });
 
 test("workspaceAllowRules: no .env means the git rules alone, without the registry", () => {
@@ -303,7 +342,7 @@ test("SW-521: autonomous rules never pre-approve an interpreter that runs any fi
       return m && (m[2] ? cmd.startsWith(m[1]) : cmd === m[1]);
     });
   // The settings.json list, and the one a headless wake passes as --allowedTools (session.ts).
-  // fhir's registered chain ends in a bare `node --test` segment, allowed as its own rule.
+  // SW-627: a chain gets no bare segment rule, so its `node --test` part is never allowed on its own.
   const chain = { svc: { test: "cd x && node --test" } };
   const lists = [
     autonomousRules("feat", ["api"]),

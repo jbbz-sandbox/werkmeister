@@ -2031,6 +2031,10 @@ async function gateChecks(
   // start fields. SW-854's allow rules can't stop it: they are written before the agent edits the fragment.
   // An agent's shell has CLAUDECODE; the daemon (MCP, pane) and wrappers have no TTY. A person's terminal has one.
   const refused = new Set<string>();
+  // SW-627: the repo rows (lint, release_check) the branch rewrites, and the containers that must not run them.
+  const rewritten = new Set<string>();
+  const hostMounted = new Set<string>();
+  const notHere = `it mounts the docker socket, the werkmeister home or a workspaces root, and this gate did not run in a person's terminal — run \`werkmeister pr gate\` yourself, in a terminal outside Claude Code`;
   if (readAutonomous(ws) && (process.env["CLAUDECODE"] || !process.stdin.isTTY)) {
     // Branch-only ids too, so a new service's `${WORKSPACE}` mounts are resolved before the check.
     const mounted = withComposeMounts({ ...services, ...deps.services }, ws, services);
@@ -2038,14 +2042,32 @@ async function gateChecks(
       const fields = changedStartFields(deps.services, services, svc);
       if (!fields.length || !hostAccess(mounted[svc], ws)) continue;
       refused.add(svc);
-      add(
-        `start ${svc}`,
-        false,
-        `not started with the branch's ${fields.join(", ")}: it mounts the docker socket, the werkmeister home or a workspaces root, and this gate did not run in a person's terminal — run \`werkmeister pr gate\` yourself, in a terminal outside Claude Code`,
-      );
+      add(`start ${svc}`, false, `not started with the branch's ${fields.join(", ")}: ${notHere}`);
     }
+    // SW-627: a rewritten `test:` changes no compose field, so every touched service is checked, not only `changed`.
+    // A reused pass is the same HEAD a person's terminal gated, so nothing branch-supplied runs here (SW-1197).
+    for (const svc of reused ? [] : touched) {
+      // No skip_tests exception: the row loop still runs a skipped service's command when its container is up.
+      if (refused.has(svc) || !hostAccess(mounted[svc], ws)) continue;
+      const branchCmd = serviceTestCommand(svc, services[svc], deps.archetypes);
+      if (branchCmd === serviceTestCommand(svc, deps.services[svc], deps.archetypes)) continue;
+      refused.add(svc);
+      add(`test ${svc}`, false, `not run with the branch's test: command: ${notHere}`);
+    }
+    for (const s of Object.keys(mounted))
+      if (hostAccess(mounted[s], ws)) hostMounted.add(containerOf(feature, s));
+    for (const key of ["lint", "release_check"] as const)
+      if (String(repo[key] ?? "") !== String(machineRepo[key] ?? "")) rewritten.add(key);
     changed = changed.filter((s) => !refused.has(s));
   }
+  /** SW-627: a failed row instead of the branch's rewritten *key* in a host-mounted *container*. */
+  const refuseRow = (row: string, key: string, container: string): boolean => {
+    if (!rewritten.has(key) || !hostMounted.has(container)) return false;
+    // Release runs under a reused pass too, and `pr gate --tests` never ran it, so only a person's `pr open` gets past.
+    const msg = key === "release_check" ? notHere.replace("pr gate", "pr open") : notHere;
+    add(row, false, `not run with the branch's ${key}: command: ${msg}`);
+    return true;
+  };
 
   // A refused one gets no container or row: a compose.yml start would clear its failed row (SW-891).
   const withCommand = touched.filter(
@@ -2120,6 +2142,7 @@ async function gateChecks(
 
   let release: GateResult["release"];
   const runRelease = async (container: string): Promise<boolean> => {
+    if (refuseRow("release", "release_check", container)) return false;
     const res = await execCheck("release", container, String(repo["release_check"]), 5);
     if (res.code === 0 && nothingToBump(res.stdout + res.stderr)) release = "none";
     return res.code === 0;
@@ -2262,7 +2285,7 @@ async function gateChecks(
     const container = repoContainer();
     if (!container)
       add("lint", false, "no running container for this repo — run `werkmeister feature up`");
-    else {
+    else if (!refuseRow("lint", "lint", container)) {
       await execCheck("lint", container, repo["lint"], 15);
     }
   }

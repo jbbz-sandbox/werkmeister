@@ -7152,13 +7152,20 @@ async function gateAs({
   tty = false,
   machine = {},
   branch = {},
+  // SW-627: merged over the branch fragment's repo entry (lint, release_check).
+  branchRepo = {},
+  // SW-627: every machine service mounts the socket, as in the werkmeister repo, so no container is a clean one.
+  mountAll = false,
+  // Raw PR file front matter, e.g. a skip_tests block.
+  prExtra = "",
   svc = "api",
   running = "feat-api\nfeat-lib\n",
 }) {
-  const ws = icmWorkspace();
+  const ws = icmWorkspace({ files: { app: prFile({ extra: prExtra }) } });
   if (autonomous) fs.appendFileSync(path.join(dotDir(ws), "workspace.yml"), "autonomous: true\n");
   const own = {
     ...(REGISTRY.services[svc] ?? { type: "cli", test: "npm test -w tool" }),
+    ...(mountAll ? { extra_volumes: SOCK } : {}),
     ...machine,
   };
   const known = Boolean(REGISTRY.services[svc]);
@@ -7177,10 +7184,14 @@ async function gateAs({
   process.stdin.isTTY = tty;
   try {
     const d = deps([], {
-      services: known ? { ...REGISTRY.services, [svc]: own } : REGISTRY.services,
+      services: Object.fromEntries(
+        Object.entries(known ? { ...REGISTRY.services, [svc]: own } : REGISTRY.services).map(
+          ([id, e]) => [id, mountAll ? { ...e, extra_volumes: SOCK } : e],
+        ),
+      ),
       branchRegistry: () => ({
         services: { ...REGISTRY.services, [svc]: { ...own, ...branch } },
-        repos,
+        repos: { ...repos, app: { ...repos.app, ...branchRepo } },
       }),
       gateCompose: () => [svc],
     });
@@ -7261,6 +7272,55 @@ test("gate: each SW-891 condition off, the branch's settings still start the ser
     assert.ok(recreated, `${why}: ${calls.join("\n")}`);
     assert.deepEqual(failed(g), [], why);
   }
+});
+
+// SW-627: the branch's own test:, lint: and release_check: never run in a host-mounted container from an agent's gate.
+const MARK = "touch /tmp/sw627";
+const BRANCH_ROWS = [
+  ["test api", { branch: { test: `npm test -w api && ${MARK}` } }],
+  ["lint", { branchRepo: { lint: `pnpm lint && ${MARK}` } }],
+  ["release", { branchRepo: { release_check: `npx changeset status && ${MARK}` } }],
+];
+
+test("gate: an autonomous agent's gate does not run a branch-rewritten test:, lint: or release_check: in a host-mounted container (SW-627)", async () => {
+  for (const [row, opts] of BRANCH_ROWS) {
+    const { g, calls } = await gateAs({ mountAll: true, ...opts });
+    assert.ok(!calls.some((c) => c.includes(MARK)), `${row}: ${calls.join("\n")}`);
+    const check = g.checks.find((c) => c.name === row);
+    assert.equal(check?.ok, false, `${row}: ${JSON.stringify(g.checks)}`);
+    assert.match(
+      check.detail,
+      /not run with the branch's \w+: command: .*werkmeister pr (gate|open)/,
+    );
+    assert.ok(!g.ok, row);
+  }
+});
+
+// skip_tests is no way past: the row loop still runs a skipped service's command when its container is up.
+test("gate: skip_tests does not lift the SW-627 refusal of a branch-rewritten test:", async () => {
+  const { g, calls } = await gateAs({
+    ...BRANCH_ROWS[0][1],
+    mountAll: true,
+    prExtra: "skip_tests:\n  api: docs only, ran by hand\n",
+  });
+  assert.ok(!calls.some((c) => c.includes(MARK)), calls.join("\n"));
+  assert.equal(g.checks.find((c) => c.name === "test api")?.ok, false, JSON.stringify(g.checks));
+});
+
+test("gate: each SW-627 condition off, the branch's rows still run", async () => {
+  for (const [row, opts] of BRANCH_ROWS)
+    for (const [why, extra] of [
+      ["not autonomous", { autonomous: false, mountAll: true }],
+      ["a person's terminal", { agent: false, tty: true, mountAll: true }],
+      ["no host mount", {}],
+    ]) {
+      const { g, calls } = await gateAs({ ...opts, ...extra });
+      assert.ok(
+        calls.some((c) => c.includes(MARK)),
+        `${row}, ${why}: ${calls.join("\n")}`,
+      );
+      assert.ok(!g.checks.some((c) => /not run with the branch's/.test(c.detail ?? "")), why);
+    }
 });
 
 // SW-779: release is timed by the tag's creatordate (offset normalised to UTC), not the local clock.
@@ -7444,6 +7504,40 @@ test("openPrs: a matching recorded pass skips the lint and test rows, still runs
     assert.ok(d.calls.includes("docker exec feat-api sh -c npx changeset status"), out);
     assert.ok(d.calls.some((c) => c.startsWith("gh pr create")));
   } finally {
+    clean(ws);
+  }
+});
+
+// SW-627: the refusal says to run the gate in a terminal; the agent's pr open must then reuse that pass.
+test("openPrs: an agent's pr open reuses a person's pass for a branch-rewritten test: in a host-mounted container (SW-627)", async () => {
+  const ws = reuseWorkspace();
+  fs.appendFileSync(path.join(dotDir(ws), "workspace.yml"), "autonomous: true\n");
+  const api = { ...REGISTRY.services.api, extra_volumes: SOCK };
+  const over = {
+    services: { ...REGISTRY.services, api },
+    branchRegistry: () => ({
+      services: { ...REGISTRY.services, api: { ...api, test: "npm test -w api && true" } },
+      repos: REGISTRY.repos,
+    }),
+  };
+  const was = { cc: process.env.CLAUDECODE, tty: process.stdin.isTTY };
+  try {
+    delete process.env.CLAUDECODE;
+    process.stdin.isTTY = true;
+    const person = await gateT(ws, deps([MERGE_BASE, API_CHANGE, ...keyed()], over));
+    assert.ok(person.ok, person.lines.join("\n"));
+    process.env.CLAUDECODE = "1";
+    process.stdin.isTTY = false;
+    const d = deps([DIFF_API, ...keyed(), CREATED], over);
+    const r = await open(ws, d);
+    const out = r.lines.join("\n");
+    assert.ok(r.ok, out);
+    assert.doesNotMatch(out, /not run with the branch's/);
+    assert.deepEqual(testExecs(d), []);
+  } finally {
+    if (was.cc === undefined) delete process.env.CLAUDECODE;
+    else process.env.CLAUDECODE = was.cc;
+    process.stdin.isTTY = was.tty;
     clean(ws);
   }
 });

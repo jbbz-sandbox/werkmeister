@@ -50,7 +50,6 @@ import {
   changedStartFields,
   containerTestCommand,
   hostAccess,
-  isPlainChain,
   serviceTestCommand,
   withComposeMounts,
   wrappedTestCommand,
@@ -518,8 +517,8 @@ export const AUTONOMOUS_RULES = [
   // SW-521: no `node`, `npx`, `pnpm exec` or `python3`, which run any file with the real HOME;
   // tests go through the registered wrapped and container forms (buildAllowRules).
   // SW-560: no generic `run`, `test` or `turbo` either, which run any script the agent adds;
-  // buildAllowRules allows each registered chain's segments. A fresh worktree's lockfile install comes
-  // from its repo (SW-649, workspaceAllowRules).
+  // buildAllowRules allows each registered test only in its container or through with-temp-home (SW-627).
+  // A fresh worktree's lockfile install comes from its repo (SW-649, workspaceAllowRules).
   // SW-560: no `find` (`-exec`), `sed` (`-i`, `w`), `mkdir`, `ls` or the readers (`cat`, `grep`, `head`, …), which
   // write or read any path, ~/.ssh and other workspaces' .env included; Glob, Grep, Read and Write ask outside.
   // A plugin's pane tests; never `claude plugin:*`, which would also allow install/uninstall.
@@ -589,7 +588,7 @@ const permissionsRecord = (workspaceRoot: string) =>
 /**
  * Allow rules for each local service's registered test command, then read-only
  * git and the commit rules (SW-912). Each command gets the container form the
- * agent is told to run, plus the bare command as a prefix, plus the bare command
+ * agent is told to run (only in a container without host access, SW-845), plus the command
  * through *tempHome* (the
  * form werkmeister-context.md states; never the wrapper alone, which runs anything).
  * A service with no command gets none. Each of *builtClis* (SW-172) also gets
@@ -609,18 +608,13 @@ export function buildAllowRules(
   reposConfig: ReposConfig = {},
 ): string[] {
   const rules: string[] = [];
-  // SW-398: a Claude rule matches each `&&` segment on its own, so a chained command run in its
-  // container shell needs one rule per segment; through tempHome a chain is one `sh -c` line (SW-660).
-  const segments = (cmd: string) => cmd.split(/\s*&&\s*/).filter(Boolean);
   for (const svc of [...services, ...hostServices]) {
     const cmd = serviceTestCommand(svc, servicesConfig[svc], archetypes);
     if (!cmd) continue;
     // SW-845: a container holding the docker socket or the real werkmeister home asks each run.
-    if (services.includes(svc) && !hostAccess(servicesConfig[svc])) {
+    // SW-627: the container line only; a bare segment would run the same test on the host with the real HOME.
+    if (services.includes(svc) && !hostAccess(servicesConfig[svc]))
       rules.push(`Bash(${containerTestCommand(feature, svc, cmd)})`);
-      // Splitting a `{ …; }` group or `||` on `&&` gives rules no shell command matches.
-      if (isPlainChain(cmd)) rules.push(...segments(cmd).map((c) => `Bash(${c}:*)`));
-    }
     if (!tempHome) continue;
     const repo = servicesConfig[svc]?.["repo"];
     const lint = reposConfig[String(repo ?? "")]?.lint;
