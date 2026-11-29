@@ -9,6 +9,10 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
 
+import { projectName } from "./compose.js";
+import { containerOf } from "./config.js";
+import { LABEL_PREFIX } from "./slots.js";
+
 /** What the fakes answer. Absent fields take the defaults in FAKE_SH. */
 export interface FakeWorld {
   /** `gh issue view` prints it as JSON; null or absent exits 1 ("could not resolve"). */
@@ -301,16 +305,86 @@ export async function startFakeJira(): Promise<FakeDaemon> {
   return listening(server, calls);
 }
 
+/**
+ * A stand-in for the Docker Engine API on a unix socket (SW-1290): *services* of *feature* run on
+ * slot 1, `GET …/containers/json` lists those matching every label filter, and
+ * `POST …/containers/<name>/pause|unpause` flips one. Anything else answers 404, so a path the
+ * fake doesn't cover fails loudly. Point DOCKER_HOST at `url`.
+ */
+export async function startFakeEngine(
+  socket: string,
+  feature: string,
+  services: string[],
+): Promise<FakeDaemon> {
+  // The slot and the live containers come from the Engine (dockerode); the fake docker CLI never reaches them.
+  const containers = new Map(
+    services.map((s) => [
+      containerOf(feature, s),
+      {
+        state: "running",
+        labels: {
+          "com.docker.compose.project": projectName(feature),
+          "com.docker.compose.service": s,
+          "com.docker.compose.oneoff": "False",
+          [`${LABEL_PREFIX}.feature`]: feature,
+          [`${LABEL_PREFIX}.slot`]: "1",
+        } as Record<string, string>,
+      },
+    ]),
+  );
+  const calls: string[] = [];
+  const server = http.createServer((req, res) => {
+    calls.push(`${req.method} ${req.url}`);
+    const url = new URL(req.url ?? "/", "http://engine");
+    const reply = (status: number, json?: unknown) =>
+      json === undefined
+        ? res.writeHead(status).end()
+        : res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(json));
+    if (req.method === "GET" && url.pathname.endsWith("/containers/json")) {
+      const want: string[] = JSON.parse(url.searchParams.get("filters") ?? "{}").label ?? [];
+      const matches = (labels: Record<string, string>) =>
+        want.every((f) => {
+          const [k = "", v] = f.split("=", 2);
+          return k in labels && (v === undefined || labels[k] === v);
+        });
+      return reply(
+        200,
+        [...containers]
+          .filter(([, c]) => matches(c.labels))
+          .map(([name, c]) => ({
+            Id: name,
+            Names: [`/${name}`],
+            State: c.state,
+            Status: "Up 1 minute",
+            Labels: c.labels,
+            Ports: [],
+          })),
+      );
+    }
+    const act = /\/containers\/([^/]+)\/(pause|unpause)$/.exec(url.pathname);
+    const target = act && containers.get(act[1] as string);
+    if (req.method === "POST" && target) {
+      target.state = act[2] === "pause" ? "paused" : "running";
+      return reply(204);
+    }
+    reply(404, { message: `fake engine: unhandled ${req.method} ${req.url}` });
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socket, resolve);
+  });
+  return { url: `unix://${socket}`, calls, close: () => closeServer(server) };
+}
+
+function closeServer(server: http.Server): Promise<void> {
+  return new Promise((resolve) => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  });
+}
+
 async function listening(server: http.Server, calls: string[]): Promise<FakeDaemon> {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as { port: number };
-  return {
-    url: `http://127.0.0.1:${port}`,
-    calls,
-    close: () =>
-      new Promise((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
-  };
+  return { url: `http://127.0.0.1:${port}`, calls, close: () => closeServer(server) };
 }

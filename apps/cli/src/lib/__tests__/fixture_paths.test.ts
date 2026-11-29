@@ -49,6 +49,16 @@ it("--slots-full is a fixture option, before the werkmeister args (SW-634)", () 
   expect(parse(["workspace", "init"]).opts?.slotsFull).toBe(false);
 });
 
+it("--engine is a fixture option, before the werkmeister args (SW-1290)", () => {
+  const r = parse(["--engine", "workspace", "init", "--then", "feature", "pause", "demo"]);
+  expect(r.opts?.engine).toBe(true);
+  expect(r.steps).toEqual([
+    ["workspace", "init"],
+    ["feature", "pause", "demo"],
+  ]);
+  expect(parse(["workspace", "init"]).opts?.engine).toBe(false);
+});
+
 it("--running reads five tab-separated columns a line, --queue a comma list (SW-685)", () => {
   fs.writeFileSync(
     path.join(tmp, "running.tsv"),

@@ -1,9 +1,9 @@
 /**
- * werkmeister internal fixture [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <args> [--then <args> | --then-append <path> <text> | --then-write <path> <text>]...
+ * werkmeister internal fixture [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <args> [--then <args> | --then-append <path> <text> | --then-write <path> <text>]...
  *
  * What `.werkmeister/bin/with-fixture-workspace` runs (SW-292): seeds a fixture in a temp folder,
  * runs this same build with each `<args>` from the fixture workspace (stopping at the first
- * failure), prints each `--print` file and the fake gh/docker (and, with --daemon, daemon; with --jira, Jira) calls,
+ * failure), prints each `--print` file and the fake gh/docker (and, with --daemon, daemon; with --jira, Jira; with --engine, Engine) calls,
  * then deletes the folder.
  * main.ts hands it raw argv, so a werkmeister flag like `--services` never reaches commander here.
  */
@@ -12,8 +12,14 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { startFakeDaemon, startFakeJira } from "werkmeister-core/fixture_fakes";
 import {
+  type FakeDaemon,
+  startFakeDaemon,
+  startFakeEngine,
+  startFakeJira,
+} from "werkmeister-core/fixture_fakes";
+import {
+  FIXTURE_FEATURE,
   type Fixture,
   type FixtureContainer,
   type FixtureWorkflow,
@@ -23,7 +29,7 @@ import {
 import YAML from "yaml";
 
 const USAGE =
-  "usage: with-fixture-workspace [--no-wait] [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <werkmeister args> [--then <werkmeister args> | --then-append <path> <text> | --then-write <path> <text>]...\n(fixture options come first: the first other argument starts the werkmeister args)";
+  "usage: with-fixture-workspace [--no-wait] [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <werkmeister args> [--then <werkmeister args> | --then-append <path> <text> | --then-write <path> <text>]...\n(fixture options come first: the first other argument starts the werkmeister args)";
 
 /** PR-file keys the pre-approved wrapper may set: none reaches a git or Claude call (SW-514). */
 const PR_KEYS = "skip_release|skip_exercise|skip_review|release|status|url";
@@ -83,6 +89,7 @@ export function parse(argv: string[], base = cliWorktree()) {
     workspaceRepo: false,
     worktrees: false,
     jira: false,
+    engine: false,
     issue: undefined as string | undefined,
     prFields: undefined as Record<string, string> | undefined,
     prLines: undefined as string[] | undefined,
@@ -117,6 +124,7 @@ export function parse(argv: string[], base = cliWorktree()) {
     else if (a === "--workspace-repo") opts.workspaceRepo = true;
     else if (a === "--worktrees") opts.worktrees = true;
     else if (a === "--jira") opts.jira = true;
+    else if (a === "--engine") opts.engine = true;
     else if (a === "--stale-compose") opts.staleCompose = true;
     else if (a === "--queue" && argv[i + 1] !== undefined) {
       // An entry with a wait is one waiter whose commas list its services (SW-809).
@@ -387,7 +395,7 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
     if (workflowIn && !opts.workflow) throw new Error("--workflow-in needs --workflow");
     if (!opts.workflow && steps.some((s) => "append" in s && s.append.startsWith("workflow:")))
       throw new Error("--then-append workflow:<path> needs --workflow");
-    seed = fixturePreset({ ...opts, daemon: undefined, jira: undefined });
+    seed = fixturePreset({ ...opts, daemon: undefined, jira: undefined, engine: undefined });
     // Both shape the change --gate's PR file gates; without one they would go unexercised.
     if ((opts.change || opts.fragmentChange !== undefined) && !opts.gate)
       throw new Error("--change and --fragment-change need --gate");
@@ -402,10 +410,28 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
     return;
   }
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "werkmeister-fixture-")));
-  const daemon = opts.daemon ? await startFakeDaemon() : null;
-  const jira = opts.jira ? await startFakeJira() : null;
+  let daemon: FakeDaemon | null = null;
+  let jira: FakeDaemon | null = null;
+  let engine: FakeDaemon | null = null;
+  // Its own short folder: a socket under macOS's long TMPDIR passes the 104-byte limit (EINVAL).
+  const sockDir = opts.engine ? fs.mkdtempSync("/tmp/wfe-") : null;
   try {
-    const fx = seedFixture(root, { ...seed, daemon: daemon?.url, jira: jira?.url });
+    // Inside the try, so a fake that fails to start still closes the others and removes root.
+    daemon = opts.daemon ? await startFakeDaemon() : null;
+    jira = opts.jira ? await startFakeJira() : null;
+    engine = sockDir
+      ? await startFakeEngine(
+          path.join(sockDir, "e.sock"),
+          FIXTURE_FEATURE,
+          seed.workspaceServices ?? ["lib"],
+        )
+      : null;
+    const fx = seedFixture(root, {
+      ...seed,
+      daemon: daemon?.url,
+      jira: jira?.url,
+      engine: engine?.url,
+    });
     const env = {
       ...process.env,
       ...fx.env,
@@ -443,10 +469,16 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
       process.stdout.write(
         `--- jira calls\n${jira.calls.map((c) => `${c}\n`).join("") || "(none)\n"}`,
       );
+    if (engine)
+      process.stdout.write(
+        `--- engine calls\n${engine.calls.map((c) => `${c}\n`).join("") || "(none)\n"}`,
+      );
     process.exitCode = code;
   } finally {
     await daemon?.close();
     await jira?.close();
+    await engine?.close();
     fs.rmSync(root, { recursive: true, force: true });
+    if (sockDir) fs.rmSync(sockDir, { recursive: true, force: true });
   }
 }
