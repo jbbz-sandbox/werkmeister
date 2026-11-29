@@ -339,6 +339,10 @@ function show(label: string, file: string): void {
   process.stdout.write(`--- ${label}\n${text}${text.endsWith("\n") ? "" : "\n"}`);
 }
 
+// SW-1255: only init writes compose.yml (and .env's FEATURE), so a bare first step fails twice.
+const INIT_FIRST =
+  "feature up, pr gate and pr open need init's compose.yml: put init first, e.g. `workspace init --no-build --then feature up` or `--gate workspace init --no-build --then pr open`";
+
 export async function run(argv: string[], base = cliWorktree()): Promise<void> {
   const parsed = parse(argv, base);
   if ("bad" in parsed || parsed.steps.some((s) => Array.isArray(s) && s.length === 0)) {
@@ -366,7 +370,7 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
                           ? "--running: a file under the worktree, one feature<TAB>workspace<TAB>startedAt<TAB>memoryBytes<TAB>nanoCpus[<TAB>execs[<TAB>asking 0|1]] line per container"
                           : `${parsed.bad}: a file under the worktree${parsed.bad === "--workspace" || parsed.bad === "--config" ? ", holding a YAML mapping" : ""}`,
       );
-    console.error(USAGE);
+    console.error(`${USAGE}\n${INIT_FIRST}`);
     process.exitCode = 2;
     return;
   }
@@ -393,7 +397,7 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
       throw new Error("--change-base and --change-branch need --change");
   } catch (e) {
     console.error((e as Error).message);
-    console.error(USAGE);
+    console.error(`${USAGE}\n${INIT_FIRST}`);
     process.exitCode = 2;
     return;
   }
