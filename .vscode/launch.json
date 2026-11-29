@@ -16,6 +16,16 @@
       "args": ["--extensionDevelopmentPath=${workspaceFolder}/packages/werkmeister-vscode"],
       "outFiles": ["${workspaceFolder}/packages/werkmeister-vscode/dist/**/*.cjs"],
       "preLaunchTask": "watch werkmeister-vscode"
+    },
+    {
+      "name": "Attach to werkmeister CLI (9229)",
+      "type": "node",
+      "request": "attach",
+      "address": "127.0.0.1",
+      "port": 9229,
+      "sourceMaps": true,
+      "outFiles": ["${workspaceFolder}/apps/cli/dist/**/*.js"],
+      "skipFiles": ["<node_internals>/**"]
     }
   ]
 }
