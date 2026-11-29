@@ -123,6 +123,7 @@ export {
   type FlowCard,
   type FlowColumn,
   type FlowColumnReport,
+  type FlowCounts,
   type MetricsRange,
   type MetricsReport,
   type MetricsTrends,

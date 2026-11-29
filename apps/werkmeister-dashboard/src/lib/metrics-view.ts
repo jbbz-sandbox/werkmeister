@@ -54,7 +54,10 @@ const hasActivity = (s: TrendSlice) =>
     s.leadToRelease.count +
     s.gate.runs +
     s.gate.workspaces >
-    0 || Object.keys(s.stages).length > 0;
+    0 ||
+  Object.keys(s.stages).length > 0 ||
+  // Work on the board with nothing finished yet still draws the CFD (SW-1107).
+  Object.values(s.flow).some((n) => n > 0);
 
 /**
  * No closed workspace, finished stage, lead time or gate run in range: gate runs and merges land
@@ -107,6 +110,13 @@ export function metricsTiles(rows: SlicedRow[]): StatTile[] {
     ),
   ];
 }
+
+/** The CFD's layers, bottom-up: oldest column first (SW-1107). */
+export const FLOW_LAYERS = ["done", "awaiting-release", "pr-open", "ready", "working"] as const;
+
+/** Each bucket's `flow`; empty (every column 0) for a bucket the chosen version has nothing in. */
+export const flowPoints = (rows: SlicedRow[]): StackBar[] =>
+  rows.map((r) => ({ label: r.bucket, values: { ...r.slice?.flow } }));
 
 export const tokenSum = (t: UsageTotals) => t.input + t.output + t.cacheCreation + t.cacheRead;
 

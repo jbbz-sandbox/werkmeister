@@ -14,17 +14,20 @@ import {
   heatmapView,
   multiLineView,
   type StackBar,
+  stackedAreaView,
   stackedBarView,
   W,
 } from "./lib/charts.js";
-import { formatCount, formatMinutes, RANGES, WORK_TYPES } from "./lib/flow-board.js";
+import { COLUMN_LABEL, formatCount, formatMinutes, RANGES, WORK_TYPES } from "./lib/flow-board.js";
 import {
   AFTER_STAGES,
   bottleneck,
   cacheShareLine,
   costliestTickets,
   emptyText,
+  FLOW_LAYERS,
   firstPassLine,
+  flowPoints,
   formatTestMinutes,
   GATE_KINDS,
   gateKindBars,
@@ -430,6 +433,55 @@ function StackedBars({
   );
 }
 
+const FLOW_LABEL: Record<(typeof FLOW_LAYERS)[number], string> = { ...COLUMN_LABEL, done: "Done" };
+const FLOW_FILL: Record<string, string> = {
+  done: "var(--sd-ok)",
+  "awaiting-release": "var(--sd-pr)",
+  "pr-open": "var(--sd-accent)",
+  ready: "var(--sd-warn)",
+  working: "var(--sd-muted)",
+};
+
+/** The cumulative flow diagram (SW-1107): workspaces per Flow column at each bucket's end. */
+function FlowChart({ rows }: { rows: SlicedRow[] }) {
+  const v = stackedAreaView(flowPoints(rows), [...FLOW_LAYERS], H);
+  const n = (vals: Record<string, number>, k: string) => vals[k] ?? 0;
+  return (
+    <Chart title="Workspaces per column (cumulative flow)">
+      {!v.slots.some((s) => FLOW_LAYERS.some((k) => n(s.values, k) > 0)) ? (
+        <div className="empty">No workspaces in this range</div>
+      ) : (
+        <>
+          <div className="xlabels">
+            <span>{v.yMax}</span>
+          </div>
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            preserveAspectRatio="none"
+            height={H}
+            role="img"
+            aria-label="Workspaces per Flow column at each bucket's end"
+          >
+            {v.layers.map((l) => (
+              <path key={l.key} d={l.d} fill={FLOW_FILL[l.key]} />
+            ))}
+            {v.slots.map((s) => (
+              <rect key={s.label} x={s.x} y={0} width={s.width} height={H} fill="transparent">
+                <title>{`${s.label}: ${[...FLOW_LAYERS]
+                  .reverse()
+                  .map((k) => `${FLOW_LABEL[k]} ${n(s.values, k)}`)
+                  .join(", ")}, Abandoned ${n(s.values, "abandoned")}`}</title>
+              </rect>
+            ))}
+          </svg>
+          <XLabels cols={v.slots.map((s) => s.label)} />
+          <Legend items={[...FLOW_LAYERS].reverse().map((k) => [FLOW_LABEL[k], FLOW_FILL[k]])} />
+        </>
+      )}
+    </Chart>
+  );
+}
+
 // Row kinds take the palette by position: GATE_KINDS is fixed, so each keeps its colour.
 const GATE_FILL: Record<string, string> = Object.fromEntries(
   GATE_KINDS.map((k, i) => [k, STAGE_COLORS[i % STAGE_COLORS.length]]),
@@ -764,6 +816,7 @@ export function MetricsTab({ bridge, active }: { bridge: HostBridge; active: boo
               Bottleneck · {flag.text}
             </p>
           )}
+          <FlowChart rows={rows} />
           <StageTrendChart rows={rows} />
           <Chart title="Minutes per stage (p50)">
             <Heatmap rows={rows} flagged={flag?.stage ?? null} />

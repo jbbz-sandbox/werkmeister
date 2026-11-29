@@ -11,6 +11,7 @@ const {
   lineBandView,
   multiLineView,
   stackedBarView,
+  stackedAreaView,
   horizontalStackedBarView,
   heatmapView,
   scatterView,
@@ -46,6 +47,8 @@ const {
   firstPassLine,
   testRegression,
   formatTestMinutes,
+  FLOW_LAYERS,
+  flowPoints,
 } = await import(path.join(pkgRoot, "dist/lib/metrics-view.js"));
 
 // 1. lineBandView: p50 line over a p50→p90 band, broken by a null point.
@@ -114,6 +117,36 @@ console.log("✓ lineBandView");
   ]);
 }
 console.log("✓ stackedBarView");
+
+// 2b. stackedAreaView (SW-1107): layers bottom-up in key order; one point spans the full width.
+{
+  const v = stackedAreaView(
+    [
+      { label: "w1", values: { a: 1, b: 1 } },
+      { label: "w2", values: { a: 2, b: 0 } },
+    ],
+    ["a", "b"],
+    100,
+  );
+  assert.equal(v.yMax, 2);
+  assert.deepEqual(
+    v.layers.map((l) => l.key),
+    ["a", "b"],
+  );
+  assert.equal(v.layers[0].d, "M250 50 L750 0 L750 100 L250 100 Z");
+  assert.equal(v.layers[1].d, "M250 0 L750 0 L750 0 L250 50 Z");
+  assert.deepEqual(
+    v.slots.map((s) => [s.label, s.x, s.width]),
+    [
+      ["w1", 0, 500],
+      ["w2", 500, 500],
+    ],
+  );
+  const one = stackedAreaView([{ label: "w1", values: { a: 1 } }], ["a"], 100);
+  assert.equal(one.layers[0].d, "M0 0 L1000 0 L1000 100 L0 100 Z");
+  assert.deepEqual(stackedAreaView([], ["a"], 100).layers, []);
+}
+console.log("✓ stackedAreaView");
 
 // 3. heatmapView: cells tile W × h, intensity is value ÷ max, null stays null.
 {
@@ -188,6 +221,7 @@ const slice = (o = {}) => ({
     byKind: { setup: 0, lint: 0, test: 0, release: 0, checks: 0 },
   },
   tests: {},
+  flow: { working: 0, ready: 0, "pr-open": 0, "awaiting-release": 0, done: 0, abandoned: 0 },
   ...o,
 });
 const gate = (passed, workspaces) => ({ ...slice().gate, passed, workspaces });
@@ -243,6 +277,28 @@ const onlyMerge = {
   byVersion: {},
 };
 assert.ok(!isEmpty(sliceRows({ ...trends, rows: [onlyMerge] }, "all")));
+// Work on the board with nothing finished still draws the CFD (SW-1107).
+const onlyWip = {
+  bucket: "2026-11-16",
+  ...slice({ flow: { ...slice().flow, working: 1 } }),
+  byVersion: {},
+};
+assert.ok(!isEmpty(sliceRows({ ...trends, rows: [onlyWip] }, "all")));
+// flowPoints: a bucket the chosen version is missing from reads as all zeros.
+assert.deepEqual(
+  flowPoints(
+    sliceRows(
+      { ...trends, rows: [onlyWip, { bucket: "2026-11-23", ...slice(), byVersion: {} }] },
+      "0.9.0",
+    ),
+  ),
+  [
+    { label: "2026-11-16", values: {} },
+    { label: "2026-11-23", values: {} },
+  ],
+);
+assert.equal(flowPoints(sliceRows({ ...trends, rows: [onlyWip] }, "all"))[0].values.working, 1);
+assert.deepEqual(FLOW_LAYERS, ["done", "awaiting-release", "pr-open", "ready", "working"]);
 // A first-pass result whose gate.start is missing has workspaces but no runs.
 assert.ok(!isEmpty(sliceRows(trends, "unknown")));
 assert.deepEqual(

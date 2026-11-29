@@ -373,7 +373,10 @@ test("byVersion splits each row by its workspaces' usage.json version, unknown w
   assert.deepEqual(Object.keys(w1.byVersion), ["1.4.0"]);
   assert.deepEqual(w1.byVersion["1.4.0"], slice(w1), "one version: the slice is the row");
   assert.deepEqual(Object.keys(w2.byVersion), ["1.4.0"]);
-  assert.deepEqual(Object.keys(w3.byVersion).sort(), ["1.5.0", "unknown"]);
+  // 1.4.0 has nothing in week 3 but its two done runs (SW-1107): its entry holds only flow.
+  assert.deepEqual(Object.keys(w3.byVersion).sort(), ["1.4.0", "1.5.0", "unknown"]);
+  assert.equal(w3.byVersion["1.4.0"].flow.done, 2);
+  assert.equal(w3.byVersion["1.4.0"].shipped, 0);
   const v15 = w3.byVersion["1.5.0"];
   const unknown = w3.byVersion.unknown;
   assert.deepEqual([v15.shipped, v15.abandoned, v15.estUsd, v15.costUnknown], [0, 1, null, 1]);
@@ -435,6 +438,7 @@ test("every row has the same fields, test minutes per package (SW-1101) among th
       "costUnknown",
       "costliest",
       "estUsd",
+      "flow",
       "gate",
       "leadToMerge",
       "leadToRelease",
@@ -593,4 +597,80 @@ test("trendSeries with a work type counts only that type's runs (SW-1212)", () =
   assert.deepEqual(sum(trendSeries(input, "7d", "week", NOW, "bugfix")), [1, 0]);
   assert.deepEqual(sum(trendSeries(input, "7d", "week", NOW, "refactor")), [1, 0]);
   assert.deepEqual(sum(trendSeries(input, "7d", "week", NOW, "unknown")), [0, 1]);
+});
+
+test("SW-1107: flow counts each run's column at each week's end, an abandoned run and a no-tag merge included", () => {
+  const now = new Date("2026-11-26T12:00:00.000Z"); // Thursday of the week starting 2026-11-23
+  const d = (day, time = "12:00") => `2026-11-${day}T${time}:00Z`;
+  const input = {
+    events: [
+      // A: a tag repo, released.
+      ev(d(11), "gate.start", "A", { run: "a1", retry: 0 }),
+      // Its gate run is the oldest item, so the rows start in week 2026-11-09.
+      ev(d(11, "12:10"), "gate.end", "A", { run: "a1", exit: 0 }),
+      ev(d(12), "pr.open", "A", { pr: "pa" }),
+      ev(d(17), "pr.merged", "A", { pr: "pa" }),
+      ev(d(24), "release", "A", { pr: "pa", tag: "v1" }),
+      // B: merged in a repo that ships with no tag, so no release line.
+      ev(d(17), "gate.start", "B", { run: "b1", retry: 0 }),
+      ev(d(17, "13:00"), "pr.open", "B", { pr: "pb" }),
+      ev(d(18, "10:00"), "pr.merged", "B", { pr: "pb" }),
+      // C: abandoned after its gate.
+      ev(d(13), "gate.start", "C", { run: "c1", retry: 0 }),
+      // D: still open, merged, waiting for its tag.
+      ev(d(18), "gate.start", "D", { run: "d1", retry: 0 }),
+      ev(d(19), "pr.open", "D", { pr: "pd" }),
+      ev(d(24), "pr.merged", "D", { pr: "pd" }),
+      // X: a gate run, then no snapshot on this machine and not open: its end is unknown, it counts nowhere.
+      ev(d(12), "gate.start", "X", { run: "x1", retry: 0 }),
+    ],
+    open: [
+      { workspace: "D", ticket: null, lifecycle: "merged", stage: null, firstTurn: d(17) },
+      { workspace: "E", ticket: null, lifecycle: "working", stage: null, firstTurn: d(24) },
+    ],
+    usages: [
+      usage("A", "1.0.0", "shipped", d(10), d(25)),
+      usage("B", "1.0.0", "shipped", d(11), d(20)),
+      usage("C", "1.1.0", "abandoned", d(12), d(18)),
+    ],
+  };
+  const cols = (f) => [
+    f.working,
+    f.ready,
+    f["pr-open"],
+    f["awaiting-release"],
+    f.done,
+    f.abandoned,
+  ];
+  const weeks = trendSeries(input, "all", "week", now).rows;
+  assert.deepEqual(
+    weeks.map((r) => [r.bucket, cols(r.flow)]),
+    [
+      ["2026-11-09", [1, 1, 1, 0, 0, 0]], // B working, C ready, A pr-open
+      ["2026-11-16", [0, 0, 1, 1, 1, 1]], // D pr-open, A awaiting release, B done, C abandoned
+      ["2026-11-23", [1, 0, 0, 1, 2, 1]], // E working, D awaiting release, A and B done
+    ],
+  );
+  const w3 = weeks.at(-1).byVersion;
+  assert.equal(w3["1.0.0"].flow.done, 2);
+  // C has no other item in week 3: its version's entry is there for flow alone.
+  assert.equal(w3["1.1.0"].flow.abandoned, 1);
+  assert.deepEqual(cols(w3.unknown.flow), [1, 0, 0, 1, 0, 0]);
+
+  // 7d starts 2026-11-19: B (done 11-18) and C (abandoned 11-18) are before it.
+  const days = trendSeries(input, "7d", "day", now).rows;
+  assert.equal(days.at(-1).bucket, "2026-11-26");
+  assert.deepEqual(cols(days.at(-1).flow), [1, 0, 0, 1, 1, 0]);
+
+  // All, with only an open workspace and nothing finished: rows still start at its first turn.
+  const wip = trendSeries(
+    { events: [], open: [input.open[1]], usages: [] },
+    "all",
+    "week",
+    now,
+  ).rows;
+  assert.deepEqual(
+    wip.map((r) => [r.bucket, r.flow.working]),
+    [["2026-11-23", 1]],
+  );
 });
