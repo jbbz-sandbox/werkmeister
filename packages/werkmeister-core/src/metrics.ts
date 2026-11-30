@@ -12,6 +12,7 @@ import * as YAML from "yaml";
 
 import { sandboxHome } from "./config.js";
 import { dotDir } from "./dot_dir.js";
+import { currentStage } from "./icm_stage.js";
 import { currentLogger, machineLogPath, scrub, slowCallKind, workspaceLogPath } from "./logger.js";
 import { warn } from "./reporter.js";
 
@@ -214,23 +215,7 @@ export function workspaceBindings(ws: string): {
   const ticket = [yml["issue_id"], yml["jira_id"], yml["github_issue"]].find(
     (v) => typeof v === "string" && v,
   ) as string | undefined;
-  // sandbox.ts icmStage's rule, sync: the first stage whose output/ holds no visible file.
-  let stage: string | undefined;
-  try {
-    for (const s of fs
-      .readdirSync(path.join(ws, "stages"))
-      .filter((n) => /^\d+_/.test(n))
-      .sort()) {
-      let files: string[] = [];
-      try {
-        files = fs.readdirSync(path.join(ws, "stages", s, "output"));
-      } catch {}
-      if (!files.some((f) => !f.startsWith("."))) {
-        stage = s;
-        break;
-      }
-    }
-  } catch {}
+  const stage = currentStage(ws)?.dir;
   return { workspace: path.basename(ws), ...runTag(ws), ticket, stage };
 }
 

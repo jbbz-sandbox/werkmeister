@@ -49,6 +49,7 @@ import type {
   TurnResult,
   TurnStatus,
 } from "./harness/types.js";
+import { currentStage } from "./icm_stage.js";
 import { claudeLauncher, claudeLaunchUri, type Launcher, reconcileLaunchUri } from "./launcher.js";
 import { buildStartArgs, deferMachineSteps, type StartArgs } from "./run_start.js";
 import { isExecutable, isFile, runCapture, shellQuote, stripAnsi } from "./tool_bins.js";
@@ -1809,17 +1810,8 @@ export interface IcmStage {
  * ```
  */
 export async function icmStage(dir: string): Promise<IcmStage | null> {
-  const names = await fs.readdir(path.join(dir, "stages")).catch(() => null);
-  if (!names) return null;
-  const stages = names.filter((n) => /^\d+_/.test(n)).sort();
-  for (let i = 0; i < stages.length; i++) {
-    const files = await fs
-      .readdir(path.join(dir, "stages", stages[i], "output"))
-      .catch(() => [] as string[]);
-    if (!files.some((f) => !f.startsWith(".")))
-      return { index: i + 1, total: stages.length, name: stages[i].replace(/^\d+_/, "") };
-  }
-  return null;
+  const stage = currentStage(dir);
+  return stage && { index: stage.index, total: stage.total, name: stage.name };
 }
 
 /** The `phase` of the newest live JIT note that names one. ICM workspaces have no notes → null. */
