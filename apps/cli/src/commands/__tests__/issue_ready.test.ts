@@ -6,6 +6,7 @@ const s = vi.hoisted(() => ({
   workspace: null as string | null,
   wsProject: "",
   asked: [] as Array<{ project?: string; board?: unknown }>,
+  ready: null as null | Array<Record<string, unknown>>,
   errors: [] as string[],
 }));
 vi.mock("../../lib/config.js", () => ({
@@ -17,7 +18,18 @@ vi.mock("werkmeister-core/projects", () => ({ loadProjects: () => s.projects }))
 vi.mock("werkmeister-core/gate", () => ({ findWorkspaceRoot: () => s.workspace }));
 vi.mock("werkmeister-core/global_config", () => ({ candidateWorkspaceRoots: () => [] }));
 vi.mock("werkmeister-core/workspace_prompts", () => ({ loadConfigFile: () => ({}) }));
-vi.mock("werkmeister-core/issue_status", () => ({ startIssue: async () => "" }));
+// The real issuePosition; issueStatuses is GitHub's defaults, since the config is a stub.
+vi.mock("werkmeister-core/issue_status", async (real) => ({
+  startIssue: async () => "",
+  issuePosition: (await real<typeof import("werkmeister-core/issue_status")>()).issuePosition,
+  issueStatuses: () => ({
+    in_progress: "status: in progress",
+    in_review: "status: in review",
+    merged: null,
+    done: "closed",
+    abandoned: "not planned",
+  }),
+}));
 vi.mock("werkmeister-core/issue_tracker", () => ({
   defaultProject: () => null,
   issueIdOf: () => "",
@@ -27,7 +39,7 @@ vi.mock("werkmeister-core/issue_tracker", () => ({
   issueTracker: (at: { project?: string }) => ({
     listReady: async (board?: unknown) => {
       s.asked.push({ project: at.project, board });
-      return [{ ref: "acme/web#9", status: "Ready", title: "nine" }];
+      return s.ready ?? [{ ref: "acme/web#9", status: "Ready", title: "nine" }];
     },
   }),
 }));
@@ -35,7 +47,14 @@ const { run } = await import("../issue.js");
 
 let log: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
-  Object.assign(s, { projects: [], workspace: null, wsProject: "", asked: [], errors: [] });
+  Object.assign(s, {
+    projects: [],
+    workspace: null,
+    wsProject: "",
+    asked: [],
+    ready: null,
+    errors: [],
+  });
   log = vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(process, "exit").mockImplementation((code) => {
     throw new Error(`exit ${code}`);
@@ -68,6 +87,28 @@ it("inside a workspace, the project defaults to the workspace's", async () => {
   await run({ action: "ready", project: null });
   expect(s.asked).toEqual([{ project: "werkmeister", board: undefined }]);
   expect(log.mock.calls.map((c) => c[0])).toEqual(["acme/web#9  Ready  nine"]);
+});
+
+// SW-1320: another machine's workspace holds an in-progress or in-review issue.
+it("no board: in-progress and in-review issues are left out", async () => {
+  s.projects = [{ name: "acme" }];
+  s.ready = [
+    { ref: "acme/web#1", status: "Open", labels: [] },
+    { ref: "acme/web#2", status: "Open", labels: ["status: in progress"] },
+    { ref: "acme/web#3", status: "Open", labels: ["bug", "status: in review"] },
+    { ref: "SW-4", status: "Doing", statusCategory: "indeterminate" },
+  ];
+  await run({ action: "ready", project: "acme", json: true });
+  expect(JSON.parse(String(log.mock.calls[0][0])).map((i: { ref: string }) => i.ref)).toEqual([
+    "acme/web#1",
+  ]);
+});
+
+it("a board lists its ready column as given, labels and all", async () => {
+  s.projects = [{ name: "acme", board }];
+  s.ready = [{ ref: "acme/web#2", status: "Ready", labels: ["status: in progress"] }];
+  await run({ action: "ready", project: "acme", json: true });
+  expect(JSON.parse(String(log.mock.calls[0][0]))).toHaveLength(1);
 });
 
 it("several projects and none picked: exit 1 listing them", async () => {

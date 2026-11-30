@@ -303,7 +303,8 @@ export interface IssueTrackerStrategy {
   linkIssue?(ref: string, to: string): Promise<void>;
   /**
    * Open issues in priority order: the given board's ready column (`{ id, ready }`)
-   * in board order, else every open issue the tracker covers. Rejects with the tracker's reason.
+   * in board order, else the open issues the tracker covers (Jira: the To Do status category only).
+   * Rejects with the tracker's reason.
    */
   listReady(board?: Board): Promise<Issue[]>;
   /** Moves the issue to `update.status` (by name) and/or adds `update.comment`. Rejects with the tracker's reason. */

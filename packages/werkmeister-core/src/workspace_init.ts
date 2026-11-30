@@ -65,6 +65,7 @@ import {
   readIssueRef,
   writeIssueCopy,
 } from "./issue_snapshot.js";
+import { claimIssue } from "./issue_status.js";
 import { issueTracker, projectForIssue } from "./issue_tracker.js";
 import { liveSessions } from "./lifecycle.js";
 import {
@@ -1213,6 +1214,15 @@ export async function provisionWorkspace(
 
   // 4. First commit of the workspace state (repo-rooted workspaces only).
   commitWorkspaceState(workspaceDir, workspaceName);
+
+  // 5. Claim the issue last, so a create that failed above leaves it untouched (SW-1320).
+  const claimed = await claimIssue(workspaceDir);
+  // "already …": another workspace, maybe on another machine, may hold it; "not moved": unclaimed.
+  if (/ already | not moved /.test(claimed))
+    warn(
+      `Issue: ${claimed} — check no other workspace (on any machine) is working on it; move it by hand if it was not moved.`,
+    );
+  else if (claimed) info(`Issue: ${claimed}`);
 
   if (!init.containers) {
     warn(

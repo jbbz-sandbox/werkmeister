@@ -285,6 +285,32 @@ test("github updateIssue: done closes as completed, not planned closes as not pl
   });
 });
 
+test("github updateIssue open: drops every status: label, reopens only a closed issue (SW-1320)", async () => {
+  const t = it.issueTracker();
+  const calls = async (issue) =>
+    withFakeGh({ issue }, async (bin) => {
+      await t.updateIssue("acme/api#12", { status: "open" });
+      return readFileSync(path.join(path.dirname(bin), "calls"), "utf8")
+        .trim()
+        .split("\n");
+    });
+  assert.deepEqual(
+    await calls({ state: "OPEN", labels: [{ name: "bug" }, { name: "status: in progress" }] }),
+    [
+      "issue view 12 -R acme/api --json labels,state",
+      "issue edit 12 -R acme/api --remove-label status: in progress",
+    ],
+  );
+  assert.deepEqual(await calls({ state: "CLOSED", labels: [] }), [
+    "issue view 12 -R acme/api --json labels,state",
+    "issue reopen 12 -R acme/api",
+  ]);
+  // An unreadable issue is an error, not a silent "→ open" (review).
+  await withFakeGh({ issue: null }, () =>
+    assert.rejects(t.updateIssue("acme/api#12", { status: "open" }), /could not read acme\/api#12/),
+  );
+});
+
 test("github fetchIssue: labels, and closed reads as the done category", async () => {
   const t = it.issueTracker();
   await withFakeGh(

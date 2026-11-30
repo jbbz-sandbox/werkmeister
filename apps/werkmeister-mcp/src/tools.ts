@@ -501,7 +501,7 @@ function registerAuthoringTools(server: McpServer): void {
           .boolean()
           .optional()
           .describe(
-            "With `abandon`: put the issue back as To Do (GitHub: left open, comment only) instead of Done, for work parked to retry later.",
+            "With `abandon`: put the issue back as To Do (GitHub: left open, its `status:` labels removed) instead of Done, for work parked to retry later.",
           ),
       },
     },

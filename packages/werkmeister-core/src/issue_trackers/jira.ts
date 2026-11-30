@@ -411,7 +411,8 @@ export function jiraTracker(scope: TrackerScope = {}): IssueTrackerStrategy {
       const issues = board
         ? await boardColumnRest(board.id, board.ready)
         : await searchIssuesRest(
-            `project = ${key} AND statusCategory != Done ORDER BY priority DESC, rank ASC`,
+            // To Do only: In Progress / In Review are another workspace's, maybe on another machine (SW-1320).
+            `project = ${key} AND statusCategory = "To Do" ORDER BY priority DESC, rank ASC`,
           );
       if (!issues)
         throw new Error("listing ready work needs Jira REST credentials (docs/issue-trackers.md)");

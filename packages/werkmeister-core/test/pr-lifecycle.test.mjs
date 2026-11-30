@@ -4036,7 +4036,7 @@ test("closeOut --abandon --keep-open: the issue goes back to To Do; --keep-open 
   }
 });
 
-test("closeOut --abandon --keep-open on GitHub: the issue is still open, so it only gets the comment (SW-795)", async () => {
+test("closeOut --abandon --keep-open on GitHub: the issue goes back to open, its status label dropped (SW-795, SW-1320)", async () => {
   const ws = icmWorkspace({
     files: { app: prFile({ status: "open", extra: "url: u\n" }) },
     postmortem: null,
@@ -4053,8 +4053,11 @@ test("closeOut --abandon --keep-open on GitHub: the issue is still open, so it o
     const r = await inWorkspacesRoot(ws, (name) =>
       closeOut(name, { abandon: "parked", keepOpen: true, skipPostmortem: "test" }, d),
     );
-    assert.deepEqual(updated, ["o/app#7", { comment: "Abandoned, not shipped: parked" }]);
-    assert.match(r.output, /o\/app#7 commented, left open/);
+    assert.deepEqual(updated, [
+      "o/app#7",
+      { status: "open", comment: "Abandoned, not shipped: parked" },
+    ]);
+    assert.match(r.output, /o\/app#7 → open/);
   } finally {
     clean(ws);
   }

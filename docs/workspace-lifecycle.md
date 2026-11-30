@@ -165,7 +165,7 @@ repo:
 | `werkmeister pr open [repo]` | for each `approved` PR file: gate, push the branch, reuse or create the PR, write `status: open` and `url`, move the issue to `in_review` ([Issue status](#issue-status)), commit and push the PR file on the record branch |
 | `werkmeister pr status` | for `open` files, read `gh pr view` and write `merged` + `merge_sha` or `closed`, and `review: changes_requested` while a review asks for changes. For `merged` files, write `shipped` (+ `release`) per the registry. When the merged PR changed the repo's fragment, sync or warn per `sync_on_merge` ([Ship detection](#ship-detection-registry-repo)). Moves the issue per [Issue status](#issue-status). Commits and pushes the changed PR files on the record branch. |
 | `werkmeister pr new <worktree> --slug <slug>` | after that worktree's PRs merged: cut `<branch>-<slug>` from `origin/<base>` and write a draft `pr-<worktree>-<slug>.md` ([Follow-up PR](#follow-up-pr)) |
-| `werkmeister issue start` | the first stage or phase began: move the workspace's issue to `in_progress` ([Issue status](#issue-status)), then fast-forward each code worktree with no commits of its own to `origin/<base>`, or print how far behind it is |
+| `werkmeister issue start` | the first stage or phase began: move the workspace's issue to `in_progress` if create has not already ([Issue status](#issue-status)), then fast-forward each code worktree with no commits of its own to `origin/<base>`, or print how far behind it is |
 | `werkmeister pr adopt <pr-number\|url> [repo]` | for a fix that landed outside the workspace: write `pr-<repo>.md` from `gh pr view` (`repo`, `branch`, `base`, title, `url`, `merge_sha`, `status: merged`, or `open` for an open PR, and `adopted: true`), then run `pr status` on it. `repo` defaults to the workspace's only code worktree. When `pr-<repo>.md` is taken, writes `pr-<repo>-<number>.md` with `worktree: <repo>`. Refuses if a PR file already has that PR's URL, or the PR closed unmerged. |
 | `werkmeister pr watch` | from anywhere: one PR callback pass (below) over every workspace, for terminal sessions: status changes, and failed checks, reviews and conflicts on open PRs, then one idle-reaper pass ([Containers after a PR](#containers-after-a-pr)). `werkmeister machine setup` offers to run it every 10 minutes (launchd on macOS, a crontab line elsewhere). `werkmeister pr watch --install` / `--uninstall` add or remove that schedule directly. Logs: `~/.werkmeister/pr-watch.log`. With [GitHub push events](github-ingest.md) set up, the daemon also runs a pass for a repo within seconds of a GitHub event on it |
 | `werkmeister pr adopt --no-pr "<reason>" [repo]` | for a fix already on base with no PR: write a `closed` PR file with the reason |
@@ -298,7 +298,7 @@ A grouped PR covers several tickets in one workspace and one PR. Give the member
 
 ## Issue status
 
-The workspace's issue moves by itself: In Progress when the first stage starts, In Review when the PR opens, Done when it ships, with a short comment at each move. Rename the statuses with `overrides.issue_statuses` in `~/.werkmeister/config.yaml`.
+The workspace's issue moves by itself: In Progress when the workspace is created, so another machine's next wave leaves it out, In Review when the PR opens, Done when it ships, with a short comment at each move. Rename the statuses with `overrides.issue_statuses` in `~/.werkmeister/config.yaml`.
 
 <details>
 <summary>How it works</summary>
@@ -307,8 +307,8 @@ The workspace's issue (`issue_id` in `workspace.yml`) moves by itself as the wor
 
 | Lifecycle point | Point | Jira (default) | GitHub (default) | Comment |
 |---|---|---|---|---|
-| Workspace created | — | no change | no change | — |
-| First stage or phase starts: `werkmeister issue start`, run by ICM's first stage contract and JIT's `w9r-research` | `in_progress` | `In Progress` | label `status: in progress` | `Work started: stage 01_research in workspace <name>.` |
+| Workspace created: `werkmeister workspace new`, the create form, the MCP `create-workspace` tool and `/next-wave`, after the workspace is set up (a create that fails moves nothing) | `in_progress` | `In Progress` | label `status: in progress` | `Workspace <name> created on <machine>.` |
+| First stage or phase starts: `werkmeister issue start`, run by ICM's first stage contract and JIT's `w9r-research` | `in_progress` | no change once create moved it (cycle time starts here); moves the issue of a workspace created before create moved it | the same | `Work started: stage 01_research in workspace <name>.` when it moves |
 | `werkmeister pr open` | `in_review` | `In Review` | label `status: in review` | `PR opened: <url>` |
 | A review asks for changes (`pr status`: `reviewDecision` or a latest review `CHANGES_REQUESTED`) | `in_progress` (back) | `In Progress` | label `status: in progress` | `Changes requested: <url>` |
 | The changes-requested review clears while the PR is open | `in_review` | `In Review` | label `status: in review` | `Back in review: <url>` |
@@ -319,7 +319,7 @@ The workspace's issue (`issue_id` in `workspace.yml`) moves by itself as the wor
 | `werkmeister workspace close` | `done` if not already | `Done` | close if still open | `Shipped: …` |
 | `werkmeister workspace close --no-pr "<reason>"` | `done` if not already | `Done` | close if still open | `No PR needed: <reason>` (posted even when already Done) |
 | `werkmeister workspace abandon "<reason>"` | `abandoned` | `Done` | close as not planned | `Abandoned, not shipped: <reason>`, then `Post-mortem: postmortem.md on branch <record branch>` when it exists |
-| `werkmeister workspace abandon "<reason>" --keep-open` | — | `To Do` | left open, comment only | the same |
+| `werkmeister workspace abandon "<reason>" --keep-open` | — | `To Do` | `status:` labels removed, left open | the same |
 | Spike | `done` at close-out | `Done` | closed | `Shipped: no PRs` |
 
 `pr status` runs by hand and in every PR watch pass, so the ship move needs no person.
@@ -411,7 +411,7 @@ Without `postmortem.md`, close-out refuses before it changes anything: an unship
 **Abandoned.** `werkmeister workspace abandon "<reason>" <name>` ends a workspace whose work won't ship. The reason is required.
 
 1. Every unsettled PR file becomes `abandoned` with the reason.
-2. The issue gets a comment, `Abandoned, not shipped: <reason>` and, when `postmortem.md` exists, the record branch it is pushed on, then moves to `abandoned` (Jira: Done, since its default workflow has no Won't Do; GitHub: closed as not planned; `null` comments only). `--keep-open` (MCP `keep_open`) moves it to To Do instead (GitHub: left open with the comment), for work parked to retry later. An issue already Done gets the comment and stays. A refusal, or a tracker it can't reach, is a warning line: the close-out carries on and keeps every branch.
+2. The issue gets a comment, `Abandoned, not shipped: <reason>` and, when `postmortem.md` exists, the record branch it is pushed on, then moves to `abandoned` (Jira: Done, since its default workflow has no Won't Do; GitHub: closed as not planned; `null` comments only). `--keep-open` (MCP `keep_open`) moves it to To Do instead (GitHub: left open with the comment and its `status:` labels removed), so it is back in the next wave's list, for work parked to retry later. An issue already Done gets the comment and stays. A refusal, or a tracker it can't reach, is a warning line: the close-out carries on and keeps every branch.
 3. `closeout.md` records the reason and the post-mortem line.
 4. Remove, as above, except that a code branch with no commits of its own is not pushed (it would hold only the handoff commit). Its handoff commit is saved as `handoff/<workspace>/<repo>.patch` instead, so no work is lost.
 5. Every branch is kept.
