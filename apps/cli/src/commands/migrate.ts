@@ -6,6 +6,9 @@
  * pre-SW-186 spellings. Safe to re-run; refuses while containers that the move would break are running.
  */
 
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { sandboxHome } from "werkmeister-core/config";
 import { migrate } from "werkmeister-core/migrate";
 import { Colors, success, warn } from "../lib/config.js";
 
@@ -19,6 +22,13 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   if (steps.some((s) => !s.ok)) {
     warn(check ? "Migration would not complete." : "Migration did not complete.");
     process.exit(1);
+  }
+  // The pre-labels slot file (SW-1075): once here, not on every command.
+  if (check) {
+    if (fs.existsSync(path.join(sandboxHome(), "slots.json")))
+      console.log("slots.json: would remove ~/.werkmeister/slots.json");
+  } else {
+    await (await import("werkmeister-core/slots")).migrateSlotsJson();
   }
   success(
     check

@@ -1786,15 +1786,6 @@ async function dispatch(spec: CommandSpec, args: Namespace): Promise<void> {
       `${_RED}Found ~/.sandbox but no ~/.werkmeister: run 'werkmeister machine migrate' first.${_RESET}`, // name-check: ignore
     );
   }
-  // One-shot migration: remove legacy ~/.werkmeister/slots.json on first run
-  // after the labels refactor. Idempotent; no-op once the file is gone.
-  try {
-    const { migrateSlotsJson } = await import("werkmeister-core/slots");
-    await migrateSlotsJson();
-  } catch {
-    // migration must never block the CLI
-  }
-
   let mod: { run: (args: Namespace) => void | Promise<void> };
   try {
     mod = await spec.load(args);

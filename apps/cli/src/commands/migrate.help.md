@@ -4,6 +4,8 @@ A one-shot move of the pre-rename machine folder to `~/.werkmeister`, repointing
 
 It also brings what an older CLI wrote up to the noun-group spellings: each workspace's hooks, permission rules and `with-temp-home`, the stale pre-rename MCP token in `secrets.env`, and Claude Desktop's server args. A workspace whose `.env` has no `WERKMEISTER_FEATURE` is listed; run `werkmeister workspace init` there.
 
+It also removes the legacy `~/.werkmeister/slots.json` (container labels replaced it).
+
 ## Examples
 
 ```bash
