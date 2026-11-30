@@ -70,19 +70,16 @@ import { workspaceServices } from "../../registry_sync.js";
 import { info } from "../../reporter.js";
 import { repoDirs } from "../../standards.js";
 import { tempHomeWrapper } from "../../temp_home.js";
-// biome-ignore-start lint/suspicious/noImportCycles: jira→harness→…→issue_tracker (SW-188); SW-411
 import {
   readAutonomous,
   readAutoStop,
   readGrants,
   readModel,
   readWorkspaceField,
-} from "../../workspace_prompts.js";
-// biome-ignore-end lint/suspicious/noImportCycles: SW-188
+} from "../../workspace_fields.js";
 import { AUTONOMOUS_DENY, CLI_NAMES, cli, PATHSPEC_DENY, pluginTool } from "../autonomous_deny.js";
 import { CODEX_HOOKS_FILE, CODEX_LAUNCH, writeCodexConfig } from "../codex/index.js";
-// biome-ignore lint/suspicious/noImportCycles: jira→harness→…→issue_tracker (SW-188); SW-411
-import { harnessLayoutFor } from "../layout.js";
+import { parseHarnessId } from "../types.js";
 
 export { AUTONOMOUS_DENY };
 
@@ -159,7 +156,9 @@ const _SESSION_END_TIMEOUT_S = 10;
 // Codex caps SessionEnd hooks at 3 s.
 const _CODEX_SESSION_END_TIMEOUT_S = 3;
 
-const isCodex = (workspaceRoot: string) => harnessLayoutFor(workspaceRoot).id === "codex";
+// Not harnessLayoutFor: layout.ts imports the claude adapter, which loads this module (SW-411).
+const isCodex = (workspaceRoot: string) =>
+  parseHarnessId(readWorkspaceField(workspaceRoot, "harness")) === "codex";
 
 /** One matcher group under `hooks.<event>` in `.claude/settings.json`. */
 export type HookEntry = {
