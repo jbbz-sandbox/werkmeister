@@ -20,6 +20,7 @@ import {
   projectTracker,
   type TrackerAuth,
 } from "werkmeister-core/issue_tracker";
+import { currentLogger } from "werkmeister-core/logger";
 import { run as procRun } from "werkmeister-core/proc";
 import { loadProjects } from "werkmeister-core/projects";
 import { DASHBOARD, MCP, status as webStatus } from "werkmeister-core/web_servers";
@@ -41,6 +42,7 @@ export async function checkTracker(): Promise<void> {
       ...loadProjects().map((p): [IssueTrackerStrategy, string] => [projectTracker(p), p.name]),
     ];
   } catch (e) {
+    currentLogger().error({ err: e }, "connect: issue tracker check failed");
     console.log(
       `  ${Colors.YELLOW}issue tracker · check failed: ${(e as Error).message}${Colors.RESET}`,
     );
@@ -67,6 +69,7 @@ async function checkOne(tracker: IssueTrackerStrategy, project: string): Promise
     }
     console.log(trackerLine(label, auth));
   } catch (e) {
+    currentLogger().error({ err: e, tracker: label }, "connect: issue tracker check failed");
     console.log(
       `  ${Colors.YELLOW}issue tracker · ${label} · check failed: ${(e as Error).message}${Colors.RESET}`,
     );

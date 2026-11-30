@@ -1786,6 +1786,7 @@ async function dispatch(spec: CommandSpec, args: Namespace): Promise<void> {
   try {
     mod = await spec.load(args);
   } catch (e) {
+    currentLogger().error({ err: e }, "command failed to load");
     if ((e as NodeJS.ErrnoException).code === "ERR_MODULE_NOT_FOUND") {
       console.log(
         `${Colors.RED}Failed to load command '${spec.name}': ${(e as Error).message}${Colors.RESET}`,
