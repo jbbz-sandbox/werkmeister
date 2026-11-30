@@ -1807,7 +1807,8 @@ async function dispatch(spec: CommandSpec, args: Namespace): Promise<void> {
     // NO_CAPACITY exits 75 (EX_TEMPFAIL), the only code with its own status: no room yet, rerun (SW-675).
     currentLogger().error({ err: e }, "command failed");
     if (e instanceof SandboxError && e.code !== WORKSPACE_ERROR_CODE) {
-      error(e.message);
+      // Logged just above, with its stack: no second line through the tee (SW-1178).
+      error(e.message, { tee: false });
     } else {
       console.log(`${Colors.RED}Error: ${(e as Error).message}${Colors.RESET}`);
     }
