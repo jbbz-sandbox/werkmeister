@@ -14,7 +14,7 @@ process.env.HOME = home;
 process.env.WERKMEISTER_CONFIG_FILE = "/nonexistent/config.yaml";
 process.env.WERKMEISTER_WORKSPACES_ROOT = root;
 
-const { checkInTriage } = await import("../dist/sandbox.js");
+const { checkInTriage } = await import("../dist/check_in.js");
 
 function workspace(name, { labels = [], gate, lastRole } = {}) {
   const dir = path.join(root, name);

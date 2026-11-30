@@ -27,11 +27,11 @@
     "registry": "https://registry.npmjs.org",
     "access": "public"
   },
-  "main": "dist/sandbox.js",
-  "types": "dist/sandbox.d.ts",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
   "//exports": "SW-714: ./fixture_fakes and ./fixture_workspace are test scaffolding. files leaves them out of the tarball, so they fail to import from the published package; the entries stay because the CLI bundles them from this monorepo. No published module may import them: test/pack-files.test.mjs checks.",
   "exports": {
-    ".": "./dist/sandbox.js",
+    ".": "./dist/index.js",
     "./agent_gen": "./dist/agent_gen.js",
     "./archetypes": "./dist/archetypes.js",
     "./browser": "./dist/browser.js",

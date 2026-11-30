@@ -10,7 +10,6 @@ import { findClaudeProjectDir, listSessionFiles } from "./harness/claude/transcr
 import { reduceSession } from "./harness/claude/usage.js";
 import { issueIdOf } from "./issue_tracker.js";
 import { runCapture } from "./tool_bins.js";
-// biome-ignore lint/suspicious/noImportCycles: pr_lifecycle↔sandbox.ts↔usage_snapshot; SW-411
 import { formatTokens, type StageTiming, stageTimings } from "./usage_snapshot.js";
 
 export interface ContextBaseline {

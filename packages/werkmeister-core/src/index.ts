@@ -1,0 +1,26 @@
+/**
+ * The bare `werkmeister-core` entry: sandbox.ts, the PR lifecycle names it used to
+ * re-export, and the check-in triage. A module of its own, because sandbox.ts
+ * re-exporting pr_lifecycle.ts closed an import cycle (SW-411).
+ */
+export * from "./check_in.js";
+export {
+  adoptPr,
+  autosquash,
+  callbackMessage,
+  closeOut,
+  gatePrs,
+  gateTests,
+  type Lifecycle,
+  lifecycleOf,
+  newPr,
+  openPrs,
+  type PrStatus,
+  pushPrs,
+  readPrFiles,
+  refreshPrStatus,
+  runGate,
+  waitForHostLoadNow,
+  watchPrs,
+} from "./pr_lifecycle.js";
+export * from "./sandbox.js";
