@@ -122,7 +122,8 @@ services:
     # bundled into both, and a second container ran the same suites twice whenever a change touched core and the CLI.
     # SW-723: no lint steps here; werkmeister-context.md puts repo.lint ahead of this line (SW-636) and the gate runs it as its own row.
     # SW-405: test:coverage writes each package's coverage/ report, which the gate logs; the plugin has none, so its plain test is named.
-    test: "pnpm turbo run typecheck test:coverage werkmeister-plugin#test --continue --filter=werkmeister --filter=werkmeister-mcp --filter=werkmeister-core --filter=werkmeister-plugin"
+    # SW-1324: core's test:no-match, as CI runs it, so a file whose hooks break under a name filter (SW-816) fails here first.
+    test: "pnpm turbo run typecheck test:coverage werkmeister-plugin#test werkmeister-core#test:no-match --continue --filter=werkmeister --filter=werkmeister-mcp --filter=werkmeister-core --filter=werkmeister-plugin"
     # SW-143: the ICM exercise step defers to this text for a CLI, so the whole recipe lives here.
     validate: >-
       In this repo the host checkout has no node_modules (`tsc: command not found`, `ERR_MODULE_NOT_FOUND: dockerode`), so run every command below, the install, the build, the tests and `with-fixture-workspace`, through `docker exec -w /app/<path> <container> <command>` (container names are in `werkmeister-context.md`),

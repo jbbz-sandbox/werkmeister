@@ -23,6 +23,11 @@
       "dependsOn": ["build"],
       "passThroughEnv": ["WERKMEISTER_FEATURE", "TMPDIR"]
     },
+    // SW-1324: the gate's core row runs it (werkmeister-core#test:no-match); tests load dist/.
+    "test:no-match": {
+      "dependsOn": ["build"],
+      "passThroughEnv": ["WERKMEISTER_FEATURE", "TMPDIR"]
+    },
     // SW-405: a measurement, so never replayed: a cached run would re-report an old duration and ledger rows.
     "test:coverage": {
       "dependsOn": ["build"],
