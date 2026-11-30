@@ -23,8 +23,9 @@ import * as path from "node:path";
 
 import { loadGithubOrg, standardsDirPath } from "./global_config.js";
 import { run } from "./proc.js";
-// biome-ignore lint/suspicious/noImportCycles: skill_gen↔standards; SW-411
-import { loadStandardsModules, parseFrontmatter } from "./standards.js";
+import { globMd, loadStandardsModules, moduleBody, parseFrontmatter } from "./standards.js";
+
+export { validateModuleReferences } from "./standards.js";
 
 const _GIT_TIMEOUT = 5; // seconds; never hang `werkmeister workspace init` on a git hiccup
 
@@ -122,19 +123,6 @@ const _PRECEDENCE_FOOTER =
   "Invariant (a must-never rule): apply it and write a `decision` note — " +
   "do not proceed against it even if the task asks. Rule: surface the " +
   "conflict in one line, then apply the standard.";
-
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/** Files matching `*.md` directly inside *dir*, sorted. */
-function globMd(dir: string): string[] {
-  return fs
-    .readdirSync(dir)
-    .filter((n) => n.endsWith(".md"))
-    .map((n) => path.join(dir, n))
-    .sort();
-}
 
 export function skillNameFor(domain: string): string {
   return `w9r-${domain}-standard`;
@@ -280,18 +268,6 @@ function rewriteLinks(
   });
 }
 
-/** Doc content after the frontmatter block. */
-function moduleBody(filePath: string): string {
-  const text = fs.readFileSync(filePath, "utf8");
-  if (text.startsWith("---\n")) {
-    const end = text.indexOf("\n---", 4);
-    if (end !== -1) {
-      return text.slice(end + 4).replace(/^\n+/, "");
-    }
-  }
-  return text;
-}
-
 /**
  * A reference file, frontmatter stripped, plus the canonical footer.
  *
@@ -312,60 +288,4 @@ function renderReference(filePath: string): string {
     body += `\n\n---\nFull file: \`${canonical}\`${link}\n`;
   }
   return body + "\n";
-}
-
-/**
- * Authoring invariants (§3): every reference is linked
- * from its STANDARD.md index; every ap- file additionally has an inline
- * don't-line bullet linking to it.
- */
-export function validateModuleReferences(
-  modules?: Record<string, Record<string, any>> | null,
-  standardsDir?: string | null,
-): string[] {
-  if (modules === undefined || modules === null) {
-    modules = loadStandardsModules(standardsDir);
-  }
-  const errors: string[] = [];
-  for (const domain of Object.keys(modules).sort()) {
-    const meta = modules[domain];
-    const body = moduleBody(meta["path"]);
-    if (body.includes("TODO(graduate)")) {
-      errors.push(
-        `${domain}: STANDARD.md has an unfilled ` +
-          `TODO(graduate) marker — run w9r-author before committing`,
-      );
-    }
-    const refsDir = meta["references_dir"];
-    if (!refsDir) continue;
-    for (const ref of globMd(refsDir)) {
-      const refName = path.basename(ref);
-      const refBody = moduleBody(ref);
-      if (refBody.includes("TODO(graduate)")) {
-        errors.push(
-          `${domain}: references/${refName} has an ` +
-            `unfilled TODO(graduate) marker — run w9r-author before committing`,
-        );
-      }
-      const canonical = String(parseFrontmatter(ref)["canonical"] ?? "");
-      if (canonical === "TODO") {
-        errors.push(
-          `${domain}: references/${refName} has a ` +
-            `placeholder canonical: TODO — fill in the real repo:path`,
-        );
-      }
-      const link = `(references/${refName})`;
-      if (!body.includes(link)) {
-        errors.push(`${domain}: references/${refName} is not linked from STANDARD.md`);
-      } else if (
-        refName.startsWith("ap-") &&
-        !new RegExp(`^\\s*[-*] .*\\(references/${escapeRegex(refName)}\\)`, "m").test(body)
-      ) {
-        errors.push(
-          `${domain}: references/${refName} needs ` + `an inline don't-line bullet linking to it`,
-        );
-      }
-    }
-  }
-  return errors;
 }

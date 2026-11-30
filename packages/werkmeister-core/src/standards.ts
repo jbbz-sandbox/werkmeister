@@ -35,8 +35,6 @@ import {
 } from "./config.js";
 import { standardsDirPath, standardsDirProblem } from "./global_config.js";
 import { run } from "./proc.js";
-// biome-ignore lint/suspicious/noImportCycles: skill_gen↔standards; SW-411
-import { validateModuleReferences } from "./skill_gen.js";
 import type { PhaseGate } from "./workspace_prompts.js";
 
 /** A standards module's frontmatter, plus the `path` / `references_dir` the loader adds. */
@@ -781,4 +779,81 @@ export function writeStandardsManifest(workspaceRoot: string, manifest: Standard
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, JSON.stringify(manifest, null, 2) + "\n");
   return filePath;
+}
+
+/** Files matching `*.md` directly inside *dir*, sorted. */
+export function globMd(dir: string): string[] {
+  return fs
+    .readdirSync(dir)
+    .filter((n) => n.endsWith(".md"))
+    .map((n) => path.join(dir, n))
+    .sort();
+}
+
+/** Doc content after the frontmatter block. */
+export function moduleBody(filePath: string): string {
+  const text = fs.readFileSync(filePath, "utf8");
+  if (text.startsWith("---\n")) {
+    const end = text.indexOf("\n---", 4);
+    if (end !== -1) {
+      return text.slice(end + 4).replace(/^\n+/, "");
+    }
+  }
+  return text;
+}
+
+/**
+ * Authoring invariants (§3): every reference is linked
+ * from its STANDARD.md index; every ap- file additionally has an inline
+ * don't-line bullet linking to it.
+ */
+export function validateModuleReferences(
+  modules?: Record<string, Record<string, any>> | null,
+  standardsDir?: string | null,
+): string[] {
+  if (modules === undefined || modules === null) {
+    modules = loadStandardsModules(standardsDir);
+  }
+  const errors: string[] = [];
+  for (const domain of Object.keys(modules).sort()) {
+    const meta = modules[domain];
+    const body = moduleBody(meta["path"]);
+    if (body.includes("TODO(graduate)")) {
+      errors.push(
+        `${domain}: STANDARD.md has an unfilled ` +
+          `TODO(graduate) marker — run w9r-author before committing`,
+      );
+    }
+    const refsDir = meta["references_dir"];
+    if (!refsDir) continue;
+    for (const ref of globMd(refsDir)) {
+      const refName = path.basename(ref);
+      const refBody = moduleBody(ref);
+      if (refBody.includes("TODO(graduate)")) {
+        errors.push(
+          `${domain}: references/${refName} has an ` +
+            `unfilled TODO(graduate) marker — run w9r-author before committing`,
+        );
+      }
+      const canonical = String(parseFrontmatter(ref)["canonical"] ?? "");
+      if (canonical === "TODO") {
+        errors.push(
+          `${domain}: references/${refName} has a ` +
+            `placeholder canonical: TODO — fill in the real repo:path`,
+        );
+      }
+      const link = `(references/${refName})`;
+      if (!body.includes(link)) {
+        errors.push(`${domain}: references/${refName} is not linked from STANDARD.md`);
+      } else if (
+        refName.startsWith("ap-") &&
+        !new RegExp(`^\\s*[-*] .*\\(references/${escapeRegex(refName)}\\)`, "m").test(body)
+      ) {
+        errors.push(
+          `${domain}: references/${refName} needs ` + `an inline don't-line bullet linking to it`,
+        );
+      }
+    }
+  }
+  return errors;
 }
