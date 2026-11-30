@@ -451,6 +451,18 @@ test("a target syncRegistry can't read is a failing step, not a throw", () => {
   }
 });
 
+test("a hand-written registry whose backup copy fails is left unchanged (SW-949)", () => {
+  writeFragment("demo", "services:\n  backend: {}\n");
+  const handWritten = "services:\n  hand-edited: {}\n";
+  writeFileSync(registryPath(), handWritten);
+  // A directory where the backup goes: copyFileSync fails even as root, unlike a read-only dir.
+  mkdirSync(path.join(home, "services.yaml.bak-1700000000"));
+  const [step] = syncRegistry({ reposRoot: repos, now: () => 1_700_000_000_000 });
+  assert.equal(step.ok, false);
+  assert.match(step.detail, /could not back up/);
+  assert.equal(readFileSync(registryPath(), "utf8"), handWritten);
+});
+
 test("syncRegistry seeds services.local.yaml when absent so k8s_context is never dropped", () => {
   writeFragment("demo", "services:\n  backend: {}\n");
   const localPath = path.join(home, "services.local.yaml");
