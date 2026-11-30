@@ -50,6 +50,9 @@ export async function run(args: Record<string, unknown>): Promise<void> {
       text = `never fits: ${feature} needs ${need}, more than the whole budget`;
     else {
       const why = await capacityWait(feature, fit.position || 1, false, fit.cost);
+      // SW-1321: the why reads the state again, so room freed since fitsNow's read would print a
+      // "doesn't fit" showing free room. Check again instead (a fit's reservation is keyed by feature).
+      if ((await fitsNow(feature, workspace, runningLeases() ?? running, budget)).fits) continue;
       // Its "Exit 75 … rerun" line is `feature up`'s advice; --wait reruns by itself.
       const lines = why
         .split("\n")
