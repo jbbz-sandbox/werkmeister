@@ -1,11 +1,12 @@
 /**
  * The workspace issue's status follows the lifecycle (SW-27, docs/workspace-lifecycle.md
- * § Issue status): In Progress when the first stage starts, In Review at `pr open`, Done at
- * ship. Every move goes through `moveIssue`, which only moves forward (apart from the two
+ * § Issue status): In Progress at workspace create (SW-1320; `issue start` moves a workspace
+ * made before that), In Review at `pr open`, Done at ship. Every move goes through `moveIssue`, which only moves forward (apart from the two
  * backward moves to in_progress) and never throws: a tracker refusal is a warning line.
  */
 
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 
 import { load } from "./global_config.js";
@@ -244,8 +245,14 @@ export async function startIssue(
     const at = { project: projectOf(cfg), text: ref };
     const s = statuses ?? issueStatuses(at);
     const line = await moveIssue(tracker ?? issueTracker(at), ref, "in_progress", s, { comment });
-    // moveIssue's line for a status it set; "already …" or a refusal is no start.
-    if (line === `${ref} → ${s.in_progress}`)
+    // Moved here, or already in progress from the create-time claim (SW-1320): cycle starts now.
+    // shortcut: matches moveIssue's line text, return a position from moveIssue if a third caller needs it.
+    const now = s.in_progress?.toLowerCase();
+    const already = line.toLowerCase();
+    if (
+      line === `${ref} → ${s.in_progress}` ||
+      (!!now && (already === `${ref.toLowerCase()} already ${now}` || already.endsWith(`(${now})`)))
+    )
       recordEvent({
         event: "issue.start",
         workspace: path.basename(ws),
@@ -253,6 +260,32 @@ export async function startIssue(
         ...runTag(ws),
       });
     return line;
+  });
+}
+
+/**
+ * `workspace new`'s claim (SW-1320): the issue and each `group:` member to in_progress, naming the
+ * workspace and machine, so a second machine's ready list leaves them out. No metric: cycle time
+ * still starts at `issue start`.
+ */
+export async function claimIssue(
+  ws: string,
+  tracker?: IssueTrackerStrategy,
+  statuses?: IssueStatuses,
+): Promise<string> {
+  const cfg = loadConfigFile(ws, null);
+  const comment = `Workspace ${path.basename(ws)} created on ${os.hostname()}.`;
+  return eachIssue(issueRefsOf(cfg), (ref) => {
+    const at = { project: projectOf(cfg), text: ref };
+    return moveIssue(
+      tracker ?? issueTracker(at),
+      ref,
+      "in_progress",
+      statuses ?? issueStatuses(at),
+      {
+        comment,
+      },
+    );
   });
 }
 

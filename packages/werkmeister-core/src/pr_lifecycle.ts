@@ -4925,18 +4925,19 @@ async function abandonComment(ws: string, why: string, deps: Deps): Promise<stri
 }
 
 /** `--keep-open`: back in the queue instead of Done (SW-795). */
-// shortcut: To Do is Jira's default name; a GitHub issue is still open here, so it only gets the comment (its status label stays). Make it an issue_statuses point if a project names it otherwise.
+// shortcut: To Do is Jira's default name; make it an issue_statuses point if a project names it otherwise.
+// GitHub's `open` drops the issue's `status:` labels, so a no-board ready list shows it again (SW-1320).
 async function reopenIssue(
   tracker: IssueTrackerStrategy,
   ref: string,
   comment: string,
 ): Promise<string> {
-  const status = tracker.id === "jira" ? "To Do" : undefined;
+  const status = tracker.id === "jira" ? "To Do" : "open";
   try {
-    await tracker.updateIssue(ref, { ...(status && { status }), comment });
-    return status ? `${ref} → ${status}` : `${ref} commented, left open`;
+    await tracker.updateIssue(ref, { status, comment });
+    return `${ref} → ${status}`;
   } catch (e) {
-    return `${ref} not moved to "${status ?? "open"}": ${(e as Error).message}`;
+    return `${ref} not moved to "${status}": ${(e as Error).message}`;
   }
 }
 
@@ -5018,7 +5019,7 @@ export async function openTerminalSessions(
  * @param opts - `abandon`: give up on unshipped work with this reason; the issue
  * moves to its `abandoned` status (Jira: Done) with the reason and the post-mortem's
  * branch as a comment, and every branch is pushed and kept.
- * `keepOpen`: with `abandon`, put the issue back as To Do (GitHub: left open, comment only) instead.
+ * `keepOpen`: with `abandon`, put the issue back as To Do (GitHub: left open, its `status:` labels removed) instead.
  * `noPr`: the work changed no repo, so close it as done with this reason instead of a PR.
  * `skipPostmortem`: close without a `postmortem.md`, with this reason.
  * Each needs a non-empty reason; `noPr` can't be combined with the other two.

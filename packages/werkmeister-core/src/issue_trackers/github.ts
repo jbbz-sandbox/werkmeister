@@ -236,8 +236,16 @@ export function githubTracker(scope: TrackerScope = {}): IssueTrackerStrategy {
         if (CLOSED.has(s)) await gh(["issue", "close", n, "-R", repo, "--reason", "completed"]);
         else if (NOT_PLANNED.has(s))
           await gh(["issue", "close", n, "-R", repo, "--reason", "not planned"]);
-        else if (OPEN.has(s)) await gh(["issue", "reopen", n, "-R", repo]);
-        else {
+        else if (OPEN.has(s)) {
+          // Back in the queue (SW-1320): no `status:` label left, so a no-board ready list shows it again.
+          const why: string[] = [];
+          const now = await view(ref, "labels,state", why);
+          if (!now) throw new Error(`could not read ${ref}: ${why.join("; ") || "gh failed"}`);
+          const stale = (now.labels ?? []).filter((l) => l.toLowerCase().startsWith(STATUS_PREFIX));
+          if (stale.length)
+            await gh(["issue", "edit", n, "-R", repo, "--remove-label", stale.join(",")]);
+          if (now.statusCategory === "done") await gh(["issue", "reopen", n, "-R", repo]);
+        } else {
           const stale = s.startsWith(STATUS_PREFIX)
             ? ((await view(ref, "labels"))?.labels ?? []).filter(
                 (l) => l.toLowerCase().startsWith(STATUS_PREFIX) && l.toLowerCase() !== s,

@@ -99,7 +99,7 @@ if [ "$tool" = gh ]; then
     "issue view") [ -f "$dir/issue.json" ] || fail "could not resolve"; show issue.json ;;
     "issue list") show issues.json ;;
     "project item-list") show items.json ;;
-    "issue close"|"issue comment") ;;
+    "issue close"|"issue comment"|"issue reopen") ;;
     *) fail "fake gh: unhandled: $*" ;;
   esac
 else

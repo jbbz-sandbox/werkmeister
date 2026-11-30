@@ -20,9 +20,11 @@ With an `issue_id`, `createWorkspace` always:
 4. renders the issue section (link, copy date, `werkmeister issue view`) in AGENTS.md and the
    brief, for both JIT and ICM.
 
-The create leaves the issue's status alone (a workspace can be created and parked). From
-there it moves by itself, forward only: To Do → In Progress when the first stage or phase
-runs `werkmeister issue start` → In Review at `werkmeister pr open` → Done at ship
+The create's last step moves the issue, and each `group:` member, to In Progress with the
+comment `Workspace <name> created on <machine>.`, so another machine's next wave leaves it out;
+a create that fails moves nothing. From there it moves by itself, forward only: In Review at
+`werkmeister pr open` → Done at ship (`werkmeister issue start`, run by the first stage or phase,
+moves only an issue still To Do)
 (docs/workspace-lifecycle.md § Issue status; `overrides.issue_statuses` renames each status).
 
 ## Pick the path

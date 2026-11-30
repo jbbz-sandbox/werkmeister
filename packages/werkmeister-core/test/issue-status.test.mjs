@@ -234,7 +234,8 @@ test("startIssue: names the first stage without output; no issue, no move", () =
           },
         ],
       ]);
-      // SW-1034: the move writes one issue.start under the temp home; no move, no event.
+      // SW-1034: the move writes one issue.start under the temp home. SW-1320: finding it already in
+      // progress (create moved it) writes one too; cycle time takes the earliest.
       const log = metricsPath(new Date().toISOString());
       assert.ok(
         log.startsWith(path.dirname(process.env.WERKMEISTER_CONFIG_FILE)),
@@ -257,7 +258,11 @@ test("startIssue: names the first stage without output; no issue, no move", () =
         statusCategory: "indeterminate",
       });
       assert.equal(await startIssue(ws, already, JIRA), "X-1 already In Progress");
-      assert.equal(starts().length, 1);
+      assert.equal(starts().length, 2);
+      // Past in progress (in review) is no start.
+      const review = tracker({ ref: "X-1", status: "In Review", statusCategory: "indeterminate" });
+      assert.equal(await startIssue(ws, review, JIRA), "X-1 already In Review");
+      assert.equal(starts().length, 2);
       fs.writeFileSync(path.join(dotDir(ws), "workspace.yml"), "feature: f\n");
       assert.equal(await startIssue(ws, t, JIRA), "no issue");
       assert.equal(t.updates.length, 1);

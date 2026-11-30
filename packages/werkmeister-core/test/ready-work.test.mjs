@@ -87,7 +87,7 @@ test("Jira, no board: next-wave's JQL over the project", () =>
       await jiraTracker({ project: "SW" }).listReady();
       assert.ok(
         calls[0].startsWith(
-          "/rest/api/2/search/jql?jql=project = SW AND statusCategory != Done ORDER BY priority DESC, rank ASC&",
+          '/rest/api/2/search/jql?jql=project = SW AND statusCategory = "To Do" ORDER BY priority DESC, rank ASC&',
         ),
         calls[0],
       );

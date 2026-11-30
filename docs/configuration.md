@@ -550,8 +550,12 @@ projects. The ref is then checked with that project's tracker.
 
 **What is ready next.** `werkmeister issue ready [--project <name>] [--json]` lists a project's
 open work in priority order. With a board, it is the board's `ready` column in board rank; without
-one, the scope's open issues (Jira: `statusCategory != Done` by priority then rank; GitHub: each
-scoped repo's open issues, oldest first). The project is `--project`, else the workspace's, else
+one, the scope's issues not yet started (Jira: `statusCategory = "To Do"` by priority then rank;
+GitHub: each scoped repo's open issues without the project's `in_progress` or `in_review` label,
+oldest first). A workspace's issue moves to In Progress when the workspace is created, so another
+machine's list leaves it out. A GitHub Projects board is the exception: create adds the
+`status: in progress` label but leaves the card in the board's ready column, so move the card by
+hand until werkmeister does. The project is `--project`, else the workspace's, else
 the `default: true` one, else the only one. The `next-wave` plugin skill reads its tickets from it.
 The `triage` skill reads the project's `tracker.project` (Jira) or `tracker.org` (GitHub) and `board.id` from
 `projects:`, and needs a board. On GitHub the board's item order is the rank, and priority and work-in-progress status

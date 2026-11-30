@@ -32,7 +32,7 @@ import * as path from "node:path";
 
 import { findWorkspaceRoot } from "werkmeister-core/gate";
 import { candidateWorkspaceRoots } from "werkmeister-core/global_config";
-import { startIssue } from "werkmeister-core/issue_status";
+import { issuePosition, issueStatuses, startIssue } from "werkmeister-core/issue_status";
 import {
   defaultProject,
   type Issue,
@@ -144,6 +144,12 @@ async function ready(args: Record<string, unknown>): Promise<void> {
     issues = await issueTracker({ project: project.name }).listReady(project.board);
   } catch (e) {
     fail(`Could not list ready work in ${project.name}: ${(e as Error).message}`);
+  }
+  // No board: leave out what the project's statuses place past new, e.g. a GitHub `status: in progress`
+  // label: another workspace holds it, maybe on another machine (SW-1320). A board lists its ready column.
+  if (!project.board) {
+    const s = issueStatuses({ project: project.name });
+    issues = issues.filter((i) => issuePosition(i, s) === 0);
   }
   if (args.json) console.log(JSON.stringify(issues, null, 2));
   else if (!issues.length) success(`Nothing ready in ${project.name}.`);
