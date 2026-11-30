@@ -14,10 +14,7 @@
  */
 
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
-
-import * as YAML from "yaml";
 
 import { COMPOSE_FILE } from "./compose_file.js";
 import {
@@ -31,15 +28,31 @@ import {
 import type { PromptEntry, PromptSpecJson } from "./form_schema.js";
 import type { PromptSpec } from "./global_config.js";
 import { HARNESS_IDS } from "./harness/types.js";
-// biome-ignore lint/suspicious/noImportCycles: jira→harness→…→issue_tracker (SW-188); SW-411
 import { defaultProject, issueIdOf, issueTracker, trackerById } from "./issue_tracker.js";
 import { resolveModel } from "./model_tiers.js";
 import { ProcError, run as procRun } from "./proc.js";
 import { loadProjects } from "./projects.js";
 import { info, warn } from "./reporter.js";
 import { listWorkflowTypes } from "./strategies/icm_external.js";
-import { stageGrants } from "./strategies/icm_templates.js";
 import { STRATEGY_IDS } from "./strategies/types.js";
+import {
+  _WORKSPACE_CONFIG_NAMES,
+  expandUserPath,
+  isTrue,
+  loadWorkspaceConfig,
+} from "./workspace_fields.js";
+
+export {
+  _WORKSPACE_CONFIG_NAMES,
+  expandUserPath,
+  isTrue,
+  loadWorkspaceConfig,
+  readAutonomous,
+  readAutoStop,
+  readGrants,
+  readModel,
+  readWorkspaceField,
+} from "./workspace_fields.js";
 
 function isDir(p: string): boolean {
   try {
@@ -55,70 +68,6 @@ function isDir(p: string): boolean {
 // Preferred format is YAML (`workspace.yml`) — native comment support, more
 // readable than JSON. JSONC and legacy JSON are still read for back-compat.
 // ---------------------------------------------------------------------------
-
-/** Strip `//` and `/* *\/` comments from JSONC text. Respects string literals. */
-function stripJsoncComments(text: string): string {
-  const out: string[] = [];
-  let i = 0;
-  const n = text.length;
-  let inString = false;
-  while (i < n) {
-    const ch = text[i];
-    if (inString) {
-      out.push(ch);
-      if (ch === "\\" && i + 1 < n) {
-        out.push(text[i + 1]);
-        i += 2;
-        continue;
-      }
-      if (ch === '"') {
-        inString = false;
-      }
-      i += 1;
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-      out.push(ch);
-      i += 1;
-      continue;
-    }
-    if (ch === "/" && i + 1 < n) {
-      const nxt = text[i + 1];
-      if (nxt === "/") {
-        i += 2;
-        while (i < n && text[i] !== "\n") {
-          i += 1;
-        }
-        continue;
-      }
-      if (nxt === "*") {
-        i += 2;
-        while (i + 1 < n && !(text[i] === "*" && text[i + 1] === "/")) {
-          i += 1;
-        }
-        i += 2;
-        continue;
-      }
-    }
-    out.push(ch);
-    i += 1;
-  }
-  return out.join("");
-}
-
-/**
- * Parse a workspace config file. Dispatches by extension: `.yaml`/`.yml` →
- * yaml parse; `.jsonc`/`.json` → JSONC-strip then JSON.parse.
- */
-export function loadWorkspaceConfig(p: string): unknown {
-  const text = fs.readFileSync(p, "utf8");
-  const suffix = path.extname(p);
-  if (suffix === ".yaml" || suffix === ".yml") {
-    return YAML.parse(text);
-  }
-  return JSON.parse(stripJsoncComments(text));
-}
 
 // Keys are [cliAttr, envName, configField], consulted in order CLI > env > config.
 // envName is read as WERKMEISTER_<envName> (envVar).
@@ -144,34 +93,6 @@ export const _INPUT_FIELDS: ReadonlyArray<[string, string | null, string]> = [
   ["auto_stop", "AUTO_STOP", "auto_stop"],
 ];
 
-/** A truthy flag value as it arrives from a CLI switch, an env var, YAML or a form. */
-export function isTrue(value: unknown): boolean {
-  return /^(true|1|yes|on)$/i.test(String(value ?? "").trim());
-}
-
-/**
- * The workspace's `autonomous` input. Reads the config itself rather than
- * through `loadConfigFile`, which logs — the same reason as `readContextStrategy`.
- */
-export function readAutonomous(workspaceRoot: string): boolean {
-  return isTrue(readWorkspaceField(workspaceRoot, "autonomous"));
-}
-
-/** SW-807: an ICM workspace's stage grants, for the whole run and either mode; none for another strategy. */
-export function readGrants(workspaceRoot: string): string[] {
-  if (String(readWorkspaceField(workspaceRoot, "context_strategy") ?? "").trim() !== "icm")
-    return [];
-  return stageGrants(String(readWorkspaceField(workspaceRoot, "work_type") ?? ""), workspaceRoot);
-}
-
-/** The workspace's `auto_stop` input (#231); unset follows `autonomous` (SW-39). */
-export function readAutoStop(workspaceRoot: string): boolean {
-  const value = readWorkspaceField(workspaceRoot, "auto_stop");
-  return value === undefined || value === null || value === ""
-    ? readAutonomous(workspaceRoot)
-    : isTrue(value);
-}
-
 /**
  * Set *inputs*' `model` to the model its tier (or the default tier) resolves to (SW-577),
  * so create and init record one and no session falls to the harness's own default.
@@ -182,40 +103,6 @@ export function resolveModelInput(inputs: Record<string, string>): void {
   if (model) inputs.model = model;
   else delete inputs.model;
 }
-
-/** The workspace's `model` input, or null when unset or blank. */
-export function readModel(workspaceRoot: string): string | null {
-  const model = readWorkspaceField(workspaceRoot, "model");
-  return typeof model === "string" && model.trim() ? model.trim() : null;
-}
-
-/** One key of the workspace's config, read without logging (`notes context` stdout is injected into the session); undefined when absent or unreadable. */
-export function readWorkspaceField(workspaceRoot: string, field: string): unknown {
-  const envOverride = envVar("WORKSPACE_CONFIG");
-  const candidates = [
-    ...(envOverride ? [expandUserPath(envOverride)] : []),
-    ..._WORKSPACE_CONFIG_NAMES.map((name) => path.join(dotDir(workspaceRoot), name)),
-  ];
-  for (const p of candidates) {
-    if (!fs.existsSync(p)) continue;
-    try {
-      return (loadWorkspaceConfig(p) as Record<string, unknown> | null)?.[field];
-    } catch {
-      return undefined;
-    }
-  }
-  return undefined;
-}
-
-// Workspace config filenames in search-order precedence: preferred YAML first,
-// then legacy JSONC/JSON kept readable for back-compat. workspace.yml is also
-// the canonical write target (the rest are migrated to it on the next write).
-export const _WORKSPACE_CONFIG_NAMES = [
-  "workspace.yml",
-  "workspace.yaml",
-  "workspace.jsonc",
-  "workspace.json",
-] as const;
 
 /**
  * Resolve and parse the workspace config file. Returns an empty object when the
@@ -259,13 +146,6 @@ export function loadConfigFile(
   }
 
   return {};
-}
-
-/** Expand a leading `~` (no cwd resolution). */
-export function expandUserPath(p: string): string {
-  if (p === "~") return os.homedir();
-  if (p.startsWith("~/")) return path.join(os.homedir(), p.slice(2));
-  return p;
 }
 
 /**

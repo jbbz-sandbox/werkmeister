@@ -19,6 +19,7 @@ import type {
   TurnState,
 } from "../types.js";
 import { resolveClaudeBin } from "./cli.js";
+import { workspaceAllowRules, workspaceDenyRules } from "./hooks_gen.js";
 import { findClaudeProjectDir, parseSessionLines, sessionPermissionMode } from "./transcript.js";
 
 /**
@@ -100,19 +101,15 @@ export async function startTurn(
 ): Promise<TurnResult | null> {
   const bin = await resolveClaudeBin();
   const root = opts.unattended;
-  // Loaded here: a static import closes a cycle that reaches issue_tracker before it is initialised.
-  // biome-ignore lint/suspicious/noImportCycles: jira→harness→…→issue_tracker (SW-188); SW-411
-  const rules = root && (await import("./hooks_gen.js"));
   const projectDir = !root && sessionId ? await findClaudeProjectDir(cwd) : null;
   const mode = projectDir
     ? await sessionPermissionMode(path.join(projectDir, `${sessionId}.jsonl`))
     : null;
   const args = claudeSendArgs(body, sessionId, model, {
-    ...(root &&
-      rules && {
-        allow: rules.workspaceAllowRules(root, true),
-        deny: rules.workspaceDenyRules(root, true),
-      }),
+    ...(root && {
+      allow: workspaceAllowRules(root, true),
+      deny: workspaceDenyRules(root, true),
+    }),
     json: opts.wait,
     // Nobody watches a headless turn, so the classifier gets the unattended deny floor under it.
     ...(mode === "auto" && { mode, deny: AUTONOMOUS_DENY }),

@@ -5,9 +5,10 @@
  *
  * Holds only what today's callers use for sessions. Where a harness reads the
  * context layer from is {@link HarnessLayout} (SW-188), dispatched by harness/layout.ts.
- * Type-only imports, so this file closes no import cycle.
+ * Imports only types and errors.ts, so this file closes no import cycle.
  */
 import type { AgentState } from "../agent_state.js";
+import { SandboxError } from "../errors.js";
 
 /** First entry is the default; a workspace.yml without `harness:` reads as claude. */
 export const HARNESS_IDS = ["claude", "mcp", "codex", "opencode"] as const;
@@ -24,6 +25,17 @@ export const HARNESS_IDS = ["claude", "mcp", "codex", "opencode"] as const;
  * ```
  */
 export type HarnessId = (typeof HARNESS_IDS)[number];
+
+/** Absent or blank → claude. Anything else must name a registered harness. */
+export function parseHarnessId(value: unknown): HarnessId {
+  const id = value === undefined || value === null ? "" : String(value).trim();
+  if (!id) return HARNESS_IDS[0];
+  if ((HARNESS_IDS as readonly string[]).includes(id)) return id as HarnessId;
+  throw new SandboxError(
+    `Unknown harness '${id}' in workspace.yml — expected one of: ${HARNESS_IDS.join(", ")}`,
+    "UNKNOWN_HARNESS",
+  );
+}
 
 /**
  * Whether a harness runs werkmeister's hooks ({@link HarnessLayout.hooks}). `true`: it

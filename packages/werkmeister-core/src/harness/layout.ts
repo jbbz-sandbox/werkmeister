@@ -4,18 +4,21 @@
  * of the context layer ask `harnessLayoutFor`, and a workspace's sessions `harnessFor`;
  * neither caller names a harness.
  */
-import { SandboxError } from "../errors.js";
 import { success, warn } from "../reporter.js";
-// biome-ignore lint/suspicious/noImportCycles: jira→harness→…→issue_tracker (SW-188); SW-411
-import { readWorkspaceField } from "../workspace_prompts.js";
-// biome-ignore lint/suspicious/noImportCycles: jira→harness→…→issue_tracker (SW-188); SW-411
+import { readWorkspaceField } from "../workspace_fields.js";
 import { claudeAdapter } from "./claude/index.js";
 import { codexAdapter } from "./codex/adapter.js";
 import { codexLayout } from "./codex/index.js";
 import { mcpLayout } from "./mcp/index.js";
 import { opencodeAdapter } from "./opencode/index.js";
 import { opencodeLayout } from "./opencode/layout.js";
-import { HARNESS_IDS, type HarnessAdapter, type HarnessId, type HarnessLayout } from "./types.js";
+import {
+  HARNESS_IDS,
+  type HarnessAdapter,
+  type HarnessId,
+  type HarnessLayout,
+  parseHarnessId,
+} from "./types.js";
 
 export const claudeLayout: HarnessLayout = {
   id: "claude",
@@ -39,16 +42,7 @@ export function harnessLayoutById(id: HarnessId): HarnessLayout {
   return REGISTRY[id];
 }
 
-/** Absent or blank → claude. Anything else must name a registered harness. */
-export function parseHarnessId(value: unknown): HarnessId {
-  const id = value === undefined || value === null ? "" : String(value).trim();
-  if (!id) return HARNESS_IDS[0];
-  if ((HARNESS_IDS as readonly string[]).includes(id)) return id as HarnessId;
-  throw new SandboxError(
-    `Unknown harness '${id}' in workspace.yml — expected one of: ${HARNESS_IDS.join(", ")}`,
-    "UNKNOWN_HARNESS",
-  );
-}
+export { parseHarnessId };
 
 /**
  * Says where the agent harness of a workspace (Claude Code, Codex, OpenCode or a generic
