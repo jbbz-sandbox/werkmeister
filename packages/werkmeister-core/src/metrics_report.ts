@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { liveWaiting, sessionGone, sessionsDir } from "./agent_state.js";
+import { liveWaiting, readSessions, sessionGone } from "./agent_state.js";
 import { getReposRoot, sandboxHome } from "./config.js";
 import { WORKSPACE_ROOT_REPO } from "./machine_setup.js";
 import {
@@ -1065,21 +1065,11 @@ function cachedUsages(): UsageRow[] {
   return text.split("\n").flatMap((t) => usageRow(t) ?? []);
 }
 
-/** The oldest open ask of *root*'s live sessions. Reads the files itself: readSessions deletes stale ones, and this tool is read-only. */
+/** The oldest open ask of *root*'s live sessions. */
 function oldestAsk(root: string, now: number): string | null {
-  let names: string[] = [];
-  try {
-    names = fs.readdirSync(sessionsDir(root)).filter((n) => n.endsWith(".json"));
-  } catch {
-    return null;
-  }
-  const asks: string[] = [];
-  for (const n of names) {
-    try {
-      const s = JSON.parse(fs.readFileSync(path.join(sessionsDir(root), n), "utf8"));
-      if (typeof s?.ask?.at === "string" && !sessionGone(s, now)) asks.push(s.ask.at);
-    } catch {}
-  }
+  const asks = Object.values(readSessions(root, now)).flatMap((s) =>
+    s.ask?.at && !sessionGone(s, now) ? [s.ask.at] : [],
+  );
   return asks.sort((a, b) => ms(a) - ms(b))[0] ?? null;
 }
 

@@ -32,6 +32,7 @@ import {
   readPaused,
   readSessions,
   sessionGone,
+  sweepStaleSessions,
   writeNudge,
 } from "./agent_state.js";
 import { cacheGet, cacheSet, runBatchOnce, withCache } from "./cache.js";
@@ -2091,6 +2092,8 @@ export async function getWorkspaceStatuses(): Promise<{
   const stalledAfter = stalledAfterMs();
   const statuses = await Promise.all(
     rows.map(async (s): Promise<WorkspaceStatus> => {
+      // The status path is the one place crashed-session files go (SW-1042): readSessions only reads.
+      sweepStaleSessions(path.join(root, s.name));
       const workspaceState = await stateFor(path.join(root, s.name), s, stalledAfter);
       return {
         ...s,
