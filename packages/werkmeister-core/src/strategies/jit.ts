@@ -16,7 +16,7 @@ import { DOT_DIR, dotDir, loadArchetypes } from "../config.js";
 import { type FeatureRouter, loadFeatureRouters } from "../feature_routing.js";
 import { main as gateMain, resetSessionState } from "../gate.js";
 import { standardsDirPath, standardsDirProblem } from "../global_config.js";
-import { noteDecisions } from "../graduate.js";
+import { noteDecisions, reconcileGraduating } from "../graduate.js";
 import { buildClaudeMd, buildStandardsRoutingSection } from "../harness/claude/claude_md.js";
 import { writeWorkspaceHooks, writeWorkspaceSettings } from "../harness/claude/hooks_gen.js";
 import { harnessLayoutFor, writeHarnessHooks } from "../harness/layout.js";
@@ -343,6 +343,10 @@ export const jit: ContextStrategy = {
     if (source === "compact" || source === "clear") {
       resetSessionState(workspaceRoot, String(payload["session_id"] || ""));
     }
+    // Before listing: a graduation whose scaffold has landed should not keep
+    // presenting itself as an open decision at every session start. Here, not in
+    // buildContext: notes.ts importing graduate.ts was a cycle (SW-411).
+    reconcileGraduating(workspaceRoot);
     return buildContext(workspaceRoot, source) || null;
   },
   gate: gateMain,

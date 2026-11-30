@@ -19,8 +19,6 @@ import * as path from "node:path";
 import * as YAML from "yaml";
 
 import { dotDir } from "./config.js";
-// biome-ignore lint/suspicious/noImportCycles: graduate↔notes; SW-411
-import { reconcileGraduating } from "./graduate.js";
 import { skillNameFor } from "./skill_gen.js";
 import { standardsMatchingDiff } from "./standards.js";
 
@@ -324,9 +322,6 @@ export function renderActiveStandards(pairs: Array<[string, string]>, source: st
  * gets cut.
  */
 export function buildContext(workspace: string, source = ""): string {
-  // Before listing: a graduation whose scaffold has landed should not keep
-  // presenting itself as an open decision at every session start.
-  reconcileGraduating(workspace);
   const handoff = latestHandoff(workspace);
   const decisions = openDecisions(workspace);
   const standards = standardsMatchingDiff(workspace);
