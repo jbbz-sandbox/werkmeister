@@ -1,5 +1,13 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.119.1
+
+### Patch Changes
+
+- e77ce99: SW-1277: `werkmeister pr gate --tests` now runs the exercise.md and review.md table checks when those files exist, each as its own row, so a result cell that is not exactly `PASS` or `FAIL` (or a review.md with no PASS row) fails at the gate instead of first at `pr open`, after the PR file is approved. The other PR-file checks stay skipped, and the run still needs no PR file.
+- 974a722: SW-1293: the wave recorded by `install-check`'s `check.sh --pull` relaxes `werkmeister issue start`'s CLI check only while the wave runs: while a `focus` workspace has not merged, shipped, been abandoned or closed out (check-in's wave-end rule). After that, a single ticket started between waves is checked against `origin/main` again, and a stale read says the wave has ended. Core exports `waveRunning`. `check.sh --pull` now writes `wave.json` where the CLI reads it, beside `$WERKMEISTER_CONFIG_FILE` when that is set, not always under `$HOME/.werkmeister`.
+- e1bc788: SW-1321: `werkmeister budget fits --wait` checks again before it explains a "doesn't fit", so room that frees between a poll's fit check and its explanation now prints "fits" instead of a second, contradictory "doesn't fit" showing the room free. Another start taking the room within that second check can still leave a stale explanation; the fit decision itself is unaffected. Its test frees the room once the command has said why, instead of after a fixed 1 s sleep, so it no longer fails under load.
+
 ## 0.119.0
 
 ### Minor Changes
