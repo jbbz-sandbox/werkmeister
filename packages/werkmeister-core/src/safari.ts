@@ -26,8 +26,7 @@ import {
   featureColor,
   findFreePort,
   sleep,
-  // biome-ignore lint/suspicious/noImportCycles: browser↔safari, safari side lazy; SW-411
-} from "./browser.js";
+} from "./browser_shared.js";
 import { error, info, raw } from "./reporter.js";
 
 const SAFARIDRIVER = "/usr/bin/safaridriver";
