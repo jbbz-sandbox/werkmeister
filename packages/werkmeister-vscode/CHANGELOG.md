@@ -1,5 +1,13 @@
 # vscode-plugin
 
+## 0.119.0
+
+### Patch Changes
+
+- Updated dependencies [072c809]
+  - werkmeister-core@0.119.0
+  - werkmeister-ui@0.7.112
+
 ## 0.118.1
 
 ### Patch Changes
