@@ -33,6 +33,8 @@ export const REVIEWED = {
   "@anthropic-ai/claude-agent-sdk":
     "Anthropic Commercial Terms; installed from npm, never bundled (esbuild external)",
   "@vscode/vsce-sign": "Microsoft licence terms; dev-only, used by `vsce package`",
+  "@opentui/core":
+    "MIT, and LGPL-2.1-or-later for the FFmpeg its native library links; apps/werkmeister-tui only, private and never bundled or published",
   "@azu/style-format": "WTFPL; dev-only, under @vscode/vsce",
   "spdx-exceptions": "CC-BY-3.0 data file; dev-only, under @changesets/cli",
   spawndamnit: "MIT text behind `SEE LICENSE IN LICENSE`; dev-only, under @changesets/cli",

@@ -2,3 +2,7 @@ packages:
   - apps/*
   - packages/*
   - plugins/*
+# pnpm 10 runs no dependency install scripts unless named here. bun's links the
+# platform binary that apps/werkmeister-tui runs; without it `bun` only prints an error.
+onlyBuiltDependencies:
+  - bun
