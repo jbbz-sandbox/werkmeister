@@ -25,6 +25,7 @@ import {
   type ReposConfig,
   type ServicesConfig,
 } from "./config.js";
+import { readEnvFile } from "./env_file.js";
 import type { PromptEntry, PromptSpecJson } from "./form_schema.js";
 import type { PromptSpec } from "./global_config.js";
 import { HARNESS_IDS } from "./harness/types.js";
@@ -149,31 +150,11 @@ export function loadConfigFile(
 }
 
 /**
- * A `.env` value compose reads back unchanged (SW-207). Bare when it can be: the
- * hand-rolled readers of FEATURE/SERVICES/slot don't unquote.
- */
-export function quoteEnvValue(value: string): string {
-  // Unquoted, compose parses ' and " as syntax, $ as interpolation and ` #` as a comment.
-  return /['"$#\\]/.test(value) ? `"${value.replace(/[\\"$]/g, "\\$&")}"` : value;
-}
-
-/** Inverse of `quoteEnvValue`; a bare value comes back as it is. */
-export function unquoteEnvValue(value: string): string {
-  return value.length >= 2 && value.startsWith('"') && value.endsWith('"')
-    ? value.slice(1, -1).replace(/\\([\\"$])/g, "$1")
-    : value;
-}
-
-/**
  * Read the metadata keys already present in `<workspace>/.env` so a bare re-run
  * preserves prior workspace config. Only `_INPUT_FIELDS` keys are returned
  * (UPPER_SNAKE → lowercase config-field form).
  */
 function loadExistingEnvMetadata(workspaceRoot: string): Record<string, string> {
-  const envPath = path.join(workspaceRoot, ".env");
-  if (!(fs.existsSync(envPath) && fs.statSync(envPath).isFile())) {
-    return {};
-  }
   const wanted: Record<string, string> = {};
   for (const [, , field] of _INPUT_FIELDS) {
     wanted[field.toUpperCase()] = field;
@@ -181,17 +162,8 @@ function loadExistingEnvMetadata(workspaceRoot: string): Record<string, string> 
   // Pre-rename .env keys; a later ISSUE_ID line still wins.
   wanted["JIRA_ID"] = wanted["GITHUB_ISSUE"] = "issue_id";
   const found: Record<string, string> = {};
-  for (let line of fs.readFileSync(envPath, "utf8").split("\n")) {
-    line = line.trim();
-    if (!line || line.startsWith("#") || !line.includes("=")) {
-      continue;
-    }
-    const idx = line.indexOf("=");
-    const key = line.slice(0, idx).trim();
-    const value = line.slice(idx + 1);
-    if (key in wanted) {
-      found[wanted[key]] = unquoteEnvValue(value.trim());
-    }
+  for (const [key, value] of Object.entries(readEnvFile(path.join(workspaceRoot, ".env")))) {
+    if (key in wanted) found[wanted[key]] = value;
   }
   return found;
 }
@@ -730,3 +702,6 @@ export function workspacePromptSpec(
   }
   return spec;
 }
+
+// The .env quoting moved to env_file.ts (SW-221); its importers still find it here.
+export { quoteEnvValue, unquoteEnvValue } from "./env_file.js";

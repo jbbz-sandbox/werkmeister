@@ -64,6 +64,7 @@ import {
   type ReposConfig,
   type ServicesConfig,
 } from "../../config.js";
+import { readEnvFile } from "../../env_file.js";
 import { frozenInstalls } from "../../fragment_detect/workspace.js";
 import { load as loadGlobalConfig } from "../../global_config.js";
 import { workspaceServices } from "../../registry_sync.js";
@@ -642,32 +643,20 @@ export function buildAllowRules(
   return [...new Set([...rules, ...READ_ONLY_GIT_RULES, ...COMMIT_RULES])];
 }
 
-function _readEnv(workspaceRoot: string): Record<string, string> {
-  let text: string;
-  try {
-    text = fs.readFileSync(path.join(workspaceRoot, ".env"), "utf8");
-  } catch {
-    return {};
-  }
-  const env: Record<string, string> = {};
-  for (const line of text.split("\n")) {
-    const eq = line.indexOf("=");
-    if (eq > 0) env[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
-  }
-  return env;
-}
-
 /**
  * The allow rules this workspace should have, from its `.env`, the registry and
  * its `autonomous` input; a `pr watch` wake passes `autonomous: true` (SW-313).
- * Reads `.env` itself: lifecycle.ts's reader would close an import cycle
- * (lifecycle → strategies → jit → here).
  */
 export function workspaceAllowRules(
   workspaceRoot: string,
   autonomous = readAutonomous(workspaceRoot),
 ): string[] {
-  const env = _readEnv(workspaceRoot);
+  let env: Record<string, string> = {};
+  try {
+    env = readEnvFile(path.join(workspaceRoot, ".env"));
+  } catch {
+    /* an unreadable .env adds no feature rules */
+  }
   const feature = env["FEATURE"] ?? "";
   const services = (env["SERVICES"] ?? "")
     .split(",")

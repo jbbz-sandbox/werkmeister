@@ -101,6 +101,7 @@ import {
   workspacesRoot,
 } from "./config.js";
 import { containerRunning, type ProjectContainer, projectContainers } from "./docker.js";
+import { parseEnv } from "./env_file.js";
 import { WorkspaceError } from "./errors.js";
 import { buildFormSchema, type FormBundle } from "./form_schema.js";
 import { loadGithubOrg } from "./global_config.js";
@@ -1662,11 +1663,8 @@ export async function openWorkspace(name: string): Promise<{
 /** Read a single `KEY=value` from a workspace's `.env`; null if absent. */
 async function readEnvValue(dir: string, key: string): Promise<string | null> {
   try {
-    const text = await fs.readFile(path.join(dir, ".env"), "utf-8");
-    for (const line of text.split(/\r?\n/)) {
-      const eq = line.indexOf("=");
-      if (eq > 0 && line.slice(0, eq).trim() === key) return line.slice(eq + 1).trim();
-    }
+    const value = parseEnv(await fs.readFile(path.join(dir, ".env"), "utf-8"))[key];
+    if (value !== undefined) return value;
   } catch {
     /* no .env */
   }

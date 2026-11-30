@@ -14,6 +14,7 @@ import * as path from "node:path";
 
 import { workspaceForFeature } from "./compose.js";
 import { getK8sContext, hostSessionSkipReason, loadServices } from "./config.js";
+import { readEnvFile } from "./env_file.js";
 import { SandboxError } from "./errors.js";
 import { loadFeatureRouters } from "./feature_routing.js";
 import { load as loadGlobalConfig } from "./global_config.js";
@@ -540,24 +541,16 @@ export async function ensureConnected(
 
 /** SERVICES list from a workspace .env (same format `werkmeister feature up` reads). */
 function servicesFromEnv(envPath: string): string[] {
-  let text: string;
+  let services = "";
   try {
-    if (!fs.statSync(envPath).isFile()) return [];
-    text = fs.readFileSync(envPath, "utf8");
+    services = readEnvFile(envPath)["SERVICES"] ?? "";
   } catch {
     return [];
   }
-  for (let line of text.split("\n")) {
-    line = line.trim();
-    if (line.startsWith("SERVICES=")) {
-      const value = line.slice(line.indexOf("=") + 1);
-      return value
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-    }
-  }
-  return [];
+  return services
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 /**

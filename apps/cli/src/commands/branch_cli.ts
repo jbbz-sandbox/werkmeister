@@ -9,6 +9,7 @@ import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { containerOf, sandboxRoot } from "werkmeister-core/config";
+import { readEnvFile } from "werkmeister-core/env_file";
 import { gitEnv } from "werkmeister-core/proc";
 import { repoDirs } from "werkmeister-core/standards";
 
@@ -39,11 +40,11 @@ export async function run(argv: string[]): Promise<void> {
   if (!wt) return refuse(`no werkmeister worktree in ${ws}`);
   const main = path.join(wt, "apps", "cli", "dist", "main.js");
   if (!fs.existsSync(main)) {
-    let env = "";
+    let feature = "";
     try {
-      env = fs.readFileSync(path.join(ws, ".env"), "utf8");
+      feature = readEnvFile(path.join(ws, ".env"))["FEATURE"] ?? "";
     } catch {}
-    const feature = /^FEATURE=(.+)$/m.exec(env)?.[1]?.trim() ?? "<feature>";
+    feature ||= "<feature>";
     return refuse(
       `${main} is not built. Build it in the container: ` +
         `docker exec -w /app ${containerOf(feature, "werkmeister-core")} pnpm turbo run build --filter=werkmeister`,

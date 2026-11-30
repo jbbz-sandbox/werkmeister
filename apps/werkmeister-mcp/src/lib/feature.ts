@@ -18,6 +18,7 @@ import { workspaceForFeature } from "werkmeister-core/compose";
 import { COMPOSE_FILE } from "werkmeister-core/compose_file";
 import { workspacesRoot } from "werkmeister-core/config";
 import { CLIENT_UI_HEADER, LAUNCHER_HEADER } from "werkmeister-core/daemon_client";
+import { readEnvFile } from "werkmeister-core/env_file";
 import { SandboxError } from "werkmeister-core/errors";
 import type { Launcher } from "werkmeister-core/launcher";
 
@@ -74,8 +75,7 @@ export function workspaceId(explicit: string | undefined, headers: ReqHeaders): 
 
 function envFeature(dir: string): string | null {
   try {
-    const m = /^\s*FEATURE=(.*)$/m.exec(fs.readFileSync(path.join(dir, ".env"), "utf8"));
-    return m?.[1].trim() || null;
+    return readEnvFile(path.join(dir, ".env"))["FEATURE"] || null;
   } catch {
     return null;
   }
