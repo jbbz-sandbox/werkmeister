@@ -2308,8 +2308,9 @@ async function uncommittedDiff(
   return { ...changed, stdout: [...files].join("\n") };
 }
 
-// node:test by line shape, turbo's `<pkg>:<task>: ` prefix allowed: a passing name can hold "not ok" (SW-1230).
-const FAILING_TEST = /^\s*(?:\S+:\s+)?not ok \d+\b|✖|×|\bFAIL\b/m;
+// A failed test by line shape, turbo's `<pkg>:<task>: ` prefix allowed: a passing name can hold "not ok",
+// × or FAIL (SW-1230, SW-1329). node:test TAP `not ok N`, its spec `✖ name`, vitest's `× name` and `FAIL  file`.
+const FAILING_TEST = /^\s*(?:\S+:\s+)?(?:not ok \d+\b|[✖×] |FAIL )/m;
 
 /** Why a failed test row is the host's doing, so the gate runs it once more; null when it may be the change's. */
 function hostFailure(r: { code: number; stdout: string; stderr: string }): string | null {
@@ -2319,7 +2320,7 @@ function hostFailure(r: { code: number; stdout: string; stderr: string }): strin
   // A worker blocked past vitest's fixed 60 s RPC timeout fails a run whose tests all passed (SW-744).
   const rpcTimeout = /\[vitest-worker\]: Timeout calling "/.test(out);
   const realFailure =
-    FAILING_TEST.test(out) || /^\s*Test(s| Files)\s.*\bfailed\b|error TS\d+/m.test(out);
+    FAILING_TEST.test(out) || /^\s*(?:\S+:\s+)?Test(s| Files)\s.*\bfailed\b|error TS\d+/m.test(out);
   return rpcTimeout && !realFailure ? "vitest's worker RPC timeout" : null;
 }
 
