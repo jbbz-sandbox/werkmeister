@@ -13,10 +13,6 @@ vi.mock("werkmeister-core/standards", async (importOriginal) => {
   const actual = await importOriginal<typeof import("werkmeister-core/standards")>();
   return { ...actual, standardsMatchingDiff: () => [] };
 });
-vi.mock("werkmeister-core/graduate", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("werkmeister-core/graduate")>();
-  return { ...actual, reconcileGraduating: () => [] };
-});
 
 import { buildContext } from "werkmeister-core/notes";
 
