@@ -1,5 +1,7 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.119.3
+
 ## 0.119.2
 
 ### Patch Changes
