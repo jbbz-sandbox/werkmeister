@@ -1,5 +1,17 @@
 # sandbox-core
 
+## 0.119.2
+
+### Patch Changes
+
+- ff15ccb: SW-1042: `readSessions` no longer deletes a crashed session's file as it reads; `sweepStaleSessions` does, and workspace status runs it. Read-only callers (metrics, the hook path, idle checks) leave session files alone.
+- 565fbc0: SW-1132: the CLI colours its output only on a terminal that shows colour (`NO_COLOR` turns it off there). Piped output, logs and agent transcripts get plain text unless `FORCE_COLOR` is set.
+- ac3e3e7: SW-1175: the machine log checks its 10 MB cap every 1000 writes, not only at a process's first write, so a long-running daemon rotates it too. A process that finds the log already rotated by another one leaves the new file alone, and a rotation that loses that race no longer fails the write.
+- 66fddf7: SW-1176: the ICM current-stage rule lives in one place, `icm_stage.ts`; the workspace card's stage and the metrics stage tag read it, so they can no longer disagree.
+- 3709467: SW-1178: a command that fails with a coded error writes one error line to the log, with the error's stack, instead of two. The reporter's `error()` takes `{ tee: false }` for a caller that has already logged the error.
+- d349c8f: SW-221: one `.env` reader, `readEnvFile` in `werkmeister-core/env_file`. The hand-rolled parsers in core, the CLI and the MCP server now read through it, so each unquotes a value `workspace init` quoted and reads a CRLF file the same way. `quoteEnvValue` and `unquoteEnvValue` move there too; `workspace_prompts` still exports them.
+- 20586bc: SW-411: werkmeister-core has no import cycles left, so Biome's `noImportCycles` runs with no allow-list. The cycle through the Jira tracker and the Claude harness hooks (SW-188's "Cannot access 'jira' before initialization") is gone with the rest. The bare `werkmeister-core` entry is now `dist/index.js`, which exports the same names as before; `dist/sandbox.js` no longer re-exports the PR lifecycle or the check-in triage.
+
 ## 0.119.1
 
 ### Patch Changes
