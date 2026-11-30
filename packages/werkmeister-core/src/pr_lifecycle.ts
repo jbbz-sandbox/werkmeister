@@ -44,6 +44,7 @@ import {
 import { writeContextSnapshot } from "./context_snapshot.js";
 import { recordGateCoverage, writeCoverageSnapshot } from "./coverage.js";
 import { logsDir } from "./dot_dir.js";
+import { readEnvFile } from "./env_file.js";
 import { GATE_COMPOSE_FILE, renderGateCompose } from "./generate.js";
 import { appInstallationToken, refuseAppToken } from "./github_app.js";
 import { updateNoteStatus } from "./graduate.js";
@@ -822,14 +823,10 @@ export function lockfileTouched(
 
 function readEnv(ws: string, key: string): string {
   try {
-    for (const line of fs.readFileSync(path.join(ws, ".env"), "utf8").split(/\r?\n/)) {
-      const eq = line.indexOf("=");
-      if (eq > 0 && line.slice(0, eq).trim() === key) return line.slice(eq + 1).trim();
-    }
+    return readEnvFile(path.join(ws, ".env"))[key] ?? "";
   } catch {
-    /* no .env */
+    return ""; /* unreadable .env */
   }
-  return "";
 }
 
 /** SW-1197: a passing tested gate on one worktree, which `pr open` reuses on the same HEAD, base and commands. */

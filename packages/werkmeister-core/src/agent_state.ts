@@ -13,6 +13,7 @@ import * as path from "node:path";
 
 import { sandboxHome } from "./config.js";
 import { dotDir } from "./dot_dir.js";
+import { readEnvFile } from "./env_file.js";
 import { WRAP_UP } from "./harness/claude/desktop.js";
 import { type MetricsEvent, recordEvent, recordStageDone, runTag } from "./metrics.js";
 import { findRecordRoot } from "./pr_guard.js";
@@ -854,7 +855,7 @@ const queuePath = () => path.join(sandboxHome(), "scheduler", "queue.json");
 /** The workspace's FEATURE from its `.env`, or undefined. */
 function featureOf(root: string): string | undefined {
   try {
-    return /^FEATURE=(.+)$/m.exec(fs.readFileSync(path.join(root, ".env"), "utf8"))?.[1]?.trim();
+    return readEnvFile(path.join(root, ".env"))["FEATURE"] || undefined;
   } catch {
     return undefined;
   }

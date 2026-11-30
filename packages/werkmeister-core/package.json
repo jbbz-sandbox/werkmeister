@@ -48,6 +48,7 @@
     "./daemon_client": "./dist/daemon_client.js",
     "./docker": "./dist/docker.js",
     "./dot_dir": "./dist/dot_dir.js",
+    "./env_file": "./dist/env_file.js",
     "./errors": "./dist/errors.js",
     "./workspace_token": "./dist/workspace_token.js",
     "./feature_routing": "./dist/feature_routing.js",

@@ -15,6 +15,7 @@ import * as path from "node:path";
 import { candidateServiceNames, validationRows } from "./archetypes.js";
 import { loadArchetypes, loadReposConfig, loadServices } from "./config.js";
 import { dotDir } from "./dot_dir.js";
+import { readEnvFile } from "./env_file.js";
 import { SandboxError } from "./errors.js";
 import { loadFeatureRouters } from "./feature_routing.js";
 import { ProcError, run, runAsync } from "./proc.js";
@@ -78,8 +79,7 @@ export function noSuiteMessage(workspace: string): string {
     .map((d) => path.basename(d));
   let services = "";
   try {
-    services =
-      /^SERVICES=(.*)$/m.exec(fs.readFileSync(path.join(workspace, ".env"), "utf8"))?.[1] ?? "";
+    services = readEnvFile(path.join(workspace, ".env"))["SERVICES"] ?? "";
   } catch {
     // No .env: fall back to the repos' services.
   }

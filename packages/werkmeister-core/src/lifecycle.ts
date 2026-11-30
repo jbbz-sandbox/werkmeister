@@ -82,6 +82,7 @@ import {
   runningExecCommands,
 } from "./docker.js";
 import { dotDir } from "./dot_dir.js";
+import { readEnvFile } from "./env_file.js";
 import { SandboxError } from "./errors.js";
 import {
   type HostLookup,
@@ -155,7 +156,7 @@ import {
   requireLeasedSlot,
 } from "./slots.js";
 import { strategyFor } from "./strategies/index.js";
-import { readAutonomous, unquoteEnvValue } from "./workspace_prompts.js";
+import { readAutonomous } from "./workspace_prompts.js";
 import { commitRecord } from "./worktrees.js";
 
 /**
@@ -1038,36 +1039,14 @@ function requireSharedNetwork(): void {
 
 /** The value of *key* in the workspace's `.env`, unquoted; "" when it or the file is missing. */
 function readEnvValue(workspace: string, key: string): string {
-  const envFile = path.join(workspace, ".env");
-  if (!fs.existsSync(envFile)) return "";
-  const line = fs
-    .readFileSync(envFile, "utf8")
-    .split("\n")
-    .find((l) => l.trim().startsWith(`${key}=`));
-  return line ? unquoteEnvValue(line.trim().slice(key.length + 1)) : "";
+  return readEnvFile(path.join(workspace, ".env"))[key] ?? "";
 }
-
-// shortcut: readEnvValue and the two parsers below read the same file by hand, because
-// `loadDotenv` walks up from a start directory and these must read exactly this workspace's
-// .env. Fold the two into readEnvValue when one of them next changes.
 
 /** Read WERKMEISTER_SLOT from <workspace>/.env. */
 function readSlotFromWorkspace(workspace: string): number | null {
-  const envFile = path.join(workspace, ".env");
-  if (!fs.existsSync(envFile) || !fs.statSync(envFile).isFile()) {
-    return null;
-  }
-  for (const rawLine of fs.readFileSync(envFile, "utf8").split("\n")) {
-    const line = rawLine.trim();
-    if (line.startsWith("WERKMEISTER_SLOT=")) {
-      const value = line.slice("WERKMEISTER_SLOT=".length).trim();
-      const n = Number(value);
-      if (value !== "" && Number.isInteger(n)) {
-        return n;
-      }
-    }
-  }
-  return null;
+  const value = readEnvValue(workspace, "WERKMEISTER_SLOT");
+  const n = Number(value);
+  return value !== "" && Number.isInteger(n) ? n : null;
 }
 
 /**
@@ -1087,22 +1066,10 @@ function readSlotFromWorkspace(workspace: string): number | null {
  * ```
  */
 export function readServicesFromWorkspace(workspace: string): string[] {
-  const envFile = path.join(workspace, ".env");
-  if (!fs.existsSync(envFile) || !fs.statSync(envFile).isFile()) {
-    return [];
-  }
-  for (const rawLine of fs.readFileSync(envFile, "utf8").split("\n")) {
-    const line = rawLine.trim();
-    if (line.startsWith("SERVICES=")) {
-      return line
-        .slice("SERVICES=".length)
-        .trim()
-        .split(",")
-        .map((s) => s.trim())
-        .filter((s) => s);
-    }
-  }
-  return [];
+  return readEnvValue(workspace, "SERVICES")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s);
 }
 
 /**

@@ -11,9 +11,9 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { readEnvFile } from "werkmeister-core/env_file";
 import { findWorkspaceRoot } from "werkmeister-core/gate";
 import { candidateWorkspaceRoots } from "werkmeister-core/global_config";
-import { unquoteEnvValue } from "werkmeister-core/workspace_prompts";
 
 /**
  * Inside a workspace, its root's `.env` or null: a `.env` below the root is never read (SW-1257). Elsewhere,
@@ -52,18 +52,5 @@ function isFile(p: string): boolean {
 export function loadDotenv(start: string): Record<string, string> {
   const envFile = findDotenv(start);
   if (!envFile) return {};
-  const result: Record<string, string> = {};
-  // \r?\n, not \n: a CRLF .env otherwise leaves a trailing \r on every
-  // value, and `FEATURE=foo\r` resolves no slot and no containers.
-  for (let line of fs.readFileSync(envFile, "utf8").split(/\r?\n/)) {
-    line = line.trim();
-    if (!line || line.startsWith("#") || !line.includes("=")) {
-      continue;
-    }
-    const eq = line.indexOf("=");
-    const key = line.slice(0, eq);
-    const value = line.slice(eq + 1);
-    result[key.trim()] = unquoteEnvValue(value.trim());
-  }
-  return result;
+  return readEnvFile(envFile);
 }
