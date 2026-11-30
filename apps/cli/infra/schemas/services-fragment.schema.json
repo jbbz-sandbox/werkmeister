@@ -158,6 +158,17 @@
           "type": "string",
           "description": "How to exercise a change to this service when it has no URL (library, CLI, extension). Overrides the archetype's `validate:`."
         },
+        "stages": {
+          "type": "object",
+          "description": "Per-stage ICM contract text by role, at most 600 characters each, no headings (SW-190). Overrides the archetype's `stages:` per role.",
+          "properties": {
+            "research": { "type": "string", "minLength": 1 },
+            "spec": { "type": "string", "minLength": 1 },
+            "implement": { "type": "string", "minLength": 1 },
+            "exercise": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        },
         "internal_port": {
           "$ref": "#/definitions/port",
           "description": "Port the process listens on in-container (Helm containerPort)."
