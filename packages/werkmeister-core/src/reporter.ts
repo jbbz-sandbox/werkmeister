@@ -64,9 +64,10 @@ export function warn(msg: string): void {
   tee?.("warn", msg);
 }
 
-export function error(msg: string): void {
+/** *opts.tee* false skips the log tee, for a caller that already logged the error with its stack. */
+export function error(msg: string, opts?: { tee?: boolean }): void {
   emit({ level: "error", msg });
-  tee?.("error", msg);
+  if (opts?.tee !== false) tee?.("error", msg);
 }
 
 /**
