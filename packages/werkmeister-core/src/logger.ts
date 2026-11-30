@@ -108,8 +108,35 @@ const REDACT_PATHS = [
   "*.headers.authorization",
 ];
 
-const capped = new Set<string>();
+// SW-1175: the size is checked at a file's first write and every capEvery writes after, so a
+// long-lived process (the daemon) rotates too, not only a short CLI run.
+let capBytes = MACHINE_LOG_CAP;
+let capEvery = 1000;
+const writes = new Map<string, number>();
 let warnedWrite = false;
+
+/** Test seam: a lower cap and check interval; resets the per-file write counts. Not part of the SDK. */
+export function _setLogCapForTest(bytes: number, every: number): void {
+  capBytes = bytes;
+  capEvery = every;
+  writes.clear();
+}
+
+/**
+ * Moves *file* to `.1.jsonl` when it is at the cap. Re-stats first, so a process that saw the file
+ * big after another one already rotated it leaves the new small file alone, and a rename that finds
+ * the file gone (ENOENT) is not an error. Two processes that both stat before either renames can
+ * still rotate twice. shortcut: no lock around stat and rename, so that race stays; add one if a
+ * lost .1 shows up in practice.
+ */
+export function rotate(file: string): void {
+  if ((fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) < capBytes) return;
+  try {
+    fs.renameSync(file, file.replace(/\.jsonl$/, ".1.jsonl"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+}
 
 /**
  * Where a line goes. `logs/` is only ever made inside a `.werkmeister/` that exists, so a line never creates a
@@ -126,10 +153,10 @@ function target(workspaceDir: string | undefined): { file: string; cap: boolean 
 function appendLine(file: string, line: string, cap: boolean): void {
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    if (cap && !capped.has(file)) {
-      capped.add(file);
-      if ((fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) > MACHINE_LOG_CAP)
-        fs.renameSync(file, file.replace(/\.jsonl$/, ".1.jsonl"));
+    if (cap) {
+      const n = writes.get(file) ?? 0;
+      writes.set(file, n + 1);
+      if (n % capEvery === 0) rotate(file);
     }
     // One appendFileSync is one write() on an O_APPEND file, so concurrent writers' lines don't interleave.
     fs.appendFileSync(file, line);
