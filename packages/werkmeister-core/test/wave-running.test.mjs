@@ -13,7 +13,7 @@ process.env.HOME = home;
 process.env.WERKMEISTER_CONFIG_FILE = path.join(home, ".werkmeister", "config.yaml");
 process.env.WERKMEISTER_WORKSPACES_ROOT = root;
 
-const { waveRunning } = await import("../dist/sandbox.js");
+const { waveRunning } = await import("../dist/check_in.js");
 
 /** A workspace with *labels* and, when *status* is set, one PR file in that state. */
 function workspace(name, labels, status) {

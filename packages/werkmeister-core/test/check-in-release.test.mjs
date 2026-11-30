@@ -16,7 +16,7 @@ process.env.HOME = home;
 process.env.WERKMEISTER_CONFIG_FILE = path.join(home, ".werkmeister", "config.yaml");
 process.env.WERKMEISTER_WORKSPACES_ROOT = root;
 
-const { checkInTriage } = await import("../dist/sandbox.js");
+const { checkInTriage } = await import("../dist/check_in.js");
 const { resolveIssueStatuses } = await import("../dist/issue_status.js");
 const lockFile = path.join(home, ".werkmeister", "pr-callbacks.lock");
 

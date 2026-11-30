@@ -11,6 +11,7 @@ export {
   type PruneResult,
   pruneCaches,
 } from "./build_caches.js";
+export { type CheckInRow, type CheckInTriage, checkInTriage } from "./check_in.js";
 export type { ContainerStatus, LogTail } from "./compose.js";
 export type { CacheEntry, CacheRegistry } from "./config.js";
 // The daemon's HTTP API.
@@ -151,16 +152,20 @@ export { listNotes, type Note, parseNote } from "./notes.js";
 export {
   adoptPr,
   autosquash,
+  closeOut,
   type Deps,
   defaultDeps,
   gatePrs,
   type Lifecycle,
+  lifecycleOf,
   newPr,
   openPrs,
   type PrCallback,
   type PrView,
   prPushDir,
   pushPrs,
+  refreshPrStatus,
+  watchPrs,
   watchPushedPrs,
 } from "./pr_lifecycle.js";
 export type { RunResult } from "./proc.js";
@@ -180,13 +185,9 @@ export {
   approvePr,
   buildIssueFormRequest,
   buildRefinePrompt,
-  type CheckInRow,
-  type CheckInTriage,
   type CreateOptions,
   type CreateResult,
-  checkInTriage,
   claimResumeNudge,
-  closeOut,
   createWorkspace,
   type Distiller,
   type FormSchemaBundle,
@@ -212,7 +213,6 @@ export {
   type KubeEnv,
   type KubeSwitchEnv,
   launchPrReconcile,
-  lifecycleOf,
   listSessions,
   listWorkspaces,
   mergeFormData,
@@ -224,7 +224,6 @@ export {
   type RepoPr,
   type ReviewStatus,
   refinePrompt,
-  refreshPrStatus,
   resolveWorkspaceDir,
   restoreResumeNudge,
   resumeAndNudge,
@@ -240,7 +239,6 @@ export {
   type WorkspaceEntry,
   type WorkspacePrs,
   type WorkspaceStatus,
-  watchPrs,
 } from "./sandbox.js";
 export { schedulerOp, waitingQueue } from "./scheduler_client.js";
 export { type FeatureServices, featureServices, type ServiceEndpoint } from "./slots.js";

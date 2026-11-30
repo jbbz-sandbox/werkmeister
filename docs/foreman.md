@@ -57,7 +57,7 @@ sequenceDiagram
 
 ### How the sweep picks candidates
 
-The sweep is `packages/werkmeister-core/src/sandbox.ts::checkInTriage`. It does three things besides reporting:
+The sweep is `packages/werkmeister-core/src/check_in.ts::checkInTriage`. It does three things besides reporting:
 
 - **Filters by label.** A workspace labelled `skip` is dropped. When any workspace is labelled `focus`, only those are kept. Labels are the `labels` list in a workspace's `.werkmeister/workspace.yml`.
 - **Ships merged PRs.** A merged PR whose release tag now exists moves to shipped, as described in [Check-in](workspace-lifecycle.md#check-in).

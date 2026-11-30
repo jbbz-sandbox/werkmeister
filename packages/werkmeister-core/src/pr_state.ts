@@ -1,0 +1,305 @@
+/**
+ * A workspace's PR files and where its life stands, read from local files and git alone.
+ * Split from pr_lifecycle.ts so sandbox.ts can read them without importing pr_lifecycle.ts,
+ * which imports sandbox.ts (SW-411); pr_lifecycle.ts re-exports the public names.
+ */
+import { execFile } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import YAML from "yaml";
+
+import { dotDir } from "./config.js";
+import { WorkspaceError } from "./errors.js";
+import { updateNoteStatus } from "./graduate.js";
+import { childEnv, toolBin } from "./tool_bins.js";
+
+/**
+ * Where a workspace stands, from first commit to close-out, as
+ * {@link lifecycleOf} reads it from the workspace's PR files:
+ *
+ * - `working`: no PR file yet, or one still in draft.
+ * - `ready`: every PR file is approved, so its PRs can be opened.
+ * - `pr-open`: at least one PR is open on GitHub.
+ * - `merged`: every PR has merged (or been closed) but not all are released.
+ * - `shipped`: every PR is released, closed or abandoned.
+ * - `closed-out`: the workspace has been closed out.
+ * - `abandoned`: every PR was abandoned.
+ *
+ * @example
+ * ```ts
+ * import { type Lifecycle, lifecycleOf, resolveWorkspaceDir } from "werkmeister-core/sdk";
+ *
+ * const state: Lifecycle = lifecycleOf(await resolveWorkspaceDir("my-workspace")).state;
+ * if (state === "shipped") console.log("Ready to close out");
+ * ```
+ */
+export type Lifecycle =
+  | "working"
+  | "ready"
+  | "pr-open"
+  | "merged"
+  | "shipped"
+  | "closed-out"
+  | "abandoned";
+
+export const SETTLED = new Set(["shipped", "closed", "abandoned"]);
+export const PAST_MERGE = new Set(["merged", "shipped", "closed", "abandoned"]);
+
+export interface PrFile {
+  path: string;
+  /** The code worktree's directory name — also its key in the registry `repos:`. */
+  dir: string;
+  /** The file's own name: `werkmeister` for `pr-werkmeister.md`, `werkmeister-why-page` for a follow-up (SW-103). */
+  stem: string;
+  fm: Record<string, unknown>;
+  title: string;
+  body: string;
+}
+
+export type Run = (
+  bin: string,
+  args: string[],
+  cwd?: string,
+  env?: Record<string, string>,
+) => Promise<{ stdout: string; stderr: string; code: number }>;
+
+// Test suites outlast runCapture's 120 s timeout, which is sized for `claude -p`.
+export const execRun: Run = (bin, args, cwd, env) =>
+  new Promise((resolve) => {
+    execFile(
+      toolBin(bin),
+      args,
+      { cwd, env: { ...childEnv(), ...env }, maxBuffer: 64 * 1024 * 1024, timeout: 30 * 60_000 },
+      (err, stdout, stderr) => {
+        const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
+        resolve({
+          stdout: String(stdout),
+          stderr: String(stderr) || (err && code === 1 ? err.message : ""),
+          code,
+        });
+      },
+    );
+  });
+
+/**
+ * Where PR files live: the propose stage's output (ICM), else `.werkmeister/notes`
+ * (JIT). `_ship` is the stage name before decision 11. A template with neither
+ * (spike) keeps them in its last stage's output (SW-83); null only when
+ * `stages/` holds no stage.
+ */
+export function prFileDir(ws: string): string | null {
+  let names: string[];
+  try {
+    names = fs
+      .readdirSync(path.join(ws, "stages"))
+      .filter((n) => /^\d+_/.test(n))
+      .sort();
+  } catch {
+    return path.join(dotDir(ws), "notes");
+  }
+  const dir =
+    names.find((n) => /^\d+_propose$/.test(n)) ??
+    names.find((n) => /^\d+_ship$/.test(n)) ??
+    names.at(-1);
+  return dir ? path.join(ws, "stages", dir, "output") : null;
+}
+
+export function parsePrFile(p: string): PrFile {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(fs.readFileSync(p, "utf8"));
+  let fm: unknown = null;
+  let yamlError = "";
+  try {
+    fm = m ? YAML.parse(m[1]) : null;
+  } catch (e) {
+    yamlError = ` YAML error: ${(e as Error).message}\nQuote values that contain a colon, e.g. skip_release: "no release entry: docs only".`;
+  }
+  if (!m || typeof fm !== "object" || fm === null || Array.isArray(fm)) {
+    throw new WorkspaceError(
+      `${p}: PR file needs YAML frontmatter between --- lines (see pr-rules.md).${yamlError}`,
+    );
+  }
+  const heading = /^#\s+(.+)$/m.exec(m[2]);
+  const stem = path.basename(p).replace(/^pr-/, "").replace(/\.md$/, "");
+  const worktree = (fm as Record<string, unknown>)["worktree"];
+  return {
+    path: p,
+    // A follow-up's name carries a slug, so its worktree comes from frontmatter (SW-103).
+    dir: typeof worktree === "string" && worktree.trim() ? worktree.trim() : stem,
+    stem,
+    fm: fm as Record<string, unknown>,
+    title: heading ? heading[1].trim() : "",
+    body: heading ? m[2].slice(heading.index + heading[0].length).replace(/^\s*\n/, "") : m[2],
+  };
+}
+
+export function readPrFiles(ws: string): PrFile[] {
+  const dir = prFileDir(ws);
+  if (!dir) return [];
+  let names: string[] = [];
+  try {
+    names = fs
+      .readdirSync(dir)
+      .filter((n) => /^pr-.+\.md$/.test(n))
+      .sort();
+  } catch {
+    /* no dir yet — no PR files */
+  }
+  return names.map((n) => parsePrFile(path.join(dir, n)));
+}
+
+/** An `undefined` field is removed from the frontmatter. */
+export function writePrFields(file: PrFile, fields: Record<string, string | undefined>): void {
+  updateNoteStatus(file.path, fields);
+  Object.assign(file.fm, fields);
+}
+
+export const statusOf = (f: PrFile): string => String(f.fm["status"] ?? "draft").trim();
+export const reason = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+
+/**
+ * Tells where a workspace is in its life, from its PR files and `closeout.md`
+ * alone. Runs in-process and synchronously; it reads only local files (no `gh`,
+ * no network), so it is cheap to call often. Run {@link refreshPrStatus} first
+ * for the latest state from GitHub.
+ *
+ * @param ws - The workspace folder's absolute path, e.g. from {@link resolveWorkspaceDir}.
+ * @returns `state`: `working`, `ready` (every PR approved), `pr-open`, `merged`,
+ * `shipped`, `closed-out` or `abandoned`; and `prs`, one entry per PR file.
+ * A workspace with no PR files, or a malformed one, reads as `working`.
+ *
+ * @example
+ * ```ts
+ * import { lifecycleOf, resolveWorkspaceDir } from "werkmeister-core/sdk";
+ *
+ * const { state, prs } = lifecycleOf(await resolveWorkspaceDir("my-workspace"));
+ * console.log(state, prs.map((p) => `${p.stem}: ${p.status}`).join(", "));
+ * ```
+ */
+export function lifecycleOf(ws: string): {
+  /** Where the workspace is, from its PR files and `closeout.md`. */
+  state: Lifecycle;
+  /** One entry per PR file in the propose stage. */
+  prs: Array<{
+    /** The code worktree's folder name. */
+    dir: string;
+    /** The file name without `pr-` and `.md`. */
+    stem: string;
+    /** The file's `status:` (`draft`, `approved`, `open`, `merged`, `shipped`, …). */
+    status: string;
+    /** The opened PR's URL, or null before `pr open`. */
+    url: string | null;
+    /** The release tag that shipped it, or null. */
+    release: string | null;
+    /** True when the PR file opts out of waiting for a release. */
+    skip_release: boolean;
+    /** The merged PR changed its service registry fragment and the machine registry hasn't been synced yet. */
+    registry_sync: boolean;
+    /** Absolute path of the PR file. */
+    path: string;
+  }>;
+} {
+  let files: PrFile[] = [];
+  try {
+    files = readPrFiles(ws);
+  } catch {
+    /* a malformed PR file reads as still working; the gate reports it */
+  }
+  const prs = files.map((f) => ({
+    dir: f.dir,
+    stem: f.stem,
+    status: statusOf(f),
+    url: f.fm["url"] ? String(f.fm["url"]) : null,
+    release: f.fm["release"] ? String(f.fm["release"]) : null,
+    skip_release: Boolean(reason(f.fm["skip_release"])),
+    registry_sync: f.fm["registry_sync"] === "needed",
+    path: f.path,
+  }));
+  const all = (set: Set<string>) => prs.every((p) => set.has(p.status));
+  let state: Lifecycle;
+  if (fs.existsSync(path.join(ws, "closeout.md"))) state = "closed-out";
+  else if (!prs.length) state = "working";
+  else if (all(new Set(["abandoned"]))) state = "abandoned";
+  else if (all(SETTLED)) state = "shipped";
+  else if (all(PAST_MERGE)) state = "merged";
+  else if (prs.some((p) => p.status === "open")) state = "pr-open";
+  else if (all(new Set(["approved"]))) state = "ready";
+  else state = "working";
+  return { state, prs };
+}
+
+/** Why removing *ws* would lose unshipped work; empty when it is safe. */
+export async function removalBlockers(
+  ws: string,
+  worktrees: Array<{ repo: string; dir: string }>,
+  run: Run = execRun,
+): Promise<string[]> {
+  if (fs.existsSync(path.join(ws, "closeout.md"))) return [];
+  const files = readPrFiles(ws);
+  const out: string[] = [];
+  for (const { repo, dir } of worktrees) {
+    const mine = files.filter((x) => x.dir === repo);
+    const open = mine.find((x) => statusOf(x) === "open");
+    if (open) {
+      out.push(`${repo}: PR is open (${open.fm["url"]})`);
+      continue;
+    }
+    if (mine.length && mine.every((x) => PAST_MERGE.has(statusOf(x)))) continue;
+    const f = mine.find((x) => !PAST_MERGE.has(statusOf(x)));
+    const base = f?.fm["base"] ? `origin/${f.fm["base"]}` : await originBase(dir, run);
+    const n = (await commitsAhead(dir, base, run)) ?? 0;
+    if (n > 0) out.push(`${repo}: ${n} commit(s) not on ${base} and no merged PR`);
+  }
+  return out;
+}
+
+/** Origin's default branch as a remote ref: `origin/HEAD`, else `origin/main`. */
+export async function originBase(dir: string, run: Run = execRun): Promise<string> {
+  const head = await run("git", ["-C", dir, "rev-parse", "--abbrev-ref", "origin/HEAD"]);
+  return head.code === 0 && head.stdout.trim() ? head.stdout.trim() : "origin/main";
+}
+
+/** Commits on *dir*'s HEAD that *base* (default: origin's default branch) lacks; null when git can't tell. */
+export async function commitsAhead(
+  dir: string,
+  base?: string,
+  run: Run = execRun,
+): Promise<number | null> {
+  const ahead = await run("git", [
+    "-C",
+    dir,
+    "rev-list",
+    "--count",
+    `${base ?? (await originBase(dir, run))}..HEAD`,
+  ]);
+  return ahead.code === 0 ? Number(ahead.stdout.trim()) : null;
+}
+
+export function renderCloseout(prs: PrFile[], issue: string, note?: string): string {
+  const cell = (v: unknown) => (v ? String(v).replace(/\|/g, "\\|") : "—");
+  return [
+    "# Close-out",
+    "",
+    `Date: ${new Date().toISOString().slice(0, 10)}`,
+    `Issue: ${issue}`,
+    ...(note ? [note] : []),
+    "",
+    "| repo | PR | status | merge_sha | release | reason |",
+    "|---|---|---|---|---|---|",
+    ...prs.map(
+      (f) =>
+        `| ${cell(f.fm["repo"] ?? f.dir)} | ${cell(f.fm["url"])} | ${statusOf(f)} | ${cell(f.fm["merge_sha"])} | ${cell(f.fm["release"])} | ${cell(f.fm["reason"])} |`,
+    ),
+    "",
+  ].join("\n");
+}
+
+/** `--abandon`: record *why* on every unsettled PR file and in closeout.md. */
+export function abandonWorkspace(ws: string, why: string): void {
+  const files = readPrFiles(ws);
+  for (const f of files)
+    if (!SETTLED.has(statusOf(f))) writePrFields(f, { status: "abandoned", reason: why });
+  fs.writeFileSync(
+    path.join(ws, "closeout.md"),
+    renderCloseout(files, "not closed (abandoned)", `Abandoned: ${why}`),
+  );
+}
