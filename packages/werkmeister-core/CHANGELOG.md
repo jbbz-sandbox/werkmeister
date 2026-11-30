@@ -1,5 +1,17 @@
 # sandbox-core
 
+## 0.119.1
+
+### Patch Changes
+
+- 0de19f4: SW-1268: in a grouped bugfix workspace, the 01_reproduce contract asks the proposed fix to name each ticket's files, functions and workflow steps and to state that no two tickets edit the same or adjacent lines, so each commit reverts alone; where tickets must touch one line, each condition gets a step or file of its own.
+- e77ce99: SW-1277: `werkmeister pr gate --tests` now runs the exercise.md and review.md table checks when those files exist, each as its own row, so a result cell that is not exactly `PASS` or `FAIL` (or a review.md with no PASS row) fails at the gate instead of first at `pr open`, after the PR file is approved. The other PR-file checks stay skipped, and the run still needs no PR file.
+- a74f4f1: SW-1278: every ICM stage contract's Pre-approved list now says to edit code with Edit or Write, never a `perl -pi` or `sed -i` substitution, and to use sed only for a one-line literal edit of a non-code file.
+- 08734a9: SW-1285: `werkmeister machine config --check` reports a credential still in plain text in config.yaml (`jira.api_token`, or a `github_ingest` key) as one problem row naming the keys, never their values: "credential in config.yaml (jira.api_token) — run `werkmeister machine config --write` to move it to secrets.env". Only `save()` moves them, so a machine that never reran `machine setup` or `machine config --write` after SW-945 or SW-759 kept them there silently.
+- bf68c3b: SW-1287: `werkmeister skills check` now reports `template changed since init: <folder>` when a workspace's external workflow folder was removed after init, also when its stages no longer match the fallback template. `skills sync` still leaves those stages alone, and keeps `workflow.lock` so the report stays.
+- 3de256b: SW-1288: for a background test, gate or `pr open` run, the generated PR rules (rule 3) and the ICM test steps now give the person a bare `tail -f <log>` for their own terminal and `! tail -n 50 <log>` for a quick look in the session, instead of a `! tail -f` that held the prompt and put the whole log into the session.
+- 4ceaaa5: SW-1301: when a change adds or widens an input to a pre-approved command, the ICM research, reproduce, fix and implement contracts and the review brief now also ask, for a value that writes or edits a file, which later commands read that file and what its content can steer them to, and treat each as reachable.
+
 ## 0.119.0
 
 ### Minor Changes
