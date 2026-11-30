@@ -4,6 +4,7 @@
 // events. The fourth test pins the CLI's own lines byte for byte — the
 // migration is only safe if `sandbox` output cannot drift.
 
+import "./force-color.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

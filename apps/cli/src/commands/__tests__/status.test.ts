@@ -10,6 +10,11 @@ import * as path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// colors.ts reads FORCE_COLOR at load and this file asserts ANSI codes on a piped stdout (SW-1132).
+vi.hoisted(() => {
+  process.env.FORCE_COLOR = "1";
+});
+
 vi.mock("werkmeister-core/compose", async (orig) => ({
   ...(await orig<typeof import("werkmeister-core/compose")>()),
   // A workspace up'd before SW-93, still under its sandbox- project.

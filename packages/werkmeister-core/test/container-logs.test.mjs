@@ -2,6 +2,7 @@
 // (SW-61). The Engine is a tiny fake HTTP daemon, so dockerode, the demuxer and
 // the abort wiring are the real ones. Only the daemon is faked.
 
+import "./force-color.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { PassThrough } from "node:stream";
