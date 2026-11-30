@@ -112,31 +112,43 @@ function sessionOf(s: any): SessionRecord | null {
   return r;
 }
 
-/**
- * The workspace's sessions by id; empty when there are none. A busy record with no ask, silent
- * for {@link STALE_SESSION_MS}, is a crashed session: left out and its file deleted (SW-559).
- * Idle records and asks stay, since a question can wait on the person past a day.
- */
-export function readSessions(root: string, now = Date.now()): Record<string, SessionRecord> {
-  const out: Record<string, SessionRecord> = {};
-  // `<` is false for an unparseable date, so that record goes as well.
-  const fresh = (r: SessionRecord) =>
-    r.status === "idle" || r.ask !== undefined || now - lastOf(r) < STALE_SESSION_MS;
+// `<` is false for an unparseable date, so that record counts as stale too.
+const freshAt = (now: number) => (r: SessionRecord) =>
+  r.status === "idle" || r.ask !== undefined || now - lastOf(r) < STALE_SESSION_MS;
+
+/** Each parseable session record under *root*, with its id and file. */
+function sessionFiles(root: string): { id: string; file: string; r: SessionRecord }[] {
   let names: string[] = [];
   try {
     names = fs.readdirSync(sessionsDir(root));
   } catch {
     /* no sessions yet */
   }
-  for (const n of names) {
+  return names.flatMap((n) => {
     const id = n.match(/^([\w-]+)\.json$/)?.[1];
     const file = path.join(sessionsDir(root), n);
     const r = id ? sessionOf(readJson(file)) : null;
-    if (!id || !r) continue;
-    if (fresh(r)) out[id] = r;
-    else removeIfStale(file, fresh);
-  }
+    return id && r ? [{ id, file, r }] : [];
+  });
+}
+
+/**
+ * The workspace's sessions by id; empty when there are none. A pure read: a busy record with no
+ * ask, silent for {@link STALE_SESSION_MS}, is a crashed session and is left out, but its file
+ * stays; {@link sweepStaleSessions} deletes it (SW-559, SW-1042). Idle records and asks stay,
+ * since a question can wait on the person past a day.
+ */
+export function readSessions(root: string, now = Date.now()): Record<string, SessionRecord> {
+  const fresh = freshAt(now);
+  const out: Record<string, SessionRecord> = {};
+  for (const { id, r } of sessionFiles(root)) if (fresh(r)) out[id] = r;
   return out;
+}
+
+/** Deletes the session files {@link readSessions} leaves out as crashed; the status path runs it. */
+export function sweepStaleSessions(root: string, now = Date.now()): void {
+  const fresh = freshAt(now);
+  for (const { file, r } of sessionFiles(root)) if (!fresh(r)) removeIfStale(file, fresh);
 }
 
 // A resume keeps the session id, so re-read: its hook may have just written a fresh record.

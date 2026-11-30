@@ -459,8 +459,8 @@ test("agentOf: a busy session silent past SESSION_GONE_MS is no longer working",
 });
 
 // SW-559: a crash never sends SessionEnd, so without an expiry a dead record was probed on every sweep.
-test("readSessions: a busy record with no ask, silent for STALE_SESSION_MS, is dropped and its file deleted", async () => {
-  const { STALE_SESSION_MS } = await import("../dist/agent_state.js");
+test("a busy record with no ask, silent for STALE_SESSION_MS, is left out and sweepStaleSessions deletes it", async () => {
+  const { STALE_SESSION_MS, sweepStaleSessions } = await import("../dist/agent_state.js");
   const dir = workspace("j-stale", null);
   const now = Date.parse("2026-11-06T12:00:00Z");
   const at = (ms) => new Date(now - ms).toISOString();
@@ -473,15 +473,17 @@ test("readSessions: a busy record with no ask, silent for STALE_SESSION_MS, is d
   write(file("idle"), JSON.stringify({ status: "idle", at: old, last: old }));
   write(file("junk-date"), JSON.stringify({ status: "busy", at: "not a date" }));
   assert.deepEqual(Object.keys(readSessions(dir, now)).sort(), ["asking", "idle", "recent"]);
+  sweepStaleSessions(dir, now);
   assert.equal(fs.existsSync(file("dead")), false, "the stale file is deleted");
   assert.equal(fs.existsSync(file("junk-date")), false);
   assert.equal(fs.existsSync(file("recent")), true);
 
-  // A delete that fails (a read-only or foreign-owned dir) still leaves the record out, and never throws.
+  // A delete that fails (a read-only or foreign-owned dir) never throws, and the record stays out.
   write(file("dead"), JSON.stringify({ status: "busy", at: old, last: old }));
   const sessions = path.dirname(file("dead"));
   fs.chmodSync(sessions, 0o500);
   try {
+    sweepStaleSessions(dir, now);
     assert.deepEqual(Object.keys(readSessions(dir, now)).sort(), ["asking", "idle", "recent"]);
   } finally {
     fs.chmodSync(sessions, 0o755);
