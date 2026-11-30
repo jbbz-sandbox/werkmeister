@@ -33,7 +33,7 @@ import {
   envVar,
   expandUser,
   type GlobalConfig,
-  loadConfig,
+  load,
   modelPricingYamlPath,
   portsYamlPath,
   sandboxHome,
@@ -42,7 +42,6 @@ import {
   sharedProxySkipReason,
 } from "./config.js";
 import { SandboxError } from "./errors.js";
-// biome-ignore lint/suspicious/noImportCycles: global_config↔projects; SW-411
 import { projectProblems } from "./projects.js";
 import { info, warn } from "./reporter.js";
 
@@ -317,15 +316,8 @@ export function redactedYaml(cfg: GlobalConfig): string {
   return YAML.stringify(redact(cfg));
 }
 
-/** Load the config YAML; missing/invalid file → `{}` (callers apply defaults). */
-export function load(): GlobalConfig {
-  try {
-    return loadConfig();
-  } catch (exc) {
-    warn(`Could not parse ${configPath()}: ${exc}`);
-    return {};
-  }
-}
+// In config.ts so projects.ts can read the config without importing this module (SW-411).
+export { load };
 
 /** Return the `paths:` sub-dict (or `{}`). Used by `lib/config`. */
 export function loadPaths(): Record<string, string> {

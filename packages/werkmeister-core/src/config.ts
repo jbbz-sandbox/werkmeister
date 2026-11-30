@@ -128,6 +128,16 @@ export function loadConfig(): GlobalConfig {
   return isDict(data) ? data : {};
 }
 
+/** Load the config YAML; missing/invalid file → `{}` (callers apply defaults). */
+export function load(): GlobalConfig {
+  try {
+    return loadConfig();
+  } catch (exc) {
+    warn(`Could not parse ${configPath()}: ${exc}`);
+    return {};
+  }
+}
+
 /**
  * Resolve one registry file: `overrides.<overrideKey>` → `$*_<envName>` →
  * `~/.werkmeister/<basename>`.
