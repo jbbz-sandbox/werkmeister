@@ -1,5 +1,15 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.119.2
+
+### Patch Changes
+
+- 2ff9efa: SW-1075: `werkmeister machine migrate` now removes a leftover `~/.werkmeister/slots.json` (and `--check` names it); other commands no longer check for it on every run.
+- 565fbc0: SW-1132: the CLI colours its output only on a terminal that shows colour (`NO_COLOR` turns it off there). Piped output, logs and agent transcripts get plain text unless `FORCE_COLOR` is set.
+- 3bfc531: SW-1173: a command that fails to load, a `config` whose model tiers can't be read, and a failed issue-tracker check in `infra connect` now also write an error line, with the error, to the machine log; the terminal text is unchanged.
+- 3709467: SW-1178: a command that fails with a coded error writes one error line to the log, with the error's stack, instead of two. The reporter's `error()` takes `{ tee: false }` for a caller that has already logged the error.
+- 6cac635: SW-1179: the services-fragment schema accepts a service's `stages:` text (SW-190): `research`, `spec`, `implement` and `exercise`, each non-empty text. A fragment that uses per-service stage text no longer fails schema validation.
+
 ## 0.119.1
 
 ### Patch Changes
