@@ -5,6 +5,7 @@
 // throw is the silent kind the argv adapters turn into exit 1 without
 // reprinting (note 086 row 5).
 
+import "./force-color.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";

@@ -18,6 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Argument, Command, CommanderError, InvalidArgumentError, Option } from "commander";
+import { Colors } from "werkmeister-core/colors";
 import { COMPOSE_FILE } from "werkmeister-core/compose_file";
 import { envVar } from "werkmeister-core/config";
 import { buildOf, expectDaemonBuild } from "werkmeister-core/daemon_client";
@@ -99,12 +100,7 @@ if (!envVar("ROOT")) {
   process.env.WERKMEISTER_ROOT = _REPO_ROOT;
 }
 
-// ANSI helpers (duplicated here to stay import-light before dispatch)
-const _RED = "\x1b[31m";
-const _BOLD = "\x1b[1m";
-const _RESET = "\x1b[0m";
-
-const BANNER = `${_BOLD}Werkmeister CLI${_RESET}
+const BANNER = `${Colors.BOLD}Werkmeister CLI${Colors.RESET}
 Multi-feature concurrent development orchestrator
 `;
 
@@ -1783,7 +1779,7 @@ async function dispatch(spec: CommandSpec, args: Namespace): Promise<void> {
     !fs.existsSync(path.join(home, ".werkmeister"))
   ) {
     console.error(
-      `${_RED}Found ~/.sandbox but no ~/.werkmeister: run 'werkmeister machine migrate' first.${_RESET}`, // name-check: ignore
+      `${Colors.RED}Found ~/.sandbox but no ~/.werkmeister: run 'werkmeister machine migrate' first.${Colors.RESET}`, // name-check: ignore
     );
   }
   let mod: { run: (args: Namespace) => void | Promise<void> };
@@ -1791,7 +1787,9 @@ async function dispatch(spec: CommandSpec, args: Namespace): Promise<void> {
     mod = await spec.load(args);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ERR_MODULE_NOT_FOUND") {
-      console.log(`${_RED}Failed to load command '${spec.name}': ${(e as Error).message}${_RESET}`);
+      console.log(
+        `${Colors.RED}Failed to load command '${spec.name}': ${(e as Error).message}${Colors.RESET}`,
+      );
       process.exit(1);
     }
     throw e;
@@ -1810,7 +1808,7 @@ async function dispatch(spec: CommandSpec, args: Namespace): Promise<void> {
     if (e instanceof SandboxError && e.code !== WORKSPACE_ERROR_CODE) {
       error(e.message);
     } else {
-      console.log(`${_RED}Error: ${(e as Error).message}${_RESET}`);
+      console.log(`${Colors.RED}Error: ${(e as Error).message}${Colors.RESET}`);
     }
     if (envVar("DEBUG")) {
       throw e;
@@ -1909,7 +1907,7 @@ export async function main(): Promise<void> {
   // Stands aside for a command that claims SIGINT to run its own cleanup first
   // — see lib/interrupt.ts for why this handler being registered first was a bug.
   // Once per process: a second listener would read as a command claiming Ctrl-C.
-  installDefaultInterrupt(process, () => console.log(`\n${_RED}Interrupted${_RESET}`));
+  installDefaultInterrupt(process, () => console.log(`\n${Colors.RED}Interrupted${Colors.RESET}`));
   await cli();
 }
 

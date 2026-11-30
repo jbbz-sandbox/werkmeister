@@ -2,6 +2,7 @@
 // can't show is that the Engine's real stream comes out prefixed and coloured,
 // and that stop() really closes it. A tail that outlives its caller is the
 // orphan the VS Code pane exists to avoid.
+import "./force-color.mjs";
 import assert from "node:assert/strict";
 
 import { composeLogsStream } from "../dist/compose.js";
