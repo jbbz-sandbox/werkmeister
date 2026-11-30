@@ -22,28 +22,25 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-// biome-ignore lint/suspicious/noImportCycles: compose↔slots; SW-411
-import { workspaceForFeature } from "./compose.js";
 import { baselineUpstream, loadPorts, loadServices, sandboxHome, slotPortRange } from "./config.js";
 import { docker } from "./docker.js";
 import { SandboxError } from "./errors.js";
+import { workspaceForFeature } from "./feature_workspace.js";
 import { insideContainer } from "./global_config.js";
+import { LABEL_FEATURE, LABEL_PREFIX, LEGACY_LABEL_FEATURE, labelOf } from "./labels.js";
 import { sandboxLock } from "./locks.js";
 import { error, info, success, warn } from "./reporter.js";
 import { pickSlot } from "./scheduler.js";
 import { schedulerOp } from "./scheduler_client.js";
 import { dequeue, readLeases, type SlotLease, writeLeases } from "./scheduler_state.js";
 
-export const LABEL_PREFIX = "com.werkmeister";
-export const LABEL_FEATURE = `${LABEL_PREFIX}.feature`;
-/** Stamped before SW-93; containers keep them until their next `up`. SW-11 drops the reads. */
-export const LEGACY_LABEL_PREFIX = "com.sandbox.local"; // name-check: ignore
-export const LEGACY_LABEL_FEATURE = `${LEGACY_LABEL_PREFIX}.feature`;
-
-/** *key* (`feature`, `slot`, `service`, `role`) from either label set; "" when unlabelled. */
-export function labelOf(labels: Record<string, string> | undefined, key: string): string {
-  return labels?.[`${LABEL_PREFIX}.${key}`] ?? labels?.[`${LEGACY_LABEL_PREFIX}.${key}`] ?? "";
-}
+export {
+  LABEL_FEATURE,
+  LABEL_PREFIX,
+  LEGACY_LABEL_FEATURE,
+  LEGACY_LABEL_PREFIX,
+  labelOf,
+} from "./labels.js";
 
 export interface SlotEntry {
   slot: number;

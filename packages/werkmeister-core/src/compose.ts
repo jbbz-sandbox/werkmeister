@@ -8,18 +8,19 @@
 
 import * as fs from "node:fs";
 import * as os from "node:os";
-import * as path from "node:path";
 
 import { parse as parseYaml } from "yaml";
 
 import { Colors } from "./colors.js";
 import { COMPOSE_FILE, findWorkspaceCompose } from "./compose_file.js";
-import { resolveWorkspace } from "./config.js";
 import { containerLogs, docker, type ProjectContainer, projectContainers } from "./docker.js";
+import { COMPOSE_TIMEOUT_S, workspaceForFeature } from "./feature_workspace.js";
+import { labelOf } from "./labels.js";
 import { ProcError, type RunResult, run, runAsync } from "./proc.js";
 import { error, info, passthrough, raw, success, warn } from "./reporter.js";
-// biome-ignore lint/suspicious/noImportCycles: compose↔slots; SW-411
-import { getSlot, LABEL_FEATURE, LEGACY_LABEL_FEATURE, labelOf } from "./slots.js";
+import { getSlot } from "./slots.js";
+
+export { workspaceForFeature } from "./feature_workspace.js";
 
 /**
  * One container in a feature's Compose project, as `docker compose ps` reports it.
@@ -67,90 +68,12 @@ function composeFile(feature: string): string | null {
   return findWorkspaceCompose(workspace);
 }
 
-/** Return the workspace path for *feature*, or `null` if unresolvable. */
-export function workspaceForFeature(feature: string): string | null {
-  const labelWorkspace = workspaceFromContainerLabel(feature);
-  if (labelWorkspace !== null && findWorkspaceCompose(labelWorkspace) !== null) {
-    return labelWorkspace;
-  }
-  let fallback: string;
-  try {
-    fallback = resolveWorkspace(feature);
-  } catch {
-    return labelWorkspace;
-  }
-  // resolveWorkspace answers "the workspace cwd is in", not "this feature's" —
-  // without the ownership check any feature resolves to the enclosing one (#101).
-  if (findWorkspaceCompose(fallback) !== null && envNamesFeature(fallback, feature)) {
-    return fallback;
-  }
-  return labelWorkspace;
-}
-
-/** True when *workspace*'s generated `.env` declares `FEATURE=` or `WERKMEISTER_FEATURE=` *feature*. */
-function envNamesFeature(workspace: string, feature: string): boolean {
-  let text: string;
-  try {
-    text = fs.readFileSync(path.join(workspace, ".env"), "utf8");
-  } catch {
-    return false;
-  }
-  return text.split("\n").some((line) => {
-    const m = /^\s*(?:WERKMEISTER_)?FEATURE=(.*)$/.exec(line);
-    return m !== null && m[1].trim() === feature;
-  });
-}
-
 function isFile(p: string): boolean {
   try {
     return fs.statSync(p).isFile();
   } catch {
     return false;
   }
-}
-
-/**
- * Read the workspace path from a running container's compose label.
- *
- * docker compose stamps `com.docker.compose.project.working_dir` on every
- * container it creates, recording the directory the compose file was run
- * from. That directory is the feature's workspace.
- */
-function workspaceFromContainerLabel(feature: string): string | null {
-  for (const label of [LABEL_FEATURE, LEGACY_LABEL_FEATURE]) {
-    let result;
-    try {
-      result = run(
-        [
-          "docker",
-          "ps",
-          "-a",
-          "--filter",
-          `label=${label}=${feature}`,
-          "--format",
-          '{{.Label "com.docker.compose.project.working_dir"}}',
-        ],
-        // A lookup starved on a loaded host must not read as "no workspace" (SW-299, as SW-257).
-        { capture: true, timeout: COMPOSE_TIMEOUT_S },
-      );
-    } catch (err) {
-      if (err instanceof ProcError) {
-        return null; // missing docker binary, OS error, or timeout
-      }
-      throw err;
-    }
-    if (result.status !== 0) {
-      return null;
-    }
-    const found = result.stdout
-      .split("\n")
-      .map((line) => line.trim())
-      .find(Boolean);
-    if (found) {
-      return found;
-    }
-  }
-  return null;
 }
 
 /**
@@ -251,7 +174,6 @@ export function takeDownProject(
   }
 }
 
-const COMPOSE_TIMEOUT_S = 300;
 // A cold `up` holds the whole setup install and build (queued behind the
 // host-wide install slots and turbo-build lock) before it starts a service (SW-86).
 // WERKMEISTER_UP_TIMEOUT_S is test-only: up_exit.test.ts times `up` out in seconds (SW-755).
