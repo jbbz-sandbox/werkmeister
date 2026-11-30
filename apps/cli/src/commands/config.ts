@@ -24,6 +24,7 @@ import * as path from "node:path";
 import { sharedProxySkipReason } from "werkmeister-core/config";
 import type { PromptSpec } from "werkmeister-core/global_config";
 import * as gc from "werkmeister-core/global_config";
+import { currentLogger } from "werkmeister-core/logger";
 import { modelTiers } from "werkmeister-core/model_tiers";
 import { Colors, getSandboxRoot, info, success, warn } from "../lib/config.js";
 import { runWizard } from "../lib/wizard.js";
@@ -69,6 +70,7 @@ function show(cfg: ReturnType<typeof gc.load>): void {
       );
     }
   } catch (e) {
+    currentLogger().error({ err: e }, "config: model tiers failed");
     console.log(`${Colors.RED}models: ${(e as Error).message}${Colors.RESET}`);
   }
 
