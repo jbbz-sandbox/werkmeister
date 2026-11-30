@@ -3,6 +3,7 @@
  * containers, so nothing runs; room is taken by a reservation in `starting.json` instead.
  */
 
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -91,13 +92,25 @@ it("--json prints the answer as one JSON line", async () => {
 
 it("--wait says why once and returns when the room frees", async () => {
   reserve(3.5 * G);
-  const run = fits(["--wait"], env(undefined, { WERKMEISTER_FITS_POLL_MS: "50" }));
-  await new Promise((r) => setTimeout(r, 1000));
-  fs.writeFileSync(starting(), "{}");
-  const res = await run;
-  expect(res.status).toBe(0);
-  expect(res.stdout.match(/doesn't fit/g)).toHaveLength(1);
-  expect(res.stdout).toContain("fits: sw-9-feature");
+  // SW-1321: free the room once the child has said why, not after a fixed sleep its cold start can outrun.
+  const child = spawn(process.execPath, [MAIN, "budget", "fits", ws, "--wait"], {
+    cwd: home,
+    env: env(undefined, { WERKMEISTER_FITS_POLL_MS: "50" }),
+  });
+  let stdout = "";
+  child.stdout.on("data", (b: Buffer) => {
+    const freeing = !stdout.includes("doesn't fit");
+    stdout += b;
+    if (freeing && stdout.includes("doesn't fit")) {
+      // Atomic, so a poll never reads a half-written file.
+      fs.writeFileSync(`${starting()}.tmp`, "{}");
+      fs.renameSync(`${starting()}.tmp`, starting());
+    }
+  });
+  const status = await new Promise<number | null>((r) => child.on("close", r));
+  expect(status).toBe(0);
+  expect(stdout.match(/doesn't fit/g) ?? []).toHaveLength(1);
+  expect(stdout).toContain("fits: sw-9-feature");
 }, 15_000);
 
 it("exits 1 when Docker can't be read, and when it is bigger than the whole budget", async () => {
