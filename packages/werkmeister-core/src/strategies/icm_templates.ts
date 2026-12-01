@@ -261,6 +261,10 @@ const PREAPPROVED_INPUT =
 const UNATTENDED_PATH =
   " Does the widened path run with no person present (headless, unattended, a relay or callback)? If so, it gets the unattended deny floor (the deny list an autonomous run gets) unless the design says why not.";
 
+// SW-1307: sw-1283's core-ops socket took every op with no token; only the 03 review asked who could connect.
+const LOCAL_ENDPOINT =
+  " When the change opens a socket, port, pipe or other local endpoint, the decision lists who can reach it (the file mode or bind address, and whether a shared tmp, a container or another user can), the calls it serves, as an allowlist, and how a caller authenticates, or why it doesn't need to.";
+
 // SW-853: sw-843 probed only the rule it changed; the kept `feature up <own-feature> --service:*` still let `-w <other workspace>` through.
 const KEPT_RULE_PROBES =
   "Every rule the fix keeps on the same command gets the same trailing-argument probes as the changed one (another feature or workspace name, `-w`/`--workspace <path>`, extra positional args), and the failing test covers them.";
@@ -637,7 +641,7 @@ const bugfix: Stage[] = [
           GATE_ROUTES +
           SHARED_WRITER_CALLERS,
         // SW-442: sessionBusy had two true cases; stage 01 listed callers, so only review caught the second (sw-418).
-        `When the proposed fix branches on a predicate, list each condition that makes it true and give each one a test. ${PREAPPROVED_INPUT}${UNATTENDED_PATH}${STATE_CLEAR_POINTS}${HOLD_BOUND}`,
+        `When the proposed fix branches on a predicate, list each condition that makes it true and give each one a test. ${PREAPPROVED_INPUT}${UNATTENDED_PATH}${STATE_CLEAR_POINTS}${HOLD_BOUND}${LOCAL_ENDPOINT}`,
         NAME_HISTORY_STEP,
         // SW-564: sw-521's root cause was a permission rule; step 4 listed the callers of one builder and missed two other sources of a matching rule.
         "When the root cause is a permission rule (allow, deny, ask), step 4 lists every source of a matching rule: each builder, each rule derived from a registered command (its `&&` segments included), rules recorded in existing workspaces and how a refresh or migrate removes them, and the list a headless wake passes (`--allowedTools` / `--disallowedTools`). The failing test probes each source. Also `git grep -F` the exact old rule text across the whole repo, tests and `apps/` included, and list each hit as a site the fix must update (SW-820). " +
@@ -677,7 +681,7 @@ const bugfix: Stage[] = [
         "Apply the fix `repro.md` settled, at the root cause. Every caller `repro.md` lists gets the fix through the shared function — do not patch callers one by one.",
         CITE_OUT_OF_SCOPE,
         PREAPPROVED_IN_STAGE,
-        OPTION_REACH,
+        `${OPTION_REACH}${LOCAL_ENDPOINT} Write the endpoint's three answers into \`fix.md\`; when \`repro.md\` already gives them, check the code matches.`,
         diffCheck("repro.md"),
         RED_BY_SOURCE,
         PROBE_HOME,
