@@ -274,7 +274,12 @@ export function seedDashboardHome(
   };
 
   // A closed run: working → gate in 2 h gives the working column its p90.
-  closedRun("seed-closed-out", "SW-900", "0.111.0", 2900, 2000, [50, 30, 30, 25]);
+  const closedOut = closedRun("seed-closed-out", "SW-900", "0.111.0", 2900, 2000, [50, 30, 30, 25]);
+  // SW-403: a post-mortem with two problems, for the Quality group.
+  write(
+    path.join(closedOut, "postmortem.md"),
+    "# Post-mortem — seed-closed-out\n\n| # | Problem | Source | Cause | Agreed change | Action |\n|---|---|---|---|---|---|\n| 1 | CI failed after a green gate | PR CI | flaky test | fix it | SW-1 |\n| 2 | slow review | transcript | big diff | split PRs | rejected: rare |\n\nReview leftovers: none\n",
+  );
   // SW-1100: spend on abandoned work, and a run with no price for the "without a price" notes.
   closedRun("seed-abandoned-spend", "SW-920", "0.111.0", 2400, 1800, [60, 40], {
     outcome: "abandoned",
@@ -311,13 +316,28 @@ export function seedDashboardHome(
   ev(2780, "gate.start", "seed-closed-out", { run: "c1", retry: 0 });
   ev(2770, "gate.end", "seed-closed-out", { run: "c1", exit: 0 });
   ev(2760, "pr.open", "seed-closed-out", { pr: prUrl(900) });
+  // SW-403: the first head fails CI after the green gate, a second push passes.
+  ev(2755, "ci.result", "seed-closed-out", { pr: prUrl(900), commit: "c900a", result: "error" });
+  ev(2730, "ci.result", "seed-closed-out", { pr: prUrl(900), commit: "c900b", result: "ok" });
   ev(2700, "pr.merged", "seed-closed-out", { pr: prUrl(900) });
   // SW-1212: a fifth merged feature run, so 30d shows a solid feature bar in "where the time goes"
   // beside a faded bugfix one (seed-merged).
-  closedRun("seed-closed-fast", "SW-922", "0.111.0", 5000, 4400, [30, 20, 60, 15]);
+  const closedFast = closedRun(
+    "seed-closed-fast",
+    "SW-922",
+    "0.111.0",
+    5000,
+    4400,
+    [30, 20, 60, 15],
+  );
+  write(
+    path.join(closedFast, "postmortem.md"),
+    "# Post-mortem — seed-closed-fast\n\nProblems: none\n",
+  );
   ev(4860, "gate.start", "seed-closed-fast", { run: "f1", retry: 0 });
   ev(4850, "gate.end", "seed-closed-fast", { run: "f1", exit: 0 });
   ev(4840, "pr.open", "seed-closed-fast", { pr: prUrl(901) });
+  ev(4830, "ci.result", "seed-closed-fast", { pr: prUrl(901), commit: "c901a", result: "ok" });
   ev(4600, "pr.merged", "seed-closed-fast", { pr: prUrl(901) });
 
   workspace("seed-abandoned", "SW-906", "abandoned", 4000, 2, "refactor");
@@ -384,6 +404,31 @@ export function seedDashboardHome(
       ev(end, "gate.end", name, { run, exit: w === 3 && i === 0 ? 1 : 0 });
     }
   }
+
+  // SW-403: main-branch coverage two weeks apart; werkmeister-ui stays under 50% (the "low" row).
+  for (const [min, commit, bump] of [
+    [9 * 1440, "c0ffee01", 0],
+    [2 * 1440, "c0ffee02", 2],
+  ] as const)
+    for (const [pkg, lines] of [
+      ["werkmeister", 71],
+      ["werkmeister-core", 80],
+      ["werkmeister-ui", 42],
+    ] as const)
+      events.push({
+        v: 1,
+        at: ago(min),
+        event: "coverage",
+        source: "ci-main",
+        commit,
+        package: pkg,
+        version: `${bump ? "0.111.0" : "0.110.0"}+${commit}`,
+        lines: lines + bump,
+        branches: lines - 10 + bump,
+        functions: lines + 5 + bump,
+        statements: lines + bump,
+        tests: 120,
+      });
 
   const byMonth = new Map<string, Record<string, unknown>[]>();
   for (const e of events) {

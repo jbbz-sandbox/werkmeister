@@ -4,6 +4,7 @@
  */
 import type {
   CostlyTicket,
+  CoverageTrend,
   MetricsRange,
   MetricsTrends,
   SlowTicket,
@@ -53,9 +54,11 @@ const hasActivity = (s: TrendSlice) =>
     s.leadToMerge.count +
     s.leadToRelease.count +
     s.gate.runs +
-    s.gate.workspaces >
+    s.gate.workspaces +
+    s.ci.heads >
     0 ||
   Object.keys(s.stages).length > 0 ||
+  Object.keys(s.coverage).length > 0 ||
   // Work on the board with nothing finished yet still draws the CFD (SW-1107).
   Object.values(s.flow).some((n) => n > 0);
 
@@ -484,3 +487,135 @@ export function testRegression(t: MetricsTrends, rows: SlicedRow[]): TestRegress
 /** Test minutes as seconds under a minute: most suites run in seconds, which formatMinutes rounds to 0m. */
 export const formatTestMinutes = (m: number | null) =>
   m === null ? "—" : m < 1 ? `${Math.round(m * 60)} s` : `${m.toFixed(1)} min`;
+
+const pctTile = (n: number) => `${Math.round(n * 100)}%`;
+/** A 0–100 coverage value, one decimal. */
+export const formatCoverage = (n: number) => `${n.toFixed(1)}%`;
+
+/** Each package's first and latest coverage over *rows*, oldest bucket first. */
+function coverageSpan(rows: SlicedRow[]) {
+  const out = new Map<string, { first: CoverageTrend; latest: CoverageTrend }>();
+  for (const s of slices(rows))
+    for (const [pkg, c] of Object.entries(s.coverage)) {
+      const seen = out.get(pkg);
+      out.set(pkg, { first: seen?.first ?? c, latest: c });
+    }
+  return out;
+}
+
+/** The Quality group's tiles (SW-403): CI failures after a green gate, rework, line coverage. */
+export function qualityTiles(rows: SlicedRow[]): StatTile[] {
+  const s = slices(rows);
+  const green = sum(s.map((x) => x.ci.afterGreenGate));
+  const missed = sum(s.map((x) => x.ci.failedAfterGreenGate));
+  const prs = sum(s.map((x) => x.rework.prs));
+  const span = [...coverageSpan(rows).values()];
+  const mean = (ns: number[]) => (ns.length ? sum(ns) / ns.length : null);
+  const lines = mean(span.map((c) => c.latest.lines));
+  const change = mean(span.map((c) => c.latest.lines - c.first.lines));
+  const firstBucket = rows.find((r) => r.slice && Object.keys(r.slice.coverage).length)?.bucket;
+  return [
+    statTile(
+      "CI fail after green gate",
+      green ? missed / green : null,
+      pctTile,
+      green ? `${missed} of ${green} heads` : undefined,
+    ),
+    // A mean, not a p50: bucket percentiles can't be combined over the range (SW-403 spec).
+    statTile(
+      "Rework",
+      prs ? sum(s.map((x) => x.rework.totalPushes)) / prs : null,
+      (n) => n.toFixed(1),
+      prs ? `pushes per merged PR · ${prs} PRs` : undefined,
+    ),
+    statTile(
+      "Coverage (lines)",
+      lines,
+      formatCoverage,
+      change !== null && firstBucket
+        ? `${change >= 0 ? "+" : ""}${change.toFixed(1)} pts since ${firstBucket}`
+        : undefined,
+    ),
+  ];
+}
+
+/** Share of green-gated heads whose CI failed, per bucket, 0–1; its count is those heads. */
+export function ciEscapeLine(rows: SlicedRow[]): TrendLines {
+  return {
+    cols: rows.map((r) => r.bucket),
+    series: [
+      {
+        key: "CI fail after green gate",
+        values: rows.map((r) => r.slice?.ci.escapeRate ?? null),
+        counts: rows.map((r) => r.slice?.ci.afterGreenGate ?? 0),
+      },
+    ],
+  };
+}
+
+/** Pushes after the PR opened, *p* per bucket; its count is the merged PRs. */
+export function reworkLine(rows: SlicedRow[], p: Pct): TrendLines {
+  return {
+    cols: rows.map((r) => r.bucket),
+    series: [
+      {
+        key: "pushes",
+        values: rows.map((r) => r.slice?.rework[p === "p50" ? "p50Pushes" : "p90Pushes"] ?? null),
+        counts: rows.map((r) => r.slice?.rework.prs ?? 0),
+      },
+    ],
+  };
+}
+
+/** Post-mortem problem rows per counted run, per bucket; its count is those runs. */
+export function postmortemLine(rows: SlicedRow[]): TrendLines {
+  return {
+    cols: rows.map((r) => r.bucket),
+    series: [
+      {
+        key: "problems per run",
+        values: rows.map((r) =>
+          r.slice?.postmortems.runs
+            ? r.slice.postmortems.problems / r.slice.postmortems.runs
+            : null,
+        ),
+        counts: rows.map((r) => r.slice?.postmortems.runs ?? 0),
+      },
+    ],
+  };
+}
+
+export const COVERAGE_KINDS = ["lines", "branches", "functions"] as const;
+
+/** Mean coverage % over the packages in each bucket, one series per kind; its count is the packages. */
+export function coverageLines(rows: SlicedRow[]): TrendLines {
+  const of = (r: SlicedRow) => Object.values(r.slice?.coverage ?? {});
+  return {
+    cols: rows.map((r) => r.bucket),
+    series: COVERAGE_KINDS.map((k) => ({
+      key: k,
+      values: rows.map((r) => {
+        const cs = of(r);
+        return cs.length ? sum(cs.map((c) => c[k])) / cs.length : null;
+      }),
+      counts: rows.map((r) => of(r).length),
+    })),
+  };
+}
+
+export interface CoveredPackage extends CoverageTrend {
+  package: string;
+  /** Latest − first line coverage over the range, in points. */
+  change: number;
+}
+
+/** Each package's latest coverage in range, least-covered lines first. */
+export function leastCovered(rows: SlicedRow[]): CoveredPackage[] {
+  return [...coverageSpan(rows)]
+    .map(([pkg, { first, latest }]) => ({
+      package: pkg,
+      ...latest,
+      change: latest.lines - first.lines,
+    }))
+    .sort((a, b) => a.lines - b.lines || a.package.localeCompare(b.package));
+}

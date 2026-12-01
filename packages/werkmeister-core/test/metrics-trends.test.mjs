@@ -9,7 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { recordEvent } from "../dist/metrics.js";
+import { postmortemProblems, recordEvent } from "../dist/metrics.js";
 import { metricsTrends, trendSeries } from "../dist/metrics_report.js";
 import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
 
@@ -34,6 +34,23 @@ const usage = (workspace, version, outcome, firstTurn, closedAt, more) => ({
   turns: 1,
   ...more,
 });
+
+// SW-403: a postmortem.md in the skill's shape with two problem rows.
+const PM_TWO = [
+  "# Post-mortem — ws",
+  "",
+  "| # | Problem | Source | Cause | Agreed change | Action |",
+  "|---|---|---|---|---|---|",
+  "| 1 | a | b | c | d | e |",
+  "| 2 | a | b | c | d | rejected: rare |",
+  "",
+  "## Review leftovers",
+  "",
+  "| # | Finding | From | Decision | Link or reason |",
+  "|---|---|---|---|---|",
+  "| 1 | x | y | drop | z |",
+  "",
+].join("\n");
 
 const USAGES = [
   // Week 1 (2026-11-02): closed Sunday 23:59Z, the last minute of its week.
@@ -435,14 +452,18 @@ test("every row has the same fields, test minutes per package (SW-1101) among th
       "byModel",
       "byVersion",
       "cacheReadShare",
+      "ci",
       "costUnknown",
       "costliest",
+      "coverage",
       "estUsd",
       "flow",
       "gate",
       "leadToMerge",
       "leadToRelease",
       "perTicket",
+      "postmortems",
+      "rework",
       "shipped",
       "slowest",
       "stages",
@@ -470,6 +491,7 @@ test("metricsTrends reads the log, a workspace folder and a local record branch 
       fs.mkdirSync(closed, { recursive: true });
       fs.writeFileSync(path.join(closed, "closeout.md"), "closed\n");
       fs.writeFileSync(path.join(closed, "usage.json"), JSON.stringify(USAGES[2]));
+      fs.writeFileSync(path.join(closed, "postmortem.md"), PM_TWO);
 
       const repo = path.join(os.homedir(), "repos", "sandbox-workspace");
       fs.mkdirSync(repo, { recursive: true });
@@ -481,6 +503,7 @@ test("metricsTrends reads the log, a workspace folder and a local record branch 
       git(repo, "commit", "-q", "-m", "init");
       git(repo, "checkout", "-q", "-b", "me/ws-4", "main");
       fs.writeFileSync(path.join(repo, "usage.json"), JSON.stringify(USAGES[3]));
+      fs.writeFileSync(path.join(repo, "postmortem.md"), "# Post-mortem\n\nProblems: none\n");
       git(repo, "add", "-A");
       git(repo, "commit", "-q", "-m", "usage");
       assert.ok(
@@ -501,6 +524,8 @@ test("metricsTrends reads the log, a workspace folder and a local record branch 
       );
       assert.deepEqual(w3.leadToMerge, { p50Minutes: 2880, p90Minutes: 2880, count: 1 });
       assert.deepEqual(Object.keys(w3.byVersion).sort(), ["1.5.0", "unknown"]);
+      // SW-403: ws-3's folder postmortem.md has 2 problems, ws-4's branch one has none.
+      assert.deepEqual(w3.postmortems, { runs: 2, problems: 2, withProblems: 1, unknown: 0 });
       assert.equal((await metricsTrends({}, NOW)).range, "30d");
     },
     { config: "paths:\n  repos_root: ~/repos\n  workspaces_root: ~/ws\n" },
@@ -673,4 +698,156 @@ test("SW-1107: flow counts each run's column at each week's end, an abandoned ru
     wip.map((r) => [r.bucket, r.flow.working]),
     [["2026-11-23", 1]],
   );
+});
+
+// SW-403: the quality metrics.
+test("postmortemProblems counts the problems table's rows, 0 for none, null with no file or neither shape", () => {
+  assert.equal(postmortemProblems(PM_TWO), 2, "the leftovers table is not counted");
+  assert.equal(postmortemProblems("# P\n\nProblems: none\n\nReview leftovers: none\n"), 0);
+  assert.equal(
+    postmortemProblems(
+      "| # | Problem | Source | Cause | Agreed change | Action |\n|---|---|---|---|---|---|\n",
+    ),
+    0,
+  );
+  assert.equal(postmortemProblems(undefined), null);
+  assert.equal(postmortemProblems("# P\n\nWe talked about it.\n"), null);
+});
+
+const quality = (events, usages = []) => ({ events, open: [], usages });
+const closedOn = (ws, version) =>
+  usage(ws, version, "shipped", "2026-11-02T08:00:00Z", "2026-11-03T08:00:00Z");
+
+test("SW-403: CI failures after a green gate; exit 75 is not a finished gate; a doubled head counts once; split by version", () => {
+  const r = trendSeries(
+    quality(
+      [
+        ev("2026-11-16T10:00:00Z", "gate.end", "ws-a", { run: "a", exit: 0 }),
+        ev("2026-11-16T11:00:00Z", "ci.result", "ws-a", {
+          pr: "pa",
+          commit: "a1",
+          result: "error",
+        }),
+        ev("2026-11-16T11:05:00Z", "ci.result", "ws-a", {
+          pr: "pa",
+          commit: "a1",
+          result: "error",
+        }),
+        ev("2026-11-16T12:00:00Z", "ci.result", "ws-a", { pr: "pa", commit: "a2", result: "ok" }),
+        ev("2026-11-17T10:00:00Z", "gate.end", "ws-b", { run: "b", exit: 1 }),
+        ev("2026-11-17T11:00:00Z", "ci.result", "ws-b", {
+          pr: "pb",
+          commit: "b1",
+          result: "error",
+        }),
+        ev("2026-11-17T10:00:00Z", "gate.end", "ws-c", { run: "c1", exit: 0 }),
+        ev("2026-11-17T11:00:00Z", "gate.end", "ws-c", { run: "c2", exit: 75 }),
+        ev("2026-11-17T12:00:00Z", "ci.result", "ws-c", {
+          pr: "pc",
+          commit: "c1",
+          result: "error",
+        }),
+        ev("2026-11-17T14:00:00Z", "ci.result", "ws-c", { pr: "pc", commit: "c2", result: "ok" }),
+        ev("2026-11-18T09:00:00Z", "ci.result", "ws-d", { pr: "pd", commit: "d1", result: "ok" }),
+      ],
+      [closedOn("ws-a", "2.0.0"), closedOn("ws-b", "2.0.0"), closedOn("ws-c", "2.1.0")],
+    ),
+    "7d",
+    "week",
+    NOW,
+  );
+  const w = r.rows.at(-1);
+  assert.deepEqual(w.ci, {
+    heads: 6,
+    failed: 3,
+    afterGreenGate: 4,
+    failedAfterGreenGate: 2,
+    escapeRate: 0.5,
+  });
+  assert.deepEqual(
+    [w.byVersion["2.0.0"].ci, w.byVersion["2.1.0"].ci.escapeRate, w.byVersion.unknown.ci.heads],
+    [{ heads: 3, failed: 2, afterGreenGate: 2, failedAfterGreenGate: 1, escapeRate: 0.5 }, 0.5, 1],
+  );
+});
+
+test("SW-403: rework counts distinct CI heads per merged PR − 1, in the merge's week", () => {
+  const ci = (at, ws, pr, commit) => ev(at, "ci.result", ws, { pr, commit, result: "ok" });
+  const r = trendSeries(
+    quality([
+      ci("2026-11-09T10:00:00Z", "ws-a", "p4", "z1"),
+      ci("2026-11-09T11:00:00Z", "ws-a", "p4", "z2"),
+      ev("2026-11-10T10:00:00Z", "pr.merged", "ws-a", { pr: "p4" }),
+      ci("2026-11-16T10:00:00Z", "ws-a", "p1", "x1"),
+      ci("2026-11-16T11:00:00Z", "ws-a", "p1", "x2"),
+      ci("2026-11-16T12:00:00Z", "ws-a", "p1", "x2"),
+      ci("2026-11-16T13:00:00Z", "ws-a", "p1", "x3"),
+      ci("2026-11-16T10:00:00Z", "ws-b", "p2", "y1"),
+      ev("2026-11-18T10:00:00Z", "pr.merged", "ws-a", { pr: "p1" }),
+      ev("2026-11-18T10:00:00Z", "pr.merged", "ws-b", { pr: "p2" }),
+      ev("2026-11-18T10:00:00Z", "pr.merged", "ws-b", { pr: "p3" }),
+    ]),
+    "all",
+    "week",
+    NOW,
+  );
+  assert.deepEqual(
+    r.rows.map((x) => [x.bucket, x.rework]),
+    [
+      ["2026-11-09", { prs: 1, totalPushes: 1, p50Pushes: 1, p90Pushes: 1 }],
+      ["2026-11-16", { prs: 2, totalPushes: 2, p50Pushes: 0, p90Pushes: 2 }],
+    ],
+  );
+});
+
+test("SW-403: post-mortem problems roll up by close-out; no count is unknown", () => {
+  const closed = (ws, problems) => ({
+    ...usage(ws, "2.0.0", "shipped", "2026-11-16T08:00:00Z", "2026-11-17T08:00:00Z"),
+    ...(problems !== undefined && { postmortemProblems: problems }),
+  });
+  const w = trendSeries(
+    quality([], [closed("a", 2), closed("b", 0), closed("c", null), closed("d")]),
+    "7d",
+    "week",
+    NOW,
+  ).rows.at(-1);
+  assert.deepEqual(w.postmortems, { runs: 2, problems: 2, withProblems: 1, unknown: 2 });
+});
+
+test("SW-403: coverage is each package's latest ci-main row per week, versioned by its commit's werkmeister row", () => {
+  const cov = (at, commit, pkg, lines, more = {}) => ({
+    v: 1,
+    at,
+    event: "coverage",
+    source: "ci-main",
+    commit,
+    package: pkg,
+    lines,
+    branches: lines - 10,
+    functions: lines + 5,
+    statements: lines,
+    ...more,
+  });
+  const input = quality(
+    [
+      cov("2026-11-17T10:00:00Z", "k1", "werkmeister", 70, { version: "2.0.0+k1", tests: 50 }),
+      cov("2026-11-17T10:00:00Z", "k1", "core", 80, { version: "9.9.9+k1" }),
+      cov("2026-11-18T10:00:00Z", "k2", "core", 82),
+      { ...cov("2026-11-19T10:00:00Z", "k3", "core", 10), source: "ci-pr" },
+      { ...cov("2026-11-19T10:00:00Z", "k3", "core", 11), source: "gate", workspace: "ws-a" },
+    ],
+    [closedOn("ws-a", "2.0.0")],
+  );
+  const w = trendSeries(input, "7d", "week", NOW).rows.at(-1);
+  assert.deepEqual(w.coverage, {
+    werkmeister: { lines: 70, branches: 60, functions: 75, tests: 50 },
+    core: { lines: 82, branches: 72, functions: 87, tests: null },
+  });
+  assert.equal(
+    w.byVersion["2.0.0"].coverage.core.lines,
+    80,
+    "k1's version is its werkmeister row's",
+  );
+  assert.equal(w.byVersion.unknown.coverage.core.lines, 82, "k2 has no werkmeister row");
+  const typed = trendSeries(input, "7d", "week", NOW, "bugfix").rows.at(-1);
+  assert.equal(typed.coverage.core.lines, 82, "main-branch coverage ignores the work-type filter");
 });

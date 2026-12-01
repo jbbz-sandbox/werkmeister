@@ -14,6 +14,7 @@ import {
   branchFiles,
   type GateRowKind,
   gateRowKind,
+  postmortemProblems,
   usageCachePath,
   WORK_TYPE_UNKNOWN,
 } from "./metrics.js";
@@ -462,6 +463,8 @@ export type UsageRow = Pick<
     by?: string;
     /** The record branch's `workspace.yml` work_type, from the `metrics rebuild` cache (SW-1212). */
     work_type?: string;
+    /** Problem rows in the run's `postmortem.md` (SW-403); null with none or unparsed. */
+    postmortemProblems?: number | null;
   };
 export interface FlowInput {
   events: Record<string, unknown>[];
@@ -1029,7 +1032,9 @@ export function readMetricsEvents(): Record<string, unknown>[] {
     for (const text of fs.readFileSync(path.join(dir, f), "utf8").split("\n")) {
       try {
         const e = JSON.parse(text);
-        if (["at", "event", "workspace"].every((k) => typeof e?.[k] === "string")) out.push(e);
+        // A CI coverage row has no workspace (SW-405); the trends' main-branch coverage reads it (SW-403).
+        const keys = e?.event === "coverage" ? ["at", "event"] : ["at", "event", "workspace"];
+        if (keys.every((k) => typeof e?.[k] === "string")) out.push(e);
       } catch {}
     }
   return out;
@@ -1049,9 +1054,11 @@ function recordBranchUsages(): UsageRow[] {
     return [];
   }
   const branches = refs.stdout.split("\n").filter(Boolean);
-  return [...(branchFiles(repo, branches, "usage.json")?.values() ?? [])].flatMap(
-    (t) => usageRow(t) ?? [],
-  );
+  const postmortems = branchFiles(repo, branches, "postmortem.md");
+  return [...(branchFiles(repo, branches, "usage.json") ?? [])].flatMap(([branch, t]) => {
+    const u = usageRow(t);
+    return u ? [{ ...u, postmortemProblems: postmortemProblems(postmortems?.get(branch)) }] : [];
+  });
 }
 
 /** Every branch's `usage.json` with its author, as `metrics rebuild` last cached it (SW-1104). */
@@ -1120,7 +1127,19 @@ async function flowInput(now: Date): Promise<FlowInput> {
           const usage = fs.existsSync(file) ? usageRow(fs.readFileSync(file, "utf8")) : null;
           // A closed folder still on disk types its run without a rebuild (SW-1212).
           const work_type = usage?.work_type ?? w.workType?.toLowerCase();
-          return usage ? { usage: { ...usage, ...(work_type && { work_type }) } } : {};
+          const pm = path.join(w.path, "postmortem.md");
+          const problems = fs.existsSync(pm)
+            ? postmortemProblems(fs.readFileSync(pm, "utf8"))
+            : usage?.postmortemProblems;
+          return usage
+            ? {
+                usage: {
+                  ...usage,
+                  ...(work_type && { work_type }),
+                  ...(problems !== undefined && { postmortemProblems: problems }),
+                },
+              }
+            : {};
         }
         const prTimes =
           state === "ready"
@@ -1149,19 +1168,21 @@ async function flowInput(now: Date): Promise<FlowInput> {
     ),
   );
   const open = rows.flatMap((r) => r.open ?? []);
-  const usages: UsageRow[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, UsageRow>();
   // The rebuild cache first: of one snapshot's copies, only it carries `by`.
   for (const u of [
     ...cachedUsages(),
     ...rows.flatMap((r) => r.usage ?? []),
     ...recordBranchUsages(),
-  ])
-    if (!seen.has(`${u.workspace}|${u.closedAt}`)) {
-      seen.add(`${u.workspace}|${u.closedAt}`);
-      usages.push(u);
-    }
-  return { events: readMetricsEvents(), open, usages };
+  ]) {
+    const key = `${u.workspace}|${u.closedAt}`;
+    const kept = seen.get(key);
+    if (!kept) seen.set(key, u);
+    // A cache from before SW-403 has no count; a later copy of the same snapshot fills it.
+    else if (kept.postmortemProblems === undefined && u.postmortemProblems !== undefined)
+      seen.set(key, { ...kept, postmortemProblems: u.postmortemProblems });
+  }
+  return { events: readMetricsEvents(), open, usages: [...seen.values()] };
 }
 
 /**
@@ -1332,6 +1353,96 @@ export interface SlowTicket {
   leadToReleaseMinutes: number | null;
 }
 /**
+ * PR heads whose CI finished in a bucket, and how many failed after the workspace's gate passed.
+ *
+ * @example
+ * ```ts
+ * import { type CiTrend, metricsTrends } from "werkmeister-core/sdk";
+ *
+ * const { rows } = await metricsTrends();
+ * const ci: CiTrend | undefined = rows.at(-1)?.ci;
+ * if (ci) console.log(ci.failedAfterGreenGate, ci.afterGreenGate, ci.escapeRate);
+ * ```
+ */
+export interface CiTrend {
+  /** `ci.result` heads. */
+  heads: number;
+  /** Of them, `result: "error"`. */
+  failed: number;
+  /** Heads whose workspace's latest finished gate before them (exit ≠ 75) exited 0. */
+  afterGreenGate: number;
+  /** Of those, `result: "error"`: what the gate missed. */
+  failedAfterGreenGate: number;
+  /** `failedAfterGreenGate ÷ afterGreenGate`, or null with none. */
+  escapeRate: number | null;
+}
+/**
+ * Pushes after a PR opened, over the PRs merged in a bucket.
+ *
+ * @example
+ * ```ts
+ * import { metricsTrends, type ReworkTrend } from "werkmeister-core/sdk";
+ *
+ * const { rows } = await metricsTrends();
+ * const rework: ReworkTrend | undefined = rows.at(-1)?.rework;
+ * if (rework) console.log(rework.prs, rework.p50Pushes, rework.totalPushes);
+ * ```
+ */
+export interface ReworkTrend {
+  /** Merged PRs with at least one `ci.result`. */
+  prs: number;
+  /** Summed pushes: each PR's distinct `ci.result` heads − 1. */
+  totalPushes: number;
+  /** Nearest-rank p50 of pushes per PR, or null with none. */
+  p50Pushes: number | null;
+  /** Nearest-rank p90 of pushes per PR. */
+  p90Pushes: number | null;
+}
+/**
+ * Post-mortem problem rows of the runs closed in a bucket.
+ *
+ * @example
+ * ```ts
+ * import { metricsTrends, type PostmortemTrend } from "werkmeister-core/sdk";
+ *
+ * const { rows } = await metricsTrends();
+ * const pm: PostmortemTrend | undefined = rows.at(-1)?.postmortems;
+ * if (pm?.runs) console.log(pm.problems / pm.runs, pm.unknown);
+ * ```
+ */
+export interface PostmortemTrend {
+  /** Closed runs with a counted `postmortem.md`. */
+  runs: number;
+  /** Their summed problem rows. */
+  problems: number;
+  /** Runs with at least one problem. */
+  withProblems: number;
+  /** Closed runs with no `postmortem.md`, or one in neither shape. */
+  unknown: number;
+}
+/**
+ * One package's main-branch coverage: its latest `ci-main` `coverage` event in a bucket.
+ *
+ * @example
+ * ```ts
+ * import { type CoverageTrend, metricsTrends } from "werkmeister-core/sdk";
+ *
+ * const { rows } = await metricsTrends();
+ * const cov: Record<string, CoverageTrend> = rows.at(-1)?.coverage ?? {};
+ * for (const [pkg, c] of Object.entries(cov)) console.log(pkg, c.lines, c.branches);
+ * ```
+ */
+export interface CoverageTrend {
+  /** Line coverage %. */
+  lines: number;
+  /** Branch coverage %. */
+  branches: number;
+  /** Function coverage %. */
+  functions: number;
+  /** Test count, or null when the run didn't log one. */
+  tests: number | null;
+}
+/**
  * How many workspaces sat in each Flow column at a bucket's end. The four work columns
  * are a snapshot and include runs that started before the range; `done` and `abandoned` count only
  * runs that reached them at or after the range's start (`MetricsTrends.from`; all time for `all`).
@@ -1428,6 +1539,14 @@ export interface TrendSlice {
   tests: Record<string, SuiteTrend>;
   /** Workspaces per Flow column at the bucket's end (see {@link FlowCounts}). */
   flow: FlowCounts;
+  /** CI results per PR head, and failures after a green gate. */
+  ci: CiTrend;
+  /** Pushes after the PR opened, by the merge's bucket. */
+  rework: ReworkTrend;
+  /** Post-mortem problem rows of the closed runs. */
+  postmortems: PostmortemTrend;
+  /** Main-branch coverage per package. */
+  coverage: Record<string, CoverageTrend>;
 }
 /**
  * One bucket of {@link MetricsTrends}.
@@ -1495,6 +1614,9 @@ type TrendItem = { at: string; version: string } & (
   | { kind: "gateRow"; rowKind: GateRowKind; minutes: number }
   | { kind: "testRun"; package: string; minutes: number; cached: boolean; failed: boolean }
   | { kind: "firstGate"; passed: boolean }
+  | { kind: "ciResult"; greenGate: boolean; failed: boolean }
+  | { kind: "prPushes"; pushes: number }
+  | ({ kind: "coverage"; package: string } & CoverageTrend)
 );
 
 const zeroTokens = (): UsageTotals => ({ input: 0, output: 0, cacheCreation: 0, cacheRead: 0 });
@@ -1651,7 +1773,56 @@ function trendSlice(items: TrendItem[], flow: FlowCounts): TrendSlice {
       ]),
     ),
     flow,
+    ci: ciTrend(items),
+    rework: reworkTrend(items),
+    postmortems: {
+      runs: closed.filter((u) => typeof u.postmortemProblems === "number").length,
+      problems: closed.reduce((a, u) => a + (u.postmortemProblems ?? 0), 0),
+      withProblems: closed.filter((u) => (u.postmortemProblems ?? 0) > 0).length,
+      unknown: closed.filter((u) => typeof u.postmortemProblems !== "number").length,
+    },
+    coverage: latestCoverage(items),
   };
+}
+
+function ciTrend(items: TrendItem[]): CiTrend {
+  const heads = items.flatMap((i) => (i.kind === "ciResult" ? [i] : []));
+  const green = heads.filter((h) => h.greenGate);
+  const missed = green.filter((h) => h.failed).length;
+  return {
+    heads: heads.length,
+    failed: heads.filter((h) => h.failed).length,
+    afterGreenGate: green.length,
+    failedAfterGreenGate: missed,
+    escapeRate: green.length ? missed / green.length : null,
+  };
+}
+
+function reworkTrend(items: TrendItem[]): ReworkTrend {
+  const pushes = items.flatMap((i) => (i.kind === "prPushes" ? [i.pushes] : []));
+  return {
+    prs: pushes.length,
+    totalPushes: pushes.reduce((a, n) => a + n, 0),
+    p50Pushes: percentile(pushes, 0.5),
+    p90Pushes: percentile(pushes, 0.9),
+  };
+}
+
+/** Each package's latest coverage item of *items*. */
+// shortcut: keyed by package name, so two repos sharing one collide; add the repo slug to coverage rows if that bites.
+function latestCoverage(items: TrendItem[]): Record<string, CoverageTrend> {
+  const latest = new Map<string, Extract<TrendItem, { kind: "coverage" }>>();
+  for (const i of items)
+    if (i.kind === "coverage") {
+      const seen = latest.get(i.package);
+      if (!seen || ms(i.at) >= ms(seen.at)) latest.set(i.package, i);
+    }
+  return Object.fromEntries(
+    [...latest].map(([pkg, c]) => [
+      pkg,
+      { lines: c.lines, branches: c.branches, functions: c.functions, tests: c.tests },
+    ]),
+  );
 }
 
 const GATE_ROW_KINDS: readonly GateRowKind[] = ["setup", "lint", "test", "release", "checks"];
@@ -1840,6 +2011,66 @@ export function trendSeries(
       }
     }
   }
+  // SW-403: each CI verdict against the workspace's latest finished gate before it, and pushes per merged PR.
+  const lastGateExit = new Map<string, number>();
+  const prHeads = new Map<string, { ws: string; commits: Set<string> }>();
+  const prMerged = new Map<string, string>();
+  // The writer checks the log, then appends, unlocked: a race or a next-month re-run doubles a head.
+  const seenHead = new Set<string>();
+  for (const e of events) {
+    const ws = String(e["workspace"]);
+    const at = String(e["at"]);
+    if (e["event"] === "gate.end" && Number(e["exit"]) !== 75)
+      lastGateExit.set(ws, Number(e["exit"]));
+    else if (e["event"] === "pr.merged") prMerged.set(String(e["pr"]), at);
+    else if (e["event"] === "ci.result") {
+      const head = `${e["pr"]}|${e["commit"]}`;
+      if (seenHead.has(head)) continue;
+      seenHead.add(head);
+      items.push({
+        at,
+        version: versionOf(ws),
+        kind: "ciResult",
+        greenGate: lastGateExit.get(ws) === 0,
+        failed: e["result"] === "error",
+      });
+      const pr = String(e["pr"]);
+      const heads = prHeads.get(pr) ?? { ws, commits: new Set<string>() };
+      heads.commits.add(String(e["commit"]));
+      prHeads.set(pr, heads);
+    }
+  }
+  // shortcut: counts heads whose CI finished, not raw pushes; log a pr.push event if that undercounts.
+  for (const [pr, at] of prMerged) {
+    const heads = prHeads.get(pr);
+    if (heads)
+      items.push({
+        at,
+        version: versionOf(heads.ws),
+        kind: "prPushes",
+        pushes: Math.max(0, heads.commits.size - 1),
+      });
+  }
+  // Main-branch coverage is the repo's, not a run's: read past the work-type filter.
+  const mainCoverage = all.events.filter(
+    (e) => e["event"] === "coverage" && e["source"] === "ci-main",
+  );
+  // shortcut: a commit's werkmeister version is its `werkmeister` package row's; other repos read "unknown".
+  const commitVersion = new Map<string, string>();
+  for (const e of mainCoverage)
+    if (e["package"] === "werkmeister" && typeof e["version"] === "string")
+      commitVersion.set(String(e["commit"]), e["version"].split("+")[0]);
+  for (const e of mainCoverage)
+    items.push({
+      at: String(e["at"]),
+      version: commitVersion.get(String(e["commit"])) ?? "unknown",
+      kind: "coverage",
+      package: String(e["package"]),
+      lines: Number(e["lines"]),
+      branches: Number(e["branches"]),
+      functions: Number(e["functions"]),
+      tests: typeof e["tests"] === "number" ? e["tests"] : null,
+    });
   for (const [kind, last] of [
     ["leadToMerge", lastMerged],
     ["leadToRelease", lastRelease],
@@ -1987,8 +2218,9 @@ export function trendSeries(
  * workspaces, ICM stage minutes p50/p90, lead time from the first turn to merge and to release,
  * tokens and cost by model, cache-read share, tokens per ICM stage and after the last stage, tokens
  * and cost per shipped ticket (p50, p90) with the five costliest, abandoned spend, active and wall minutes, gate runs, minutes (also by
- * row kind) and first-pass rate, test minutes per package, and workspaces per Flow column at each
- * bucket's end ({@link FlowCounts}), each row also split by werkmeister
+ * row kind) and first-pass rate, test minutes per package, workspaces per Flow column at each
+ * bucket's end ({@link FlowCounts}), CI failures after a green gate, pushes after a PR opened,
+ * post-mortem problem rows and main-branch coverage per package, each row also split by werkmeister
  * version; `suites` holds the per-package test minutes over the whole range. Reads what {@link metricsReport}
  * reads; never fetches.
  *

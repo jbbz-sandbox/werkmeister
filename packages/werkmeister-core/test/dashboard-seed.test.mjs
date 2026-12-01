@@ -17,6 +17,7 @@ import {
   STUBBED_BINS,
   seedDashboardHome,
 } from "../dist/dashboard_seed.js";
+import { postmortemProblems } from "../dist/metrics.js";
 import { flowMetrics, trendSeries } from "../dist/metrics_report.js";
 import { lifecycleOf } from "../dist/pr_lifecycle.js";
 
@@ -332,6 +333,53 @@ test("the seed types its runs with two work types, one with enough merged runs f
     const r = flowMetrics({ events, open: [], usages }, "30d", new Date());
     assert.deepEqual([r.byWorkType.feature.runs, r.byWorkType.feature.fewRuns], [5, false]);
     assert.ok(Object.keys(r.byWorkType).length >= 2);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the seed fills the Metrics tab's Quality group: CI, rework, post-mortems and coverage (SW-403)", () => {
+  const home = tmp("dashboard-seed-");
+  try {
+    seedDashboardHome(home);
+    const metrics = path.join(home, ".werkmeister", "metrics");
+    const events = fs
+      .readdirSync(metrics)
+      .flatMap((f) => fs.readFileSync(path.join(metrics, f), "utf8").trim().split("\n"))
+      .map((l) => JSON.parse(l));
+    const root = path.join(home, "ws");
+    const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, "utf8") : undefined);
+    const usages = fs.readdirSync(root).flatMap((n) => {
+      const u = read(path.join(root, n, "usage.json"));
+      return u
+        ? [
+            {
+              ...JSON.parse(u),
+              postmortemProblems: postmortemProblems(read(path.join(root, n, "postmortem.md"))),
+            },
+          ]
+        : [];
+    });
+    const rows = trendSeries({ events, open: [], usages }, "30d", "week", new Date()).rows;
+    const sum = (f) => rows.reduce((a, r) => a + f(r), 0);
+    assert.equal(
+      sum((r) => r.ci.failedAfterGreenGate),
+      1,
+      "one head fails after a green gate",
+    );
+    assert.equal(
+      sum((r) => r.rework.totalPushes),
+      1,
+      "PR 900 needed a second push",
+    );
+    assert.equal(
+      sum((r) => r.postmortems.problems),
+      2,
+    );
+    assert.ok(sum((r) => r.postmortems.runs) >= 2, "a table and a Problems: none");
+    const cov = rows.filter((r) => Object.keys(r.coverage).length);
+    assert.ok(cov.length >= 2, "coverage in two weeks");
+    assert.ok(cov.at(-1).coverage["werkmeister-ui"].lines < 50, "one low package");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

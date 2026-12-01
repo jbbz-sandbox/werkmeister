@@ -14,6 +14,7 @@ import {
   heatmapView,
   multiLineView,
   type StackBar,
+  type StatTile,
   stackedAreaView,
   stackedBarView,
   W,
@@ -23,22 +24,29 @@ import {
   AFTER_STAGES,
   bottleneck,
   cacheShareLine,
+  ciEscapeLine,
   costliestTickets,
+  coverageLines,
   emptyText,
   FLOW_LAYERS,
   firstPassLine,
   flowPoints,
+  formatCoverage,
   formatTestMinutes,
   GATE_KINDS,
   gateKindBars,
   isEmpty,
   leadTrend,
+  leastCovered,
   MODEL_FAMILIES,
   metricsTiles,
   modelBars,
   type Pct,
+  postmortemLine,
   priceNote,
+  qualityTiles,
   RANGE_BUCKET,
+  reworkLine,
   type SlicedRow,
   type SlowSuite,
   sliceRows,
@@ -107,6 +115,8 @@ const CSS = `
   .metrics .suites .tag { margin-left: 6px; font-size: 11px; font-weight: 700; color: var(--sd-ink); border: 1px solid var(--sd-warn-bd); border-radius: 4px; padding: 0 4px; }
   @media (max-width: 599px) { .metrics .suites th:nth-child(3), .metrics .suites td:nth-child(3) { display: none; } }
   .metrics .suites.costly th:nth-child(3), .metrics .suites.costly td:nth-child(3) { display: table-cell; }
+  .metrics .suites.cov td:nth-child(4) { width: auto; }
+  .metrics h2.group { font-size: 15px; font-weight: 600; margin: 22px 0 10px; }
 `;
 
 const H = 120;
@@ -567,6 +577,113 @@ function SlowSuites({ suites }: { suites: SlowSuite[] }) {
   );
 }
 
+function Tiles({ tiles }: { tiles: StatTile[] }) {
+  return (
+    <div className="tiles">
+      {tiles.map((t) => (
+        <div key={t.label} className="tile">
+          <div className="l">{t.label}</div>
+          <div className="v">{t.value}</div>
+          {t.sub && <div className="s">{t.sub}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const COVERAGE_COLORS = ["var(--sd-ok)", "var(--sd-accent)", "var(--sd-pr)"];
+/** Below this line coverage a package's row is flagged. */
+const LOW_COVERAGE = 50;
+
+function LeastCovered({ rows }: { rows: SlicedRow[] }) {
+  const pkgs = leastCovered(rows);
+  if (!pkgs.length) return <div className="empty">No main-branch coverage in this range.</div>;
+  return (
+    <table className="suites cov">
+      <thead>
+        <tr>
+          <th scope="col">Package</th>
+          <th scope="col">Lines</th>
+          <th scope="col">Functions</th>
+          <th scope="col">Branches</th>
+          <th scope="col">Change</th>
+        </tr>
+      </thead>
+      <tbody>
+        {pkgs.map((p) => (
+          <tr key={p.package} className={p.lines < LOW_COVERAGE ? "warn" : undefined}>
+            <th scope="row">
+              {p.package}
+              {p.lines < LOW_COVERAGE && <span className="tag">low</span>}
+            </th>
+            <td>{formatCoverage(p.lines)}</td>
+            <td>{formatCoverage(p.functions)}</td>
+            <td>{formatCoverage(p.branches)}</td>
+            <td>{`${p.change >= 0 ? "+" : ""}${p.change.toFixed(1)} pts`}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** SW-403: CI failures after a green gate, rework, post-mortem problems and main-branch coverage. */
+function QualitySection({ rows }: { rows: SlicedRow[] }) {
+  const [p, setP] = useState<Pct>("p50");
+  return (
+    <>
+      <h2 className="group">Quality</h2>
+      <Tiles tiles={qualityTiles(rows)} />
+      <Chart title="CI failure after a green gate">
+        <Lines
+          trend={ciEscapeLine(rows)}
+          colors={["var(--sd-err)"]}
+          fmt={pct}
+          label="Share of PR heads whose CI failed after the workspace's gate passed, per bucket"
+          empty="No CI result after a gate in this range."
+        />
+      </Chart>
+      <Chart
+        title={
+          <>
+            Rework: pushes after the PR opened <PctToggle value={p} onChange={setP} />
+          </>
+        }
+      >
+        <Lines
+          trend={reworkLine(rows, p)}
+          colors={["var(--sd-warn)"]}
+          p={p}
+          fmt={(n) => n.toFixed(1)}
+          label={`Pushes after the PR opened, ${p} per bucket`}
+          empty="No merged PR with CI results in this range."
+        />
+      </Chart>
+      <Chart title="Post-mortem problems per run">
+        <Lines
+          trend={postmortemLine(rows)}
+          colors={["var(--sd-pr)"]}
+          fmt={(n) => n.toFixed(1)}
+          label="Post-mortem problem rows per closed run, per bucket"
+          empty="No post-mortem in this range."
+        />
+      </Chart>
+      <Chart title="Coverage (main branch)">
+        <Lines
+          trend={coverageLines(rows)}
+          colors={COVERAGE_COLORS}
+          fmt={formatCoverage}
+          label="Mean line, function and branch coverage over packages, per bucket"
+          empty="No main-branch coverage in this range."
+        />
+      </Chart>
+      <Chart title="Least-covered packages">
+        <LeastCovered rows={rows} />
+      </Chart>
+    </>
+  );
+}
+
 /** SW-1101: gate minutes by row kind, test time per package, the slowest suites and the first-pass rate. */
 function GateSection({
   trends,
@@ -802,15 +919,7 @@ export function MetricsTab({ bridge, active }: { bridge: HostBridge; active: boo
       {trends && isEmpty(rows) && <div className="empty">{emptyText(range, version)}</div>}
       {trends && !isEmpty(rows) && (
         <>
-          <div className="tiles">
-            {metricsTiles(rows).map((t) => (
-              <div key={t.label} className="tile">
-                <div className="l">{t.label}</div>
-                <div className="v">{t.value}</div>
-                {t.sub && <div className="s">{t.sub}</div>}
-              </div>
-            ))}
-          </div>
+          <Tiles tiles={metricsTiles(rows)} />
           {flag && (
             <p className="bottleneck" role="status">
               Bottleneck · {flag.text}
@@ -826,6 +935,7 @@ export function MetricsTab({ bridge, active }: { bridge: HostBridge; active: boo
           </Chart>
           <LeadChart rows={rows} />
           <GateSection trends={trends} rows={rows} version={version} />
+          <QualitySection rows={rows} />
           <TokenSection rows={rows} />
         </>
       )}
