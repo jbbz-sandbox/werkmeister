@@ -34,6 +34,10 @@ description: "Begin the research/planning phase in a workspace. Use when explori
   ("who imports X"); read inline anything a correctness claim rests on (`decision`
   notes, function behavior); verify delegated conclusions firsthand before they become
   load-bearing for shipped code.
+- **A command proposed for an allow rule lists its reach** — its arguments, the files
+  and env vars it reads, the files it writes, the processes it starts, and the later
+  commands that read what it writes. A command that runs the branch's own code, or
+  reaches the docker socket or the real `~/.werkmeister`, is not pre-approved.
 - Relay the summary **and note path**; resolve OPEN QUESTIONS / AMBIGUITIES with
   the user (AskUserQuestion) **before** the next phase.
 
