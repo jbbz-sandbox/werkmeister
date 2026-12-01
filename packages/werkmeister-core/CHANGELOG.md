@@ -1,5 +1,16 @@
 # sandbox-core
 
+## 0.120.4
+
+### Patch Changes
+
+- 2ca1657: New `werkmeister pr rebase --autosquash [repo]`: folds each `fixup!` commit onto the merge-base as `pr autosquash` does, and runs the repo's registry `regenerate:` at each commit as `pr rebase` does, so a fixup to a generated file (a snapshot) no longer leaves a stale line-merged copy in each later commit. The pre-approved `pr autosquash` runs no branch code: when its fold changes a `linguist-generated` file and the repo has a `regenerate:`, it refuses, rewrites nothing, and names `pr rebase --autosquash`, which asks before each run (SW-1346).
+
+  PR rule 5 names `pr rebase --autosquash` for a rebase over per-ticket commits that each change a generated file, before the hand recipe.
+
+- dab3800: `werkmeister pr rebase` now runs the registry's `regenerate:` step under `with-temp-home --clean-home`, as the pr gate runs its tests: a regenerate step that writes a werkmeister home in its temporary HOME fails the rebase, which is aborted and leaves the branch as it was. The `pr rebase` help says what that guards and what it doesn't (the container still mounts the real `~/.werkmeister` and the Docker socket), and no longer says ICM workspaces pre-approve it: no mode does (SW-1358).
+- 41ca1df: The two checks that a name is one of the workspace's own worktrees are one function now, carrying the checks of both. So `werkmeister pr push`, `pr autosquash` and `pr rebase` also refuse a worktree folder that is a symlink leading out of the workspace, and every `pr` step skips a PR file whose `worktree:` starts with a dot. `werkmeister issue ready` and `issue search` share one project lookup (SW-1359).
+
 ## 0.120.3
 
 ### Patch Changes
