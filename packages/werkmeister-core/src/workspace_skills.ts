@@ -262,7 +262,7 @@ export function resolveWorkspaceActive(
     return null;
   }
   const repoNames = repoDirs(workspace).map((p) => path.basename(p));
-  const [servicesConfig, reposConfig] = loadSandboxServiceConfigs();
+  const [servicesConfig, reposConfig] = loadSandboxServiceConfigs(workspace);
   const workspaceConfig = loadConfigFile(workspace, null);
   let localServices = (workspaceConfig["services"] || []) as string[] | string;
   if (typeof localServices === "string") {

@@ -185,7 +185,7 @@ function init(ctx: InitContext): void {
   let activeStandards: string[] | null = null;
   const modules = loadStandardsModules(null, repoDirs(workspaceRoot));
   if (Object.keys(modules).length) {
-    const [servicesConfig, reposConfig] = loadSandboxServiceConfigs();
+    const [servicesConfig, reposConfig] = loadSandboxServiceConfigs(workspaceRoot);
     for (const err of validateServiceStandards(servicesConfig, modules)) {
       warn(err);
     }
@@ -291,7 +291,7 @@ function init(ctx: InitContext): void {
 }
 
 function writeAgents({ workspaceRoot, repos, meta }: InitContext): void {
-  const [servicesConfig, reposConfig] = loadSandboxServiceConfigs();
+  const [servicesConfig, reposConfig] = loadSandboxServiceConfigs(workspaceRoot);
   const archetypes = loadArchetypes();
   const present = presentArchetypes(repos, meta, servicesConfig, reposConfig, archetypes);
   let routers: Record<string, FeatureRouter> = {};

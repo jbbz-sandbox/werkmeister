@@ -566,6 +566,12 @@ export function syncRegistry(opts: SyncRegistryOptions = {}): Step[] {
   const reposRoot = opts.reposRoot ?? getReposRoot();
   const target = opts.target ?? servicesYamlPath();
   const localPath = servicesLocalYamlPath();
+  // SW-1272: services.local.yaml used to sit beside a moved services.yaml; it is read from the home now.
+  const legacyLocal = path.join(path.dirname(servicesYamlPath()), "services.local.yaml");
+  if (legacyLocal !== localPath && fs.existsSync(legacyLocal) && !fs.existsSync(localPath))
+    warn(
+      `${legacyLocal} is no longer read: per-machine overrides live in ${localPath}. Move it there (mv ${legacyLocal} ${localPath}).`,
+    );
   // Read once, inside a try: an unreadable target is a failing step, not a throw.
   let existing: string | null;
   try {
