@@ -4862,6 +4862,7 @@ async function withClaudeHome(sessions, fn) {
 /** A temp spike workspace: 01_questions (done), 02_findings holding the PR files. */
 function spikeWorkspace({ files = {}, postmortem = "Problems: none\n" } = {}) {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), "pr-spike-"));
+  fs.mkdirSync(path.join(ws, ".git")); // a record worktree (SW-1309)
   const out = (d) => path.join(ws, "stages", d, "output");
   for (const d of ["01_questions", "02_findings"]) fs.mkdirSync(out(d), { recursive: true });
   fs.writeFileSync(path.join(out("01_questions"), "questions.md"), "status: decided\n");

@@ -360,11 +360,13 @@ async function withRepos(workflows, fn) {
   git("-C", seed, "add", "-A");
   git("-C", seed, "commit", "-q", "--allow-empty", "-m", "init");
   git("clone", "-q", seed, path.join(tmp, "repos", "demo-repo"));
+  // The record repo too (SW-1309); its origin slug, <tmp>/seed, is the configured workspace_repo.
+  git("clone", "-q", seed, path.join(tmp, "repos", "sandbox-workspace"));
   const prevRoot = process.env.WERKMEISTER_ROOT;
   process.env.WERKMEISTER_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "apps", "cli");
   try {
     return await withSandboxHome((home) => fn(tmp, home), {
-      config: `paths:\n  repos_root: ${path.join(tmp, "repos")}\n  workspaces_root: ${path.join(tmp, "ws")}\n`,
+      config: `paths:\n  repos_root: ${path.join(tmp, "repos")}\n  workspaces_root: ${path.join(tmp, "ws")}\noverrides:\n  workspace_repo: ${path.basename(tmp)}/seed\n`,
       services: `services:\n  backend:\n    type: api\n    repo: demo-repo\n    port_offset: 2\nrepos:\n  demo-repo: { services: [backend] }\n`,
     });
   } finally {

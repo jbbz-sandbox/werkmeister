@@ -1285,6 +1285,17 @@ export function coveredRows(
   return out;
 }
 
+/** SW-1309: a workspace folder with no .git of its own has no record branch, so pr open can commit nothing. A row only when it fails. */
+function recordRepoCheck(ws: string): GateCheck | null {
+  return fs.existsSync(path.join(ws, ".git"))
+    ? null
+    : {
+        name: "record",
+        ok: false,
+        detail: `${ws} is not a git repository, so the run's record has no branch: it was made with no sandbox-workspace clone. Copy its stage outputs somewhere safe; a new workspace (after \`werkmeister machine setup\`) gets a record branch`,
+      };
+}
+
 async function gateChecks(
   ws: string,
   file: PrFile,
@@ -1301,7 +1312,10 @@ async function gateChecks(
   const tag = runTag(ws);
   let rowStart = Date.now();
   const followUps = testsOnly ? null : followUpsCheck(ws);
-  const checks: GateCheck[] = testsOnly ? [] : [stagesCheck(ws), ...(followUps ? [followUps] : [])];
+  const record = testsOnly ? null : recordRepoCheck(ws);
+  const checks: GateCheck[] = testsOnly
+    ? []
+    : [stagesCheck(ws), ...(record ? [record] : []), ...(followUps ? [followUps] : [])];
   let capacityShort = false;
   // After a NO_CAPACITY start, the rows that then find no container are its consequence, not a verdict.
   const NO_CONTAINER = /no running container|container not running|not run — fix the rows above/;

@@ -88,7 +88,7 @@ export interface FixtureOptions {
   queue?: string[];
   /** A `postmortem.md` at the workspace root, on the record branch, so close-out runs without `--skip-postmortem` (SW-896). */
   postmortem?: boolean;
-  /** `<repos_root>/sandbox-workspace`, a clone of the record origin as `machine setup` clones it, so `metrics rebuild` reads the record branch (SW-1126). Opt-in: `workspace new` would refuse it, its origin not being the configured repo. */
+  /** `<repos_root>/sandbox-workspace`, a clone of the record origin (`o/ws`, the configured `workspace_repo`) as `machine setup` clones it, so `metrics rebuild` reads the record branch (SW-1126) and `workspace new` has a record repo (SW-1309). Default true; false tests the refusal. */
   workspaceRepo?: boolean;
   /** Each repo a worktree of its source clone, as init makes them, on `<os user>/demo`, so `pr push` takes it (SW-896). */
   worktrees?: boolean;
@@ -356,6 +356,7 @@ paths:
 overrides:
   services_yaml: ${root}/services.yaml
   ports_yaml: ${root}/ports.yaml
+  workspace_repo: o/ws
 ${githubProject(repos.map((r) => r.name))}${opts.config ? YAML.stringify(opts.config) : ""}`,
   );
 
@@ -484,8 +485,11 @@ ${githubProject(repos.map((r) => r.name))}${opts.config ? YAML.stringify(opts.co
   git(workspace, "commit", "-q", "-m", "record");
   git(workspace, "remote", "add", "origin", record);
   git(workspace, "push", "-q", "-u", "origin", FIXTURE_BRANCH);
-  if (opts.workspaceRepo)
+  if (opts.workspaceRepo !== false) {
+    // A `main` for the clone's origin/HEAD: a create cuts the new record branch from it.
+    git(workspace, "push", "-q", "origin", `${FIXTURE_BRANCH}:main`);
     git(root, "clone", "-q", record, path.join(root, "repos", WORKSPACE_ROOT_REPO));
+  }
 
   const leases: Record<string, { slot: number; workspace: string }> = {};
   if (opts.slotsFull) {
