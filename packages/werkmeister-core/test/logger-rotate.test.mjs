@@ -49,3 +49,44 @@ test("rotate on a file that is already gone does not throw", () => {
   fs.rmSync(file, { force: true });
   assert.doesNotThrow(() => rotate(file));
 });
+
+// SW-1335: another process (the daemon, say) rotates and logs a line in the middle of this rotation:
+// after its first stat (the lock's re-stat must see the new small file) or at its rename (the lock
+// must keep the other one out). Either way the older log has to end up in .1.
+for (const [method, otherAfterReal, where] of [
+  ["statSync", true, "between this rotation's stat and its lock"],
+  ["renameSync", false, "between this rotation's re-stat and its rename"],
+]) {
+  test(`a second rotation landing ${where} keeps the older log in .1`, async () => {
+    _setLogCapForTest(200, 5);
+    fs.rmSync(old, { force: true });
+    const big = "old\n".repeat(100);
+    fs.writeFileSync(file, big);
+    const fsc = (await import("node:fs")).default;
+    const { syncBuiltinESMExports } = await import("node:module");
+    const real = fsc[method];
+    const other = () => {
+      rotate(file);
+      fsc.appendFileSync(file, "fresh\n");
+    };
+    let armed = true;
+    fsc[method] = function (p, ...rest) {
+      const fire = armed && p === file;
+      if (fire) armed = false;
+      if (fire && !otherAfterReal) other();
+      const out = real.call(this, p, ...rest);
+      if (fire && otherAfterReal) other();
+      return out;
+    };
+    syncBuiltinESMExports();
+    try {
+      rotate(file);
+    } finally {
+      fsc[method] = real;
+      syncBuiltinESMExports();
+    }
+    assert.equal(armed, false, "the racing rotation ran");
+    assert.ok(fs.readFileSync(old, "utf8").startsWith(big), "the older log survives in .1");
+    assert.ok(!fs.existsSync(path.join(sandboxHome(), "locks", "machine-log.lock")), "lock freed");
+  });
+}
