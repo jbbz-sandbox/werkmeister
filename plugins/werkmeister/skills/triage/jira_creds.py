@@ -4,7 +4,7 @@ JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN in the environment win. Otherwise b
 come from the jira: block of config.yaml and the token from JIRA_API_TOKEN in secrets.env beside it
 (a jira.api_token left in config.yaml is the fallback); WERKMEISTER_CONFIG_FILE relocates both.
 """
-import os, re, sys
+import datetime as dt, os, re, sys
 
 
 def _read(path):
@@ -35,4 +35,12 @@ def jira_creds():
         sys.exit(f'no Jira credentials: export JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN, or set base_url '
                  f'and email under jira: in {cfg} and JIRA_API_TOKEN in {secrets}')
     return base.rstrip('/'), email, token
+
+
+def jira_time(s):
+    """An aware datetime from Jira's -0800, GitHub's Z or isoformat()'s +00:00 (SW-1354).
+
+    datetime.fromisoformat takes an offset without a colon only from Python 3.11; macOS's python3 is 3.9.
+    """
+    return dt.datetime.fromisoformat(re.sub(r'([+-]\d\d)(\d\d)$', r'\1:\2', s.replace('Z', '+00:00')))
 
