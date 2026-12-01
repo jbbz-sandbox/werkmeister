@@ -8,7 +8,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import YAML from "yaml";
 
-import { dotDir } from "./config.js";
+import { dotDir, getReposRoot } from "./config.js";
 import { WorkspaceError } from "./errors.js";
 import { updateNoteStatus } from "./graduate.js";
 import { warn } from "./reporter.js";
@@ -142,7 +142,7 @@ export function parsePrFile(p: string): PrFile {
  */
 export function readPrFiles(ws: string): PrFile[] {
   return listPrFiles(ws).filter((f) => {
-    const why = notOwnWorktree(ws, f);
+    const why = notOwnWorktree(ws, f.dir);
     if (why)
       warn(
         `${f.path}: worktree: ${f.dir} is not one of this workspace's worktrees (${why}); skipped until it names a code worktree folder directly in it.`,
@@ -171,17 +171,32 @@ export function listPrFiles(ws: string): PrFile[] {
 }
 
 /**
- * Every pr step runs git (fetch, push, `push origin --delete` at close-out) in `path.join(ws, dir)`,
- * and an agent can write `worktree:`, so it must name one of this workspace's own worktrees (SW-1300).
+ * Why *name* is not one of this workspace's own worktrees, or null when it is. Every pr step runs git
+ * (fetch, push, `push origin --delete` at close-out) in `path.join(ws, name)`, and an agent can write
+ * `worktree:`, so it must be a folder directly in the workspace, after symlinks, holding a `.git` (SW-1300).
+ * With *ofRepo*, as the steps that rewrite refs need (push, autosquash, rebase), its `.git` must also be a
+ * file pointing into a repo under the repos root: a clone keeps its git config in the workspace (SW-717).
+ * Plain fs, so no git runs on a folder or git config the agent chose: git can run commands from config
+ * (`core.fsmonitor`).
  */
-function notOwnWorktree(ws: string, file: PrFile): string | null {
-  if (path.isAbsolute(file.dir) || file.dir !== path.basename(file.dir) || file.dir === "..")
+export function notOwnWorktree(ws: string, name: string, ofRepo = false): string | null {
+  if (!name || path.isAbsolute(name) || name !== path.basename(name) || name.startsWith("."))
     return "not a folder name";
-  const dir = path.join(ws, file.dir);
+  const dir = path.join(ws, name);
   if (!fs.existsSync(path.join(dir, ".git"))) return "no .git in it";
   if (path.dirname(fs.realpathSync(dir)) !== fs.realpathSync(ws))
     return "it leads out of the workspace";
-  return null;
+  if (!ofRepo) return null;
+  let gitdir: string;
+  try {
+    gitdir = /^gitdir: (.+)$/m.exec(fs.readFileSync(path.join(dir, ".git"), "utf8"))?.[1] ?? "";
+  } catch {
+    return "a clone, not a worktree"; // a `.git` folder
+  }
+  const rel = path.relative(getReposRoot(), path.resolve(dir, gitdir.trim()));
+  return /^[^/\\]+[/\\]\.git[/\\]worktrees[/\\][^/\\]+$/.test(rel)
+    ? null
+    : "not a worktree of a repo under the repos root";
 }
 
 /** An `undefined` field is removed from the frontmatter. */
