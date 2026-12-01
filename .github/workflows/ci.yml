@@ -129,6 +129,8 @@ jobs:
 
   # SW-77: engines promises Node >=22, so the suites the gate names run on 22
   # itself. Everything else stays on 24, whose bundled npm the release needs.
+  # SW-1362: the root engines says >=22.18 (the plugin tests import .ts files,
+  # type stripping); setup-node's `22` installs the newest 22.x, above that.
   node-floor:
     needs: queued
     if: ${{ !cancelled() && needs.queued.outputs.tested != 'true' && github.head_ref != 'changeset-release/main' }}
