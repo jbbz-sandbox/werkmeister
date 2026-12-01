@@ -3325,6 +3325,18 @@ test("a headless session never runs the check: nobody there can restart it", asy
   expect((await $.prompt.submit(typed("hi"))).drop).toBeUndefined();
 });
 
+test("a session inside a feature workspace never runs the check: --fix would rebuild the host CLI mid-wave", async ($, on) => {
+  const w = world(on, stubs(), REPAIRED);
+  on("session.start", (_$, e) => ({ cwd: e.cwd }));
+  on("prompt.submit", (_$, e) => ({ text: e.text }));
+  on("fs.list", () => ({ value: [] }));
+  on("fs.exists", (_$, e) => ({ value: e.path === "/ws/abc/.werkmeister/workspace.yml" }));
+  await $.session.start({ ...START, cwd: "/ws/abc/werkmeister" });
+  expect(w.calls.filter((c) => c.key === "install-check")).toHaveLength(0);
+  expect(w.toasts).toEqual([]);
+  expect((await $.prompt.submit(typed("hi"))).drop).toBeUndefined();
+});
+
 const BAND_PROPS = {
   hasSurvey: false,
   isWorking: false,
