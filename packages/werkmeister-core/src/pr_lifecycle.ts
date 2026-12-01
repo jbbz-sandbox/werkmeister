@@ -585,8 +585,11 @@ function stagesCheck(ws: string): GateCheck {
     };
   }
   const own = prDir ? path.basename(path.dirname(prDir)) : "";
+  // Stage folders only: a Finder `.DS_Store` or other loose entry is no stage (SW-1347).
   const empty = fs
-    .readdirSync(path.join(ws, "stages"))
+    .readdirSync(path.join(ws, "stages"), { withFileTypes: true })
+    .filter((e) => e.isDirectory() && !e.name.startsWith("."))
+    .map((e) => e.name)
     .sort()
     .filter((d) => d < own)
     .filter((d) => {
