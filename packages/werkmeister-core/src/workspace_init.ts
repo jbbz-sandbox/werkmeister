@@ -188,6 +188,9 @@ export interface InitWorkspaceOptions {
   build?: boolean;
   /** Skip the no-slot banner: `workspace new` prints its own next step after it. */
   quietNoSlot?: boolean;
+  // SW-1282: one fetch per repo per create.
+  /** `workspace new`'s preflight just fetched each code repo: init resolves bases without fetching again. */
+  sourcesFetched?: boolean;
 }
 
 /**
@@ -567,9 +570,14 @@ function workspaceBranch(workspaceRoot: string): string {
 
 /**
  * Refuse before anything is made: a name outside repos_root, then each of *toCreate* that is missing,
- * not git, has no `origin` or no base ref (SW-927).
+ * not git, has no `origin` or no base ref (SW-927). This is the create's one fetch of each (SW-1282).
  */
-function checkRepoSources(reposRoot: string, names: string[], toCreate: string[]): void {
+function checkRepoSources(
+  reposRoot: string,
+  names: string[],
+  toCreate: string[],
+  fetch = true,
+): void {
   // A `../` name would add a worktree and branch in a repo outside repos_root.
   const escaping = names.filter((r) => path.basename(r) !== r || r === "." || r === "..");
   if (escaping.length)
@@ -581,12 +589,19 @@ function checkRepoSources(reposRoot: string, names: string[], toCreate: string[]
         "Clone them there (or fix `repos` in .werkmeister/workspace.yml) and rerun.",
     );
   }
-  const problems = toCreate.flatMap((r) => repoSourceProblem(path.join(reposRoot, r)) ?? []);
+  const problems = toCreate.flatMap(
+    (r) => repoSourceProblem(path.join(reposRoot, r), { fetch }) ?? [],
+  );
   if (problems.length) fail(`Cannot make a worktree of:\n${problems.join("\n")}`);
 }
 
 /** Create missing repo worktrees and remove ones no longer desired. */
-function reconcileWorktrees(workspaceRoot: string, desiredRepos: string[], force: boolean): void {
+function reconcileWorktrees(
+  workspaceRoot: string,
+  desiredRepos: string[],
+  force: boolean,
+  sourcesFetched = false,
+): void {
   const reposRoot = getReposRoot();
   const desired = desiredRepos.filter((r) => r !== WORKSPACE_ROOT_REPO);
   const desiredSet = new Set(desired);
@@ -595,7 +610,7 @@ function reconcileWorktrees(workspaceRoot: string, desiredRepos: string[], force
   const toCreate = desired.filter((r) => !present.has(r));
   const toRemove = [...present].filter((r) => !desiredSet.has(r)).sort();
 
-  checkRepoSources(reposRoot, desired, toCreate);
+  checkRepoSources(reposRoot, desired, toCreate, !sourcesFetched);
 
   // Pre-flight: a dirty removal aborts the whole run without changes.
   if (toRemove.length && !force) {
@@ -635,7 +650,8 @@ function reconcileWorktrees(workspaceRoot: string, desiredRepos: string[], force
     for (const repo of toCreate) {
       const src = path.join(reposRoot, repo);
       const dest = path.join(workspaceRoot, repo);
-      createWorktree(src, dest, branch, { force });
+      // checkRepoSources above (or create's preflight) has fetched src.
+      createWorktree(src, dest, branch, { force, fetch: false });
       created.push([dest, src]);
     }
   } catch (exc) {
@@ -851,7 +867,12 @@ async function initWorkspaceUntimed(
     if (unknown.length) {
       warn(`Unknown service(s) in workspace.yml (no owning repo): ${unknown.join(", ")}`);
     }
-    reconcileWorktrees(workspaceRoot, desiredRepos, Boolean(args["force"]));
+    reconcileWorktrees(
+      workspaceRoot,
+      desiredRepos,
+      Boolean(args["force"]),
+      Boolean(opts.sourcesFetched),
+    );
   }
 
   // SW-1077: after the worktrees (a repo's workflow lives in one), before .env and bin/ (SW-1071 UAT scenario 3).
@@ -1184,7 +1205,8 @@ export async function provisionWorkspace(
 
   // 2. Create the workspace ROOT (a sandbox-workspace worktree) and record the
   //    resolved inputs — including the repo set — in .werkmeister/workspace.yml.
-  if (fs.existsSync(workspaceDir)) {
+  const fresh = !fs.existsSync(workspaceDir);
+  if (!fresh) {
     info(`Workspace already exists: ${workspaceDir} — re-running init-workspace.`);
   } else {
     // SW-577: a tier that can't resolve fails here, before any worktree exists; init records and names it.
@@ -1202,7 +1224,10 @@ export async function provisionWorkspace(
   }
 
   // 3. init-workspace inside the workspace.
-  const init = await runInitWorkspace(workspaceDir, featureSlug, resolved, opts);
+  const init = await runInitWorkspace(workspaceDir, featureSlug, resolved, {
+    ...opts,
+    sourcesFetched: fresh,
+  });
   if (!init) {
     const message =
       "werkmeister workspace init failed. " +
