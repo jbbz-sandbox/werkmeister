@@ -96,3 +96,20 @@ test("issue start on an issue create already moved: no move, but cycle time star
     fs.rmSync(ws, { recursive: true, force: true });
   });
 });
+
+// SW-1328: the fixture's only project held `o/<repo>#N` refs, so a Jira key was refused before it reached the fake Jira.
+test("create with a Jira key moves it to In Progress through the fixture's fake Jira", async () => {
+  await withFixtureWorkspace(
+    async (fx) => {
+      await provisionWorkspace(
+        { feature: "claim-jira", repos: "app", issue_id: "SW-10" },
+        { build: false },
+      );
+      assert.ok(
+        fx.jiraCalls.some((c) => c.startsWith("POST /rest/api/2/issue/SW-10/transitions")),
+        fx.jiraCalls.join("\n"),
+      );
+    },
+    { jira: true, slotsFull: true },
+  );
+});

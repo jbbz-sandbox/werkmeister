@@ -222,6 +222,9 @@ const FIXTURE_PROJECT = "fixture";
 const githubProject = (repos: string[]) =>
   `projects:\n  ${FIXTURE_PROJECT}:\n    tracker:\n      id: github\n      org: o\n      repos: [${repos.map((r) => `o/${r}`).join(", ")}]\n`;
 
+// With the fake Jira on, an `SW-N` key needs a project in scope, or projectForIssue refuses it before Jira (SW-1328).
+const JIRA_PROJECT = "  sw:\n    tracker:\n      id: jira\n      project: SW\n";
+
 // What the fake gh's `issue view` answers for every ref: open, no status label yet.
 const FIXTURE_ISSUE = {
   title: "fixture issue",
@@ -357,7 +360,7 @@ overrides:
   services_yaml: ${root}/services.yaml
   ports_yaml: ${root}/ports.yaml
   workspace_repo: o/ws
-${githubProject(repos.map((r) => r.name))}${opts.config ? YAML.stringify(opts.config) : ""}`,
+${githubProject(repos.map((r) => r.name))}${opts.jira ? JIRA_PROJECT : ""}${opts.config ? YAML.stringify(opts.config) : ""}`,
   );
 
   const workspace = path.join(root, "ws", FIXTURE_FEATURE);
