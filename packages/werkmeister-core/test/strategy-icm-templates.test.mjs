@@ -173,8 +173,8 @@ test("each template renders with no undefined and a route per stage", async () =
             /input to a pre-approved command .*defaults to an allowlist of accepted values and lists what each accepted value can reach: files, env vars, network addresses, processes\. A blocklist needs a stated reason\./,
             `${wt}/${d}`,
           );
-        // SW-821: fix and implement carry it too, for rules the stage itself adds.
-        else if (!/_(fix|implement)$/.test(d))
+        // SW-821: fix and implement carry it too, for rules the stage itself adds; SW-1356: so does spec.
+        else if (!/_(fix|implement|spec)$/.test(d))
           assert.doesNotMatch(c, /defaults to an allowlist/, `${wt}/${d}`);
         // SW-789: the feature research stage samples CPU over time before a speed ticket names a lever.
         if (d.endsWith("_research"))

@@ -268,6 +268,10 @@ const UNATTENDED_PATH =
 const LOCAL_ENDPOINT =
   " When the change opens a socket, port, pipe or other local endpoint, the decision lists who can reach it (the file mode or bind address, and whether a shared tmp, a container or another user can), the calls it serves, as an allowlist, and how a caller authenticates, or why it doesn't need to.";
 
+// SW-1356: sw-1272 pre-approved `pr rebase` in stage 01; only the 03 review listed that it runs branch code with the docker socket and real home.
+const BRANCH_CODE_GRANT =
+  " A new or changed command proposed for an allow rule lists its reach in the form the review step's brief uses: its arguments, the files and env vars it reads, the files it writes, the processes it starts, and the later commands that read what it writes. A command that runs the branch's own code (a build, a test, a script from the worktree), or reaches the docker socket or the real `~/.werkmeister`, is not pre-approved: it asks each time.";
+
 // SW-853: sw-843 probed only the rule it changed; the kept `feature up <own-feature> --service:*` still let `-w <other workspace>` through.
 const KEPT_RULE_PROBES =
   "Every rule the fix keeps on the same command gets the same trailing-argument probes as the changed one (another feature or workspace name, `-w`/`--workspace <path>`, extra positional args), and the failing test covers them.";
@@ -333,7 +337,7 @@ const SHARED_WRITER_CALLERS =
   " When the fix changes a shared writer or adds persisted state, list each caller that writes another workspace's files or the machine's (a migrate or sweep across workspaces, a daemon, close-out), and settle how the change reaches each before the fix is decided; give each such caller a test that the new state is or isn't written there.";
 
 // SW-821: sw-807 designed a stage-grant allow list in 02_fix without the reach check; review found 6 Must-fix routes.
-const PREAPPROVED_IN_STAGE = `When this stage adds an allow rule or another pre-approved command: ${PREAPPROVED_INPUT} Write that list into this stage's output and into the question that asks the person to approve it.`;
+const PREAPPROVED_IN_STAGE = `When this stage adds an allow rule or another pre-approved command: ${PREAPPROVED_INPUT}${BRANCH_CODE_GRANT} Write that list into this stage's output and into the question that asks the person to approve it.`;
 
 // SW-789: sw-751 named the build chain as the critical path from task start/end times; the row held all 3 CPUs for ~170 s, so only a CPU cut shortens it.
 const CPU_PROFILE =
@@ -506,6 +510,7 @@ const feature: Stage[] = [
           "A probe of tool behaviour runs in the service's container, with the repo's own layout; starting it with `werkmeister feature up --service <svc>` is allowed for that. A probe in a host scratch project is marked `host scratch` beside the fact, and re-checked in the container before a decision rests on it. " +
           PREAPPROVED_INPUT +
           UNATTENDED_PATH +
+          BRANCH_CODE_GRANT +
           " " +
           CPU_PROFILE +
           " " +
@@ -549,6 +554,7 @@ const feature: Stage[] = [
         "Load every `_shared/standards.md` row whose Applies-when matches a file `spec.md` changes, not only the universal ones. Under `## Conflicts` in `spec.md`, write one line per place the ticket's proposed shape breaks a loaded standard (the rule, and the shape that would satisfy it), or `none`.",
         // SW-111: SW-104's spec defined a config shape but not how a machine that already had one adds a second.
         "In `spec.md`, answer: how does an existing user turn this on? Name the setup or config path (a setup command, a config key or file) and the doc that describes it, or say none is needed. Map the answer to a criterion as in step 3; a missing answer is a defect in this stage.",
+        PREAPPROVED_IN_STAGE,
       ],
       outputs: [`\`output/spec.md\`${FIRST_LINE}`, "Any artifact from step 2, in the repo"],
       humanCheck: statusGate(
@@ -648,7 +654,7 @@ const bugfix: Stage[] = [
           GATE_ROUTES +
           SHARED_WRITER_CALLERS,
         // SW-442: sessionBusy had two true cases; stage 01 listed callers, so only review caught the second (sw-418).
-        `When the proposed fix branches on a predicate, list each condition that makes it true and give each one a test. ${PREAPPROVED_INPUT}${UNATTENDED_PATH}${STATE_CLEAR_POINTS}${HOLD_BOUND}${LOCAL_ENDPOINT}`,
+        `When the proposed fix branches on a predicate, list each condition that makes it true and give each one a test. ${PREAPPROVED_INPUT}${UNATTENDED_PATH}${BRANCH_CODE_GRANT}${STATE_CLEAR_POINTS}${HOLD_BOUND}${LOCAL_ENDPOINT}`,
         NAME_HISTORY_STEP,
         // SW-564: sw-521's root cause was a permission rule; step 4 listed the callers of one builder and missed two other sources of a matching rule.
         "When the root cause is a permission rule (allow, deny, ask), step 4 lists every source of a matching rule: each builder, each rule derived from a registered command (its `&&` segments included), rules recorded in existing workspaces and how a refresh or migrate removes them, and the list a headless wake passes (`--allowedTools` / `--disallowedTools`). The failing test probes each source. Also `git grep -F` the exact old rule text across the whole repo, tests and `apps/` included, and list each hit as a site the fix must update (SW-820). " +
