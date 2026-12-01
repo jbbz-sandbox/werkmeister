@@ -67,7 +67,8 @@ test("gate: a test row its limit killed fails naming the limit, keeping the log 
     const inner = answered.run;
     answered.run = async (bin, args, ...rest) => {
       // The exec returns only once its limit has run out, as `timeout` makes it.
-      if (args.some((a) => a === "npm test -w api")) await new Promise((r) => setTimeout(r, 1000));
+      // Past the 1 s limit: a timer can fire ~1 ms early by Date.now(), which reads as no timeout (SW-1376).
+      if (args.some((a) => a === "npm test -w api")) await new Promise((r) => setTimeout(r, 1100));
       return inner(bin, args, ...rest);
     };
     const row = testRow(await gate(ws, answered));
@@ -90,7 +91,8 @@ test("gate: a test row killed at its limit with exit 137 (timeout's -k) is not r
     const d = answer(withApi({ test_timeout: 1 }), API_EXEC, [{ code: 137, stdout: "hung" }]);
     const inner = d.run;
     d.run = async (bin, args, ...rest) => {
-      if (args.some((a) => a === "npm test -w api")) await new Promise((r) => setTimeout(r, 1000));
+      // Past the 1 s limit: a timer can fire ~1 ms early by Date.now(), which reads as no timeout (SW-1376).
+      if (args.some((a) => a === "npm test -w api")) await new Promise((r) => setTimeout(r, 1100));
       return inner(bin, args, ...rest);
     };
     const row = testRow(await gate(ws, d));
