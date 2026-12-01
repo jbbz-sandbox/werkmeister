@@ -11,6 +11,7 @@ import YAML from "yaml";
 import { dotDir } from "./config.js";
 import { WorkspaceError } from "./errors.js";
 import { updateNoteStatus } from "./graduate.js";
+import { warn } from "./reporter.js";
 import { childEnv, toolBin } from "./tool_bins.js";
 
 /**
@@ -132,7 +133,27 @@ export function parsePrFile(p: string): PrFile {
   };
 }
 
+/**
+ * The PR files every `pr` step works on: each `worktree:` checked before any git runs in it. One that
+ * isn't this workspace's own worktree (out of bounds, or removed since) is left out with a warning, so
+ * nothing runs in its folder and the other PRs carry on.
+ */
 export function readPrFiles(ws: string): PrFile[] {
+  return listPrFiles(ws).filter((f) => {
+    const why = notOwnWorktree(ws, f);
+    if (why)
+      warn(
+        `${f.path}: worktree: ${f.dir} is not one of this workspace's worktrees (${why}); skipped until it names a code worktree folder directly in it.`,
+      );
+    return !why;
+  });
+}
+
+/**
+ * The PR files as written, `worktree:` unchecked: only for reading state (lifecycle, check-in,
+ * abandon), which runs nothing in the folder, so a bad `worktree:` can't hide the workspace's state.
+ */
+export function listPrFiles(ws: string): PrFile[] {
   const dir = prFileDir(ws);
   if (!dir) return [];
   let names: string[] = [];
@@ -145,6 +166,20 @@ export function readPrFiles(ws: string): PrFile[] {
     /* no dir yet — no PR files */
   }
   return names.map((n) => parsePrFile(path.join(dir, n)));
+}
+
+/**
+ * Every pr step runs git (fetch, push, `push origin --delete` at close-out) in `path.join(ws, dir)`,
+ * and an agent can write `worktree:`, so it must name one of this workspace's own worktrees (SW-1300).
+ */
+function notOwnWorktree(ws: string, file: PrFile): string | null {
+  if (path.isAbsolute(file.dir) || file.dir !== path.basename(file.dir) || file.dir === "..")
+    return "not a folder name";
+  const dir = path.join(ws, file.dir);
+  if (!fs.existsSync(path.join(dir, ".git"))) return "no .git in it";
+  if (path.dirname(fs.realpathSync(dir)) !== fs.realpathSync(ws))
+    return "it leads out of the workspace";
+  return null;
 }
 
 /** An `undefined` field is removed from the frontmatter. */
@@ -200,7 +235,7 @@ export function lifecycleOf(ws: string): {
 } {
   let files: PrFile[] = [];
   try {
-    files = readPrFiles(ws);
+    files = listPrFiles(ws);
   } catch {
     /* a malformed PR file reads as still working; the gate reports it */
   }
@@ -234,7 +269,7 @@ export async function removalBlockers(
   run: Run = execRun,
 ): Promise<string[]> {
   if (fs.existsSync(path.join(ws, "closeout.md"))) return [];
-  const files = readPrFiles(ws);
+  const files = listPrFiles(ws);
   const out: string[] = [];
   for (const { repo, dir } of worktrees) {
     const mine = files.filter((x) => x.dir === repo);
@@ -295,7 +330,7 @@ export function renderCloseout(prs: PrFile[], issue: string, note?: string): str
 
 /** `--abandon`: record *why* on every unsettled PR file and in closeout.md. */
 export function abandonWorkspace(ws: string, why: string): void {
-  const files = readPrFiles(ws);
+  const files = listPrFiles(ws);
   for (const f of files)
     if (!SETTLED.has(statusOf(f))) writePrFields(f, { status: "abandoned", reason: why });
   fs.writeFileSync(

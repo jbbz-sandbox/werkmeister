@@ -4866,8 +4866,10 @@ function spikeWorkspace({ files = {}, postmortem = "Problems: none\n" } = {}) {
   for (const d of ["01_questions", "02_findings"]) fs.mkdirSync(out(d), { recursive: true });
   fs.writeFileSync(path.join(out("01_questions"), "questions.md"), "status: decided\n");
   fs.writeFileSync(path.join(out("02_findings"), "findings.md"), "x");
-  for (const [dir, text] of Object.entries(files))
+  for (const [dir, text] of Object.entries(files)) {
     fs.writeFileSync(path.join(out("02_findings"), `pr-${dir}.md`), text);
+    fs.mkdirSync(path.join(ws, dir, ".git"), { recursive: true }); // SW-1300
+  }
   fs.mkdirSync(dotDir(ws), { recursive: true });
   fs.writeFileSync(
     path.join(dotDir(ws), "workspace.yml"),
@@ -6920,8 +6922,8 @@ test("runGate: a skipped idle service loses the lint/release pick to a non-skipp
 function pushWorkspace() {
   const ws = icmWorkspace({ files: { app: prFile({ status: "open", extra: "url: u\n" }) } });
   const own = `${os.userInfo().username}/${path.basename(ws)}`;
-  // A worktree of the registered repo `app`, as init makes it.
-  fs.mkdirSync(path.join(ws, "app"));
+  // A worktree of the registered repo `app`, as init makes it: a .git file, not icmWorkspace's folder.
+  fs.rmSync(path.join(ws, "app", ".git"), { recursive: true });
   fs.writeFileSync(
     path.join(ws, "app", ".git"),
     `gitdir: ${path.join(getReposRoot(), "app", ".git", "worktrees", "app")}\n`,
@@ -7085,8 +7087,9 @@ test("pr push runs no git outside this workspace's own worktrees, pushes a follo
     );
     fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(/^---\n/, "---\nworktree: ../evil\n"));
     d = pushDeps(own);
+    // SW-1300: left out with a warning as the PR files are read, before any step.
     r = await pushPrs(ws, undefined, d);
-    assert.match(r.lines[0], /not one of this workspace's worktrees/);
+    assert.ok(!r.lines.some((l) => /pushed/i.test(l)), r.lines.join("\n"));
     nothingRan(d, "worktree: ../evil");
     fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace("worktree: ../evil\n", ""));
 
