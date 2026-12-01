@@ -61,36 +61,20 @@ werkmeister workspace new <slug> --issue-id <ref> --repos <repo> \
 
 ## 5. Start each one with Remote Control on
 
-`werkmeister workspace prompt --args --start <workspace dir>` prints the run's `title`, `model`, `prompt` and `background` as JSON: the same ones the pane's ▶ Start work sends, with the run limits (autonomous) or the interactive line already in `prompt`. An autonomous workspace's `BRIEF.md` carries the same limits from create. For an interactive one, append the decisions it must ask about to `prompt`.
+`werkmeister workspace prompt --args --start <workspace dir>` prints the run's `title`, `model`, `prompt` and `background` as JSON: the same ones the pane's ▶ Start work sends, with the run limits (autonomous) or the interactive line already in `prompt`. An autonomous workspace's `BRIEF.md` carries the same limits from create. For an interactive one, write the decisions it must ask about to `<D>/.werkmeister/next-wave-decisions.txt` before it starts; the launcher appends them to its prompt.
 
-Every run starts with Remote Control on, so the person can follow and answer it from claude.ai/code or the Claude app. Start each one **one at a time**, where this session runs, picked the way core's `claudeLauncher` picks: a VS Code integrated terminal (`vscode`) when you run in one, else its own Terminal window (`terminal`). `WERKMEISTER_LAUNCHER=vscode|terminal` forces either. The prompt goes in a file in your scratchpad (`$S`), which keeps its quotes and newlines intact:
+Every run starts with Remote Control on, so the person can follow and answer it from claude.ai/code or the Claude app. Start every workspace through `start-rest.sh` beside this file, the one launcher (SW-1313): it starts them **one at a time**, in the order given, where this session runs, picked the way core's `claudeLauncher` picks: a VS Code integrated terminal (`vscode`, named `claude <W>`, with the model from the workspace's `.claude/settings.json`) when you run in one, else its own Terminal window (`terminal`, a `.command` file passing `--model`). `WERKMEISTER_LAUNCHER=vscode|terminal` forces either. It keeps each prompt in a file in its scratch folder, so quotes and newlines stay intact.
 
-```bash
-D=<workspace dir>; W=$(basename "$D")
-werkmeister workspace prompt --args --start "$D" > "$S/$W.json"
-jq -r '[.background, .prompt] | map(select(.)) | join("\n\n")' "$S/$W.json" > "$S/$W.prompt"   # then append any interactive decisions
-case "${WERKMEISTER_LAUNCHER:-}" in vscode|terminal) L=$WERKMEISTER_LAUNCHER ;;
-  *) [ "${CLAUDE_CODE_ENTRYPOINT:-}" = claude-vscode ] || [ "${TERM_PROGRAM:-}" = vscode ] && L=vscode || L=terminal ;; esac
-if [ "$L" = vscode ]; then
-  open "vscode://jbbz.werkmeister-vscode/claude?$(jq -rn --arg w "$W" --rawfile p "$S/$W.prompt" '"workspace=\($w|@uri)&mode=new&remote_control=1&prompt=\($p|@uri)"')"
-else
-  m=$(jq -r '.model // empty' "$S/$W.json")
-  printf '#!/bin/bash\ncd %q && exec claude "$(cat %q)" --remote-control %q%s\n' "$D" "$S/$W.prompt" "$W" "${m:+ --model $m}" > "$S/$W.command"
-  chmod +x "$S/$W.command" && open -a Terminal "$S/$W.command"
-fi
-```
-
-`vscode` opens an integrated terminal named `claude <W>` in the workspace, with the model from its `.claude/settings.json`. `terminal` opens a `.command` file in Terminal.
-
-Start the first two in rank order this way. Then start the rest, still in rank order, with **one** background command (SW-1220): `start-rest.sh` beside this file runs the launcher above for each, one at a time, once fewer than 4 of the wave's sessions run and `werkmeister budget fits "$D" --wait` says yes. That check prices the workspace's services as the scheduler does, waits while anyone is queued or the Mac's load is over `budget.host_load_mac`, and reserves the room it takes for 10 minutes, so a session that hasn't reached `feature up` yet still counts. For an interactive run, write each one's decisions to `<D>/.werkmeister/next-wave-decisions.txt` first; the script appends them to its prompt.
+Start the first two in rank order, in the foreground, with `--no-fits` (no budget check) and a Bash timeout of 5 minutes: each start waits up to 60 s for its session. Never start a workspace again before `pgrep -f -- "--remote-control $W"` shows no session for it: a call cut off by a timeout may already have opened its window. Then start the rest, still in rank order, with **one** background command (SW-1220): it starts each once fewer than 4 of the wave's sessions run and `werkmeister budget fits "$D" --wait` says yes. That check prices the workspace's services as the scheduler does, waits while anyone is queued or the Mac's load is over `budget.host_load_mac`, and reserves the room it takes for 10 minutes, so a session that hasn't reached `feature up` yet still counts.
 
 ```bash
-"<this skill's dir>/start-rest.sh" --cap 4 "$D1" "$D2" -- "$D3" "$D4" "$D5"   # before --: already started, counted only
+"<this skill's dir>/start-rest.sh" --no-fits "$D1" "$D2"
+"<this skill's dir>/start-rest.sh" --cap 4 "$D1" "$D2" -- "$D3" "$D4" "$D5"   # background; before --: already started, counted only
 ```
 
 Report each `started <W>` line as it comes. When it prints `waiting: …` or `budget fits`'s `doesn't fit` lines, tell the person what it waits for; `skipped <W>` names a workspace that never fits the budget.
 
-Confirm each one with `pgrep -f -- "--remote-control $W"`. Under heavy load a window can take a minute to open. If a `vscode` session opens without it, the installed werkmeister extension predates `remote_control` (SW-499): tell the person to update it (`packages/werkmeister-vscode/README.md` § Install) and to type `/remote-control` in that session. Report each session's Remote Control name (`$W`).
+The script confirms each start with `pgrep -f -- "--remote-control $W"` for up to 60 s and prints `not confirmed <W>` when none appears. Under heavy load a window can take a minute to open. If a `vscode` session opens without it, the installed werkmeister extension predates `remote_control` (SW-499): tell the person to update it (`packages/werkmeister-vscode/README.md` § Install) and to type `/remote-control` in that session. Report each session's Remote Control name (`$W`).
 
 When the person asks for Claude Desktop instead: `start_session` with `title`, `model`, `prompt` and `background` unchanged, `initiation: "user_asked"`, `cwd` = the workspace dir, `use_worktree: false`, `context: "fresh"`, one message each preceded by a bold title line, with a chapter marked first when starting two or more. It has no Remote Control option, so tell the person to type `/remote-control` in each session it opens.
 
@@ -104,8 +88,8 @@ Everything started carries the `focus` label (set at create, or `werkmeister wor
 | Creating workspaces in parallel | Worktree and slot races on the shared source repo | One `werkmeister workspace new` at a time |
 | Every service on every workspace | Watchers and parallel installs saturate the host (load 155 with 5 runs) | Only what the ticket says to run; stop after `pr open` |
 | Starting a ticket that waits on an unmerged or unreleased one | Wasted run, or a PR built on stale main | Classify it Blocked |
-| Running headless (`claude-send`), or a launcher without Remote Control | Nothing to watch or answer from claude.ai/code or the app | The step 5 launcher with `--remote-control` |
-| Putting the prompt inline in `osascript … do script` | Its quotes and newlines break the command; the window runs nothing | The `.command` launcher in step 5 |
+| Running headless (`claude-send`), or a launcher without Remote Control | Nothing to watch or answer from claude.ai/code or the app | `start-rest.sh` (step 5), which passes `--remote-control` |
+| Putting the prompt inline in `osascript … do script` | Its quotes and newlines break the command; the window runs nothing | `start-rest.sh` (step 5), which writes a `.command` file |
 | One background `budget fits --wait` per remaining workspace | They race: starts go out of rank order and past the cap | One `start-rest.sh` run for all of them (step 5) |
 | Putting a `claude …` command in the VS Code URI | The extension builds the command from the URI's fields and never runs shell text from it | `prompt=` and `remote_control=1`, as in step 5 |
 
