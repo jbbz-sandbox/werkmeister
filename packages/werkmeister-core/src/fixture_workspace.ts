@@ -310,11 +310,20 @@ export function fixturePreset({
   const libChange = "packages/lib/index.js";
   const gateChange = change ?? (opts.fragmentChange === undefined ? libChange : undefined);
   if (gate && opts.services && gateChange === libChange) {
-    const lib = YAML.parse(opts.services)?.services?.lib;
+    const registry = YAML.parse(opts.services);
+    const lib = registry?.services?.lib;
     if (lib?.repo !== "app" || lib?.path !== "packages/lib")
       throw new Error(
         "--gate needs a `lib` service in repo `app` (at packages/lib) in the --services registry",
       );
+    // The gate maps the change to a service only through path_mappings, so a services-only file ran no test row (SW-1341).
+    registry.repos ??= {};
+    const app = (registry.repos.app ??= {});
+    if (!app.path_mappings?.["packages/lib"]) {
+      app.services = [...new Set([...(app.services ?? []), "lib"])];
+      app.path_mappings = { ...app.path_mappings, "packages/lib": "lib" };
+      opts.services = YAML.stringify(registry);
+    }
   }
   if (gate)
     Object.assign(preset, {
