@@ -13,7 +13,13 @@ const fake = (answers: Record<string, Answer>) => (cmd: string[]) => {
   if (a === "throw") throw new Error("boom");
   return { status: a.status, stdout: a.stdout ?? "", stderr: a.stderr ?? "" };
 };
-const linked = { "rev-parse": { status: 0, stdout: "main\n" }, fetch: { status: 0 } };
+const TIP = "a".repeat(40);
+// SW-1281: origin's main comes from ls-remote, and this checkout already has that commit.
+const linked = {
+  "rev-parse": { status: 0, stdout: "main\n" },
+  "ls-remote": { status: 0, stdout: `${TIP}\trefs/heads/main\n` },
+  "cat-file": { status: 0 },
+};
 
 describe("checkCliCurrent", () => {
   it("linked on main containing origin/main is current", () => {
@@ -109,12 +115,12 @@ describe("checkCliCurrent", () => {
     expect(r.text).toMatch(/'.*', not main/);
   });
 
-  it("linked with a failing fetch is unchecked, names the error and how to re-check (SW-436, SW-410)", () => {
+  it("linked with a failing ls-remote is unchecked, names the error and how to re-check (SW-436, SW-410)", () => {
     const r = checkCliCurrent({
       cliDir: "/r",
       run: fake({
         ...linked,
-        fetch: {
+        "ls-remote": {
           status: 128,
           stderr: "git@github.com: Permission denied (publickey).\nfatal: x\n",
         },
@@ -125,6 +131,23 @@ describe("checkCliCurrent", () => {
       /could not check.*Permission denied \(publickey\)\..*werkmeister issue start/,
     );
     expect(r.text).not.toMatch(/behind/);
+  });
+
+  it("never fetches; origin's main at a commit this checkout lacks can't be told (SW-1281)", () => {
+    const asked: string[] = [];
+    const answers = fake({ ...linked, "merge-base": { status: 1 }, "cat-file": { status: 1 } });
+    const r = checkCliCurrent({
+      cliDir: "/r",
+      run: (cmd: string[]) => {
+        asked.push(cmd[3] ?? "");
+        return answers(cmd);
+      },
+    });
+    expect(asked).not.toContain("fetch");
+    expect(r.current).toBeNull();
+    expect(r.text).toMatch(
+      /^can't tell: origin\/main is at aaaaaaaaaaaa, which \S+ hasn't fetched.*fix: .*pull --ff-only/,
+    );
   });
 
   it("npm install: behind the latest release is stale, equal or ahead is current", () => {

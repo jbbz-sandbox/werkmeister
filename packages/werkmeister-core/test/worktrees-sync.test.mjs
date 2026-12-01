@@ -103,3 +103,14 @@ test("defaultBaseRef still fetches and resolves origin/main after the split", ()
   assert.equal(defaultBaseRef(dir), "origin/main");
   assert.equal(Number(git(dir, "rev-list", "--count", "HEAD..origin/main")), 3);
 });
+
+// SW-1281: the worktrees of one source clone share its refs; `fetch --prune` in one workspace deleted
+// the remote-tracking ref another workspace's merged branch still reads (unpushed-commit checks).
+test("syncToBase leaves another workspace's remote-tracking ref in place", () => {
+  const { dir, origin } = behindBy3();
+  git(dir, "push", "-q", "origin", "HEAD:refs/heads/other-ws");
+  git(dir, "fetch", "-q", "origin");
+  git(path.dirname(origin), "--git-dir", origin, "branch", "-D", "other-ws");
+  syncToBase([{ repo: "app", dir }]);
+  assert.ok(git(dir, "rev-parse", "--verify", "-q", "refs/remotes/origin/other-ws"));
+});

@@ -13,7 +13,8 @@ const run = (hasWave: boolean) => (cmd: string[]) => {
   const [sub, , ref] = cmd.slice(3);
   const ok = (stdout = "") => ({ status: 0, stdout });
   if (sub === "rev-parse") return ok("main\n");
-  if (sub === "fetch") return ok();
+  if (sub === "ls-remote") return ok(`${"b".repeat(40)}\trefs/heads/main\n`);
+  if (sub === "cat-file") return ok();
   if (sub === "rev-list") return ok("49\n");
   if (sub === "merge-base") return { status: ref === WAVE && hasWave ? 0 : 1, stdout: "" };
   return { status: 1, stdout: "" }; // log: not version-only
