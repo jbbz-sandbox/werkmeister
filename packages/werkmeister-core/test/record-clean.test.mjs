@@ -55,6 +55,9 @@ test("compose and runtime state are ignored; the record's own files are not", ()
       ".werkmeister/resume-nudge.json",
       ".werkmeister/waiting.json",
       ".werkmeister/waiting.json.123.tmp",
+      // SW-1273: the pr status lock and the jit standards gate's per-session state.
+      ".werkmeister/pr-status.lock",
+      ".werkmeister/.gate/s-1.json",
     ];
     assert.deepEqual(ignored(generated), generated);
     // SW-401: the gate and pr-open logs belong on the record.
@@ -65,6 +68,9 @@ test("compose and runtime state are ignored; the record's own files are not", ()
         // SW-1091: their folder since.
         ".werkmeister/logs/gate-app-test-api.log",
         ".werkmeister/logs/pr-open.log",
+        // SW-1273: the gate retry counters stay on the record (SW-778, SW-1001).
+        ".werkmeister/gate-runs-app",
+        ".werkmeister/gate-runs",
       ]),
       [],
     );

@@ -54,6 +54,10 @@ export const RUNTIME_FILES = [
   ".werkmeister/resume-nudge.json",
   ".werkmeister/waiting.json",
   ".werkmeister/*.tmp",
+  // SW-1273: pr status's lock and the jit standards gate's per-session state. gate-runs-* stays
+  // tracked: pr open commits the retry counters with the gate logs (SW-778, SW-1001).
+  ".werkmeister/pr-status.lock",
+  ".werkmeister/.gate/",
 ];
 const _GITIGNORE_GENERATED = [
   "/.env",
