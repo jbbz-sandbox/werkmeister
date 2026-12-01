@@ -8,6 +8,7 @@ import { beforeEach, expect, it, type MockInstance, vi } from "vitest";
 vi.mock("werkmeister-core", () => ({
   adoptPr: vi.fn(),
   gatePrs: vi.fn(),
+  gateRevertOnly: vi.fn(),
   gateTests: vi.fn(),
   openPrs: vi.fn(),
   refreshPrStatus: vi.fn(),
@@ -15,7 +16,15 @@ vi.mock("werkmeister-core", () => ({
 }));
 vi.mock("werkmeister-core/pr_guard", () => ({ findRecordRoot: vi.fn() }));
 
-import { adoptPr, gatePrs, gateTests, openPrs, refreshPrStatus, watchPrs } from "werkmeister-core";
+import {
+  adoptPr,
+  gatePrs,
+  gateRevertOnly,
+  gateTests,
+  openPrs,
+  refreshPrStatus,
+  watchPrs,
+} from "werkmeister-core";
 import { findRecordRoot } from "werkmeister-core/pr_guard";
 import { run } from "../pr.js";
 
@@ -48,6 +57,15 @@ it("--tests reaches gateTests, not gatePrs (SW-316)", async () => {
   await run({ action: "gate", repo: "app", tests: true, wait: false, json: false });
   expect(gateTests).toHaveBeenCalledWith("/features/ws", "app");
   expect(gatePrs).not.toHaveBeenCalled();
+});
+
+it("--revert-only reaches gateRevertOnly, not the tests or the full gate (SW-1337)", async () => {
+  vi.mocked(gateRevertOnly).mockResolvedValue({ ok: false, lines: ["app: gate FAILED"] });
+  await run({ action: "gate", repo: "app", revertOnly: true, wait: false, json: false });
+  expect(gateRevertOnly).toHaveBeenCalledWith("/features/ws", "app");
+  expect(gateTests).not.toHaveBeenCalled();
+  expect(gatePrs).not.toHaveBeenCalled();
+  expect(exit).toHaveBeenCalledWith(1);
 });
 
 it("open ends its output with its own exit line, for a pass and a failed gate (SW-527)", async () => {

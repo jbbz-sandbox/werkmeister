@@ -1582,7 +1582,7 @@ const SPECS: CommandSpec[] = [
   },
   ...(
     [
-      ["gate", "Run the pre-PR gate", ["[repo]"], ["wait", "tests", "json"]],
+      ["gate", "Run the pre-PR gate", ["[repo]"], ["wait", "tests", "revert-only", "json"]],
       ["open", "Gate, push and open each approved PR file", ["[repo]"], ["wait", "json"]],
       [
         "push",
@@ -1644,6 +1644,13 @@ const SPECS: CommandSpec[] = [
             "--tests",
             "Only the lint and test rows, on the uncommitted tree, before a PR file exists",
           );
+        if (has("revert-only"))
+          cmd.addOption(
+            new Option(
+              "--revert-only",
+              "Only the revert-alone row: reverts each commit alone in a throwaway worktree",
+            ).conflicts("tests"),
+          );
         if (has("install"))
           cmd
             .option(
@@ -1666,6 +1673,7 @@ const SPECS: CommandSpec[] = [
           slug: o.slug ?? null,
           wait: o.wait !== false,
           tests: Boolean(o.tests),
+          revertOnly: Boolean(o.revertOnly),
           json: Boolean(o.json),
           install: Boolean(o.install),
           uninstall: Boolean(o.uninstall),

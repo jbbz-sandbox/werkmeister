@@ -204,6 +204,8 @@ const groupStep = (v: IcmVars) =>
           "Put each ticket's new tests in a test file of its own, not one another ticket's tests also go in, and keep one ticket's edits off lines next to another ticket's where you can: `werkmeister pr gate --tests` reverts each commit alone in a throwaway worktree and fails naming the one that conflicts. " +
           // SW-904: sw-856 split nine tickets' mixed diff by hunk afterwards; `git apply --cached -U0` misplaced code.
           `Commit each ticket as soon as its change, test and release entry pass, before starting the next; a later fix to an earlier ticket goes in as ${FOLD}. ` +
+          // SW-1337: sw-411 found 6 commits that would not revert alone only after the full test run.
+          "After each ticket's commit, run `werkmeister pr gate --revert-only` alone, as its own Bash call, and fix a commit that does not revert alone before starting the next ticket. " +
           "Never split a mixed diff afterwards by hunk (`git apply --cached` with small context, `git add -p`); if a split can't be avoided, stage whole-file versions per commit. " +
           // SW-503: a changeset folded into the lead's commit survives a revert of the member that earned it (sw-481).
           "A ticket that changes a released package carries its release entry in its own commit. " +
@@ -473,6 +475,10 @@ const noCommitPlan = (group: string[]) =>
     ? " The implement stage makes those commits; plan the work and its checks, not finer commits."
     : " Code changes stay uncommitted until the propose stage, so plan the work and its checks, not commits.";
 
+// SW-1337: sw-411's 44-file rename sat in a 14-ticket group; 6 of 21 commits failed the revert row after the full test run.
+const WIDE_RENAME =
+  " This is a grouped PR: when a ticket renames or moves code across 10 or more files, say so in `decisions.md` and plan its commit last, or propose taking it out of the group.";
+
 // SW-1268: sw-1266 and sw-1162 decided fixes with two tickets on adjacent lines; the gate's revert check failed and both commits were rebuilt.
 const groupTouchPoints = (group: string[]) =>
   group.length
@@ -524,7 +530,7 @@ const feature: Stage[] = [
           COPIED_MARKDOWN,
         "Write `output/inventory.md`: steps 1–3.",
         NAME_HISTORY_STEP,
-        `Write \`output/decisions.md\`: every open question in \`BRIEF.md\`, each as a heading with \`status: proposed\`, your recommended answer, and the evidence from steps 1–3 and 5. Leave the answer blank when only a person can give it (a ticket key, a preference). ${CRITERION_REACH} ${TOOL_FACT_CHECK}`,
+        `Write \`output/decisions.md\`: every open question in \`BRIEF.md\`, each as a heading with \`status: proposed\`, your recommended answer, and the evidence from steps 1–3 and 5. Leave the answer blank when only a person can give it (a ticket key, a preference). ${CRITERION_REACH} ${TOOL_FACT_CHECK}${v.group.length ? WIDE_RENAME : ""}`,
       ],
       outputs: ["`output/inventory.md`", "`output/decisions.md`"],
       humanCheck: `Open \`output/decisions.md\`. Edit each answer as needed and change its \`status: proposed\` to \`status: decided\`. The next stage must not start while any question is still \`proposed\`. When every question reads \`decided\`, that is the approval — the next session starts the next stage without asking for confirmation. ${CHAT_APPROVAL}`,

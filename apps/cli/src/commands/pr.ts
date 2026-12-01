@@ -6,7 +6,8 @@
  * The workspace's only way to open a PR (docs/workspace-lifecycle.md). Run
  * from anywhere inside a workspace; `repo` is a code worktree's directory name
  * and limits the action to that repo's PR files; a PR file's name (`werkmeister-why-page`) limits it to that file.
- *   gate    run the pre-PR gate, change nothing; --tests: only its lint and test rows, on the uncommitted tree
+ *   gate    run the pre-PR gate, change nothing; --tests: only its lint and test rows, on the uncommitted tree;
+ *           --revert-only: only its revert-alone row (SW-1337)
  *   open    gate each `approved` PR file, push, open the PR, record its URL
  *   push    force-push an open PR's rebased branch with a lease (rule 5, SW-717)
  *   rebase  rebase onto origin/<base>, running the registry's regenerate: at each commit (SW-1292)
@@ -22,6 +23,7 @@ import {
   adoptPr,
   autosquash,
   gatePrs,
+  gateRevertOnly,
   gateTests,
   newPr,
   openPrs,
@@ -64,7 +66,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
       : args.action === "new"
         ? await newPr(ws, repo as string, args.slug as string)
         : args.action === "gate"
-          ? await (args.tests ? gateTests : gatePrs)(ws, repo)
+          ? await (args.revertOnly ? gateRevertOnly : args.tests ? gateTests : gatePrs)(ws, repo)
           : args.action === "open"
             ? await openPrs(ws, repo)
             : args.action === "push"

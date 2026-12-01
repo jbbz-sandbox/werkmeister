@@ -581,6 +581,7 @@ Run the pre-PR gate
 `werkmeister pr gate [repo]`
 
 - `--tests`: Only the lint and test rows, on the uncommitted tree, before a PR file exists
+- `--revert-only`: Only the revert-alone row: reverts each commit alone in a throwaway worktree
 - `--json`: Print the result as JSON
 
 #### werkmeister pr open
