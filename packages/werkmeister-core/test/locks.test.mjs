@@ -71,6 +71,56 @@ test("a lock held by a dead PID is stolen", async () => {
   });
 });
 
+test("a lock records this host beside the PID (SW-1363)", async () => {
+  await withHome(async (dir) => {
+    let content;
+    tryLockSync("x", () => {
+      content = fs.readFileSync(path.join(dir, "x.lock"), "utf8");
+    });
+    assert.equal(content, `${process.pid}\n${os.hostname()}`);
+  });
+});
+
+test("another host's lock with a PID dead here is kept until its age bound, then stolen (SW-1363)", async () => {
+  await withHome(async (dir) => {
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+    const lockPath = path.join(dir, "x.lock");
+    plant(dir, "x", `${dead}\nsome-container`);
+    assert.ok(lockPath.startsWith(os.tmpdir()), `lock ${lockPath} not under the temp HOME`);
+    assert.equal(
+      tryLockSync("x", () => {}),
+      false,
+      "a foreign live-looking lock was stolen",
+    );
+    assert.equal(fs.readFileSync(lockPath, "utf8"), `${dead}\nsome-container`);
+    const old = new Date(Date.now() - 11 * 60 * 1000);
+    fs.utimesSync(lockPath, old, old);
+    assert.equal(await sandboxLock("x", () => "got", { timeout: 1 }), "got");
+  });
+});
+
+test("this host's lock with a dead PID is stolen (SW-1363)", async () => {
+  await withHome(async (dir) => {
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+    plant(dir, "x", `${dead}\n${os.hostname()}`);
+    assert.equal(await sandboxLock("x", () => "got", { timeout: 1 }), "got");
+  });
+});
+
+test("a held sandboxLock keeps its mtime fresh, so another host never ages it out (SW-1363)", async (t) => {
+  await withHome(async (dir) => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const lockPath = path.join(dir, "x.lock");
+    await sandboxLock("x", () => {
+      const old = new Date(Date.now() - 11 * 60 * 1000);
+      fs.utimesSync(lockPath, old, old);
+      t.mock.timers.tick(200_000);
+      const age = Date.now() - fs.statSync(lockPath).mtimeMs;
+      assert.ok(age < 60_000, `lock mtime is ${age}ms old while held`);
+    });
+  });
+});
+
 test("a corrupt lock file is stolen", async () => {
   await withHome(async (dir) => {
     plant(dir, "x", "not-a-pid");

@@ -29,6 +29,7 @@
 
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -39,20 +40,32 @@ const lockDir = () => path.join(sandboxHome(), "locks");
 // Poll interval (seconds) for the retry loop.
 const _RETRY_INTERVAL = 0.1;
 
+// How long another PID namespace's lock is kept before it is stolen: its PID can't be probed here.
+const FOREIGN_LOCK_TTL_MS = 10 * 60 * 1000;
+
 /**
- * True when the PID recorded in the lock file no longer belongs to a live process.
- * shortcut: PIDs are per namespace, so a process in a container that shares this lock directory
- * takes a host holder's live lock for dead (and the reverse); record the namespace if that bites.
+ * True when the lock's holder is gone. The file holds `<pid>\n<hostname>`: PIDs are per namespace and a
+ * container (own hostname) shares this lock directory with the host, so a holder from another hostname is
+ * judged by the file's age instead (SW-1363); `sandboxLock` keeps a held lock's mtime fresh, and
+ * `tryLockSync` holds only for a sync call. A file with no hostname (an older writer) counts as this host's.
  */
 function holderIsDead(lockPath: string): boolean {
   let pid: number;
+  let host: string | undefined;
+  let mtimeMs: number;
   try {
-    pid = Number.parseInt(fs.readFileSync(lockPath, "utf8").trim(), 10);
+    const [pidText = "", hostText] = fs.readFileSync(lockPath, "utf8").split("\n");
+    pid = Number.parseInt(pidText.trim(), 10);
+    host = hostText?.trim() || undefined;
+    mtimeMs = fs.statSync(lockPath).mtimeMs;
   } catch {
     return false; // vanished or unreadable — let the acquire loop retry
   }
   if (!Number.isInteger(pid) || pid <= 0) {
     return true; // corrupt lock file: no live holder can own it
+  }
+  if (host !== undefined && host !== os.hostname()) {
+    return Date.now() - mtimeMs > FOREIGN_LOCK_TTL_MS;
   }
   try {
     process.kill(pid, 0);
@@ -69,7 +82,7 @@ function tryAcquire(lockPath: string): boolean {
   // Unique per call: processes in different containers share PIDs and this lock directory.
   const tmp = `${lockPath}.${process.pid}.${randomUUID()}.tmp`;
   try {
-    fs.writeFileSync(tmp, String(process.pid));
+    fs.writeFileSync(tmp, `${process.pid}\n${os.hostname()}`);
     fs.linkSync(tmp, lockPath);
     return true;
   } catch (err) {
@@ -154,9 +167,20 @@ export async function sandboxLock<T>(
     await sleep(_RETRY_INTERVAL * 1000);
   }
 
+  // Keep the mtime fresh while held: another namespace judges this lock by its age (SW-1363).
+  const keep = setInterval(() => {
+    try {
+      const now = new Date();
+      fs.utimesSync(lockPath, now, now);
+    } catch {
+      /* gone: the finally below handles it */
+    }
+  }, FOREIGN_LOCK_TTL_MS / 3);
+  keep.unref();
   try {
     return await fn();
   } finally {
+    clearInterval(keep);
     try {
       fs.unlinkSync(lockPath);
     } catch {
