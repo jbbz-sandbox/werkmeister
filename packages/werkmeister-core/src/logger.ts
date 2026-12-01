@@ -14,6 +14,7 @@ import pino from "pino";
 
 import { sandboxHome } from "./config.js";
 import { dotDir, logsDir } from "./dot_dir.js";
+import { tryLockSync } from "./locks.js";
 import { setLogTee } from "./reporter.js";
 
 export type Level = "error" | "warn" | "info" | "debug" | "trace";
@@ -122,20 +123,25 @@ export function _setLogCapForTest(bytes: number, every: number): void {
   writes.clear();
 }
 
+const overCap = (file: string) =>
+  (fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) >= capBytes;
+
 /**
- * Moves *file* to `.1.jsonl` when it is at the cap. Re-stats first, so a process that saw the file
- * big after another one already rotated it leaves the new small file alone, and a rename that finds
- * the file gone (ENOENT) is not an error. Two processes that both stat before either renames can
- * still rotate twice. shortcut: no lock around stat and rename, so that race stays; add one if a
- * lost .1 shows up in practice.
+ * Moves *file* to `.1.jsonl` when it is at the cap. Only then it takes the `machine-log` lock and
+ * re-stats inside it, so a process that lost the race to another rotation (SW-1335) leaves that
+ * one's new small file alone instead of moving it onto `.1` and losing the older log. A held lock
+ * means another process is rotating now, so this one skips; the next capEvery check retries.
  */
 export function rotate(file: string): void {
-  if ((fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) < capBytes) return;
-  try {
-    fs.renameSync(file, file.replace(/\.jsonl$/, ".1.jsonl"));
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-  }
+  if (!overCap(file)) return;
+  tryLockSync("machine-log", () => {
+    if (!overCap(file)) return;
+    try {
+      fs.renameSync(file, file.replace(/\.jsonl$/, ".1.jsonl"));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    }
+  });
 }
 
 /**

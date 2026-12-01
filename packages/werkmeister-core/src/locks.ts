@@ -20,13 +20,14 @@
  * The wait between retries awaits a timer, so a holder in the same process
  * that is suspended at an await can still run and release (SW-183).
  *
- * ponytail: Node has no fcntl.flock, so this uses an O_EXCL PID-stamped lock
- * file instead. Unlike flock, a crashed holder leaves the file behind — we
+ * ponytail: Node has no fcntl.flock, so this uses a PID-stamped lock file,
+ * hard-linked into place so it is never seen empty, instead. Unlike flock, a crashed holder leaves the file behind — we
  * compensate by probing the recorded PID and stealing locks whose holder is
  * dead. Swap in a real flock binding only if the PID probe ever proves
  * insufficient.
  */
 
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -38,7 +39,11 @@ const lockDir = () => path.join(sandboxHome(), "locks");
 // Poll interval (seconds) for the retry loop.
 const _RETRY_INTERVAL = 0.1;
 
-/** True when the PID recorded in the lock file no longer belongs to a live process. */
+/**
+ * True when the PID recorded in the lock file no longer belongs to a live process.
+ * shortcut: PIDs are per namespace, so a process in a container that shares this lock directory
+ * takes a host holder's live lock for dead (and the reverse); record the namespace if that bites.
+ */
 function holderIsDead(lockPath: string): boolean {
   let pid: number;
   try {
@@ -59,10 +64,13 @@ function holderIsDead(lockPath: string): boolean {
 
 /** Try to create the lock file exclusively; returns true on success. */
 function tryAcquire(lockPath: string): boolean {
+  // Link a file that already holds the PID: an open-then-write lock is briefly empty, and a
+  // contender reading it then takes it for corrupt and steals a live lock (SW-1335).
+  // Unique per call: processes in different containers share PIDs and this lock directory.
+  const tmp = `${lockPath}.${process.pid}.${randomUUID()}.tmp`;
   try {
-    const fd = fs.openSync(lockPath, "wx");
-    fs.writeSync(fd, String(process.pid));
-    fs.closeSync(fd);
+    fs.writeFileSync(tmp, String(process.pid));
+    fs.linkSync(tmp, lockPath);
     return true;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "EEXIST") {
@@ -79,6 +87,30 @@ function tryAcquire(lockPath: string): boolean {
       return false;
     }
     throw err;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+function lockFile(name: string): string {
+  const dir = lockDir();
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, `${name}.lock`);
+}
+
+/**
+ * Runs *fn* under lock *name* only when the lock is free now, and returns whether it ran. Sync and
+ * never waits, for a caller that can't await (the logger's rotation) and whose work is moot while
+ * another holder does it. A dead holder's lock is stolen, so the next call runs.
+ */
+export function tryLockSync(name: string, fn: () => void): boolean {
+  const lockPath = lockFile(name);
+  if (!tryAcquire(lockPath)) return false;
+  try {
+    fn();
+    return true;
+  } finally {
+    fs.rmSync(lockPath, { force: true });
   }
 }
 
@@ -106,9 +138,7 @@ export async function sandboxLock<T>(
   fn: () => T | Promise<T>,
   { timeout }: { timeout?: number } = {},
 ): Promise<T> {
-  const dir = lockDir();
-  fs.mkdirSync(dir, { recursive: true });
-  const lockPath = path.join(dir, `${name}.lock`);
+  const lockPath = lockFile(name);
 
   const deadline = timeout !== undefined ? performance.now() + timeout * 1000 : null;
   while (!tryAcquire(lockPath)) {
