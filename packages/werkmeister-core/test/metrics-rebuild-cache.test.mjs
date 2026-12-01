@@ -48,8 +48,8 @@ function teamRepo(branches) {
   return root;
 }
 
-/** A `git` first on PATH that logs each call's args to `<dir>/calls`, and fails `cat-file` when *failCatFile*. */
-function gitShim(dir, { failCatFile = false } = {}) {
+/** A `git` first on PATH that logs each call's args to `<dir>/calls`, and fails `cat-file` when *failCatFile*, or only a batch read whose input names *failRead*. */
+function gitShim(dir, { failCatFile = false, failRead = "" } = {}) {
   const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
@@ -57,6 +57,7 @@ function gitShim(dir, { failCatFile = false } = {}) {
     `#!/bin/sh
 echo "$*" >> "${dir}/calls"
 ${failCatFile ? `case " $* " in *" cat-file "*) echo "fatal: boom" >&2; exit 128 ;; esac` : ""}
+${failRead ? `case " $* " in *" cat-file "*) input=$(cat); case "$input" in *"${failRead}"*) echo "fatal: boom" >&2; exit 128 ;; esac; printf '%s\\n' "$input" | exec "${real}" "$@" ;; esac` : ""}
 exec "${real}" "$@"
 `,
     { mode: 0o755 },
@@ -174,5 +175,55 @@ test("the usage cache counts each branch's postmortem.md problems, null with non
       ["ws-b", 0],
       ["ws-c", null],
     ]);
+  }, TEAM_CONFIG);
+});
+
+test("a failed postmortem.md read keeps the cached problem counts (SW-403)", async () => {
+  await withSandboxHome(async (home) => {
+    const table =
+      "| # | Problem | Source | Cause | Agreed change | Action |\n|---|---|---|---|---|---|\n| 1 | a | b | c | d | e |";
+    const root = teamRepo([
+      {
+        name: "a/ws-a",
+        email: "a@x",
+        files: { "usage.json": usageJson("ws-a"), "postmortem.md": table },
+      },
+      {
+        name: "b/ws-b",
+        email: "b@x",
+        files: { "usage.json": usageJson("ws-b"), "postmortem.md": "Problems: none" },
+      },
+    ]);
+    const cache = path.join(sandboxHome(), "metrics", "usage-branches.jsonl");
+    assert.ok(cache.startsWith(home));
+    const counts = () =>
+      fs
+        .readFileSync(cache, "utf8")
+        .trimEnd()
+        .split("\n")
+        .map((l) => JSON.parse(l))
+        .map((u) => [u.workspace, u.postmortemProblems])
+        .sort();
+    const out = collectingReporter();
+    try {
+      await withReporter(collectingReporter(), () => rebuildMetrics());
+      assert.deepEqual(counts(), [
+        ["ws-a", 1],
+        ["ws-b", 0],
+      ]);
+      const shim = gitShim(path.join(root, "shim"), { failRead: "postmortem.md" });
+      try {
+        await withReporter(out, () => rebuildMetrics());
+      } finally {
+        shim.restore();
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+    assert.deepEqual(counts(), [
+      ["ws-a", 1],
+      ["ws-b", 0],
+    ]);
+    assert.match(out.text(), /postmortem\.md/, "warns about the failed read");
   }, TEAM_CONFIG);
 });

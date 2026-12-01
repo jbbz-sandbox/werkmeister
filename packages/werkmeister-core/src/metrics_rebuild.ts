@@ -342,6 +342,8 @@ export async function rebuildMetrics(): Promise<RebuildResult> {
     const slices = branchFiles(repo, branches, "metrics.jsonl");
     const usageFiles = branchFiles(repo, branches, "usage.json");
     const postmortems = branchFiles(repo, branches, "postmortem.md");
+    // A failed read keeps the counts the last rebuild cached, as a failed usage.json read keeps the cache (SW-1127).
+    const keptProblems = postmortems ? null : cachedProblems();
     const ymls = branchFiles(repo, branches, ".werkmeister/workspace.yml");
     /** *line*: a slice line, appended as is (SW-1116); re-serialised, a later `v` or key order would miss `lines` next run. */
     const log = ({ e, at }: TimedEvent, line?: string) => {
@@ -381,7 +383,9 @@ export async function rebuildMetrics(): Promise<RebuildResult> {
       if (usage) {
         const by = authors.get(branch) || undefined;
         const work_type = workTypeOf(ymls?.get(branch)) ?? WORK_TYPE_UNKNOWN; // SW-1212
-        const problems = postmortemProblems(postmortems?.get(branch)); // SW-403
+        const problems = keptProblems // SW-403
+          ? keptProblems.get(`${usage["workspace"]}|${usage["closedAt"]}`)
+          : postmortemProblems(postmortems?.get(branch));
         usages.push(JSON.stringify({ ...usage, by, work_type, postmortemProblems: problems }));
       }
     }
@@ -417,6 +421,25 @@ function sliceEvent(line: string): TimedEvent | null {
   } catch {
     return null;
   }
+}
+
+/** `workspace|closedAt` → the post-mortem problem count the usage cache holds; a row without one is left out. */
+function cachedProblems(): Map<string, unknown> {
+  const out = new Map<string, unknown>();
+  let text = "";
+  try {
+    text = fs.readFileSync(usageCachePath(), "utf8");
+  } catch {
+    return out;
+  }
+  for (const line of text.split("\n")) {
+    try {
+      const u = JSON.parse(line);
+      if (u?.postmortemProblems !== undefined)
+        out.set(`${u.workspace}|${u.closedAt}`, u.postmortemProblems);
+    } catch {}
+  }
+  return out;
 }
 
 function parseUsage(text: string | undefined): Record<string, unknown> | null {
