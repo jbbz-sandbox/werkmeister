@@ -97,14 +97,6 @@ export function checkCliCurrent(deps: CurrencyDeps = {}): CliCurrency {
     const git = (...a: string[]) => safe(["git", "-C", repo, ...a], 60);
     // SW-436: a bare pull dies under pull.rebase=true with a merge ref set.
     const fix = `git -C ${repo} checkout main && git -C ${repo} pull --ff-only origin main, then from ${repo}: corepack pnpm install --frozen-lockfile && corepack pnpm turbo run build`;
-    const fetch = git("fetch", "origin", "main", "--quiet");
-    if (fetch?.status !== 0) {
-      const why = fetch?.stderr?.trim().split("\n")[0] || "timed out";
-      return {
-        current: null,
-        text: `could not check: fetch of origin main in ${repo} failed (${why}); re-check with \`werkmeister issue start\``,
-      };
-    }
     const branch = git("rev-parse", "--abbrev-ref", "HEAD")?.stdout.trim();
     if (branch !== "main")
       return {
@@ -126,17 +118,34 @@ export function checkCliCurrent(deps: CurrencyDeps = {}): CliCurrency {
             current: false,
             text: `stale: linked checkout ${repo} is older than this wave's start commit ${wave.slice(0, 12)}. Fix: ${fix}`,
           };
-    if (git("merge-base", "--is-ancestor", "origin/main", "HEAD")?.status === 0)
+    // SW-1281: read origin's main without fetching: this checkout is outside every workspace.
+    const remote = git("ls-remote", "origin", "refs/heads/main");
+    const tip = remote?.status === 0 ? /^([0-9a-f]{40})\s/.exec(remote.stdout)?.[1] : undefined;
+    if (!tip) {
+      const why =
+        remote?.stderr?.trim().split("\n")[0] || (remote ? "no main branch" : "timed out");
+      return {
+        current: null,
+        text: `could not check: ls-remote of origin main in ${repo} failed (${why}); re-check with \`werkmeister issue start\``,
+      };
+    }
+    if (git("merge-base", "--is-ancestor", tip, "HEAD")?.status === 0)
       return { current: true, text: `current: linked checkout ${repo} contains origin/main` };
-    const log = git("log", "-p", "--format=", "HEAD..origin/main");
+    if (git("cat-file", "-e", `${tip}^{commit}`)?.status !== 0)
+      return {
+        current: null,
+        text: `can't tell: origin/main is at ${tip.slice(0, 12)}, which ${repo} hasn't fetched (this check fetches nothing). If it is stale, fix: ${fix}`,
+      };
+    const ahead = git("rev-list", "--count", `HEAD..${tip}`)?.stdout.trim();
+    const log = git("log", "-p", "--format=", `HEAD..${tip}`);
     return log?.status === 0 && versionOnly(log.stdout)
       ? {
           current: true,
-          text: `current: linked checkout ${repo} is ${behind || "some"} commits behind origin/main, only version bumps (no code change)`,
+          text: `current: linked checkout ${repo} is ${ahead || "some"} commits behind origin/main, only version bumps (no code change)`,
         }
       : {
           current: false,
-          text: `stale: linked checkout ${repo} is ${behind || "some"} commits behind origin/main${ended ? ` (wave ${wave?.slice(0, 12)} has ended: no open \`focus\` workspace)` : ""}. Fix: ${fix}`,
+          text: `stale: linked checkout ${repo} is ${ahead || "some"} commits behind origin/main${ended ? ` (wave ${wave?.slice(0, 12)} has ended: no open \`focus\` workspace)` : ""}. Fix: ${fix}`,
         };
   }
 

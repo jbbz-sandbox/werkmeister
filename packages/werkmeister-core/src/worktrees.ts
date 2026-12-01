@@ -287,7 +287,8 @@ export function syncToBase(
     const git = (...args: string[]) =>
       // A credential prompt would hang the stage; 60 s bounds a slow or stuck fetch.
       run(["git", "-C", dir, ...args], { capture: true, timeout: 60 });
-    // No auto gc/maintenance: the source clone is shared, and a repack can race another workspace (SW-1125).
+    // The source clone is shared: no auto gc/maintenance, whose repack can race another workspace
+    // (SW-1125), and no --prune, which deletes the remote-tracking refs other workspaces read (SW-1281).
     const fetch = git(
       "-c",
       "gc.auto=0",
@@ -295,7 +296,6 @@ export function syncToBase(
       "maintenance.auto=false",
       "fetch",
       "origin",
-      "--prune",
       "--quiet",
     );
     if (fetch.status !== 0)
