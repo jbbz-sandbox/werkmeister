@@ -1,5 +1,21 @@
 # sandbox-core
 
+## 0.120.0
+
+### Minor Changes
+
+- 98a27c2: SW-403: `metrics-trends` rows carry quality metrics, each per bucket and per werkmeister version: `ci` (PR heads whose CI failed after the workspace's gate passed), `rework` (pushes after the PR opened, per merged PR), `postmortems` (post-mortem problem rows per closed run) and `coverage` (main-branch coverage per package). The dashboard Metrics tab shows them in a new Quality group. Post-mortem counts for runs closed earlier appear after `werkmeister metrics rebuild`.
+
+### Patch Changes
+
+- 3e386f4: The ICM bugfix reproduce (step 5) and fix contracts now say: when the change opens a socket, port, pipe or other local endpoint, the decision lists who can reach it (file mode or bind address, and whether a shared tmp, a container or another user can), the calls it serves as an allowlist, and how a caller authenticates or why it doesn't need to (SW-1307).
+- bc852f1: The ICM review step (feature and refactor implement, bugfix exercise) now says: before applying a review fix that adds an exception to a refusal, deny rule or permission check, write a test that tries to use the exception as a bypass, and apply the fix only if that test shows the guarded action still does not run (SW-1311).
+- d5a3871: The ICM feature research, bugfix reproduce and refactor scope contracts now say to grep tests and fixtures for the existing sentence before and after every insertion point, not only the changed text, since a test can pin the two as one string (SW-1330).
+- bd395ea: A grouped ICM feature workspace's spec stage and a grouped refactor workspace's scope stage now carry the grouped touch-points line the bugfix and incident reproduce stages have: for each ticket, the files, functions and workflow steps it edits, and that no two tickets edit the same or adjacent lines (SW-1331).
+- 4491f58: The generated `_shared/issues-report.md` now says, before filing or fixing a failure in code the change didn't touch, to run `git -C <worktree> fetch origin <base>` and `git log --oneline HEAD..origin/<base> -- <failing file>`, and to rebase and rerun first when a commit there touches the file (SW-1332).
+- 19a6d45: The probe guidance in the ICM stage contracts and in `werkmeister-context.md` now says to put the with-temp-home guard first and load everything else after it with `await import()`, test helpers above all: static imports run before the guard, so a helper that re-points HOME when it loads tripped it (SW-1339).
+- 637c9b8: In a grouped ICM bugfix workspace, the reproduce stage's step 2 now says to write each ticket's failing test in a test file of its own from the start, as the fix stage's grouped-PR rule requires (SW-1340).
+
 ## 0.119.3
 
 ### Patch Changes
