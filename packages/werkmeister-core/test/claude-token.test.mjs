@@ -115,16 +115,37 @@ test("--claude-token is read only first, and needs a token and a claude on PATH"
     assert.notEqual(late.status, 0, "taken as the command, not a flag");
     const noToken = spawnSync(s.wrapper, ["--claude-token", "--no-wait", "true"], {
       encoding: "utf8",
-      env: { ...s.env, CLAUDE_CODE_OAUTH_TOKEN: "" },
+      env: { ...s.env, CLAUDE_CODE_OAUTH_TOKEN: "", CLAUDECODE: "" },
     });
     assert.equal(noToken.status, 2);
     assert.match(noToken.stderr, /--claude-token: export CLAUDE_CODE_OAUTH_TOKEN first/);
+    assert.doesNotMatch(noToken.stderr, /own terminal/);
     const noClaude = spawnSync(s.wrapper, ["--claude-token", "--no-wait", "true"], {
       encoding: "utf8",
       env: { ...s.env, PATH: "/usr/bin:/bin" },
     });
     assert.equal(noClaude.status, 2);
     assert.match(noClaude.stderr, /--claude-token: no claude on PATH/);
+  } finally {
+    s.done();
+  }
+});
+
+// SW-1325: a `!` run inside the agent's session (CLAUDECODE=1, no token) read as "export a token", not "use your own terminal".
+test("--claude-token with no token inside a Claude session says to run it from your own terminal, not with !", () => {
+  const s = setup({ claude: "true" });
+  try {
+    const r = spawnSync(s.wrapper, ["--claude-token", "--no-wait", "sh", "-c", "echo ran"], {
+      encoding: "utf8",
+      env: { ...s.env, CLAUDE_CODE_OAUTH_TOKEN: "", CLAUDECODE: "1" },
+    });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /--claude-token: export CLAUDE_CODE_OAUTH_TOKEN first/);
+    assert.match(
+      r.stderr,
+      /run it from your own terminal with CLAUDE_CODE_OAUTH_TOKEN exported, not with ! in a Claude session/,
+    );
+    assert.equal(r.stdout, "", "the command never ran");
   } finally {
     s.done();
   }
@@ -335,7 +356,7 @@ test("an autonomous run denies --claude-token; an interactive one does not", () 
 });
 
 const TOKEN_RULE =
-  /A script that runs a real `claude` \(a permission-mode A\/B, the real matcher\) keeps the temp HOME and logs claude in with a token, never the real HOME: claude's tool calls, hooks and MCP servers inherit its HOME\..*`--claude-token` as its first argument, which logs in only the `claude` on PATH.*`\.werkmeister\/bin\/claude-probe`.*The transcripts stay under the temp HOME and go with it/;
+  /A script that runs a real `claude` \(a permission-mode A\/B, the real matcher\) keeps the temp HOME and logs claude in with a token, never the real HOME: claude's tool calls, hooks and MCP servers inherit its HOME\..*`--claude-token` as its first argument, which logs in only the `claude` on PATH.*`\.werkmeister\/bin\/claude-probe`.*The transcripts stay under the temp HOME and go with it.*A token probe runs in the person's own terminal with the token exported, never as `!`.*Otherwise, give the person one `! sh <absolute path>` line/;
 
 test("the host-script rule says keep the temp HOME and log in with a token, in the ICM stages that carry it", () => {
   assert.match(HOST_SCRIPT_RULE, TOKEN_RULE);
