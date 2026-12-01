@@ -4980,6 +4980,8 @@ async function rebaseOne(ws: string, name: string, deps: Deps): Promise<string> 
         `eval "$(printf %s ${Buffer.from(TEMP_HOME_SCRIPT).toString("base64")} | base64 -d)"`,
         "with-temp-home",
         "--no-wait",
+        // SW-1358: the branch's own build runs here, so a run that writes its HOME's .werkmeister fails, as in the gate.
+        "--clean-home",
         "sh",
         "-c",
         String(entry[1].regenerate),
