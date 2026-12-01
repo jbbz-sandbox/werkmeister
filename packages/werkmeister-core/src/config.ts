@@ -558,6 +558,8 @@ export interface ServiceEntry {
   regenerate?: string;
   /** Another service whose gate row runs this one's tests too; read by `coveredRows` (SW-574). */
   test_covered_by?: string;
+  /** Seconds the gate's test row may run before it is killed; default 1800 (SW-1338). */
+  test_timeout?: number;
   validate?: string;
   /** ICM stage text by role; wins over the archetype's per role (archetypes.ts `serviceStageText`, SW-190). */
   stages?: StageText;

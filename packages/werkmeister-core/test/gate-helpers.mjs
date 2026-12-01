@@ -80,7 +80,9 @@ export function bare(args) {
     .filter(
       (a, j, all) => a !== "TURBO_RUN_SUMMARY=true" && all[j + 1] !== "TURBO_RUN_SUMMARY=true",
     );
-  return [...head, ...args.slice(i + 4)];
+  const tail = args.slice(i + 4);
+  // A test row's `timeout -k <k> <n>` (SW-1338): T3–T5 in gate-timeout.test.mjs read it from `raw`.
+  return [...head, ...(tail[0] === "timeout" ? tail.slice(4) : tail)];
 }
 
 export const REGISTRY = {

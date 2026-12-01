@@ -62,15 +62,17 @@ export type Run = (
   args: string[],
   cwd?: string,
   env?: Record<string, string>,
+  // A gate test row passes its own limit plus a margin, so its in-container `timeout` fires first (SW-1338).
+  timeoutMs?: number,
 ) => Promise<{ stdout: string; stderr: string; code: number }>;
 
 // Test suites outlast runCapture's 120 s timeout, which is sized for `claude -p`.
-export const execRun: Run = (bin, args, cwd, env) =>
+export const execRun: Run = (bin, args, cwd, env, timeoutMs = 30 * 60_000) =>
   new Promise((resolve) => {
     execFile(
       toolBin(bin),
       args,
-      { cwd, env: { ...childEnv(), ...env }, maxBuffer: 64 * 1024 * 1024, timeout: 30 * 60_000 },
+      { cwd, env: { ...childEnv(), ...env }, maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs },
       (err, stdout, stderr) => {
         const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
         resolve({
