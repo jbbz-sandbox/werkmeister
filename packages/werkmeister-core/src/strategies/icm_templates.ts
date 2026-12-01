@@ -191,6 +191,9 @@ const AUTOSQUASH_GRANTS = ["pr autosquash:*"];
 // SW-669: the gate's base row fails a branch behind its base; a rebase after the first push needs a force-push the agent can't run.
 const REBASE =
   " Then, in each worktree, `git fetch origin <base>`; if `git rev-list --count HEAD..origin/<base>` is not 0, `git rebase origin/<base>` (keeping one commit per ticket) and rerun the tests before the PR file.";
+// SW-1297: a verify-only member shipped as an empty commit, which Rebase and merge dropped.
+const VERIFIED_NO_CHANGE =
+  " A member verified with no code change ships no commit (Rebase and merge drops an empty one): the PR body lists it on a `verified, no change:` line with its evidence, and the gate's group row accepts it there.";
 const groupStep = (v: IcmVars) =>
   v.group.length
     ? [
@@ -436,7 +439,7 @@ const propose: Stage = {
         followUpGroup(v.questionTool),
       "Write `output/pr-<worktree>.md` per repo touched, in the format of `_shared/pr-rules.md`, at `status: draft`, with `repo:` taken from `git -C <worktree> remote get-url origin` (as `owner/repo`; the gate rejects any other value). Title: `<type>(<scope>): <ISSUE-ID> <summary>`. Body: summary, the test and exercise results from prior outputs (every table with a `result` column — the gate reads them all — has a result cell of exactly `PASS` and the output in its own column: a FAIL cell anywhere in the PR file stops the PR, so describe a pre-fix reproduction in prose, not as a FAIL row), the acceptance table from step 1, and `Fixes <issue>` when the tracker is GitHub." +
         (v.group.length
-          ? " Start the body with `Rebase and merge, not squash: one commit per ticket, each revertable alone.` and list each member under the summary."
+          ? ` Start the body with \`Rebase and merge, not squash: one commit per ticket, each revertable alone.\` and list each member under the summary.${VERIFIED_NO_CHANGE}`
           : ""),
       // SW-1011: `pr push` refuses before a PR is open; `pr open` pushes the record.
       "Commit this folder's branch — the record. Don't push it yourself: `werkmeister pr open` pushes it (`werkmeister pr push` is only rule 5's conflict push). Never open a PR for it.",
@@ -539,7 +542,7 @@ const feature: Stage[] = [
       doNotLoad:
         "source files already summarised in `inventory.md` (if it looks wrong, fix `inventory.md` and tell the person), `.werkmeister/*.yml`, other stages.",
       process: [
-        `Write \`output/spec.md\`: what changes, file by file; the interfaces or schemas added; the tests that will prove it; what is explicitly out of scope. Promise an unchanged (byte-for-byte) copy of markdown only when \`inventory.md\` records the repo's lint passing on it; otherwise list the edits.${v.group.length ? " This is a grouped PR: list one commit per ticket (`<KEY> …`) and what each holds, but do not fix their order. Put each ticket's new tests in a test file of its own, so `werkmeister pr gate --tests` can revert each commit alone." : ""}${noCommitPlan(v.group)}${groupTouchPoints(v.group)}`,
+        `Write \`output/spec.md\`: what changes, file by file; the interfaces or schemas added; the tests that will prove it; what is explicitly out of scope. Promise an unchanged (byte-for-byte) copy of markdown only when \`inventory.md\` records the repo's lint passing on it; otherwise list the edits.${v.group.length ? " This is a grouped PR: list one commit per ticket (`<KEY> …`) and what each holds, but do not fix their order. Put each ticket's new tests in a test file of its own, so `werkmeister pr gate --tests` can revert each commit alone." + VERIFIED_NO_CHANGE : ""}${noCommitPlan(v.group)}${groupTouchPoints(v.group)}`,
         "If the change has a machine-checkable artifact (a schema, an API document, a migration), write it in the repo and validate it with a command that needs no new dependency. Record the exact command in `spec.md`.",
         "Map each acceptance criterion in `BRIEF.md` to the step or test in `spec.md` that satisfies it. A criterion with no mapping is a defect in this stage.",
         // SW-288: a ticket-vs-standard conflict surfaced only in implement, after the code was written.
