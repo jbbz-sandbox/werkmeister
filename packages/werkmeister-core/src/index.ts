@@ -10,6 +10,7 @@ export {
   callbackMessage,
   closeOut,
   gatePrs,
+  gateRevertOnly,
   gateTests,
   type Lifecycle,
   lifecycleOf,

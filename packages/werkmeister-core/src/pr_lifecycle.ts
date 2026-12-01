@@ -1177,7 +1177,9 @@ export function verifiedNoChange(body: string): Set<string> {
 /**
  * SW-1139: each commit of a grouped PR must revert alone. sw-1116 found two that conflicted only at
  * review (one shared test file, adjacent lines), and fixing it meant rebuilding every commit. Each
- * commit is reverted in its own throwaway worktree off HEAD, so HEAD and the working tree are untouched.
+ * commit is reverted in its own throwaway clone of HEAD, so HEAD and the working tree are untouched.
+ * SW-1337: a clone, not `git worktree add`, which registered each copy in the shared `.git/worktrees`
+ * of the host checkout every workspace uses, and left it there when the run was killed.
  */
 export async function revertAloneCheck(
   dir: string,
@@ -1190,26 +1192,30 @@ export async function revertAloneCheck(
     return [false, `cannot list commits in ${range} — ${(list.stderr || list.stdout).trim()}`];
   const shas = list.stdout.split("\n").filter(Boolean);
   if (shas.length < 2) return [true, `fewer than 2 commits in ${range}, nothing to check`];
+  const head = (await deps.run("git", ["-C", dir, "rev-parse", "HEAD"])).stdout.trim();
   const failed: string[] = [];
   for (const sha of shas) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "werkmeister-revert-"));
     const wt = path.join(tmp, "wt");
     try {
+      // --shared reads the source's objects in place and writes nothing into its .git.
       // No repo hook (post-checkout) runs on the host mid-gate, as with the auto-rebase.
-      const add = await deps.run("git", [
-        "-c",
-        "core.hooksPath=/dev/null",
-        "-C",
-        dir,
-        "worktree",
-        "add",
-        "-q",
-        "--detach",
-        wt,
-        "HEAD",
-      ]);
+      const clone = await deps.run("git", ["clone", "-q", "--shared", "--no-checkout", dir, wt]);
+      const add =
+        clone.code !== 0
+          ? clone
+          : await deps.run("git", [
+              "-c",
+              "core.hooksPath=/dev/null",
+              "-C",
+              wt,
+              "checkout",
+              "-q",
+              "--detach",
+              head,
+            ]);
       if (add.code !== 0)
-        return [false, `cannot add a throwaway worktree — ${(add.stderr || add.stdout).trim()}`];
+        return [false, `cannot make a throwaway clone — ${(add.stderr || add.stdout).trim()}`];
       if ((await deps.run("git", ["-C", wt, "revert", "--no-commit", sha])).code === 0) continue;
       const files = await deps.run("git", ["-C", wt, "diff", "--name-only", "--diff-filter=U"]);
       const subject = await deps.run("git", ["-C", dir, "log", "-1", "--format=%s", sha]);
@@ -1217,7 +1223,6 @@ export async function revertAloneCheck(
         `${sha.slice(0, 7)} ${subject.stdout.trim()} does not revert alone (conflicts in ${files.stdout.trim().split("\n").join(", ") || "unknown files"})`,
       );
     } finally {
-      await deps.run("git", ["-C", dir, "worktree", "remove", "--force", wt]);
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   }
@@ -2524,6 +2529,17 @@ export async function gatePrs(
   return { ok, lines, ...(!ok && retryOnly && { retry: true as const }) };
 }
 
+/** The code worktrees a `pr gate --tests` or `--revert-only` run covers: all, or the one *only* names. */
+function gateDirs(ws: string, only?: string): string[] {
+  const dirs = repoDirs(ws).map((d) => path.basename(d));
+  if (!only) return dirs;
+  if (!dirs.includes(only))
+    throw new WorkspaceError(
+      `No code worktree named ${only}; worktrees: ${dirs.join(", ") || "none"}`,
+    );
+  return [only];
+}
+
 /** `pr gate --tests`: each code worktree's lint and test rows, no PR file needed (SW-316). */
 export async function gateTests(
   ws: string,
@@ -2531,14 +2547,7 @@ export async function gateTests(
   deps: Deps = defaultDeps(),
 ): Promise<{ ok: boolean; lines: string[]; retry?: true }> {
   const all = readPrFiles(ws);
-  let dirs = repoDirs(ws).map((d) => path.basename(d));
-  if (only) {
-    if (!dirs.includes(only))
-      throw new WorkspaceError(
-        `No code worktree named ${only}; worktrees: ${dirs.join(", ") || "none"}`,
-      );
-    dirs = [only];
-  }
+  const dirs = gateDirs(ws, only);
   const lines: string[] = [];
   let ok = true;
   // Every failure a capacity wait: the command exits 75, rerun (SW-668).
@@ -2559,6 +2568,34 @@ export async function gateTests(
     lines.push(...formatGate(dir, g));
   }
   return { ok, lines, ...(!ok && retryOnly && { retry: true as const }) };
+}
+
+/**
+ * `pr gate --revert-only`: each code worktree's revert-alone row and nothing else (SW-1337).
+ * sw-411 learned a commit would not revert alone only after the full test run; this runs `git` alone,
+ * in a throwaway worktree, so a grouped run checks each ticket's commit while it is fresh.
+ */
+export async function gateRevertOnly(
+  ws: string,
+  only?: string,
+  // Not defaultDeps(): it loads the machine registry, which this git-only row never reads.
+  deps: Pick<Deps, "run"> = { run: execRun },
+): Promise<{ ok: boolean; lines: string[] }> {
+  const dirs = gateDirs(ws, only);
+  // As in runGate: only a grouped PR's commits must revert alone.
+  if (!groupOf(loadConfigFile(ws, null)).length)
+    return { ok: true, lines: ["not a grouped PR, nothing to check"] };
+  const all = readPrFiles(ws);
+  const lines: string[] = [];
+  let ok = true;
+  for (const dir of dirs) {
+    const file = all.filter((f) => f.dir === dir && !superseded(f, all)).at(-1);
+    const base = String(file?.fm["base"] ?? "main");
+    const [pass, detail] = await revertAloneCheck(path.join(ws, dir), base, deps);
+    ok &&= pass;
+    lines.push(...formatGate(dir, { ok: pass, checks: [{ name: "revert", ok: pass, detail }] }));
+  }
+  return { ok, lines };
 }
 
 /** A merged PR whose worktree has since moved on to a follow-up PR file. */

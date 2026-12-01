@@ -49,6 +49,7 @@ Scripts sit next to this file: `S="${CLAUDE_PLUGIN_ROOT}/skills/triage"`.
    - Group by component: tickets with the same component form one group of up to 15 tickets, unless the project's instructions set another cap. Code-logic bugs included. Leave out stories, tickets for another repo, and tickets that overlap a running workspace (the Code map's Workspace overlap; they wait for the next group). Split a larger set by rank. Tickets that change the same function (the Code map's Same code as) always share a group.
    - The lead is the group's highest-ranked ticket; the group runs at the lead's rank, so members keep their own rank.
    - Never group a big story, a blocked ticket, a ticket that leaves a design choice to the person, or a ticket the project's instructions keep alone, with anything else.
+   - A ticket that renames or moves code across 10 or more files goes in a group of its own, or last in its group: its commit overlaps the other tickets' lines and fails the gate's revert-alone row (SW-1337).
    - Extend an open group (its lead has a `Grouped PR (triage …)` comment) instead of starting a second one for the same component. A member whose lead is in flight (has a workspace) waits for the next group.
    - The report's "Open groups" lists each group's current members and flags the ones that closed: leave those out of the new member list. Check the rest against step 1's merged PR titles: a member that shipped gets closed, not left in the group.
 4. **Wait for approval.** It's a bulk edit.
