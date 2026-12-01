@@ -296,9 +296,14 @@ const PROBE_HOME =
 const CITE_OUT_OF_SCOPE =
   "Before fixing a problem outside this run's tickets, find or file its ticket and cite it, as `../../_shared/issues-report.md` § Bugs: new or existing? says.";
 
+// SW-1330: sw-1268 inserted between two sentences a test pinned as one string; research grepped only the new text.
+const INSERTION_NEIGHBOURS =
+  "For every insertion point, also grep tests and fixtures for the existing sentence before it and the sentence after it, not only the changed text: a test can pin the two as one string.";
+
 // SW-908: sw-903 and sw-890 grepped one package for the old wording and missed restatements in apps/ and docs.
 const WHOLE_REPO_GREP =
-  " Find them, and any user-facing or generated text that restates the rule being changed (help, docs, man pages, snapshots, expected-text tests), with one `git grep` across the whole repo (`apps/`, `packages/`, tests), not one package, and record the command.";
+  " Find them, and any user-facing or generated text that restates the rule being changed (help, docs, man pages, snapshots, expected-text tests), with one `git grep` across the whole repo (`apps/`, `packages/`, tests), not one package, and record the command. " +
+  INSERTION_NEIGHBOURS;
 
 // SW-885: sw-707 changed sandboxRoot() and listed only template callers; the daemon plist entry it also roots was missed.
 const RESOLVER_CALLERS =
@@ -482,7 +487,8 @@ const feature: Stage[] = [
           'For each module the change adds an export to, grep the tests for whole-module mocks of it (e.g. `vi.mock("<module>"`, `mock.module`) and list every hit as a fixture the change must update. ' +
           // SW-242: "no test covers it" was written without a grep; a test pinned the exact old string.
           // SW-1002: sw-777 grepped one package and missed apps/cli's test of the same value.
-          "For each value the change alters (a string, a default, a command), grep tests and fixtures for that exact value with one `git grep` from the repo root across every package and app, not only the package the change touches, and list the hits; `inventory.md` records the command and its scope. Never write that no test covers it without that grep.",
+          "For each value the change alters (a string, a default, a command), grep tests and fixtures for that exact value with one `git grep` from the repo root across every package and app, not only the package the change touches, and list the hits; `inventory.md` records the command and its scope. Never write that no test covers it without that grep. " +
+          INSERTION_NEIGHBOURS,
         `Find the test command in \`../../.werkmeister/werkmeister-context.md\` and copy it verbatim — do not restate it from memory. ${SERVICE_RESEARCH_RULES}`,
         "Check what is already installed that could do the job before recommending anything new. " +
           // Moved from docs/harnesses.md: adapter runs kept deciding from a harness's docs, not its binary.
@@ -758,7 +764,7 @@ const refactor: Stage[] = [
       process: [
         "List the files in scope and every caller outside it.",
         "State the invariants: observable behaviour that must be identical after the refactor.",
-        "Name the existing tests that pin each invariant, and the gaps no test covers.",
+        `Name the existing tests that pin each invariant, and the gaps no test covers. Grep the tests for the text the refactor changes. ${INSERTION_NEIGHBOURS}`,
         // SW-467: the grouped 02_implement takes "its scope.md steps" per ticket, so scope.md nests them that way.
         `Write \`output/scope.md\`: steps 1–3, the sequence of small steps you propose${v.group.length ? ` under one heading per ticket key (the workspace's issue, then ${keys(v.group)})` : ""}, and a \`status: proposed\` line.${noCommitPlan(v.group)}`,
       ],
