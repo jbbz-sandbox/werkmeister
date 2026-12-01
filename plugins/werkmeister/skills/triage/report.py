@@ -234,7 +234,7 @@ if a.mark:
     open(MARK, 'w').write(now.isoformat())
     sys.exit(f'triage marked done at {now:%Y-%m-%d %H:%M} UTC')
 
-when = lambda s: dt.datetime.fromisoformat(s.replace('Z', '+00:00'))  # keeps Jira's -0700 offset
+when = _jc.jira_time  # keeps Jira's -0700 offset, on Python 3.9 too
 
 if a.tracker == 'github':
     Q = ('query($owner:String!,$n:Int!,$after:String){organization(login:$owner){projectV2(number:$n){items(first:100,after:$after){'
