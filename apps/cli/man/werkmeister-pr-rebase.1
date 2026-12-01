@@ -5,6 +5,9 @@ werkmeister\-pr\-rebase \- Rebase this workspace's own clean branch onto origin/
 \fBwerkmeister pr rebase\fR [repo]
 .SH OPTIONS
 .TP
+\fB\-\-autosquash\fR
+Fold each fixup! commit onto the merge\-base as pr autosquash does, regenerating at each commit
+.TP
 \fB\-\-json\fR
 Print the result as JSON
 .PP

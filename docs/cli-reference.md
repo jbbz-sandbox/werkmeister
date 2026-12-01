@@ -558,6 +558,7 @@ Opens PRs from a workspace and tracks them to a release. Each action:
 - `adopt` records a PR opened outside the workspace.
 - `watch` resumes each opening session once its PR merges, ships or closes; `--install` schedules it.
 - `new` starts a follow-up PR file and branch for a worktree whose PRs have merged.
+- `rebase --autosquash` folds each `fixup!` commit onto the merge-base as `autosquash` does, with its refusals, and runs the repo's registry `regenerate:` at each commit as `rebase` does. Use it when `autosquash` refuses because the fold changes a `linguist-generated` file and a service of the repo has a `regenerate:`: that step runs the branch's own build, which the pre-approved `autosquash` never runs, and `rebase` asks before each run.
 
 Inside a workspace, `gh pr create` (and so `/create-pr`) is blocked by a PreToolUse hook; `werkmeister pr open` is the way to open a PR. The full process (PR files, the gate, ship detection, the PR guard) is in [docs/workspace-lifecycle.md](workspace-lifecycle.md).
 
@@ -614,6 +615,7 @@ Rebase this workspace's own clean branch onto origin/\<base>, regenerating gener
 
 `werkmeister pr rebase [repo]`
 
+- `--autosquash`: Fold each fixup! commit onto the merge-base as pr autosquash does, regenerating at each commit
 - `--json`: Print the result as JSON
 
 #### werkmeister pr status

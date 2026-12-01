@@ -30,6 +30,8 @@ Opens PRs from a workspace and tracks them to a release. Each action:
 \fBwatch\fR resumes each opening session once its PR merges, ships or closes; \fB\-\-install\fR schedules it.
 .IP \(bu 3
 \fBnew\fR starts a follow\-up PR file and branch for a worktree whose PRs have merged.
+.IP \(bu 3
+\fBrebase \-\-autosquash\fR folds each \fBfixup!\fR commit onto the merge\-base as \fBautosquash\fR does, with its refusals, and runs the repo's registry \fBregenerate:\fR at each commit as \fBrebase\fR does. Use it when \fBautosquash\fR refuses because the fold changes a \fBlinguist\-generated\fR file and a service of the repo has a \fBregenerate:\fR: that step runs the branch's own build, which the pre\-approved \fBautosquash\fR never runs, and \fBrebase\fR asks before each run.
 .PP
 Inside a workspace, \fBgh pr create\fR (and so \fB/create\-pr\fR) is blocked by a PreToolUse hook; \fBwerkmeister pr open\fR is the way to open a PR. The full process (PR files, the gate, ship detection, the PR guard) is in docs/workspace\-lifecycle.md.
 .SH EXAMPLES
