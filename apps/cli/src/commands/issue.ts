@@ -37,11 +37,13 @@ import {
   defaultProject,
   type Issue,
   type IssueKind,
+  type IssueTrackerStrategy,
   issueBriefing,
   issueIdOf,
   issueTracker,
   type NewIssue,
   projectOf,
+  savedAttachmentPath,
   trackerById,
 } from "werkmeister-core/issue_tracker";
 import { loadProjects } from "werkmeister-core/projects";
@@ -121,6 +123,45 @@ export function unattendedCreateRefusal(
 function fail(msg: string): never {
   error(msg);
   process.exit(1);
+}
+
+type AttachmentLine = { level: "success" | "info" | "error"; text: string };
+
+/**
+ * Saves each of *issue*'s attachments into *dir*. A failed one is reported and the rest still
+ * saved (SW-1296); one an earlier run saved as `<id>-name` is named, not downloaded again.
+ */
+export async function saveAttachments(
+  tracker: Pick<IssueTrackerStrategy, "label" | "downloadAttachment">,
+  issue: Pick<Issue, "ref" | "attachments">,
+  dir: string,
+): Promise<AttachmentLine[]> {
+  if (!tracker.downloadAttachment)
+    return [
+      {
+        level: "error",
+        text: `${tracker.label} issues have no attachments; files are linked in the body.`,
+      },
+    ];
+  if (!issue.attachments?.length)
+    return [{ level: "info", text: `${issue.ref} has no attachments.` }];
+  const lines: AttachmentLine[] = [];
+  for (const a of issue.attachments) {
+    const earlier = savedAttachmentPath(dir, a);
+    if (earlier) {
+      lines.push({ level: "info", text: `Already saved ${earlier}` });
+      continue;
+    }
+    try {
+      lines.push({ level: "success", text: `Saved ${await tracker.downloadAttachment(a, dir)}` });
+    } catch (e) {
+      lines.push({
+        level: "error",
+        text: `Could not save ${a.filename} from ${issue.ref}: ${(e as Error).message}`,
+      });
+    }
+  }
+  return lines;
 }
 
 async function ready(args: Record<string, unknown>): Promise<void> {
@@ -280,14 +321,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   console.log(args.json ? JSON.stringify(issue, null, 2) : issueBriefing(issue, { full: true }));
   const dir = args.attachments as string | null;
   if (!dir) return;
-  if (!tracker.downloadAttachment)
-    fail(`${tracker.label} issues have no attachments; files are linked in the body.`);
-  for (const a of issue.attachments ?? []) {
-    try {
-      success(`Saved ${await tracker.downloadAttachment(a, dir)}`);
-    } catch (e) {
-      fail(`Could not save ${a.filename} from ${ref}: ${(e as Error).message}`);
-    }
-  }
-  if (!issue.attachments?.length) info(`${ref} has no attachments.`);
+  const lines = await saveAttachments(tracker, issue, dir);
+  for (const l of lines) ({ success, info, error })[l.level](l.text);
+  if (lines.some((l) => l.level === "error")) process.exit(1);
 }
