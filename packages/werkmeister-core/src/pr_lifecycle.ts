@@ -1099,12 +1099,30 @@ async function groupCheck(
   for (const f of readPrFiles(ws))
     ranges.set(f.dir, `origin/${String(f.fm["base"] ?? "main")}..HEAD`);
   const subjects: string[] = [];
+  const empty: string[] = [];
   for (const [d, range] of ranges) {
     const r = await deps.run("git", ["-C", path.join(ws, d), "log", "--format=%s", range]);
     if (r.code !== 0)
       return `warning: could not read ${d}'s commits in ${range} — ${(r.stderr || r.stdout).trim() || `exit ${r.code}`}`;
     subjects.push(...r.stdout.split("\n"));
+    // SW-1297: a commit with no stat line changes nothing, and Rebase and merge drops it.
+    const stat = await deps.run("git", [
+      "-C",
+      path.join(ws, d),
+      "log",
+      "--no-merges",
+      "--format=%x00%s",
+      "--shortstat",
+      range,
+    ]);
+    if (stat.code === 0)
+      // The shortstat follows the subject line, so a subject saying "changed" can't hide an empty commit.
+      for (const c of stat.stdout.split("\0").slice(1))
+        if (!/\bchanged\b/.test(c.slice(c.indexOf("\n"))))
+          empty.push(`"${c.split("\n")[0]}" (${d})`);
   }
+  // SW-1297: a member verified with no code change ships no commit; the PR body lists it instead.
+  const verified = verifiedNoChange(file.body);
   // A whole key, any case: SW-3 is not named by SW-30 or XSW-3; sw-3 is.
   const named = (key: string) => {
     const re = new RegExp(
@@ -1113,18 +1131,44 @@ async function groupCheck(
     );
     return subjects.some((s) => re.test(s));
   };
-  const missing = members.filter((m) => !named(m));
-  if (!missing.length) return `every group: member has a commit: ${members.join(", ")}`;
+  const missing = members.filter((m) => !named(m) && !verified.has(m.toUpperCase()));
+  const emptyWarning = empty.length
+    ? `warning: empty commit ${empty.join(", ")}: Rebase and merge drops it — drop the commit and list its ticket under "verified, no change:" in the PR body`
+    : "";
+  if (!missing.length) {
+    const listed = members.filter((m) => !named(m));
+    const ok = `every group: member has a commit${listed.length ? ` or is listed as verified, no change (${listed.join(", ")})` : ""}: ${members.join(", ")}`;
+    return emptyWarning ? `${emptyWarning}\n${ok}` : ok;
+  }
   const where = [...ranges].map(([d, range]) => `${range} (${d})`).join(", ");
   const branch = String(file.fm["branch"] ?? "");
   const comment = `Dropped from ${lead ? `${lead}'s` : "the"} grouped PR${branch ? ` (branch ${branch})` : ""}: no commit for it`;
   // shortcut: "To Do" is Jira's default; a GitHub tracker or a renamed status needs its own name, add a todo point if that bites.
-  return missing
-    .map(
+  return [
+    ...(emptyWarning ? [emptyWarning] : []),
+    ...missing.map(
       (m) =>
-        `warning: ${m} has no commit in ${where}, so it would ship as Done with this PR — remove it from group: in .werkmeister/workspace.yml, then put it back: werkmeister issue update ${m} --status "To Do" --comment ${JSON.stringify(comment)}`,
-    )
-    .join("\n");
+        `warning: ${m} has no commit in ${where}, so it would ship as Done with this PR — list it under "verified, no change:" in the PR body if it needed none, else remove it from group: in .werkmeister/workspace.yml, then put it back: werkmeister issue update ${m} --status "To Do" --comment ${JSON.stringify(comment)}`,
+    ),
+  ].join("\n");
+}
+
+/**
+ * The issue keys a PR body lists as verified with no code change: those on a line holding
+ * `verified, no change` (any case) and on the list lines right after it, up to a blank line.
+ */
+export function verifiedNoChange(body: string): Set<string> {
+  const keys = new Set<string>();
+  let inList = false;
+  for (const line of body.split("\n")) {
+    // A line that starts `verified, no change:` opens a list; one naming it mid-line counts only its own keys.
+    if (/^[\s>*_-]*verified, no change:/i.test(line)) inList = true;
+    else if (!line.trim()) inList = false;
+    const here = /verified, no change/i.test(line);
+    if (inList || here)
+      for (const k of line.match(/\b[A-Za-z][A-Za-z0-9]*-\d+\b/g) ?? []) keys.add(k.toUpperCase());
+  }
+  return keys;
 }
 
 /**
