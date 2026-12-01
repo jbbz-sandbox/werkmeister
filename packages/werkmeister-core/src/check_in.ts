@@ -7,7 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { type Deps, defaultDeps, shipMerged } from "./pr_lifecycle.js";
-import { type Lifecycle, lifecycleOf, readPrFiles } from "./pr_state.js";
+import { type Lifecycle, lifecycleOf, listPrFiles } from "./pr_state.js";
 import {
   type CiStatus,
   ciOf,
@@ -169,7 +169,7 @@ async function waveRelease(
   if (!rows.some((r) => r.lifecycle === "merged")) return null;
   const byRepo = new Map<string, Array<{ url: string; sha: string }>>();
   for (const dir of dirs)
-    for (const f of readPrFiles(dir)) {
+    for (const f of listPrFiles(dir)) {
       if (String(f.fm["status"] ?? "").trim() !== "merged" || !f.fm["repo"]) continue;
       const repo = String(f.fm["repo"]);
       byRepo.set(repo, [

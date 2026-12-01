@@ -30,7 +30,10 @@ function workspace(name, fm, { labels = [], closedOut = false, agent, lastRole }
   );
   const out = path.join(dir, "stages", "04_propose", "output");
   fs.mkdirSync(out, { recursive: true });
-  if (fm) fs.writeFileSync(path.join(out, "pr-app.md"), `---\n${fm}\n---\n# feat: x\n`);
+  if (fm) {
+    fs.writeFileSync(path.join(out, "pr-app.md"), `---\n${fm}\n---\n# feat: x\n`);
+    fs.mkdirSync(path.join(dir, "app", ".git"), { recursive: true }); // SW-1300
+  }
   if (closedOut) fs.writeFileSync(path.join(dir, "closeout.md"), "closed\n");
   if (agent) writeSessionState(dir, agent);
   if (lastRole) {

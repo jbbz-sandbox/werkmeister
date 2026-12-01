@@ -35,8 +35,13 @@ export function icmWorkspace({
     fs.mkdirSync(out(d), { recursive: true });
   if (researchDone) fs.writeFileSync(path.join(out("01_research"), "decisions.md"), "x");
   if (exercise !== null) fs.writeFileSync(path.join(out("02_implement"), "exercise.md"), exercise);
-  for (const [dir, text] of Object.entries(files))
+  for (const [dir, text] of Object.entries(files)) {
     fs.writeFileSync(path.join(out("03_propose"), `pr-${dir}.md`), text);
+    // A PR file must name one of the workspace's worktrees: a folder directly in it holding a .git (SW-1300).
+    const worktree = /^worktree: *(\S+)$/m.exec(text)?.[1] ?? dir;
+    if (worktree === path.basename(worktree) && worktree !== "..")
+      fs.mkdirSync(path.join(ws, worktree, ".git"), { recursive: true });
+  }
   fs.mkdirSync(dotDir(ws), { recursive: true });
   fs.writeFileSync(
     path.join(dotDir(ws), "workspace.yml"),
