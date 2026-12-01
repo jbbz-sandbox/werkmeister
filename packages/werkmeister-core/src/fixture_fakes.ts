@@ -112,7 +112,10 @@ else
     inspect)
       if [ "$2" = --format ] && case "$3" in *NanoCpus*) true ;; *) false ;; esac; then cat "$dir/containers"; else out false; fi ;;
     exec)
-      if [ -f "$dir/execCwd" ]; then cd -P "$(cat "$dir/execCwd")" 2>/dev/null || exit 1; sh -c "$last"; exit $?; fi ;;
+      if [ -f "$dir/execCwd" ]; then cd -P "$(cat "$dir/execCwd")" 2>/dev/null || exit 1
+        # The gate's tail after --clean-home (a test row's \`timeout\` too), else the last argument (SW-1338).
+        for a; do [ "$a" != --clean-home ] || { while [ "$1" != --clean-home ]; do shift; done; shift; "$@"; exit $?; }; done
+        sh -c "$last"; exit $?; fi ;;
     stop|compose|network) ;;
     *) fail "fake docker: unhandled: $*" ;;
   esac

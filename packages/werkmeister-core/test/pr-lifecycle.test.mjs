@@ -2031,10 +2031,16 @@ test("gate: test, lint and release commands run through the temp-HOME wrapper in
     assert.deepEqual(failed(await gate(ws, d)), []);
     const execs = d.raw.filter((c) => c.startsWith("docker exec "));
     assert.ok(execs.length >= 2, d.raw.join("\n"));
-    const wrapped = `sh -c ${TEMP_HOME_SCRIPT} with-temp-home --no-wait --clean-home sh -c `;
-    for (const c of execs) assert.ok(c.includes(wrapped), c);
+    const head = `sh -c ${TEMP_HOME_SCRIPT} with-temp-home --no-wait --clean-home `;
+    const wrapped = `${head}sh -c `;
+    // Lint and release keep the bare form; only the test row gets its time limit (SW-1338).
+    for (const c of execs.filter((c) => !c.includes("npm test -w api")))
+      assert.ok(c.includes(wrapped), c);
     assert.ok(
-      execs.includes(`docker exec -e TURBO_RUN_SUMMARY=true feat-api ${wrapped}npm test -w api`),
+      execs.includes(
+        `docker exec -e TURBO_RUN_SUMMARY=true feat-api ${head}timeout -k 10 1800 sh -c npm test -w api`,
+      ),
+      execs.join("\n"),
     );
   } finally {
     clean(ws);

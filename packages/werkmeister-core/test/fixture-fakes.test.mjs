@@ -60,6 +60,19 @@ test("docker exec: answers 0 by default; with execCwd runs the last argument the
   assert.equal(fs.readFileSync(on.dockerLog, "utf8").trim().split("\n").length, 2);
 });
 
+test("docker exec: with execCwd runs the gate's whole tail after --clean-home, its timeout included (SW-1338)", () => {
+  const cwd = path.join(tmp, "exec-tail");
+  fs.mkdirSync(cwd);
+  fs.writeFileSync(path.join(cwd, "marker"), "");
+  const on = writeFakes(path.join(tmp, "exec-tail-fakes"), { execCwd: cwd });
+  const tail = (...cmd) =>
+    run(on.docker, "exec", "c", "sh", "-c", "wrapper", "with-temp-home", "--clean-home", ...cmd);
+  const pass = tail("sh", "-c", "test -f marker && echo ok");
+  assert.equal(pass.status, 0);
+  assert.equal(pass.stdout, "ok\n");
+  assert.equal(tail("timeout", "-k", "1", "1", "sh", "-c", "sleep 30").status, 124);
+});
+
 test("gh pr view: OPEN by default, MERGED with a merge commit on request (SW-482)", () => {
   const view = (world) =>
     JSON.parse(

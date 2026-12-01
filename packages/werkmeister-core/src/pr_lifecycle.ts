@@ -427,6 +427,8 @@ async function stopWorkspace(ws: string): Promise<string> {
 
 /** Well inside the shortest sane idle_stop_minutes, so a running gate always reads as busy. */
 const EXEC_BEAT_MS = 60_000;
+/** A test row's default limit: execRun's own host limit, so no row that passed before can fail on it (SW-1338). */
+const DEFAULT_TEST_TIMEOUT_S = 1800;
 
 /**
  * SW-1213: there, and beaten with the exec marker, only while `runGate` runs: the plugin's Stop guard
@@ -1427,6 +1429,8 @@ async function gateChecks(
     retryIf: (r: Awaited<ReturnType<Run>>) => string | null = () => null,
     // A test row: timeouts alone under host load over the limit are the host's, so the gate exits 75 (SW-1184).
     loadAware = false,
+    // A test row's time limit; `from` says where it came from, for the row's text (SW-1338).
+    limit?: { s: number; from: string },
   ) => {
     touchExecMarker(ws);
     // `docker ps` lists paused containers, and exec into one fails: that is no lint/test verdict (SW-391).
@@ -1445,27 +1449,41 @@ async function gateChecks(
     // TURBO_RUN_SUMMARY: turbo writes each task's time to .turbo/runs, read into test.run events (SW-1101).
     // The container's /app, where turbo writes .turbo/runs.
     const repoDir = path.join(ws, file.dir);
+    // Killing the host's docker exec leaves the test running in the container, so `timeout` runs in there (SW-1338).
     const exec = () =>
-      deps.run("docker", [
-        "exec",
-        "-e",
-        "TURBO_RUN_SUMMARY=true",
-        container,
-        "sh",
-        "-c",
-        TEMP_HOME_SCRIPT,
-        "with-temp-home",
-        "--no-wait",
-        "--clean-home",
-        "sh",
-        "-c",
-        cmd,
-      ]);
+      deps.run(
+        "docker",
+        [
+          "exec",
+          "-e",
+          "TURBO_RUN_SUMMARY=true",
+          container,
+          "sh",
+          "-c",
+          TEMP_HOME_SCRIPT,
+          "with-temp-home",
+          "--no-wait",
+          "--clean-home",
+          ...(limit ? ["timeout", "-k", "10", String(limit.s)] : []),
+          "sh",
+          "-c",
+          cmd,
+        ],
+        undefined,
+        undefined,
+        limit ? (limit.s + 60) * 1000 : undefined,
+      );
     const began = Date.now();
     let attemptStart = began;
     let res = await exec();
     const lines = [`${cmd} → exit ${res.code}`];
-    const why = res.code ? retryIf(res) : null;
+    // 124: timeout's TERM; 137: its KILL after -k. The duration rules out the test's own 124 or an OOM kill.
+    const ranOut = () =>
+      limit !== undefined &&
+      (res.code === 124 || res.code === 137) &&
+      Date.now() - attemptStart >= limit.s * 1000;
+    // A row its limit killed is not rerun: hostFailure reads 137 as the host's (SW-1338).
+    const why = res.code && !ranOut() ? retryIf(res) : null;
     if (why) {
       // Only before this one retry: the gate itself never waits on load (SW-542).
       const waitStart = Date.now();
@@ -1477,6 +1495,9 @@ async function gateChecks(
       res = await exec();
       lines[0] = `${cmd} → exit ${res.code}, retried once after ${why}${waited ? `; ${waited}` : ""}`;
     }
+    const timedOut = ranOut();
+    if (timedOut && limit)
+      lines[0] = `${cmd} → timed out after ${limit.s} s and was killed (${limit.from})`;
     recordTestRuns(repoDir, attemptStart, { workspace: path.basename(ws), run, row: name, ...tag });
     // Written on a pass too, so a fixed row never leaves its old failing log behind (SW-317).
     const log = path.join(logsDir(ws), `gate-${file.dir}-${name.replace(/\s+/g, "-")}.log`);
@@ -1503,7 +1524,7 @@ async function gateChecks(
       push({ name, ok: false, detail: lines.join("\n"), retry: true });
     } else {
       const { load, limit } =
-        reading && loadAware && loadOnlyFailure(res.stdout + res.stderr)
+        reading && loadAware && !timedOut && loadOnlyFailure(res.stdout + res.stderr)
           ? { load: reading.load[0], limit: hostLoadLimit(reading.cores) }
           : { load: 0, limit: 0 };
       // shortcut: a change that makes a test hang reads as load while the host stays over the limit; count
@@ -2285,7 +2306,29 @@ async function gateChecks(
       );
       continue;
     }
-    await execCheck(`test ${svc}`, container, cmd, 15, hostFailure, true);
+    const set = services[svc]?.["test_timeout"];
+    if (set !== undefined && !(Number.isInteger(set) && (set as number) >= 1)) {
+      add(
+        `test ${svc}`,
+        false,
+        `test_timeout: ${JSON.stringify(set)} in the registry is not a whole number of seconds ≥ 1`,
+      );
+      continue;
+    }
+    await execCheck(
+      `test ${svc}`,
+      container,
+      cmd,
+      15,
+      hostFailure,
+      true,
+      set === undefined
+        ? {
+            s: DEFAULT_TEST_TIMEOUT_S,
+            from: "default; set test_timeout: in the service's registry entry to change it",
+          }
+        : { s: set as number, from: `test_timeout: ${set} in the registry` },
+    );
   }
   for (const [svc, by] of Object.entries(covers).sort()) {
     const row = checks.find((c) => c.name === `test ${by}`);
