@@ -168,21 +168,7 @@ export async function saveAttachments(
 }
 
 async function ready(args: Record<string, unknown>): Promise<void> {
-  const projects = loadProjects();
-  if (!projects.length)
-    fail(
-      "no project: add one under projects: in ~/.werkmeister/config.yaml (docs/configuration.md § Projects)",
-    );
-  const workspace = findWorkspaceRoot(process.cwd(), candidateWorkspaceRoots());
-  const name =
-    (args.project as string | null) ||
-    (workspace === null ? "" : projectOf(loadConfigFile(workspace, null)));
-  const project = name
-    ? projects.find((p) => p.name === name)
-    : (defaultProject() ?? (projects.length === 1 ? projects[0] : undefined));
-  const names = projects.map((p) => p.name).join(", ");
-  if (!project)
-    fail(name ? `no project '${name}' (one of: ${names})` : `pass --project (one of: ${names})`);
+  const project = projectFrom(args);
   let issues: Issue[];
   try {
     issues = await issueTracker({ project: project.name }).listReady(project.board);
@@ -200,7 +186,6 @@ async function ready(args: Record<string, unknown>): Promise<void> {
   else for (const i of issues) console.log(`${i.ref}  ${i.status ?? ""}  ${i.title ?? ""}`);
 }
 
-// shortcut: the same lookup as ready()'s, kept apart so each grouped commit reverts alone; fold them after merge.
 /** --project, else the workspace's project, else the default or only one; fails naming the choices. */
 function projectFrom(args: Record<string, unknown>) {
   const projects = loadProjects();

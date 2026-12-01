@@ -89,6 +89,7 @@ import {
   type Lifecycle,
   lifecycleOf,
   listPrFiles,
+  notOwnWorktree,
   originBase,
   PAST_MERGE,
   type PrFile,
@@ -4692,23 +4693,9 @@ export async function pushPrs(
   return { ok, lines };
 }
 
-/**
- * The worktree named *name*, when it is one of this workspace's own (a direct child whose `.git`
- * file points into a repo under the repos root), else null. Plain fs, so no git runs on a
- * folder or git config the agent chose: git can run commands from config (`core.fsmonitor`).
- */
+/** The worktree named *name* when it is one of this workspace's own worktrees of a repo, else null. */
 function ownWorktree(ws: string, name: string): string | null {
-  if (!name || name !== path.basename(name)) return null;
-  const dir = path.join(ws, name);
-  if (!repoDirs(ws).includes(dir)) return null;
-  let gitdir: string;
-  try {
-    gitdir = /^gitdir: (.+)$/m.exec(fs.readFileSync(path.join(dir, ".git"), "utf8"))?.[1] ?? "";
-  } catch {
-    return null; // a `.git` folder (a clone) or nothing: not a worktree of a registered repo
-  }
-  const rel = path.relative(getReposRoot(), path.resolve(dir, gitdir.trim()));
-  return /^[^/\\]+[/\\]\.git[/\\]worktrees[/\\][^/\\]+$/.test(rel) ? dir : null;
+  return notOwnWorktree(ws, name, true) ? null : path.join(ws, name);
 }
 
 async function pushOne(ws: string, all: PrFile[], f: PrFile, deps: Deps): Promise<string> {
