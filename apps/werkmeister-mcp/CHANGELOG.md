@@ -1,5 +1,24 @@
 # sandbox-mcp
 
+## 0.12.0
+
+### Minor Changes
+
+- 98a27c2: SW-403: `metrics-trends` rows carry quality metrics, each per bucket and per werkmeister version: `ci` (PR heads whose CI failed after the workspace's gate passed), `rework` (pushes after the PR opened, per merged PR), `postmortems` (post-mortem problem rows per closed run) and `coverage` (main-branch coverage per package). The dashboard Metrics tab shows them in a new Quality group. Post-mortem counts for runs closed earlier appear after `werkmeister metrics rebuild`.
+
+### Patch Changes
+
+- Updated dependencies [3e386f4]
+- Updated dependencies [bc852f1]
+- Updated dependencies [d5a3871]
+- Updated dependencies [bd395ea]
+- Updated dependencies [4491f58]
+- Updated dependencies [19a6d45]
+- Updated dependencies [637c9b8]
+- Updated dependencies [98a27c2]
+  - werkmeister-core@0.120.0
+  - werkmeister-ui@0.7.116
+
 ## 0.11.7
 
 ### Patch Changes
