@@ -130,25 +130,29 @@ function world(on: On, stubs: McpStub = {}, check: CheckAnswer = CLEAN) {
   // The polled ops' long-lived child (SW-1283): it names its socket on stdout, then answers POSTs there until it exits.
   const children: { sock: string; exit: () => void; stale: boolean }[] = [];
   const live = new Set<string>();
+  // What a child prints: `before` lines ahead of its handshake, and the handshake only when `handshake` (SW-1308).
+  const child = { before: [] as string[], handshake: true };
   on("process.spawn", async function* (_$, e, next) {
     if (e.argv[0] !== "node") throw new Error(`unexpected spawn ${e.argv[0]}`);
     let exit: () => void = () => undefined;
     const gone = new Promise<void>((r) => {
       exit = r;
     });
-    const child = { sock: `/tmp/wm-core-${children.length + 1}.sock`, exit, stale: false };
-    children.push(child);
-    live.add(child.sock);
+    const me = { sock: `/tmp/wm-core-${children.length + 1}.sock`, exit, stale: false };
+    children.push(me);
+    live.add(me.sock);
     try {
-      yield {
-        stream: "stdout" as const,
-        text: `${JSON.stringify({ ok: true, sock: child.sock })}\n`,
-      };
+      for (const line of child.before) yield { stream: "stdout" as const, text: `${line}\n` };
+      if (child.handshake)
+        yield {
+          stream: "stdout" as const,
+          text: `${JSON.stringify({ ok: true, sock: me.sock })}\n`,
+        };
       // The plugin ending its loop (return()) aborts the dispatch: the child is killed.
       next.signal.addEventListener("abort", () => exit());
       await gone;
     } finally {
-      live.delete(child.sock);
+      live.delete(me.sock);
     }
     return { value: { code: 0, signal: null } };
   });
@@ -181,7 +185,7 @@ function world(on: On, stubs: McpStub = {}, check: CheckAnswer = CLEAN) {
       };
     return { value: await stub(e.args) };
   });
-  return { calls, toasts, logs, clock, opens, children, live };
+  return { calls, toasts, logs, clock, opens, children, live, child };
 }
 
 function ok(structuredContent: unknown, text = "ok"): McpAnswer {
@@ -1604,6 +1608,35 @@ test("a request with no answer 5 s past its timeout retires the child; the next 
   await w.clock.advance(5000);
   expect(w.children).toHaveLength(2);
   expect(w.live.has(must(w.children[1]).sock)).toBe(true);
+});
+
+test("a core child that prints before its handshake still serves (SW-1308)", async ($, on) => {
+  const w = world(on, stubs());
+  w.child.before = ["(node:1) DeprecationWarning: something", '{"debug":1}'];
+  await openPane($);
+  await w.clock.settle();
+  for (let i = 0; i < 4; i++) await w.clock.advance(5000);
+  expect(w.children).toHaveLength(1);
+  expect(listsServed(w)).toBeGreaterThan(0);
+});
+
+test("a core child that prints only junk fails within the call's timeout, then a fresh one starts (SW-1308)", async ($, on) => {
+  const w = world(on, stubs());
+  await openPane($);
+  await w.clock.settle();
+  const n = listsServed(w);
+  // The replacement child prints junk and never names a socket.
+  w.child.before = ["junk"];
+  w.child.handshake = false;
+  must(w.children[0]).exit();
+  await w.clock.advance(5000); // the next tick starts it, and its list read (30 s timeout) waits on the handshake
+  expect(w.children).toHaveLength(2);
+  for (let i = 0; i < 6; i++) await w.clock.advance(5000);
+  expect(w.children).toHaveLength(2);
+  // 35 s after it began, the read gave up and dropped the child; the next tick starts a fresh one.
+  await w.clock.advance(5000);
+  expect(w.children).toHaveLength(3);
+  expect(listsServed(w)).toBe(n);
 });
 
 // The kit's $ cannot raise ui.close itself; a helper plugin's $.ui.close raises it the way the engine does.

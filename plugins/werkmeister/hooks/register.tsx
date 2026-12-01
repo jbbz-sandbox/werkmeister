@@ -45,7 +45,17 @@ function unwrap<T>(o: CoreReply<T>): T {
 type CoreChild = { sock: Promise<string>; stop: () => void; inFlight: number; retired: boolean };
 let coreChild: CoreChild | null = null;
 
-/** The session's core child, started on first use; it answers on the Unix socket its first stdout line names. */
+/** The `--serve` child's handshake `{ ok, sock | error }` from one stdout line; null for any other line. */
+function handshake(line: string): { ok: boolean; sock?: string; error?: string } | null {
+  try {
+    const o = JSON.parse(line);
+    return typeof o?.ok === "boolean" ? o : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The session's core child, started on first use; it answers on the Unix socket its handshake line names. */
 function startCoreChild($: EngineInterface): CoreChild {
   if (coreChild) return coreChild;
   const stream = $.process.spawn({ argv: serveArgv() });
@@ -64,17 +74,18 @@ function startCoreChild($: EngineInterface): CoreChild {
   };
   coreChild = me;
   void (async () => {
-    // Only the first stdout line matters; null once it is read.
+    // Core, or anything it imports, may print before the handshake: skip lines until one is { ok } (SW-1308).
+    // viaChild's timer bounds the wait; the cap keeps a partial line from growing. null once the handshake is read.
     let out: string | null = "";
     let err = "";
     try {
       for await (const c of stream) {
         if (c.stream === "stderr") err = (err + c.text).slice(-8192);
         else if (out !== null) {
-          out += c.text;
-          const nl = out.indexOf("\n");
-          if (nl < 0) continue;
-          const o = JSON.parse(out.slice(0, nl)) as { ok: boolean; sock?: string; error?: string };
+          const lines: string[] = (out + c.text).split("\n");
+          out = (lines.pop() ?? "").slice(-8192);
+          const o = lines.map(handshake).find((h) => h !== null);
+          if (!o) continue;
           if (o.sock) ready(o.sock);
           else fail(new Error(o.error ?? "werkmeister-core did not start"));
           out = null;
