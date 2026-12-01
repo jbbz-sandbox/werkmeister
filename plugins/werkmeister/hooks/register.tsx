@@ -1891,7 +1891,8 @@ export const register: Register = (on) => {
     if (root) startBand($, root);
     if (e.surface === "desktop" && root) await fileInGroup($);
     if (e.surface === "desktop") startCallbacks($);
-    await runInstallCheck($, e.isInteractive).catch(() => undefined);
+    // SW-1228: a repair re-links or rebuilds the host CLI under running workspaces; only a session outside one runs it.
+    await runInstallCheck($, e.isInteractive && !root).catch(() => undefined);
     return next(e);
   });
 

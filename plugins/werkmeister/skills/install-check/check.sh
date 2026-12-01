@@ -6,7 +6,13 @@
 # the registry and restarts the daemon.
 set -uo pipefail
 
-REPO="${WERKMEISTER_REPO:-$HOME/repos/werkmeister}"
+# SW-1316: WERKMEISTER_REPO, else two folders above config.yaml's paths.werkmeister_root (its apps/cli), else ~/repos/werkmeister.
+# shortcut: a line-based read like env.sh's below, any key named werkmeister_root matches; use a YAML parser if another block gets one.
+cfg="${WERKMEISTER_CONFIG_FILE:-$HOME/.werkmeister/config.yaml}"
+root="$(sed -n 's/^[[:space:]]*werkmeister_root:[[:space:]]*//p' "${cfg/#\~/$HOME}" 2>/dev/null | head -1 | tr -d "\"'")"
+root="${root/#\~/$HOME}"
+REPO="${WERKMEISTER_REPO:-${root:+$(dirname "$(dirname "$root")")}}"
+REPO="${REPO:-$HOME/repos/werkmeister}"
 CLI="$REPO/apps/cli"
 PLUGIN="$REPO/plugins/werkmeister"
 SETTINGS="$HOME/.claude/settings.json"

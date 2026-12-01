@@ -1,11 +1,11 @@
 ---
 name: install-check
-description: Use when checking or fixing whether the global werkmeister CLI (or w9r), its MCP server or the werkmeister Claude Code plugin runs from the ~/repos/werkmeister checkout - "is the global werkmeister from the repo", "werkmeister drift", werkmeister MCP tools acting like an old version, after `npm i -g werkmeister` or `npx werkmeister setup`, or a repo change that doesn't show up in the CLI; and at the start of the next wave, from the root session only (never from a feature workspace), to bring the dev link up to main ("upgrade the global werkmeister", "pull and rebuild"), or to merge a PR through the merge queue.
+description: Use when checking or fixing whether the global werkmeister CLI (or w9r), its MCP server or the werkmeister Claude Code plugin runs from the werkmeister repo checkout - "is the global werkmeister from the repo", "werkmeister drift", werkmeister MCP tools acting like an old version, after `npm i -g werkmeister` or `npx werkmeister setup`, or a repo change that doesn't show up in the CLI; and at the start of the next wave, from the root session only (never from a feature workspace), to bring the dev link up to main ("upgrade the global werkmeister", "pull and rebuild"), or to merge a PR through the merge queue.
 ---
 
 # Werkmeister install check
 
-The global `werkmeister`/`w9r` CLI, the plugin's MCP server (which runs `werkmeister` from PATH) and the Claude Code plugin should all come from the repo checkout (`$WERKMEISTER_REPO`, defaulting to `~/repos/werkmeister`). Anything else is drift.
+The global `werkmeister`/`w9r` CLI, the plugin's MCP server (which runs `werkmeister` from PATH) and the Claude Code plugin should all come from the repo checkout (`$WERKMEISTER_REPO`, else the folder two levels above `paths.werkmeister_root` in `~/.werkmeister/config.yaml`, else `~/repos/werkmeister`). Anything else is drift.
 
 ## Run
 
@@ -36,7 +36,7 @@ Run the check first and show the person its output. If it finds drift, run `--fi
 
 `--pull` refuses (exit 2, nothing pulled or built) when the checkout isn't on `main`, has uncommitted changes, or can't fast-forward. Its `PULL` line names the commit it moved from, for rollback.
 
-On a machine without the checkout (`$WERKMEISTER_REPO/apps/cli` missing) the script exits 2: there is nothing to compare against.
+On a machine without the checkout (no `apps/cli` in the checkout found as above) the script exits 2: there is nothing to compare against.
 
 ## After a fix
 
