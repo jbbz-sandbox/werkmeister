@@ -78,14 +78,27 @@ const category = (v: unknown): Issue["statusCategory"] =>
  * whatever the uploader typed), prefixed with its id when that name is taken or unusable.
  */
 export function attachmentPath(dir: string, a: IssueAttachment): string {
+  const { root, base, usable, byId } = attachmentNames(dir, a);
+  const named = path.join(root, usable);
+  const target = fs.existsSync(named) || usable !== base ? byId : named;
+  if (path.dirname(target) !== root) throw new Error(`attachment ${a.id}: unsafe file name`);
+  return target;
+}
+
+/**
+ * Where an earlier run already saved *a*, or null. Only `<id>-name` proves it is this attachment:
+ * a bare `name` may be another one with the same file name (SW-1296).
+ */
+export function savedAttachmentPath(dir: string, a: IssueAttachment): string | null {
+  const { root, byId } = attachmentNames(dir, a);
+  return path.dirname(byId) === root && fs.existsSync(byId) ? byId : null;
+}
+
+function attachmentNames(dir: string, a: IssueAttachment) {
   const root = path.resolve(dir);
   const base = path.basename(a.filename.replaceAll("\\", "/"));
   const usable = base && base !== "." && base !== ".." ? base : "attachment";
-  const named = path.join(root, usable);
-  const target =
-    fs.existsSync(named) || usable !== base ? path.join(root, `${a.id}-${usable}`) : named;
-  if (path.dirname(target) !== root) throw new Error(`attachment ${a.id}: unsafe file name`);
-  return target;
+  return { root, base, usable, byId: path.join(root, `${a.id}-${usable}`) };
 }
 
 const attachmentsOf = (f: JiraRestIssue["fields"]): IssueAttachment[] =>
@@ -398,6 +411,8 @@ export function jiraTracker(scope: TrackerScope = {}): IssueTrackerStrategy {
     },
 
     async downloadAttachment(attachment, dir) {
+      const saved = savedAttachmentPath(dir, attachment);
+      if (saved) return saved;
       const bytes = await fetchJiraAttachment(attachment.id);
       fs.mkdirSync(dir, { recursive: true });
       const target = attachmentPath(dir, attachment);

@@ -41,7 +41,7 @@ export {
   githubIssueRepos,
   normalizeGithubIssue,
 } from "./issue_trackers/github.js";
-export { jiraSitePhrase, jiraSiteRef } from "./issue_trackers/jira.js";
+export { jiraSitePhrase, jiraSiteRef, savedAttachmentPath } from "./issue_trackers/jira.js";
 export type {
   Issue,
   IssueAttachment,
