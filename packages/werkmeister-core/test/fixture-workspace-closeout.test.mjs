@@ -268,14 +268,9 @@ test("close-out pushes this workspace's metrics slice on the record branch to it
       await withReporter(collectingReporter(), () =>
         initWorkspace({}, fx.workspace, { build: false }),
       );
-      recordEvent(
-        { event: "issue.start", workspace: "demo", ticket: "SW-2" },
-        "2026-11-20T00:00:00.000Z",
-      );
-      recordEvent(
-        { event: "issue.start", workspace: "other", ticket: "SW-3" },
-        "2026-11-20T00:00:01.000Z",
-      );
+      // SW-1344: at the real clock, after init's own line: the log is one file per month, read in month order.
+      recordEvent({ event: "issue.start", workspace: "demo", ticket: "SW-2" });
+      recordEvent({ event: "issue.start", workspace: "other", ticket: "SW-3" });
       await closeOut("demo", { abandon: "fixture probe" });
       const origin = path.join(fx.root, "remotes", "o", "ws.git");
       const pushed = git(origin, "show", `${FIXTURE_BRANCH}:metrics.jsonl`).split("\n");
