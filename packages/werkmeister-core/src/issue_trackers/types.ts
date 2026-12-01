@@ -307,6 +307,13 @@ export interface IssueTrackerStrategy {
    * Rejects with the tracker's reason.
    */
   listReady(board?: Board): Promise<Issue[]>;
+  // SW-1312: a post-mortem filed a ticket in parallel with an open one for the same change.
+  /**
+   * Open issues in scope whose text matches *terms* (Jira `text ~`, GitHub search), with their
+   * descriptions, so a post-mortem or a release finds a ticket for the same change.
+   * Rejects with the tracker's reason.
+   */
+  searchOpen(terms: string): Promise<Issue[]>;
   /** Moves the issue to `update.status` (by name) and/or adds `update.comment`. Rejects with the tracker's reason. */
   updateIssue(ref: string, update: IssueUpdate): Promise<void>;
   /** Whether this machine can read issues: `ok` and `who` is signed in, else `reason` and `fix`, the command or doc that repairs it. Never throws. */

@@ -228,6 +228,33 @@ export function githubTracker(scope: TrackerScope = {}): IssueTrackerStrategy {
       return lists.flat();
     },
 
+    async searchOpen(terms) {
+      const scoped = githubIssueRepos(scope);
+      if (!scoped.length) throw new Error("no repos in scope");
+      const lists = await Promise.all(
+        scoped.map(async (repo) => {
+          const list = JSON.parse(
+            await gh([
+              "issue",
+              "list",
+              "-R",
+              repo,
+              "--state",
+              "open",
+              "--limit",
+              "30",
+              "--json",
+              "number,title,url,labels,body",
+              "--search",
+              terms,
+            ]),
+          ) as Array<GhIssue & { number: number }>;
+          return list.map((i) => fromGh(`${repo}#${i.number}`, { ...i, state: "OPEN" }));
+        }),
+      );
+      return lists.flat();
+    },
+
     async updateIssue(ref, update) {
       const [repo, n] = split(ref);
       const status = update.status?.trim();

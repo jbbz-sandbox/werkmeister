@@ -3,6 +3,7 @@
  * werkmeister issue create --project <key> --type <bug|feature|task> --title <text> --body-file <path|-> [--relates <ref>]...
  * werkmeister issue start
  * werkmeister issue ready [--project <name>] [--json]
+ * werkmeister issue search <terms...> [--project <name>] [--json]
  *
  * Read or update one issue in this machine's issue tracker (`werkmeister machine setup`
  * picks it). Every call goes through `issueTracker()`, so nothing here names a
@@ -21,6 +22,8 @@
  * ready:  a project's open work in priority order: its board's ready column in
  *         board rank, else the scope's open issues (SW-104). The project is
  *         --project, else the workspace's, else the default one, else the only one.
+ * search: the project's open issues matching the words (Jira `text ~`, GitHub search), so a
+ *         post-mortem comments on or relates one instead of filing a parallel ticket (SW-1312).
  *
  * `ref` may be omitted inside a workspace: the issue is then read from its
  * `.werkmeister/workspace.yml` (the workspace is the folder under a configured
@@ -197,8 +200,46 @@ async function ready(args: Record<string, unknown>): Promise<void> {
   else for (const i of issues) console.log(`${i.ref}  ${i.status ?? ""}  ${i.title ?? ""}`);
 }
 
+// shortcut: the same lookup as ready()'s, kept apart so each grouped commit reverts alone; fold them after merge.
+/** --project, else the workspace's project, else the default or only one; fails naming the choices. */
+function projectFrom(args: Record<string, unknown>) {
+  const projects = loadProjects();
+  if (!projects.length)
+    fail(
+      "no project: add one under projects: in ~/.werkmeister/config.yaml (docs/configuration.md § Projects)",
+    );
+  const workspace = findWorkspaceRoot(process.cwd(), candidateWorkspaceRoots());
+  const name =
+    (args.project as string | null) ||
+    (workspace === null ? "" : projectOf(loadConfigFile(workspace, null)));
+  const project = name
+    ? projects.find((p) => p.name === name)
+    : (defaultProject() ?? (projects.length === 1 ? projects[0] : undefined));
+  const names = projects.map((p) => p.name).join(", ");
+  if (!project)
+    fail(name ? `no project '${name}' (one of: ${names})` : `pass --project (one of: ${names})`);
+  return project;
+}
+
+/** SW-1312: open issues matching the words, so a post-mortem comments on or relates one instead of filing anew. */
+async function search(args: Record<string, unknown>): Promise<void> {
+  const terms = String(args.ref ?? "").trim();
+  if (!terms) fail("give the words to search for: werkmeister issue search <terms...>");
+  const project = projectFrom(args);
+  let issues: Issue[];
+  try {
+    issues = await issueTracker({ project: project.name }).searchOpen(terms);
+  } catch (e) {
+    fail(`Could not search ${project.name}: ${(e as Error).message}`);
+  }
+  if (args.json) console.log(JSON.stringify(issues, null, 2));
+  else if (!issues.length) success(`No open issue in ${project.name} matches "${terms}".`);
+  else for (const i of issues) console.log(`${i.ref}  ${i.status ?? ""}  ${i.title ?? ""}`);
+}
+
 export async function run(args: Record<string, unknown>): Promise<void> {
   if (args.action === "ready") return ready(args);
+  if (args.action === "search") return search(args);
   if (args.action === "create") {
     // A Jira project's key files through Jira even when the machine's tracker is GitHub (SW-104).
     const key = String(args.project ?? "").toUpperCase();

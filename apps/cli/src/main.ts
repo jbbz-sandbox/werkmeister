@@ -1688,6 +1688,11 @@ const SPECS: CommandSpec[] = [
         ["attach"],
       ],
       ["ready", "List a project's open work in priority order", ["project", "json"]],
+      [
+        "search",
+        "List a project's open issues that match the words, to comment on or relate one before filing",
+        ["project", "json"],
+      ],
     ] as const
   ).map(
     ([action, description, flags]): CommandSpec => ({
@@ -1697,7 +1702,9 @@ const SPECS: CommandSpec[] = [
       load: () => import("./commands/issue.js"),
       configure: (cmd) => {
         cmd.description(description);
-        if (action !== "create" && action !== "ready")
+        if (action === "search")
+          cmd.argument("<terms...>", "Words to look for in open issues (SW-1312)");
+        else if (action !== "create" && action !== "ready")
           cmd.argument(
             "[ref]",
             "Issue ID; omit inside a workspace to use its .werkmeister/workspace.yml issue",
@@ -1735,7 +1742,8 @@ const SPECS: CommandSpec[] = [
       },
       namespace: ([ref], o) => ({
         action,
-        ref: ref ?? null,
+        // `search` takes its words variadic; every other action one optional ref.
+        ref: Array.isArray(ref) ? ref.join(" ") : (ref ?? null),
         json: Boolean(o.json),
         status: o.status ?? null,
         comment: o.comment ?? null,

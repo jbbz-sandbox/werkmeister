@@ -226,12 +226,16 @@ export async function fetchStatusesRest(keys: string[]): Promise<Record<string, 
 const READY_PAGE = "fields=summary,status&maxResults=100";
 
 /** The issues a JQL search returns, in its order. Null without creds; throws on HTTP failure. */
-export async function searchIssuesRest(jql: string): Promise<JiraRestIssue[] | null> {
+export async function searchIssuesRest(
+  jql: string,
+  // SW-1312: `issue search` also reads description, to match the files a PR changed.
+  fields = "summary,status",
+): Promise<JiraRestIssue[] | null> {
   const creds = await jiraCreds();
   if (!creds) return null;
   const data = await jiraGet<{ issues?: JiraRestIssue[] }>(
     creds,
-    `/rest/api/2/search/jql?jql=${encodeURIComponent(jql)}&${READY_PAGE}`,
+    `/rest/api/2/search/jql?jql=${encodeURIComponent(jql)}&fields=${fields}&maxResults=100`,
   );
   return data.issues ?? [];
 }
