@@ -1,5 +1,16 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.120.1
+
+### Patch Changes
+
+- 65f9a54: `issue start` no longer writes outside the workspace. Its CLI check reads origin's `main` with `git ls-remote` instead of fetching into the CLI's linked checkout. When origin's `main` is a commit that checkout hasn't fetched, it says "can't tell" with the fix, rather than guessing. Each worktree's sync fetches without `--prune`, so it no longer deletes the remote-tracking refs other workspaces on the same source clone read (SW-1281).
+- f6b1f81: New `werkmeister pr rebase [repo]`: rebases the workspace's own clean branch onto its local `origin/<base>`. When the branch changes a `linguist-generated` file, it runs the repo's new registry `regenerate:` command at each rebased commit, in that service's container, and amends the result in. Each commit then keeps a correct snapshot instead of a stale line-merged one. `regenerate:` is read from the machine registry only. It runs only in a container whose `/app` is this worktree. The conflict wake and PR rule 5 point to the command; no mode pre-approves it, since `regenerate:` runs the branch's own build (SW-1292).
+- 3bdd38e: `issue view --attachments <dir>` can rerun into the same folder: an attachment an earlier run saved as `<id>-name` is reported as already saved and not downloaded again, where the third run used to fail with EEXIST. A failed attachment is reported and the others are still saved; the command exits 1 after the loop (SW-1296).
+- 8bf22d0: The /workspaces pane's core child no longer fails to start when werkmeister-core prints to stdout while it loads (SW-1308). It now skips lines until its `{ ok, sock }` handshake, within the same time limit as before.
+- 5072553: `workspace new` refuses before making anything when there is no `sandbox-workspace` clone under `repos_root`, naming the fix (`werkmeister machine setup`, or the `git clone`). It used to make a plain folder with only a warning, and that folder's record had no branch. On such a folder, `issue start` and `pr gate` now fail, and `pr open` says "no git repository" instead of "detached HEAD". `workspace close` keeps a folder like that whole in `~/.werkmeister/handoff/<name>/<name>-record.tgz` before deleting it. Before this, its stage outputs were lost (SW-1309).
+- 9c6c850: New `werkmeister issue search <terms...>` lists a project's open issues matching the words (Jira `text ~`, GitHub issue search). The post-mortem skill runs it before filing, and comments on a matching open ticket or files with `--relates` to it, instead of filing a parallel ticket. When `pr status` moves an issue to Done, it searches its title. An open ticket that names the full path of a file the PR changed gets a comment saying part of it may have shipped. One naming only a file's basename, or matching only the words, is printed. A later `pr status` comments nothing again (SW-1312).
+
 ## 0.120.0
 
 ### Patch Changes
