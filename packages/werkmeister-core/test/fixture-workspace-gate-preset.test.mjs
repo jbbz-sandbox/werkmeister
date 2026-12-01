@@ -218,6 +218,19 @@ test("--gate refuses a registry whose change would map to no service (SW-426)", 
   assert.doesNotThrow(() => fixturePreset({ services: "{bad" }));
 });
 
+// SW-1341: a services-only file passed the check above, then the gate mapped packages/lib to no service.
+test("--gate adds repo app's packages/lib mapping when the --services file leaves it out", async () => {
+  const { fixturePreset } = await import("../dist/fixture_workspace.js");
+  const YAML = (await import("yaml")).default;
+  const lib = 'services:\n  lib: { type: cli, repo: app, path: packages/lib, test: "true" }\n';
+  const mapped = { services: ["lib"], path_mappings: { "packages/lib": "lib" } };
+  const app = (services) => YAML.parse(fixturePreset({ gate: true, services }).services).repos.app;
+  assert.deepEqual(app(lib), mapped);
+  assert.deepEqual(app(`${lib}repos:\n  app: { lint: "false" }\n`), { lint: "false", ...mapped });
+  const full = `${lib}repos:\n  app:\n    services: [lib]\n    path_mappings:\n      packages/lib: lib\n`;
+  assert.equal(fixturePreset({ gate: true, services: full }).services, full, "left as written");
+});
+
 test("--pr-field status sets the gate PR file's status line verbatim, notes included (SW-549)", async () => {
   for (const [status, ok] of [
     ["approved  # approved via check-in 2026-11-06", true],
