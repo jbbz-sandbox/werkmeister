@@ -1,5 +1,18 @@
 # sandbox-core
 
+## 0.120.3
+
+### Patch Changes
+
+- 5e44542: `with-temp-home --claude-token` with no token inside a Claude session (`CLAUDECODE` set) now also says to run it from your own terminal with `CLAUDE_CODE_OAUTH_TOKEN` exported, not with `!`: a `!` command runs in the agent's session, which has no token. The host-script hand-off in the ICM implement and exercise stages and in `werkmeister-context.md` says the same (SW-1325).
+- 24012b3: `with-fixture-workspace --jira` and `withFixtureWorkspace({ jira: true })` seed a Jira project scoped to `SW`, so a create with an `SW-N` key reaches the fake Jira instead of being refused as out of every project's scope (SW-1328).
+- 750aa1c: `werkmeister pr gate --revert-only` runs only the gate's revert-alone row (git in a throwaway worktree, no lint, tests or containers). Grouped ICM runs now run it after each ticket commit, and research flags a ticket that renames or moves code across 10 or more files, to go last or alone.
+- 6f986b7: `pr gate`'s test rows now run under a time limit: 1800 seconds by default, or a service's new registry `test_timeout:` (a whole number of seconds). When it runs out, the test command and every process it started are killed inside the container, and the row fails with `timed out after <N> s and was killed`, naming where the limit came from, with the log tail as for any red row. Before, only the host's `docker exec` was stopped after 30 minutes, with no reason given, and the test kept running in the container (SW-1338).
+- 5ea4b69: `with-fixture-workspace --gate --services <file>` adds repo `app`'s `packages/lib: lib` mapping when the file leaves it out, so `lib`'s test row runs instead of `no service maps to packages/lib/index.js` (SW-1341).
+- 56bb6c7: ICM stages that can decide a grant, and the JIT research skill, now list a proposed allow-rule command's reach (arguments, reads, writes, processes, later readers) and never pre-approve one that runs branch code or reaches the docker socket or the real `~/.werkmeister`.
+- 26eb5ba: ICM feature research and spec: when a change moves or renames a file, `git grep` its old path and each moved name across the whole repo, tests included, and list every reader as a touch-point.
+- 9c86f9f: A lock held on the host is no longer stolen by a werkmeister process in a container that shares `~/.werkmeister` (and the reverse). PIDs are per namespace, so a holder's PID looked dead from the other side. A lock file now records its holder's hostname beside the PID; a lock from another hostname is kept until it is 10 minutes old and only then taken as abandoned. This applies to every `sandboxLock` (slots, caddyfile, scheduler state) and the machine-log rotation (SW-1363).
+
 ## 0.120.2
 
 ### Patch Changes

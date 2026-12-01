@@ -1,5 +1,12 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.120.3
+
+### Patch Changes
+
+- 750aa1c: `werkmeister pr gate --revert-only` runs only the gate's revert-alone row (git in a throwaway worktree, no lint, tests or containers). Grouped ICM runs now run it after each ticket commit, and research flags a ticket that renames or moves code across 10 or more files, to go last or alone.
+- 6f986b7: `pr gate`'s test rows now run under a time limit: 1800 seconds by default, or a service's new registry `test_timeout:` (a whole number of seconds). When it runs out, the test command and every process it started are killed inside the container, and the row fails with `timed out after <N> s and was killed`, naming where the limit came from, with the log tail as for any red row. Before, only the host's `docker exec` was stopped after 30 minutes, with no reason given, and the test kept running in the container (SW-1338).
+
 ## 0.120.2
 
 ## 0.120.1
