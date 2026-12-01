@@ -316,6 +316,10 @@ const WHOLE_REPO_GREP =
   " Find them, and any user-facing or generated text that restates the rule being changed (help, docs, man pages, snapshots, expected-text tests), with one `git grep` across the whole repo (`apps/`, `packages/`, tests), not one package, and record the command. " +
   INSERTION_NEIGHBOURS;
 
+// SW-1360: sw-1306 moved SCRIPT out of register.tsx; a core test read it there by path and failed only at the gate.
+const MOVED_FILE_READERS =
+  " When the change moves code to another file or renames a file, `git grep` the old path, and each moved name, across the whole repo, tests included, and list every file that reads it as a touch-point: a test can read a file by its path.";
+
 // SW-885: sw-707 changed sandboxRoot() and listed only template callers; the daemon plist entry it also roots was missed.
 const RESOLVER_CALLERS =
   " When the fix changes a shared root or path resolver (a function that picks the tool's root, home or infra folder), list every caller that writes or starts something outside the workspace (a daemon or launchd entry, a proxy config, shared infra, the tool's home folder) and settle how the change reaches each before the fix is decided.";
@@ -499,7 +503,8 @@ const feature: Stage[] = [
           // SW-242: "no test covers it" was written without a grep; a test pinned the exact old string.
           // SW-1002: sw-777 grepped one package and missed apps/cli's test of the same value.
           "For each value the change alters (a string, a default, a command), grep tests and fixtures for that exact value with one `git grep` from the repo root across every package and app, not only the package the change touches, and list the hits; `inventory.md` records the command and its scope. Never write that no test covers it without that grep. " +
-          INSERTION_NEIGHBOURS,
+          INSERTION_NEIGHBOURS +
+          MOVED_FILE_READERS,
         `Find the test command in \`../../.werkmeister/werkmeister-context.md\` and copy it verbatim — do not restate it from memory. ${SERVICE_RESEARCH_RULES}`,
         "Check what is already installed that could do the job before recommending anything new. " +
           // Moved from docs/harnesses.md: adapter runs kept deciding from a harness's docs, not its binary.
@@ -547,7 +552,7 @@ const feature: Stage[] = [
       doNotLoad:
         "source files already summarised in `inventory.md` (if it looks wrong, fix `inventory.md` and tell the person), `.werkmeister/*.yml`, other stages.",
       process: [
-        `Write \`output/spec.md\`: what changes, file by file; the interfaces or schemas added; the tests that will prove it; what is explicitly out of scope. Promise an unchanged (byte-for-byte) copy of markdown only when \`inventory.md\` records the repo's lint passing on it; otherwise list the edits.${v.group.length ? " This is a grouped PR: list one commit per ticket (`<KEY> …`) and what each holds, but do not fix their order. Put each ticket's new tests in a test file of its own, so `werkmeister pr gate --tests` can revert each commit alone." + VERIFIED_NO_CHANGE : ""}${noCommitPlan(v.group)}${groupTouchPoints(v.group)}`,
+        `Write \`output/spec.md\`: what changes, file by file; the interfaces or schemas added; the tests that will prove it; what is explicitly out of scope.${MOVED_FILE_READERS} Promise an unchanged (byte-for-byte) copy of markdown only when \`inventory.md\` records the repo's lint passing on it; otherwise list the edits.${v.group.length ? " This is a grouped PR: list one commit per ticket (`<KEY> …`) and what each holds, but do not fix their order. Put each ticket's new tests in a test file of its own, so `werkmeister pr gate --tests` can revert each commit alone." + VERIFIED_NO_CHANGE : ""}${noCommitPlan(v.group)}${groupTouchPoints(v.group)}`,
         "If the change has a machine-checkable artifact (a schema, an API document, a migration), write it in the repo and validate it with a command that needs no new dependency. Record the exact command in `spec.md`.",
         "Map each acceptance criterion in `BRIEF.md` to the step or test in `spec.md` that satisfies it. A criterion with no mapping is a defect in this stage.",
         // SW-288: a ticket-vs-standard conflict surfaced only in implement, after the code was written.
