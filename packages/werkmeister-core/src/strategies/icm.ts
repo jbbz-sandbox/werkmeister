@@ -103,8 +103,8 @@ function foreignStageDirs(root: string, stages: Stage[]): string[] {
  * How to reload each service. Container names follow docker-compose.feature.yml.njk
  * (<feature>-<service>); idle types run no watcher, so a restart rebuilds nothing (SW-32).
  */
-function restartLine(feature: string, services: string[]): string {
-  const [servicesConfig] = loadSandboxServiceConfigs();
+function restartLine(feature: string, services: string[], workspaceRoot: string): string {
+  const [servicesConfig] = loadSandboxServiceConfigs(workspaceRoot);
   const isIdle = (s: string) => IDLE_SERVICE_TYPES.includes(servicesConfig[s]?.type ?? "");
   const names = (list: string[]) => list.map((s) => `\`${feature}-${s}\``).join(", ");
   const restarted = services.filter((s) => !isIdle(s));
@@ -131,7 +131,7 @@ function vars(ctx: InitContext, stages: Stage[]): IcmVars {
       : "the code worktrees in this workspace",
     restart:
       feature && services.length
-        ? restartLine(feature, services)
+        ? restartLine(feature, services, ctx.workspaceRoot)
         : "restart whatever serves the change as `.werkmeister/werkmeister-context.md` describes",
     standards: "",
     autonomous: isTrue(ctx.inputs["autonomous"]),
@@ -150,7 +150,7 @@ function resolveStandards(ctx: InitContext): Resolved {
     );
     return { active: [], notActive: [], modules };
   }
-  const [servicesConfig, reposConfig] = loadSandboxServiceConfigs();
+  const [servicesConfig, reposConfig] = loadSandboxServiceConfigs(ctx.workspaceRoot);
   const [active, notActive] = resolveActiveStandards(
     ctx.repos.map(([name]) => name),
     servicesConfig,
@@ -246,8 +246,12 @@ const SERVICES_SECTION = "## For this workspace's services";
  * The workspace's service stage text per role (archetypes.ts `stageTextBlocks`). Also run by init before
  * it writes a file, so a malformed or over-long entry fails there as `[err]`.
  */
-export function workspaceStageText(repoNames: string[], localServices: string[]) {
-  const [servicesConfig, reposConfig] = loadSandboxServiceConfigs();
+export function workspaceStageText(
+  repoNames: string[],
+  localServices: string[],
+  workspaceRoot: string,
+) {
+  const [servicesConfig, reposConfig] = loadSandboxServiceConfigs(workspaceRoot);
   return stageTextBlocks(
     candidateServiceNames(repoNames, reposConfig, localServices),
     servicesConfig,
@@ -483,6 +487,7 @@ function render(ctx: InitContext): Record<string, string> {
   const blocks = workspaceStageText(
     ctx.repos.map(([name]) => name),
     list(ctx.meta["SERVICES"]),
+    ctx.workspaceRoot,
   );
   stages.forEach((stage, i) => {
     files[`stages/${dirs[i]}/CONTEXT.md`] = renderContract(

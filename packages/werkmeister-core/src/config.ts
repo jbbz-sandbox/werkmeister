@@ -164,9 +164,12 @@ export function servicesYamlPath(): string {
   return registryPath("services_yaml", "SERVICES_YAML", "services.yaml");
 }
 
-/** Per-machine overrides merged LAST into the generated registry — sits beside services.yaml wherever that is. */
+/**
+ * Per-machine overrides merged LAST into the generated registry. Always in the werkmeister home, as
+ * the docs say, even when services.yaml is moved by override or `WERKMEISTER_SERVICES_YAML` (SW-1272).
+ */
 export function servicesLocalYamlPath(): string {
-  return path.join(path.dirname(servicesYamlPath()), "services.local.yaml");
+  return path.join(sandboxHome(), "services.local.yaml");
 }
 
 /** Path to the port allocation map (`overrides.ports_yaml` → `$WERKMEISTER_PORTS_YAML` → ~/.werkmeister/ports.yaml). */

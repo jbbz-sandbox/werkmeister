@@ -33,6 +33,7 @@ import { defaultProject, issueIdOf, issueTracker, trackerById } from "./issue_tr
 import { resolveModel } from "./model_tiers.js";
 import { ProcError, run as procRun } from "./proc.js";
 import { loadProjects } from "./projects.js";
+import { workspaceServices } from "./registry_sync.js";
 import { info, warn } from "./reporter.js";
 import { listWorkflowTypes } from "./strategies/icm_external.js";
 import { STRATEGY_IDS } from "./strategies/types.js";
@@ -637,13 +638,31 @@ export function slugToTask(workspaceName: string): string {
     : workspaceName;
 }
 
-/** Load services and repos config from services.yaml. Both may be empty. */
-export function loadSandboxServiceConfigs(): [ServicesConfig, ReposConfig] {
+/**
+ * Load services and repos config from services.yaml. Both may be empty. With *workspaceRoot*, each
+ * of its worktrees' branch fragments is merged over the services, and each repo's `services` list
+ * gains the services its branch adds, so a branch-only service reads as it will after merge (SW-1272).
+ */
+export function loadSandboxServiceConfigs(workspaceRoot?: string): [ServicesConfig, ReposConfig] {
+  let services: ServicesConfig;
+  let repos: ReposConfig;
   try {
-    return [loadServices(), loadReposConfig()];
+    [services, repos] = [loadServices(), loadReposConfig()];
   } catch {
     return [{}, {}];
   }
+  if (!workspaceRoot) return [services, repos];
+  const overlaid = workspaceServices(services, workspaceRoot);
+  const withBranch = { ...repos };
+  for (const [id, svc] of Object.entries(overlaid)) {
+    const repo = svc.repo;
+    if (!repo || services[id]) continue;
+    withBranch[repo] = {
+      ...withBranch[repo],
+      services: [...(withBranch[repo]?.services ?? []), id],
+    };
+  }
+  return [overlaid, withBranch];
 }
 
 // ---------------------------------------------------------------------------

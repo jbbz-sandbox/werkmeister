@@ -83,7 +83,7 @@ import { timed } from "./metrics.js";
 import { modelTiers } from "./model_tiers.js";
 import { pluginDriftWarnings } from "./plugin_check.js";
 import { run as procRun } from "./proc.js";
-import { syncRegistry, workspaceServices } from "./registry_sync.js";
+import { syncRegistry } from "./registry_sync.js";
 import { error, info, passthrough, raw, success, warn } from "./reporter.js";
 import { upServices } from "./scheduler_state.js";
 import { repoDirs } from "./standards.js";
@@ -858,7 +858,7 @@ async function initWorkspaceUntimed(
   //    declared. Desired set = union(repos, repos owning `services`).
   if (inputs["repos"]) {
     // SW-936: with each worktree's branch fragment over the registry, as compose generation reads it.
-    const servicesConfig = workspaceServices(loadSandboxServiceConfigs()[0], workspaceRoot);
+    const [servicesConfig] = loadSandboxServiceConfigs(workspaceRoot);
     const [desiredRepos, , unknown] = resolveRepos(
       inputs["repos"],
       inputs["services"],
@@ -886,6 +886,7 @@ async function initWorkspaceUntimed(
           .split(",")
           .map((s) => s.trim())
           .filter(Boolean),
+        workspaceRoot,
       );
     } catch (e) {
       // WorkflowError is a SandboxError too.
@@ -975,7 +976,8 @@ async function initWorkspaceUntimed(
       ...workspaceScripts(workspaceRoot),
     ]);
 
-  // 6d needs the present archetypes whichever strategy ran.
+  // 6d needs the present archetypes whichever strategy ran. From the machine registry only, not the
+  // branch overlay: .mcp.json picks which machine MCP servers load, as allow rules pick commands (SW-845).
   const [servicesConfig, reposConfig] = loadSandboxServiceConfigs();
   const archetypes = loadArchetypes();
   const present = presentArchetypes(repos, meta, servicesConfig, reposConfig, archetypes);
