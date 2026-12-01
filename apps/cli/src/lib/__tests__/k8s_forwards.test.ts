@@ -4,7 +4,9 @@
  * buildForwardRows() takes services + infrastructure as explicit args, so the
  * generation logic is testable with fixtures — no config/proc mocking needed.
  */
+import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -191,5 +193,62 @@ describe("shipped shared-infra.yml", () => {
       }
     }
     expect(nested).toEqual([]);
+  });
+});
+
+// SW-1317: a registry with no k8s_forward_port entries generates a table of
+// comments only. The forwarder must idle on it, not exit 1 into a restart loop.
+describe("k8s-port-forward container scripts", () => {
+  const dir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../../infra/compose/k8s-port-forward",
+  );
+  const table = (rows: string[]): string => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "forwards-")), "forwards");
+    fs.writeFileSync(file, ["# AUTO-GENERATED", "# Format: …", ...rows, ""].join("\n"));
+    return file;
+  };
+
+  it("entrypoint idles on an empty table and stops cleanly on SIGTERM", async () => {
+    const child = spawn("bash", [path.join(dir, "entrypoint.sh")], {
+      env: { ...process.env, FORWARDS_FILE: table([]) },
+    });
+    let stderr = "";
+    child.stderr.on("data", (d) => {
+      stderr += d;
+    });
+    const exited = new Promise<number | null>((resolve) => child.on("exit", resolve));
+    try {
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(child.exitCode, stderr).toBeNull();
+      child.kill("SIGTERM");
+      expect(await exited).toBe(0);
+    } finally {
+      child.kill("SIGKILL");
+    }
+  });
+
+  it("the healthcheck passes on an empty table", () => {
+    const r = spawnSync("bash", [path.join(dir, "probe.sh")], {
+      env: { ...process.env, FORWARDS_FILE: table([]) },
+    });
+    expect(r.status).toBe(0);
+  });
+
+  // A bare env: never the caller's KUBECONFIG, so no run can reach a real cluster.
+  it("entrypoint with a forward does not take the idle path", () => {
+    const r = spawnSync("bash", [path.join(dir, "entrypoint.sh")], {
+      env: {
+        PATH: process.env.PATH,
+        KUBECONFIG: "/nonexistent",
+        FORWARDS_FILE: table(["redis|9050|6379|default|redis|redis"]),
+        CLUSTER_WAIT_ATTEMPTS: "1",
+        CLUSTER_WAIT_INTERVAL: "0",
+      },
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    expect(r.status).not.toBe(0);
+    expect(r.stdout + r.stderr).not.toMatch(/has no entries|nothing to forward/);
   });
 });
