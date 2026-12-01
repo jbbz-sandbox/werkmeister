@@ -131,6 +131,20 @@ test("with no regenerate: in the registry it rebases, leaves the stale file and 
   assert.notEqual(after[0].gen, after[0].want);
 });
 
+// SW-1358: the regenerate step runs the branch's own build, so it runs under `with-temp-home --clean-home`.
+test("a regenerate: that writes its HOME's .werkmeister fails the rebase, which is aborted", async () => {
+  const { result, commits: after } = await run({
+    api: { repo: "app", regenerate: `mkdir -p "$HOME/.werkmeister" && ${REGEN}` },
+  });
+  assert.equal(result.ok, false, result.lines.join("\n"));
+  // Printed only under --clean-home.
+  assert.match(result.lines[0], /with-temp-home: the command wrote \$HOME\/\.werkmeister/);
+  assert.deepEqual(
+    after.map((c) => c.subject),
+    ["SW-1 adds a", "SW-2 adds b"],
+  );
+});
+
 test("a container whose /app is another worktree is refused, and nothing is rewritten", async () => {
   const { result, commits: after } = await run(
     { api: { repo: "app", regenerate: REGEN } },
