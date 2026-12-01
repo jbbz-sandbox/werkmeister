@@ -16,6 +16,8 @@ Reads or updates one issue in this machine's tracker (\fBwerkmeister machine set
 \fBstart\fR moves the workspace's issue to in progress, forward only, then fetches each code worktree's base: a branch with no commits of its own is fast\-forwarded, any other gets an \fBN commits behind <base>\fR line. It exits 0 when the tracker refuses or a fetch fails, so a stage never fails on it. \fBstart <ref>\fR starts that issue instead; \fBstart <ref> \-\-attach\fR first records it as the workspace's issue in \fB.werkmeister/workspace.yml\fR, without rerunning \fBworkspace init\fR or touching \fBstages/\fR. With no ref and no workspace issue it warns. In an autonomous workspace only the bare \fBstart\fR is pre\-approved.
 .IP \(bu 3
 \fBready\fR lists a project's open work in priority order: its board's ready column, else the open issues.
+.IP \(bu 3
+\fBsearch <terms...>\fR lists a project's open issues whose text matches the words (Jira \fBtext ~\fR, GitHub's issue search), so a post\-mortem finds an open ticket for the same change and comments on it or files with \fB\-\-relates\fR to it, instead of filing a parallel one.
 .PP
 Inside a workspace the issue reference can be left out: it is read from \fB.werkmeister/workspace.yml\fR.
 .SH EXAMPLES
@@ -29,6 +31,7 @@ werkmeister issue create \-\-project SW \-\-type bug \-\-title "Short summary" \
 werkmeister issue create \-\-project SW \-\-type task \-\-title "Follow\-up" \-\-body\-file body.md \-\-relates SW\-292 \-\-relates SW\-263
 werkmeister issue start SW\-1071 \-\-attach
 werkmeister issue ready \-\-json
+werkmeister issue search record branch plain folder
 .RE
 .fi
 .SH SEE ALSO

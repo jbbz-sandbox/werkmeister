@@ -3359,6 +3359,79 @@ async function syncRegistryOnMerge(ws: string, f: PrFile, deps: Deps): Promise<s
 const shippedComment = (files: PrFile[]): string =>
   `Shipped: ${files.map((f) => `${f.fm["release"] === "none" ? "merge, no release" : (f.fm["release"] ?? "merge")} — ${f.fm["url"]}`).join("; ") || "no PRs"}`;
 
+// Basenames too common to say a ticket is about this PR's file.
+const GENERIC_FILES = new Set([
+  "index.ts",
+  "index.js",
+  "README.md",
+  "package.json",
+  "CHANGELOG.md",
+]);
+
+/**
+ * SW-1312: once the issue moves to Done, other open tickets the release may have covered. Searches
+ * the lead issue's title; a ticket whose text names a file the PR changed gets a comment, one
+ * matching only the words is printed. Runs only on the move to Done, so a rerun comments nothing.
+ * Never fails the move.
+ */
+async function overlapNotice(
+  ws: string,
+  refs: string[],
+  shipped: PrFile[],
+  wsCfg: Record<string, unknown> | null,
+  deps: Deps,
+): Promise<string> {
+  const lead = refs[0];
+  try {
+    const { tracker } = trackingOf(wsCfg, lead, deps);
+    if (typeof tracker.searchOpen !== "function") return "";
+    const title = (await tracker.fetchIssue(lead))?.title?.trim();
+    if (!title) return "";
+    const changed = new Set<string>();
+    for (const f of shipped) {
+      const r = await deps.run("git", [
+        "-C",
+        path.join(ws, f.dir),
+        "diff",
+        "--name-only",
+        `origin/${String(f.fm["base"] ?? "main")}...HEAD`,
+      ]);
+      for (const p of r.stdout.split("\n").filter((p) => p && !p.startsWith(".changeset/")))
+        changed.add(p);
+    }
+    // Only a full repo path is evidence enough to comment; a basename (pr_lifecycle.ts) is in many tickets.
+    const names = (text: string) => [...changed].find((p) => p.includes("/") && text.includes(p));
+    const nameOnly = (text: string) =>
+      [...changed].find(
+        (p) =>
+          !GENERIC_FILES.has(path.basename(p)) &&
+          path.basename(p).length >= 8 &&
+          text.includes(path.basename(p)),
+      );
+    const own = new Set(refs);
+    const lines: string[] = [];
+    for (const i of await tracker.searchOpen(title)) {
+      if (own.has(i.ref)) continue;
+      const text = `${i.title ?? ""}\n${i.description ?? ""}`;
+      const file = names(text);
+      const base = file ? undefined : nameOnly(text);
+      if (base)
+        lines.push(
+          `  ${i.ref} may overlap (names ${path.basename(base)}, not its path): ${i.title ?? ""}`,
+        );
+      else if (file) {
+        await tracker.updateIssue(i.ref, {
+          comment: `Part of this may have shipped in ${lead}: its PR changed ${file} (${shipped.map((f) => f.fm["url"]).join(", ")}). Check what is left before starting it.`,
+        });
+        lines.push(`  ${i.ref} names ${file}, which shipped: commented on it`);
+      } else lines.push(`  ${i.ref} may overlap (same words, no file in common): ${i.title ?? ""}`);
+    }
+    return lines.length ? `Open tickets that may overlap ${lead}:\n${lines.join("\n")}` : "";
+  } catch (e) {
+    return `could not look for open tickets overlapping ${lead}: ${(e as Error).message}`;
+  }
+}
+
 /** The one issue move a `pr status` pass owes, first rule that holds; "" when none. */
 async function moveIssueForPrs(
   ws: string,
@@ -3383,8 +3456,12 @@ async function moveIssueForPrs(
       return moveIssue(tracker, ref, point, statuses, { comment, back });
     });
   // A multi-repo workspace is done only when every PR has settled.
-  if (seen.shipped.length && state === "shipped")
-    return move("done", shippedComment(files.filter((f) => statusOf(f) === "shipped")));
+  if (seen.shipped.length && state === "shipped") {
+    const shipped = files.filter((f) => statusOf(f) === "shipped");
+    const moved = await move("done", shippedComment(shipped));
+    const notice = await overlapNotice(ws, refs, shipped, wsCfg, deps);
+    return [moved, notice].filter(Boolean).join("\n");
+  }
   if (seen.merged.length && files.every((f) => PAST_MERGE.has(statusOf(f))))
     return move("merged", `Merged: ${seen.merged.join(", ")}`);
   if (seen.changesRequested.length)

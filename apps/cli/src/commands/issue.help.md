@@ -7,6 +7,7 @@ Reads or updates one issue in this machine's tracker (`werkmeister machine setup
 - `create` files a new issue and prints its URL. `--relates <key>` (repeatable) then links it "relates to" each key and prints each link; every key's format is checked (exactly one key per value, no comma lists; not that it exists) before the issue is filed. Only trackers with an API path (Jira); file GitHub issues with `gh issue create`.
 - `start` moves the workspace's issue to in progress, forward only, then fetches each code worktree's base: a branch with no commits of its own is fast-forwarded, any other gets an `N commits behind <base>` line. It exits 0 when the tracker refuses or a fetch fails, so a stage never fails on it. `start <ref>` starts that issue instead; `start <ref> --attach` first records it as the workspace's issue in `.werkmeister/workspace.yml`, without rerunning `workspace init` or touching `stages/`. With no ref and no workspace issue it warns. In an autonomous workspace only the bare `start` is pre-approved.
 - `ready` lists a project's open work in priority order: its board's ready column, else the open issues.
+- `search <terms...>` lists a project's open issues whose text matches the words (Jira `text ~`, GitHub's issue search), so a post-mortem finds an open ticket for the same change and comments on it or files with `--relates` to it, instead of filing a parallel one.
 
 Inside a workspace the issue reference can be left out: it is read from `.werkmeister/workspace.yml`.
 
@@ -20,4 +21,5 @@ werkmeister issue create --project SW --type bug --title "Short summary" --body-
 werkmeister issue create --project SW --type task --title "Follow-up" --body-file body.md --relates SW-292 --relates SW-263
 werkmeister issue start SW-1071 --attach
 werkmeister issue ready --json
+werkmeister issue search record branch plain folder
 ```

@@ -433,6 +433,18 @@ export function jiraTracker(scope: TrackerScope = {}): IssueTrackerStrategy {
       return issues.map(fromRest);
     },
 
+    async searchOpen(terms) {
+      if (!key) throw new Error("no Jira project in scope");
+      const quoted = terms.replace(/["\\]/g, "\\$&");
+      const issues = await searchIssuesRest(
+        `project = ${key} AND statusCategory != Done AND text ~ "${quoted}" ORDER BY updated DESC`,
+        "summary,status,description",
+      );
+      if (!issues)
+        throw new Error("searching issues needs Jira REST credentials (docs/issue-trackers.md)");
+      return issues.map(fromRest);
+    },
+
     async updateIssue(ref, update) {
       // The MCP path takes Markdown as-is; only REST v2 needs wiki markup.
       const rest = update.comment ? { ...update, comment: markdownToWiki(update.comment) } : update;

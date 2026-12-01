@@ -94,6 +94,12 @@ Do not rebuild the CLI or run `werkmeister registry sync` at close-out, even aft
       skill or generated-text change. A `_shared/` or other generated file belongs
       here too: the workspace's copy is regenerated, and removed at close-out. Use
       the workspace's `issues-report.md`; `werkmeister issue create --project SW …`.
+      Before filing, run `werkmeister issue search <the change's key words and the
+      file it touches>`. When an open ticket already asks for the same change, add
+      this run's evidence to it (`werkmeister issue update <KEY> --comment …`) and
+      put that key in Action, instead of filing a parallel ticket. When it covers
+      only part, file with `--relates <KEY>` and say in the body what the new one
+      adds (SW-1312).
    2. **Standards edit:** in the standards tree (`werkmeister standards check`
       prints it). Show the person the edit before saving it.
    3. **Memory entry, only for one person's own preferences,** such as their PR

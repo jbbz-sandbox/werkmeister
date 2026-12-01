@@ -110,6 +110,7 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `issue create` | `issueTracker` | its `createIssue` |
 | `issue start` | `startIssue` | |
 | `issue ready` | `issueTracker` | its `listReady` |
+| `issue search` | `issueTracker` | its `searchOpen` |
 | `infra intercept` | `startIntercept`, `leaveIntercept` | |
 | `infra connect` | `infraUp`, `infraHealth`, `connectK8s` | |
 | `infra proxy-reload` | `reloadProxy` | |
