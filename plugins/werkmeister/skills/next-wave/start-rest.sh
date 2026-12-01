@@ -1,13 +1,21 @@
 #!/bin/bash
-# Start the rest of a wave in rank order as the budget fits (SW-1220): next-wave step 5 runs it once,
-# in the background, after the first two starts. One workspace at a time, each only while fewer than
-# --cap of these workspaces have a session running and `werkmeister budget fits --wait` has said yes.
-# Usage: start-rest.sh [--cap N] [<started dir>... --] <workspace dir>...
+# Start a wave's workspaces in rank order as the budget fits (SW-1220). next-wave step 5 starts every
+# workspace through it (SW-1313): the first two with --no-fits, then the rest once, in the background.
+# One workspace at a time, each only while fewer than --cap of these workspaces have a session running
+# and `werkmeister budget fits --wait` has said yes (skipped with --no-fits).
+# Usage: start-rest.sh [--cap N] [--no-fits] [<started dir>... --] <workspace dir>...
 #   Dirs before `--` (the wave's starts so far) only count toward the cap; the rest start, in rank order.
 set -uo pipefail
 
 CAP=4
-[ "${1:-}" = --cap ] && { CAP=$2; shift 2; }
+FITS=1
+while :; do
+  case "${1:-}" in
+    --cap) CAP=$2; shift 2 ;;
+    --no-fits) FITS=; shift ;;
+    *) break ;;
+  esac
+done
 POLL=${NEXT_WAVE_POLL_S:-30}
 CONFIRM=${NEXT_WAVE_CONFIRM_S:-5}
 S=${NEXT_WAVE_SCRATCH:-${TMPDIR:-/tmp}/next-wave}
@@ -24,7 +32,7 @@ running() {
   echo "$n"
 }
 
-# node, not jq as step 5 has it: werkmeister always has node, and the plugin's tests run where jq isn't.
+# node, not jq: werkmeister always has node, and the plugin's tests run where jq isn't.
 js() { node -e "const fs = require('fs'), [a, b] = process.argv.slice(1), j = () => JSON.parse(fs.readFileSync(a, 'utf8')); $1" "${@:2}"; }
 
 launch() {
@@ -32,7 +40,7 @@ launch() {
   W=$(basename "$D")
   werkmeister workspace prompt --args --start "$D" >"$S/$W.json" || return 1
   js "console.log([j().background, j().prompt].filter(Boolean).join('\n\n'))" "$S/$W.json" >"$S/$W.prompt"
-  # The interactive decisions next-wave appends by hand for the first two starts.
+  # The interactive decisions next-wave writes for each start (step 5).
   [ -f "$D/.werkmeister/next-wave-decisions.txt" ] &&
     printf '\n%s\n' "$(cat "$D/.werkmeister/next-wave-decisions.txt")" >>"$S/$W.prompt"
   case "${WERKMEISTER_LAUNCHER:-}" in vscode|terminal) L=$WERKMEISTER_LAUNCHER ;;
@@ -53,12 +61,14 @@ for D in "${START[@]}"; do
     [ -n "$said" ] || { echo "waiting: $(running) wave sessions running (cap $CAP), next is $W"; said=1; }
     sleep "$POLL"
   done
-  werkmeister budget fits "$D" --wait
-  case $? in
-    0) ;;
-    75) echo "skipped $W: budget fits stopped waiting"; continue ;;
-    *) echo "skipped $W: it never fits the budget, or the budget can't be read"; continue ;;
-  esac
+  if [ -n "$FITS" ]; then
+    werkmeister budget fits "$D" --wait
+    case $? in
+      0) ;;
+      75) echo "skipped $W: budget fits stopped waiting"; continue ;;
+      *) echo "skipped $W: it never fits the budget, or the budget can't be read"; continue ;;
+    esac
+  fi
   launch "$D" || { echo "skipped $W: its start prompt could not be made"; continue; }
   ok=
   for _ in $(seq 12); do

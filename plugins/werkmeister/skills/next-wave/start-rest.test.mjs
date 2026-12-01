@@ -148,3 +148,14 @@ test("the interactive decisions file is appended to the start prompt", async () 
     "go\n\nDecisions to ask: (1) x\n",
   );
 });
+
+// SW-1313: the first two starts go through the script too, without the budget check.
+test("--no-fits starts each in order with no budget fits call", async () => {
+  const ds = ["sw-2", "sw-1"].map(ws);
+  fs.writeFileSync(path.join(fitsDir, "sw-2"), "1\n"); // would be skipped if fits were asked
+  const { code, out } = await startRest(["--no-fits", ...ds]);
+  assert.equal(code, 0);
+  assert.deepEqual(opened(), ["sw-2", "sw-1"]);
+  assert.match(out, /started sw-2\nstarted sw-1/);
+  assert.doesNotMatch(fs.readFileSync(log, "utf8"), /budget fits/);
+});
