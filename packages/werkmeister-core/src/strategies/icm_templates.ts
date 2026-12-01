@@ -631,6 +631,10 @@ const bugfix: Stage[] = [
         // SW-392: a grep for a line the reporter never prints read "0/25 failures" for a flake nobody reproduced.
         `Reproduce the failure against the running service or with a test. Record the exact command and its output. Judge each run by its exit code, or by a check you have shown fails on a known-bad run — never by grepping the output for a line that may not be printed. ${PROBE_RULE}`,
         "Write the smallest failing test that captures it, in the style of the nearest existing test. Do not commit it yet." +
+          // SW-1340: sw-1329 put its tests in a shared file; 02_fix's grouped rule then moved them out again.
+          (v.group.length
+            ? " This is a grouped PR: write each ticket's failing test in a test file of its own from the start, as the fix stage's grouped-PR rule requires."
+            : "") +
           PROBE_FORMAT,
         "Trace to the root cause: the first place the code does something other than intended. A symptom site is not a root cause.",
         // SW-543: sw-520 grepped one call shape and missed the calls through other helpers; review caught them a round later.
