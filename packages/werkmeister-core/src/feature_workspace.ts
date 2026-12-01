@@ -2,11 +2,11 @@
  * Which workspace a feature belongs to. Its own module so slots.ts can ask without
  * importing compose.ts, which reads slots (SW-411); compose.ts re-exports it.
  */
-import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { findWorkspaceCompose } from "./compose_file.js";
 import { resolveWorkspace } from "./config.js";
+import { readEnvFile } from "./env_file.js";
 import { LABEL_FEATURE, LEGACY_LABEL_FEATURE } from "./labels.js";
 import { ProcError, run } from "./proc.js";
 
@@ -34,16 +34,13 @@ export function workspaceForFeature(feature: string): string | null {
 
 /** True when *workspace*'s generated `.env` declares `FEATURE=` or `WERKMEISTER_FEATURE=` *feature*. */
 function envNamesFeature(workspace: string, feature: string): boolean {
-  let text: string;
+  let env: Record<string, string>;
   try {
-    text = fs.readFileSync(path.join(workspace, ".env"), "utf8");
+    env = readEnvFile(path.join(workspace, ".env"));
   } catch {
     return false;
   }
-  return text.split("\n").some((line) => {
-    const m = /^\s*(?:WERKMEISTER_)?FEATURE=(.*)$/.exec(line);
-    return m !== null && m[1].trim() === feature;
-  });
+  return env["FEATURE"] === feature || env["WERKMEISTER_FEATURE"] === feature;
 }
 
 /**

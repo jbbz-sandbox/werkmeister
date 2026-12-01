@@ -52,6 +52,13 @@ test("the enclosing workspace still resolves for its own feature", async () => {
   });
 });
 
+test("a quoted FEATURE= in .env reads like every other .env reader's (SW-1336)", async () => {
+  await insideWorkspace((ws) => {
+    fs.writeFileSync(path.join(ws, ".env"), 'FEATURE="owner-feature"\n');
+    assert.equal(workspaceForFeature("owner-feature"), ws);
+  });
+});
+
 test("a workspace not yet migrated off the legacy file still resolves (#224)", async () => {
   await insideWorkspace((ws) => {
     assert.equal(workspaceForFeature("owner-feature"), ws);
