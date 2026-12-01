@@ -246,6 +246,34 @@ const TREND_SLICE = z.object({
     done: z.number(),
     abandoned: z.number(),
   }),
+  ci: z.object({
+    heads: z.number(),
+    failed: z.number(),
+    afterGreenGate: z.number(),
+    failedAfterGreenGate: z.number(),
+    escapeRate: z.number().nullable(),
+  }),
+  rework: z.object({
+    prs: z.number(),
+    totalPushes: z.number(),
+    p50Pushes: z.number().nullable(),
+    p90Pushes: z.number().nullable(),
+  }),
+  postmortems: z.object({
+    runs: z.number(),
+    problems: z.number(),
+    withProblems: z.number(),
+    unknown: z.number(),
+  }),
+  coverage: z.record(
+    z.string(),
+    z.object({
+      lines: z.number(),
+      branches: z.number(),
+      functions: z.number(),
+      tests: z.number().nullable(),
+    }),
+  ),
 });
 const TRENDS_OUTPUT = {
   range: z.enum(METRICS_RANGES as [MetricsRange, ...MetricsRange[]]),

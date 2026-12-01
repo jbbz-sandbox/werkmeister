@@ -222,6 +222,10 @@ const slice = (o = {}) => ({
   },
   tests: {},
   flow: { working: 0, ready: 0, "pr-open": 0, "awaiting-release": 0, done: 0, abandoned: 0 },
+  ci: { heads: 0, failed: 0, afterGreenGate: 0, failedAfterGreenGate: 0, escapeRate: null },
+  rework: { prs: 0, totalPushes: 0, p50Pushes: null, p90Pushes: null },
+  postmortems: { runs: 0, problems: 0, withProblems: 0, unknown: 0 },
+  coverage: {},
   ...o,
 });
 const gate = (passed, workspaces) => ({ ...slice().gate, passed, workspaces });
@@ -814,6 +818,79 @@ console.log("✓ gateKindBars, testTrend, slowestSuites, firstPassLine, testRegr
     assert.equal(new Set(dirs.map(stageColor)).size, dirs.length, `${wt}: a colour per stage`);
   }
   console.log("✓ stageColor");
+}
+
+// SW-403: the Quality group's tiles, trend lines and least-covered table.
+{
+  const {
+    qualityTiles,
+    ciEscapeLine,
+    reworkLine,
+    postmortemLine,
+    coverageLines,
+    leastCovered,
+    isEmpty,
+  } = await import(path.join(pkgRoot, "dist/lib/metrics-view.js"));
+  const cov = (lines) => ({ lines, branches: lines - 10, functions: lines + 5, tests: null });
+  const q = [
+    {
+      bucket: "w1",
+      slice: slice({
+        ci: { heads: 3, failed: 2, afterGreenGate: 2, failedAfterGreenGate: 1, escapeRate: 0.5 },
+        rework: { prs: 2, totalPushes: 2, p50Pushes: 0, p90Pushes: 2 },
+        postmortems: { runs: 2, problems: 3, withProblems: 1, unknown: 1 },
+        coverage: { a: cov(70), b: cov(40) },
+      }),
+    },
+    { bucket: "w2", slice: null },
+    {
+      bucket: "w3",
+      slice: slice({
+        ci: { heads: 2, failed: 0, afterGreenGate: 2, failedAfterGreenGate: 0, escapeRate: 0 },
+        rework: { prs: 1, totalPushes: 1, p50Pushes: 1, p90Pushes: 1 },
+        coverage: { a: cov(74) },
+      }),
+    },
+  ];
+  assert.deepEqual(qualityTiles(q), [
+    { label: "CI fail after green gate", value: "25%", sub: "1 of 4 heads" },
+    { label: "Rework", value: "1.0", sub: "pushes per merged PR · 3 PRs" },
+    // a: 70 → 74, b: 40 → 40; mean of latest 57, mean change +2.
+    { label: "Coverage (lines)", value: "57.0%", sub: "+2.0 pts since w1" },
+  ]);
+  assert.deepEqual(
+    qualityTiles([{ bucket: "w1", slice: slice() }]).map((t) => t.value),
+    ["—", "—", "—"],
+    "no data: unknown, never 0%",
+  );
+  assert.deepEqual(ciEscapeLine(q).series[0].values, [0.5, null, 0]);
+  assert.deepEqual(ciEscapeLine(q).series[0].counts, [2, 0, 2]);
+  assert.deepEqual(reworkLine(q, "p90").series[0].values, [2, null, 1]);
+  assert.deepEqual(postmortemLine(q).series[0].values, [1.5, null, null]);
+  const c = coverageLines(q);
+  assert.deepEqual(
+    c.series.map((s) => [s.key, s.values]),
+    [
+      ["lines", [55, null, 74]],
+      ["branches", [45, null, 64]],
+      ["functions", [60, null, 79]],
+    ],
+  );
+  assert.deepEqual(
+    leastCovered(q).map((p) => [p.package, p.lines, p.change]),
+    [
+      ["b", 40, 0],
+      ["a", 74, 4],
+    ],
+  );
+  assert.equal(
+    isEmpty([{ bucket: "w1", slice: slice({ coverage: { a: cov(70) } }) }]),
+    false,
+    "coverage alone is activity",
+  );
+  console.log(
+    "✓ qualityTiles, ciEscapeLine, reworkLine, postmortemLine, coverageLines, leastCovered",
+  );
 }
 
 console.log("charts smoke: OK");

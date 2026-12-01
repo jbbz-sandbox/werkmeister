@@ -318,6 +318,11 @@ test("the daemon tools are listed, and clean/cache prune default to a dry run", 
     "abandonedSpend",
     // SW-1107: workspaces per Flow column at the bucket's end.
     "flow",
+    // SW-403: the quality metrics.
+    "ci",
+    "rework",
+    "postmortems",
+    "coverage",
   ])
     assert.ok(row?.properties?.[k], `rows[] has ${k}`);
   assert.equal(row?.properties?.byVersion?.type, "object");
@@ -389,7 +394,30 @@ test("metrics and metrics-trends take a work_type filter; the report's per-type 
         const at = new Date(Date.now() - 3_600_000).toISOString();
         fs.writeFileSync(
           path.join(dir, `events-${at.slice(0, 7)}.jsonl`),
-          `${JSON.stringify({ v: 1, at, event: "workspace.create", workspace: "w", duration_ms: 1, result: "ok", work_type: "bugfix" })}\n`,
+          [
+            {
+              event: "workspace.create",
+              workspace: "w",
+              duration_ms: 1,
+              result: "ok",
+              work_type: "bugfix",
+            },
+            // SW-403: the quality fields must pass the output schema with values in them.
+            { event: "gate.end", workspace: "w", run: "g", exit: 0 },
+            { event: "ci.result", workspace: "w", pr: "p", commit: "c", result: "error" },
+            {
+              event: "coverage",
+              source: "ci-main",
+              commit: "c",
+              package: "core",
+              lines: 80,
+              branches: 70,
+              functions: 90,
+              statements: 80,
+            },
+          ]
+            .map((e) => `${JSON.stringify({ v: 1, at, ...e })}\n`)
+            .join(""),
         );
         const client = await connect();
         const { tools } = await client.listTools();
@@ -410,6 +438,14 @@ test("metrics and metrics-trends take a work_type filter; the report's per-type 
           arguments: { work_type: "bugfix" },
         });
         assert.ok(!t.isError, JSON.stringify(t.content));
+        const last = t.structuredContent.rows.at(-1);
+        assert.equal(last.ci.failedAfterGreenGate, 1);
+        assert.deepEqual(last.coverage.core, {
+          lines: 80,
+          branches: 70,
+          functions: 90,
+          tests: null,
+        });
         const bad = await client.callTool({ name: "metrics", arguments: { work_type: "Bug Fix" } });
         assert.ok(bad.isError, "a value off the work_type pattern is refused");
       },

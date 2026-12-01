@@ -139,3 +139,40 @@ test("the usage cache takes each branch's work_type from its workspace.yml, else
     ]);
   }, TEAM_CONFIG);
 });
+
+test("the usage cache counts each branch's postmortem.md problems, null with none (SW-403)", async () => {
+  await withSandboxHome(async (home) => {
+    const table =
+      "| # | Problem | Source | Cause | Agreed change | Action |\n|---|---|---|---|---|---|\n| 1 | a | b | c | d | e |\n| 2 | a | b | c | d | e |";
+    const root = teamRepo([
+      {
+        name: "a/ws-a",
+        email: "a@x",
+        files: { "usage.json": usageJson("ws-a"), "postmortem.md": table },
+      },
+      {
+        name: "b/ws-b",
+        email: "b@x",
+        files: { "usage.json": usageJson("ws-b"), "postmortem.md": "Problems: none" },
+      },
+      { name: "c/ws-c", email: "c@x", files: { "usage.json": usageJson("ws-c") } },
+    ]);
+    try {
+      await withReporter(collectingReporter(), () => rebuildMetrics());
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+    const cache = path.join(sandboxHome(), "metrics", "usage-branches.jsonl");
+    assert.ok(cache.startsWith(home));
+    const rows = fs
+      .readFileSync(cache, "utf8")
+      .trimEnd()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    assert.deepEqual(rows.map((u) => [u.workspace, u.postmortemProblems]).sort(), [
+      ["ws-a", 2],
+      ["ws-b", 0],
+      ["ws-c", null],
+    ]);
+  }, TEAM_CONFIG);
+});

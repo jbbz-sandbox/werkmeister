@@ -155,6 +155,25 @@ export function metricsPath(at: string): string {
 /** `<sandboxHome()>/metrics/usage-branches.jsonl`: every record branch's `usage.json` plus its author `by`, rewritten by `metrics rebuild` (SW-1104). */
 export const usageCachePath = () => path.join(sandboxHome(), "metrics", "usage-branches.jsonl");
 
+/**
+ * Problem rows in a `postmortem.md` (SW-403): its `| # | Problem |` table's numbered rows, 0 for
+ * `Problems: none`, null with no file or neither shape.
+ */
+export function postmortemProblems(text: string | undefined): number | null {
+  if (text === undefined) return null;
+  if (/^Problems:\s*none\b/im.test(text)) return 0;
+  const lines = text.split("\n");
+  const header = lines.findIndex((l) => /^\|\s*#\s*\|\s*Problem\s*\|/.test(l));
+  if (header < 0) return null;
+  let n = 0;
+  // header + 2 skips the `|---|` separator line.
+  for (const l of lines.slice(header + 2)) {
+    if (!/^\|\s*\d+\s*\|/.test(l)) break;
+    n++;
+  }
+  return n;
+}
+
 /** `{ run_id }` of the workspace at *ws*, to spread into an event; `{}` with no path or no id (a workspace from before SW-1140). Never throws. */
 export function runTag(ws: string): { run_id?: string } {
   // No path: dotDir("") would read the cwd's workspace.yml, another run's.

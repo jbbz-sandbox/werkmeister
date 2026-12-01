@@ -119,8 +119,10 @@ export type { PrWatchScheduleOptions, Runner, Step } from "./machine_setup.js";
 export type { GateRowKind } from "./metrics.js";
 export {
   type AbandonedSpend,
+  type CiTrend,
   type CostlyTicket,
   type CountedPercentiles,
+  type CoverageTrend,
   type FlowCard,
   type FlowColumn,
   type FlowColumnReport,
@@ -132,6 +134,8 @@ export {
   metricsReport,
   metricsTrends,
   type Percentiles,
+  type PostmortemTrend,
+  type ReworkTrend,
   type SlowTicket,
   type StageTrend,
   type SuiteTrend,

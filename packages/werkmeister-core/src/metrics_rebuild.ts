@@ -19,6 +19,7 @@ import {
   branchFiles,
   firstFill,
   type MetricsEvent,
+  postmortemProblems,
   recordEvent,
   runTagOf,
   usageCachePath,
@@ -340,6 +341,7 @@ export async function rebuildMetrics(): Promise<RebuildResult> {
     const branches = [...authors.keys()];
     const slices = branchFiles(repo, branches, "metrics.jsonl");
     const usageFiles = branchFiles(repo, branches, "usage.json");
+    const postmortems = branchFiles(repo, branches, "postmortem.md");
     const ymls = branchFiles(repo, branches, ".werkmeister/workspace.yml");
     /** *line*: a slice line, appended as is (SW-1116); re-serialised, a later `v` or key order would miss `lines` next run. */
     const log = ({ e, at }: TimedEvent, line?: string) => {
@@ -379,7 +381,8 @@ export async function rebuildMetrics(): Promise<RebuildResult> {
       if (usage) {
         const by = authors.get(branch) || undefined;
         const work_type = workTypeOf(ymls?.get(branch)) ?? WORK_TYPE_UNKNOWN; // SW-1212
-        usages.push(JSON.stringify({ ...usage, by, work_type }));
+        const problems = postmortemProblems(postmortems?.get(branch)); // SW-403
+        usages.push(JSON.stringify({ ...usage, by, work_type, postmortemProblems: problems }));
       }
     }
     for (const [file, runIds] of retags) retag(file, runIds);
