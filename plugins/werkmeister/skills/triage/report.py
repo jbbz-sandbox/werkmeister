@@ -5,7 +5,7 @@
   python3 -I report.py --project KEY --mark   # record that triage was just done (new = created after this)
   python3 -I report.py --self-test            # check the placement rules on fixtures, no Jira or GitHub
 """
-import argparse, base64, datetime as dt, json, os, re, subprocess, sys, urllib.parse, urllib.request
+import argparse, base64, datetime as dt, json, os, re, shutil, subprocess, sys, urllib.parse, urllib.request
 import importlib.util as _iu
 _s = _iu.spec_from_file_location("jira_creds", os.path.join(os.path.dirname(os.path.abspath(__file__)), "jira_creds.py"))
 _jc = _iu.module_from_spec(_s); _s.loader.exec_module(_jc)  # by path: the scripts run with -I (SW-994)
@@ -220,7 +220,14 @@ if a.self_test:
     print('self-test ok')
     sys.exit(0)
 
-MARK = os.path.expanduser(f'~/.cache/backlog-triage/{a.project}-last-triage')
+# SW-1353: beside config.yaml, where the CLI keeps its state (sandboxHome()) and jira_creds.py finds secrets.env
+STATE = os.path.join(os.path.dirname(os.path.expanduser(os.environ.get('WERKMEISTER_CONFIG_FILE') or '~/.werkmeister/config.yaml')), 'triage')
+MARK = os.path.join(STATE, f'{a.project}-last-triage')
+OLD_MARK = os.path.expanduser(f'~/.cache/backlog-triage/{a.project}-last-triage')
+# carry the old mark over once, so the next report isn't all new; a relocated config is a scratch run: leave it
+if not os.environ.get('WERKMEISTER_CONFIG_FILE') and os.path.exists(OLD_MARK) and not os.path.exists(MARK):
+    os.makedirs(STATE, exist_ok=True)
+    shutil.move(OLD_MARK, MARK)
 now = dt.datetime.now(dt.timezone.utc)
 if a.mark:
     os.makedirs(os.path.dirname(MARK), exist_ok=True)
