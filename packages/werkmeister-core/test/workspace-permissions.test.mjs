@@ -937,9 +937,11 @@ test("SW-807: an ICM run pre-approves only its own issue's start and view, exact
     "pr gate",
     "pr status",
     "pr open",
+    "pr rebase", // SW-1292: regenerate: runs the branch's build next to the docker socket
   ])
     assert.ok(!interactive.some((r) => r.includes(cmd)), cmd);
   const autonomous = workspaceAllowRules(root, true);
+  assert.ok(!autonomous.some((r) => r.includes("pr rebase")), "pr rebase asks in every mode");
   for (const r of grants) assert.ok(autonomous.includes(r), r);
 });
 

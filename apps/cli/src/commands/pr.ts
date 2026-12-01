@@ -9,6 +9,7 @@
  *   gate    run the pre-PR gate, change nothing; --tests: only its lint and test rows, on the uncommitted tree
  *   open    gate each `approved` PR file, push, open the PR, record its URL
  *   push    force-push an open PR's rebased branch with a lease (rule 5, SW-717)
+ *   rebase  rebase onto origin/<base>, running the registry's regenerate: at each commit (SW-1292)
  *   status  record merged / shipped / closed from GitHub and release tags
  *   adopt   write the PR file for a fix that landed outside the workspace
  *   new     after a worktree's PR merged: cut a fresh branch from base and write a draft follow-up PR file
@@ -25,6 +26,7 @@ import {
   newPr,
   openPrs,
   pushPrs,
+  rebasePrs,
   refreshPrStatus,
   watchPrs,
 } from "werkmeister-core";
@@ -69,7 +71,9 @@ export async function run(args: Record<string, unknown>): Promise<void> {
               ? await pushPrs(ws, repo)
               : args.action === "autosquash"
                 ? await autosquash(ws, repo)
-                : { ok: true, ...(await refreshPrStatus(ws)) };
+                : args.action === "rebase"
+                  ? await rebasePrs(ws, repo)
+                  : { ok: true, ...(await refreshPrStatus(ws)) };
   // SW-527: a bare redirected `pr open > .werkmeister/logs/pr-open.log` has no echo, so the log ends with its own exit line.
   if (args.action === "open" && !args.json)
     result.lines.push(

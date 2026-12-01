@@ -95,6 +95,8 @@ Each service can carry two related keys. They do different jobs, and a change ne
 
 The shipped archetypes give `node-tool` (libraries) and `mcp-client` (editor extensions) a default `validate:`. A CLI service sets its own, because "run the unit tests" doesn't show that a command does the right thing.
 
+**`regenerate:`**. The command that rewrites the repo's generated files (those `.gitattributes` marks `linguist-generated`), such as a snapshot a test compares against. A rebase that moves such a file under several commits leaves each one stale. `werkmeister pr rebase [repo]` rebases the workspace's branch onto `origin/<base>` and, when the branch touches a generated file, runs `regenerate:` at each commit in the service's container (under `with-temp-home`), amending the result into that commit. It is read from the machine registry only, like `test:` in the gate, and runs only in a container whose `/app` is this worktree. The command it runs still builds the branch's own code, so `pr rebase` asks before each run, as `pr gate` does.
+
 **Where each is used, in order:**
 
 1. **`.werkmeister/werkmeister-context.md`.** The first section, "How to validate", has one row per workspace service: repo, path, test command, validation. Both keys are read from here, not from the registry directly. The test command is prefixed with the workspace's `.werkmeister/bin/with-temp-home`, which `init-workspace` writes: it runs the command with a fresh temporary `HOME` and deletes it on exit, so no test reaches the real `~/.werkmeister`.
