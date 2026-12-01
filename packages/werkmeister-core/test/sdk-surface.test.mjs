@@ -7,8 +7,9 @@ import * as fs from "node:fs";
 import { test } from "node:test";
 
 const sdk = await import("werkmeister-core/sdk");
+// SW-1306 moved SCRIPT out of register.tsx into core-child.ts.
 const register = fs.readFileSync(
-  new URL("../../../plugins/werkmeister/hooks/register.tsx", import.meta.url),
+  new URL("../../../plugins/werkmeister/hooks/core-child.ts", import.meta.url),
   "utf8",
 );
 const script = register.slice(register.indexOf("const SCRIPT = `"), register.indexOf("\n`;\n"));
