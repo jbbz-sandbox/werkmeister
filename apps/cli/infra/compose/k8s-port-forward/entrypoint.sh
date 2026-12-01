@@ -46,8 +46,10 @@ while IFS= read -r _line || [ -n "$_line" ]; do
     FORWARDS+=("$_line")
 done < "$FORWARDS_FILE"
 if [ ${#FORWARDS[@]} -eq 0 ]; then
-    echo -e "${RED}FATAL: forward table $FORWARDS_FILE has no entries.${NC}" >&2
-    exit 1
+    # A registry with no k8s_forward_port is valid: idle, healthy, instead of a restart loop (SW-1317).
+    echo -e "${YELLOW}No forwards in $FORWARDS_FILE: nothing to forward, idling (add a k8s_forward_port and rerun 'werkmeister infra connect').${NC}"
+    trap 'kill $! 2>/dev/null; exit 0' SIGTERM SIGINT
+    while :; do sleep 3600 & wait $!; done
 fi
 
 MONGO_POD_PREFIX="percona-mongodb-clust-rs0"
