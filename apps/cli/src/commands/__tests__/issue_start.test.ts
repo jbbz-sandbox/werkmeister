@@ -61,6 +61,7 @@ const { run } = await import("../issue.js");
 
 beforeEach(() => {
   s.ws = fs.mkdtempSync(path.join(os.tmpdir(), "issue-start-"));
+  fs.mkdirSync(path.join(s.ws, ".git")); // a record worktree (SW-1309)
   fs.mkdirSync(path.join(s.ws, ".werkmeister"));
   fs.writeFileSync(path.join(s.ws, ".werkmeister", "workspace.yml"), "feature: demo\n");
   fs.mkdirSync(path.join(s.ws, "stages", "01_reproduce"), { recursive: true });
@@ -76,6 +77,13 @@ afterEach(() => {
 });
 
 const start = (ref: string | null, attach = false) => run({ action: "start", ref, attach });
+
+// SW-1309: a plain folder has no record branch; starting there would lose the run at close.
+it("refuses in a workspace folder that is not a git repository, moving nothing", async () => {
+  fs.rmSync(path.join(s.ws, ".git"), { recursive: true });
+  await expect(start("SW-1071")).rejects.toThrow("exit 1");
+  expect(s.started).toEqual([]);
+});
 
 it("starts the ref it is given", async () => {
   await start("sw-1071");

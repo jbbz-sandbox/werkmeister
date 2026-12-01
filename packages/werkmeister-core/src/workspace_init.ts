@@ -413,35 +413,37 @@ function createWorkspaceRoot(workspaceDir: string, branch: string, force: boolea
   const reposRoot = resolveReposRoot();
   const rootRepoSrc = path.join(reposRoot, WORKSPACE_ROOT_REPO);
 
+  // SW-1309: a plain folder has no record branch: pr open can't commit, close-out deleted its outputs.
+  if (!fs.existsSync(path.join(rootRepoSrc, ".git"))) {
+    const want = loadWorkspaceRepo() || defaultWorkspaceRepo();
+    fail(
+      `No '${WORKSPACE_ROOT_REPO}' clone at ${rootRepoSrc}: a workspace root is a worktree of it, ` +
+        "holding the run's record branch. Run `werkmeister machine setup` (it clones the configured workspace repo)" +
+        (want ? `, or \`git clone ${workspaceRepoUrl(want)} ${rootRepoSrc}\`` : "") +
+        ", then rerun.",
+    );
+  }
+
   info(`Workspace:  ${workspaceDir}`);
   info(`Branch:     ${branch}`);
 
-  if (fs.existsSync(path.join(rootRepoSrc, ".git"))) {
-    // SW-205: the record branch pushes to this checkout's origin, so it must be
-    // the configured repo — the same default `werkmeister machine setup` clones from.
-    const want = loadWorkspaceRepo() || defaultWorkspaceRepo();
-    const origin = want ? originMismatch(rootRepoSrc, workspaceRepoUrl(want)) : null;
-    if (origin !== null) {
-      fail(
-        `${rootRepoSrc}'s origin is ${origin || "unset"}, but the configured workspace repo is ` +
-          `${want} — this workspace's record would push to the wrong repo. ` +
-          "Run `werkmeister machine setup` to repoint it, then rerun.",
-      );
-    }
-    try {
-      createWorktree(rootRepoSrc, workspaceDir, branch, { force });
-    } catch (exc) {
-      fail(`Failed to create workspace root worktree: ${(exc as Error).message}`);
-    }
-    success(`Created workspace root (worktree of ${WORKSPACE_ROOT_REPO}) at ${workspaceDir}`);
-  } else {
-    warn(
-      `No '${WORKSPACE_ROOT_REPO}' repo at ${rootRepoSrc} — workspace root ` +
-        "will be a plain directory (no git history for notes/config).",
+  // SW-205: the record branch pushes to this checkout's origin, so it must be
+  // the configured repo — the same default `werkmeister machine setup` clones from.
+  const want = loadWorkspaceRepo() || defaultWorkspaceRepo();
+  const origin = want ? originMismatch(rootRepoSrc, workspaceRepoUrl(want)) : null;
+  if (origin !== null) {
+    fail(
+      `${rootRepoSrc}'s origin is ${origin || "unset"}, but the configured workspace repo is ` +
+        `${want} — this workspace's record would push to the wrong repo. ` +
+        "Run `werkmeister machine setup` to repoint it, then rerun.",
     );
-    // ponytail: parents=True; caller has already verified the dir doesn't exist.
-    fs.mkdirSync(workspaceDir, { recursive: true });
   }
+  try {
+    createWorktree(rootRepoSrc, workspaceDir, branch, { force });
+  } catch (exc) {
+    fail(`Failed to create workspace root worktree: ${(exc as Error).message}`);
+  }
+  success(`Created workspace root (worktree of ${WORKSPACE_ROOT_REPO}) at ${workspaceDir}`);
 }
 
 function commitWorkspaceState(workspaceDir: string, workspaceName: string): void {

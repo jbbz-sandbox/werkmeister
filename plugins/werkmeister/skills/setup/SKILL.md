@@ -19,7 +19,7 @@ Run machine setup; it checks the prerequisites. Run `cd ~ && npx werkmeister mac
 
 If `npx` isn't found, Node.js is missing: install Node.js 22 first (<https://nodejs.org>, or `nvm install 22`). If the output has no harness, git, Node.js and docker rows, the release is older than this check: confirm by hand that `command -v claude opencode codex` prints a path, `git --version` and `node -v` (22 or later) work, and `docker info >/dev/null && docker compose version` succeeds.
 
-Also check `gh auth status`, but don't stop on it. Without a signed-in GitHub CLI, machine setup can't find a workspace record repo, and workspaces are plain folders. Recommend <https://cli.github.com> and `gh auth login` before step 2.
+Also check `gh auth status`, but don't stop on it. Without a signed-in GitHub CLI, machine setup can't find a workspace record repo, and `workspace new` refuses until one is cloned (SW-1309). Recommend <https://cli.github.com> and `gh auth login` before step 2.
 
 ## 2. Run machine setup
 

@@ -2982,6 +2982,12 @@ export async function commitAndPush(
   opts: { keepDir?: string; push?: boolean } = {},
 ): Promise<{ ok: boolean; message: string }> {
   const label = path.basename(dir);
+  // SW-1309: a plain folder (no clone at create) read as a detached HEAD. Its own .git, not a parent's.
+  if (!existsSync(path.join(dir, ".git")))
+    return {
+      ok: false,
+      message: `${label}: no git repository (no .git in ${dir}), so nothing here can be committed or pushed`,
+    };
   const br = await runCapture("git", ["-C", dir, "rev-parse", "--abbrev-ref", "HEAD"]).catch(
     () => null,
   );
@@ -3208,6 +3214,19 @@ export async function removeWorkspace(
     throw new WorkspaceError(
       `Handoff failed — workspace '${name}' NOT deleted so no work is lost:\n${parts.join("\n")}`,
     );
+  }
+  // SW-1309: a root made with no sandbox-workspace clone has no record branch to push; keep it whole
+  // (less its code worktrees, pushed above) before the rm, or its stage outputs are lost.
+  if (!existsSync(path.join(target, ".git"))) {
+    const tarball = path.join(keepDir, `${name}-record.tgz`);
+    await fs.mkdir(keepDir, { recursive: true });
+    const excludes = worktrees.map((wt) => `--exclude=./${path.basename(wt)}`);
+    const t = await runCapture("tar", ["-czf", tarball, ...excludes, "-C", target, "."]);
+    if (t.code !== 0)
+      throw new WorkspaceError(
+        `Workspace '${name}' NOT deleted: it has no record branch and could not be kept in ${tarball} — ${stripAnsi(t.stderr).trim()}`,
+      );
+    parts.push(`${name}: no record branch (not a git repository); kept the folder in ${tarball}`);
   }
 
   // 2. Tear down containers + release the slot (best-effort — a workspace that

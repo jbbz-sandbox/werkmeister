@@ -30,6 +30,8 @@ export function icmWorkspace({
   postmortem = "Problems: none\n",
 } = {}) {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), "pr-life-"));
+  // The workspace root is a record worktree; the gate fails a folder with no .git (SW-1309).
+  fs.mkdirSync(path.join(ws, ".git"));
   const out = (d) => path.join(ws, "stages", d, "output");
   for (const d of ["01_research", "02_implement", "03_propose"])
     fs.mkdirSync(out(d), { recursive: true });

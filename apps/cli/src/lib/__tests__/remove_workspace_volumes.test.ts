@@ -23,6 +23,8 @@ vi.mock("werkmeister-core/lifecycle", () => ({
 vi.mock("werkmeister-core/config", async (importOriginal) => ({
   ...(await importOriginal<typeof import("werkmeister-core/config")>()),
   workspacesRoot: () => h.root,
+  // A plain-folder root is tarred to <home>/handoff on removal (SW-1309): keep it in the temp root.
+  sandboxHome: () => path.join(h.root, "home"),
 }));
 
 import { removeWorkspace, runWorkspaceAction } from "werkmeister-core";

@@ -86,6 +86,8 @@ test("a non-interactive create with no strategy writes context_strategy: icm (#1
     "init",
   ]);
   execFileSync("git", ["clone", "-q", seed, path.join(repos, "demo-repo")]);
+  // The record repo too (SW-1309); its origin slug, <tmp>/seed, is the configured workspace_repo.
+  execFileSync("git", ["clone", "-q", seed, path.join(repos, "sandbox-workspace")]);
   const prevRoot = process.env.WERKMEISTER_ROOT;
   process.env.WERKMEISTER_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "apps", "cli");
   try {
@@ -117,7 +119,9 @@ test("a non-interactive create with no strategy writes context_strategy: icm (#1
           );
         }
       },
-      { config: `paths:\n  repos_root: ${repos}\n  workspaces_root: ${path.join(tmp, "ws")}\n` },
+      {
+        config: `paths:\n  repos_root: ${repos}\n  workspaces_root: ${path.join(tmp, "ws")}\noverrides:\n  workspace_repo: ${path.basename(tmp)}/seed\n`,
+      },
     );
   } finally {
     if (prevRoot === undefined) delete process.env.WERKMEISTER_ROOT;
