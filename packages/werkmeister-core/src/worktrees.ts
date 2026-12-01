@@ -11,7 +11,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { run } from "./proc.js";
+import { ProcError, run } from "./proc.js";
 import { info, warn } from "./reporter.js";
 
 // ---------------------------------------------------------------------------
@@ -173,15 +173,49 @@ export function resolveRepos(
 // Git worktree primitives
 // ---------------------------------------------------------------------------
 
+/** A credential prompt or a remote that never answers would hang a create; this bounds each network call. */
+// Long enough for a big repo after a long gap; a credential prompt fails at once (GIT_TERMINAL_PROMPT=0).
+const NETWORK_TIMEOUT_S = 300;
+
 /**
  * Resolve the source repo's default branch as a remote ref (e.g. `origin/main`).
  *
- * Fetches `origin` first so the new branch is cut from up-to-date history.
+ * Fetches `origin` first so the new branch is cut from up-to-date history, unless *fetch* is
+ * false because this create already fetched it (SW-1282). A fetch that times out throws, naming
+ * the repo; one that fails fast leaves the local refs as they are.
  * Falls back to `origin/main` / `origin/master` if `origin/HEAD` is unset.
  */
-export function defaultBaseRef(src: string): string {
-  run(["git", "-C", src, "fetch", "origin", "--prune", "--quiet"], { capture: true });
+export function defaultBaseRef(
+  src: string,
+  { fetch = true, timeout = NETWORK_TIMEOUT_S }: { fetch?: boolean; timeout?: number } = {},
+): string {
+  // No --prune: other workspaces read this shared clone's remote-tracking refs (as syncToBase, SW-1281);
+  // no auto gc or maintenance, whose repack races them (SW-1125).
+  if (fetch)
+    networkGit(
+      src,
+      ["-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "origin", "--quiet"],
+      timeout,
+    );
   return baseRef(src);
+}
+
+/** A git call that talks to origin, bounded: a timeout throws naming the repo, any other result returns. */
+function networkGit(src: string, args: string[], timeout = NETWORK_TIMEOUT_S) {
+  try {
+    // A credential prompt fails at once; the timeout is for a remote that stops answering.
+    return run(["git", "-C", src, ...args], {
+      capture: true,
+      timeout,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
+  } catch (e) {
+    if (e instanceof ProcError && e.code === "ETIMEDOUT")
+      throw new Error(
+        `${path.basename(src)}: \`git ${args.filter((a) => !a.startsWith("-") && !a.includes("=")).join(" ")}\` timed out after ${timeout} s (a remote that stopped answering)`,
+      );
+    throw e;
+  }
 }
 
 /** `defaultBaseRef` without the fetch: origin/HEAD, else origin/main or origin/master; throws if none. */
@@ -204,7 +238,7 @@ export function baseRef(src: string): string {
   }
 
   // origin/HEAD not recorded locally — ask the remote, then retry.
-  run(["git", "-C", src, "remote", "set-head", "origin", "--auto"], { capture: true });
+  networkGit(src, ["remote", "set-head", "origin", "--auto"]);
   head = originHead();
   if (head) {
     return head;
@@ -233,12 +267,15 @@ export function baseRef(src: string): string {
 }
 
 /** SW-927: why *src* can't be a workspace's code repo (missing, not git, no origin, no base), or null. */
-export function repoSourceProblem(src: string): string | null {
+export function repoSourceProblem(
+  src: string,
+  opts: { fetch?: boolean; timeout?: number } = {},
+): string | null {
   if (!fs.existsSync(src) || !fs.statSync(src).isDirectory()) return `${src} not found`;
   if (run(["git", "-C", src, "rev-parse", "--git-dir"], { capture: true }).status !== 0)
     return `${src} is not a git repository`;
   try {
-    defaultBaseRef(src);
+    defaultBaseRef(src, opts);
     return null;
   } catch (e) {
     return (e as Error).message;
@@ -339,7 +376,8 @@ export function createWorktree(
   src: string,
   dest: string,
   branch: string,
-  { force = false }: { force?: boolean } = {},
+  // fetch: false when this create's preflight already fetched *src* (SW-1282).
+  { force = false, fetch = true }: { force?: boolean; fetch?: boolean } = {},
 ): void {
   const repo = path.basename(src);
   const exists = run(
@@ -351,7 +389,7 @@ export function createWorktree(
     info(`  ${repo}: worktree → ${branch} (existing branch)`);
     cmd = ["git", "-C", src, "worktree", "add", dest, branch];
   } else {
-    const base = defaultBaseRef(src);
+    const base = defaultBaseRef(src, { fetch });
     const remote = `origin/${branch}`;
     const onOrigin = run(["git", "-C", src, "rev-parse", "--verify", "--quiet", remote], {
       capture: true,
