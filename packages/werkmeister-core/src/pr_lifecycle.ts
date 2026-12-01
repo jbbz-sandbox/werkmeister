@@ -4816,23 +4816,15 @@ async function autosquashOne(ws: string, name: string, deps: Deps): Promise<stri
   if (status.code || status.stdout.trim())
     return `refused: not clean — commit first:\n${status.stdout.trimEnd() || status.stderr.trim()}`;
   const base = String(readPrFiles(ws).find((f) => f.dir === name)?.fm["base"] ?? "main");
-  const merges = await mergesFromBase(dir, base, deps.run);
-  if (merges !== 0)
-    return `refused: ${merges === null ? "cannot count" : merges} merge commit(s) from origin/${base} — rebase instead: git -C ${name} rebase origin/${base}`;
-  // The tracking ref a push from this checkout (`pr open`) leaves, not `ls-remote`: a pre-approved
-  // command makes no credentialed network call. A branch pushed from elsewhere still can't be overwritten, only push-rejected.
-  const pushed = await git("rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}`);
-  if (pushed.stdout.trim())
-    return `refused: ${branch} is on origin, so folding it needs a force-push: after a conflict that is \`werkmeister pr push\`, otherwise ask the person`;
-  const mb = await git("merge-base", "HEAD", `origin/${base}`);
-  if (mb.code) return `failed: no merge-base with origin/${base}: ${mb.stderr.trim()}`;
-  const onto = mb.stdout.trim();
-  const folds = async () =>
-    (await git("log", "--format=%s", `${onto}..HEAD`)).stdout
-      .split("\n")
-      .filter((s) => /^(fixup|squash|amend)! /.test(s)).length;
-  const n = await folds();
-  if (!n) return `nothing to fold: no fixup! commit since origin/${base}`;
+  const range = await foldRange(dir, name, branch, base, deps);
+  if (typeof range === "string") return range;
+  const { onto, n } = range;
+  // SW-1346: regenerate: runs the branch's own build, which this pre-approved command never does;
+  // only a fold that itself changes a generated file needs it.
+  const { generated, entry } = await regenerateNeed(dir, name, onto, deps, true);
+  if (generated.length && entry)
+    return `refused: the fold changes generated ${generated.join(", ")}, which needs ${entry[0]}'s regenerate: at each commit, and that runs the branch's own build: run werkmeister pr rebase --autosquash ${name} (it asks first), which folds the same way and regenerates`;
+  const folds = () => countFolds(dir, onto, deps);
   const tree = (await git("rev-parse", "HEAD^{tree}")).stdout.trim();
   const rebase = await git(
     "-c",
@@ -4886,6 +4878,8 @@ export async function rebasePrs(
   ws: string,
   only?: string,
   deps: Deps = defaultDeps(),
+  /** Fold each `fixup!` onto the merge-base instead, as `pr autosquash` does, regenerating at each commit. */
+  autosquash = false,
 ): Promise<{
   /** False when any worktree was refused or its rebase failed. */
   ok: boolean;
@@ -4900,14 +4894,19 @@ export async function rebasePrs(
   const lines: string[] = [];
   let ok = true;
   for (const name of names) {
-    const line = await rebaseOne(ws, name, deps);
+    const line = await rebaseOne(ws, name, deps, autosquash);
     if (line.startsWith("refused") || line.startsWith("failed")) ok = false;
     lines.push(`${name}: ${line}`);
   }
   return { ok, lines };
 }
 
-async function rebaseOne(ws: string, name: string, deps: Deps): Promise<string> {
+async function rebaseOne(
+  ws: string,
+  name: string,
+  deps: Deps,
+  autosquash: boolean,
+): Promise<string> {
   const dir = ownWorktree(ws, name);
   if (!dir)
     return `refused: not one of this workspace's worktrees of a repo under ${getReposRoot()}`;
@@ -4921,27 +4920,22 @@ async function rebaseOne(ws: string, name: string, deps: Deps): Promise<string> 
   if (status.code || status.stdout.trim())
     return `refused: not clean — commit first:\n${status.stdout.trimEnd() || status.stderr.trim()}`;
   const base = String(listPrFiles(ws).find((f) => f.dir === name)?.fm["base"] ?? "main");
-  const onto = `origin/${base}`;
-  const behind = await git("rev-list", "--count", `HEAD..${onto}`);
-  if (behind.code) return `failed: cannot read ${onto}: ${behind.stderr.trim()}`;
-  if (behind.stdout.trim() === "0")
-    return `nothing to rebase: HEAD already holds ${onto} (fetch it first: git -C ${name} fetch origin ${base})`;
-  // The generated files this branch changes; only those need a regenerate at each commit.
-  const touched = (await git("diff", "--name-only", `${onto}...HEAD`)).stdout
-    .split("\n")
-    .filter(Boolean);
-  const attrs = touched.length
-    ? (await git("check-attr", "linguist-generated", "--", ...touched)).stdout
-    : "";
-  const generated = [...attrs.matchAll(/^(.+): linguist-generated: (?:set|true)$/gm)].map(
-    (m) => m[1],
-  );
+  let onto = `origin/${base}`;
+  if (autosquash) {
+    // SW-1346: `pr autosquash`'s fold, onto the merge-base, with the regenerate step below.
+    const range = await foldRange(dir, name, branch, base, deps);
+    if (typeof range === "string") return range;
+    onto = range.onto;
+  } else {
+    const behind = await git("rev-list", "--count", `HEAD..${onto}`);
+    if (behind.code) return `failed: cannot read ${onto}: ${behind.stderr.trim()}`;
+    if (behind.stdout.trim() === "0")
+      return `nothing to rebase: HEAD already holds ${onto} (fetch it first: git -C ${name} fetch origin ${base})`;
+  }
+  const { generated, entry } = await regenerateNeed(dir, name, onto, deps);
   let exec: string[] = [];
   let note = "";
   if (generated.length) {
-    const entry = Object.entries(deps.services).find(
-      ([, s]) => s.repo === name && typeof s.regenerate === "string" && s.regenerate.trim(),
-    );
     if (!entry) {
       note = `\n  It changes generated ${generated.join(", ")}, and no service of ${name} has a regenerate: in the machine registry: regenerate and amend each commit by hand.`;
     } else {
@@ -4993,6 +4987,8 @@ async function rebaseOne(ws: string, name: string, deps: Deps): Promise<string> 
     "gc.auto=0",
     "rebase",
     "-q",
+    // Before git 2.44 `--autosquash` needs `-i`; the no-op sequence editor keeps it non-interactive.
+    ...(autosquash ? ["-i", "--autosquash"] : []),
     "--no-update-refs",
     ...exec,
     onto,
@@ -5002,11 +4998,84 @@ async function rebaseOne(ws: string, name: string, deps: Deps): Promise<string> 
     await git("rebase", "--abort");
     return `failed: the rebase stopped and was aborted, so the branch is as it was:\n${(conflicts ? `conflicts: ${conflicts.split("\n").join(", ")}\n` : "") + (rebase.stderr || rebase.stdout).trim()}\nResolve by hand: git -C ${name} rebase ${onto}`;
   }
+  if (autosquash && (await countFolds(dir, onto, deps)))
+    return `failed: a fixup! commit is still there: git -C ${name} log --oneline`;
   const pushed = (
     await git("rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}`)
   ).stdout.trim();
   const log = (await git("log", "--oneline", `${onto}..HEAD`)).stdout.trimEnd();
   return `rebased onto ${onto}:\n${log}${note}\n  Next: ${pushed ? `werkmeister pr push ${name}, then ` : ""}werkmeister pr gate --tests.`;
+}
+
+/**
+ * `pr autosquash`'s checks before a fold, shared with `pr rebase --autosquash` (SW-1346): no merge commit
+ * from the base, not pushed, a merge-base, and a fixup to fold. The merge-base and the fold count, or the line to print.
+ */
+async function foldRange(
+  dir: string,
+  name: string,
+  branch: string,
+  base: string,
+  deps: Deps,
+): Promise<{ onto: string; n: number } | string> {
+  const git = (...args: string[]) => deps.run("git", ["-C", dir, ...args]);
+  const merges = await mergesFromBase(dir, base, deps.run);
+  if (merges !== 0)
+    return `refused: ${merges === null ? "cannot count" : merges} merge commit(s) from origin/${base} — rebase instead: git -C ${name} rebase origin/${base}`;
+  // The tracking ref a push from this checkout (`pr open`) leaves, not `ls-remote`: a pre-approved
+  // command makes no credentialed network call. A branch pushed from elsewhere still can't be overwritten, only push-rejected.
+  const pushed = await git("rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}`);
+  if (pushed.stdout.trim())
+    return `refused: ${branch} is on origin, so folding it needs a force-push: after a conflict that is \`werkmeister pr push\`, otherwise ask the person`;
+  const mb = await git("merge-base", "HEAD", `origin/${base}`);
+  if (mb.code) return `failed: no merge-base with origin/${base}: ${mb.stderr.trim()}`;
+  const onto = mb.stdout.trim();
+  const n = await countFolds(dir, onto, deps);
+  if (!n) return `nothing to fold: no fixup! commit since origin/${base}`;
+  return { onto, n };
+}
+
+/** The `fixup!`, `squash!` and `amend!` commits in `<onto>..HEAD`. */
+async function countFolds(dir: string, onto: string, deps: Deps): Promise<number> {
+  return (await deps.run("git", ["-C", dir, "log", "--format=%s", `${onto}..HEAD`])).stdout
+    .split("\n")
+    .filter((s) => /^(fixup|squash|amend)! /.test(s)).length;
+}
+
+/**
+ * The files `.gitattributes` marks `linguist-generated` that `<onto>..HEAD` changes (with *foldsOnly*, that its
+ * `fixup!`, `squash!` and `amend!` commits change), which need a regenerate at each commit, and the service of
+ * repo *name* with a registry `regenerate:`, if one has it (SW-1292, SW-1346).
+ */
+async function regenerateNeed(
+  dir: string,
+  name: string,
+  onto: string,
+  deps: Deps,
+  foldsOnly = false,
+): Promise<{ generated: string[]; entry?: [string, Deps["services"][string]] }> {
+  const git = (...args: string[]) => deps.run("git", ["-C", dir, ...args]);
+  const listed = foldsOnly
+    ? await git(
+        "log",
+        "--format=",
+        "--name-only",
+        "-E",
+        "--grep=^(fixup|squash|amend)! ",
+        `${onto}..HEAD`,
+      )
+    : await git("diff", "--name-only", `${onto}...HEAD`);
+  const touched = [...new Set(listed.stdout.split("\n").filter(Boolean))];
+  const attrs = touched.length
+    ? (await git("check-attr", "linguist-generated", "--", ...touched)).stdout
+    : "";
+  const generated = [...attrs.matchAll(/^(.+): linguist-generated: (?:set|true)$/gm)].map(
+    (m) => m[1],
+  );
+  const entry = Object.entries(deps.services).find(
+    ([, s]) => s.repo === name && typeof s.regenerate === "string" && s.regenerate.trim(),
+  );
+  return { generated, entry };
 }
 
 /** The abandon comment: the reason verbatim, and where the post-mortem survives the folder's removal (SW-795). */

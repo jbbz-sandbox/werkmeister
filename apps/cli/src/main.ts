@@ -1600,7 +1600,7 @@ const SPECS: CommandSpec[] = [
         "rebase",
         "Rebase this workspace's own clean branch onto origin/<base>, regenerating generated files at each commit",
         ["[repo]"],
-        ["json"],
+        ["autosquash", "json"],
       ],
       ["status", "Record merged, shipped or closed for each PR file", ["[repo]"], ["json"]],
       ["adopt", "Record a PR opened outside the workspace", ["[pr]", "[repo]"], ["no-pr", "json"]],
@@ -1650,6 +1650,11 @@ const SPECS: CommandSpec[] = [
               "--revert-only",
               "Only the revert-alone row: reverts each commit alone in a throwaway worktree",
             ).conflicts("tests"),
+          );
+        if (has("autosquash"))
+          cmd.option(
+            "--autosquash",
+            "Fold each fixup! commit onto the merge-base as pr autosquash does, regenerating at each commit",
           );
         if (has("install"))
           cmd

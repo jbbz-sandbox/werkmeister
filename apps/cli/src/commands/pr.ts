@@ -74,7 +74,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
               : args.action === "autosquash"
                 ? await autosquash(ws, repo)
                 : args.action === "rebase"
-                  ? await rebasePrs(ws, repo)
+                  ? await rebasePrs(ws, repo, undefined, Boolean(args.autosquash))
                   : { ok: true, ...(await refreshPrStatus(ws)) };
   // SW-527: a bare redirected `pr open > .werkmeister/logs/pr-open.log` has no echo, so the log ends with its own exit line.
   if (args.action === "open" && !args.json)
