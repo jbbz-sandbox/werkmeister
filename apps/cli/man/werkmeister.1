@@ -85,6 +85,9 @@ Force\-push an open PR's rebased branch with a lease (rule 5); refuses anything 
 \fBpr autosquash\fR [repo]
 Fold each fixup! commit into its ticket's commit on this workspace's own unpushed, clean branch
 .TP
+\fBpr rebase\fR [repo]
+Rebase this workspace's own clean branch onto origin/\e<base>, regenerating generated files at each commit
+.TP
 \fBpr status\fR [repo]
 Record merged, shipped or closed for each PR file
 .TP
@@ -236,6 +239,7 @@ Restart the daemon, through launchd when launchd owns it
 \fBwerkmeister\-pr\-open\fR(1),
 \fBwerkmeister\-pr\-push\fR(1),
 \fBwerkmeister\-pr\-autosquash\fR(1),
+\fBwerkmeister\-pr\-rebase\fR(1),
 \fBwerkmeister\-pr\-status\fR(1),
 \fBwerkmeister\-pr\-adopt\fR(1),
 \fBwerkmeister\-pr\-watch\fR(1),

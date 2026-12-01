@@ -1596,6 +1596,12 @@ const SPECS: CommandSpec[] = [
         ["[repo]"],
         ["json"],
       ],
+      [
+        "rebase",
+        "Rebase this workspace's own clean branch onto origin/<base>, regenerating generated files at each commit",
+        ["[repo]"],
+        ["json"],
+      ],
       ["status", "Record merged, shipped or closed for each PR file", ["[repo]"], ["json"]],
       ["adopt", "Record a PR opened outside the workspace", ["[pr]", "[repo]"], ["no-pr", "json"]],
       [

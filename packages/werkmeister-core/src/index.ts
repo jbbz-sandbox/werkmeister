@@ -18,6 +18,7 @@ export {
   type PrStatus,
   pushPrs,
   readPrFiles,
+  rebasePrs,
   refreshPrStatus,
   runGate,
   waitForHostLoadNow,

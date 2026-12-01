@@ -88,6 +88,7 @@ import {
   execRun,
   type Lifecycle,
   lifecycleOf,
+  listPrFiles,
   originBase,
   PAST_MERGE,
   type PrFile,
@@ -137,7 +138,7 @@ import { getServicePort } from "./slots.js";
 import { repoDirs } from "./standards.js";
 import { TEMP_HOME_SCRIPT } from "./temp_home.js";
 import { readTurboTasks, recordTestRuns } from "./test_runs.js";
-import { childEnv, toolBin } from "./tool_bins.js";
+import { childEnv, shellQuote, toolBin } from "./tool_bins.js";
 import { writeUsageSnapshot } from "./usage_snapshot.js";
 import { loadConfigFile, readAutonomous } from "./workspace_prompts.js";
 
@@ -3598,8 +3599,10 @@ const indent = (s: string) =>
 const conflictSteps = (e: Extract<WakeEvent, { kind: "conflict" }>) =>
   [
     `  Rebase, never merge ${e.base} in (GitHub can't rebase-merge a branch with a merge from its base):`,
-    `    git -C ${e.dir} fetch origin ${e.base} && git -C ${e.dir} rebase origin/${e.base}`,
-    `  A conflict in a generated file (a snapshot, a lockfile): take ${e.base}'s copy and regenerate it; never hand-merge it.`,
+    // SW-1292: pr rebase also regenerates the repo's generated files at each rebased commit.
+    `    git -C ${e.dir} fetch origin ${e.base}`,
+    `    werkmeister pr rebase ${path.basename(e.dir)}`,
+    `  It regenerates a generated file (a snapshot) at each commit with the repo's registry regenerate:. If it stops on a conflict it aborts and names the files: rebase by hand (git -C ${e.dir} rebase origin/${e.base}), take ${e.base}'s copy of a generated file and regenerate it; never hand-merge it.`,
     // SW-890: the lease is the head this wake saw (conflict_head), so a fetch can't move it.
     "  Then push it (a lease on the PR head this message saw; refuses anything but this workspace's own clean branch):",
     `    werkmeister pr push ${path.basename(e.dir)}`,
@@ -4717,6 +4720,147 @@ async function autosquashOne(ws: string, name: string, deps: Deps): Promise<stri
     return `failed: the tree changed — check git -C ${name} reflog`;
   const log = (await git("log", "--oneline", `origin/${base}..HEAD`)).stdout.trimEnd();
   return `folded ${n} commit(s), tree unchanged:\n${log}`;
+}
+
+// SW-1292: a rebase left union-merged snapshots stale under each commit; Q4 keeps regenerate: registry-only.
+/**
+ * `werkmeister pr rebase [repo]`. Rebases each of this workspace's code branches onto its local
+ * `origin/<base>` (fetch first). When the branch touches a file `.gitattributes` marks
+ * `linguist-generated`, each rebased commit runs the repo's registry `regenerate:` in its service's
+ * container and amends the result in, so no commit keeps a stale union-merged snapshot. `regenerate:`
+ * comes from the machine registry only, never the branch's fragment, as the gate's `test:` does.
+ *
+ * @example
+ * ```ts
+ * import { rebasePrs } from "werkmeister-core/sdk";
+ *
+ * const { ok, lines } = await rebasePrs("/work/my-workspace", "app");
+ * console.log(ok, lines.join("\n"));
+ * ```
+ */
+export async function rebasePrs(
+  ws: string,
+  only?: string,
+  deps: Deps = defaultDeps(),
+): Promise<{
+  /** False when any worktree was refused or its rebase failed. */
+  ok: boolean;
+  /** One line per worktree: rebased (and what was regenerated), nothing to rebase, refused and why, or failed. */
+  lines: string[];
+}> {
+  const names = repoDirs(ws)
+    .map((d) => path.basename(d))
+    .filter((n) => !only || n === only);
+  if (!names.length)
+    return { ok: false, lines: [`No code worktree${only ? ` named ${only}` : ""} in ${ws}.`] };
+  const lines: string[] = [];
+  let ok = true;
+  for (const name of names) {
+    const line = await rebaseOne(ws, name, deps);
+    if (line.startsWith("refused") || line.startsWith("failed")) ok = false;
+    lines.push(`${name}: ${line}`);
+  }
+  return { ok, lines };
+}
+
+async function rebaseOne(ws: string, name: string, deps: Deps): Promise<string> {
+  const dir = ownWorktree(ws, name);
+  if (!dir)
+    return `refused: not one of this workspace's worktrees of a repo under ${getReposRoot()}`;
+  const git = (...args: string[]) => deps.run("git", ["-C", dir, ...args]);
+  // shortcut: only the workspace's first branch, as autosquash; a `pr new` follow-up rebases by hand.
+  const branch = `${os.userInfo().username}/${path.basename(ws)}`;
+  const head = (await git("rev-parse", "--abbrev-ref", "HEAD")).stdout.trim();
+  if (head !== branch)
+    return `refused: ${head || "no branch"} is checked out, not this workspace's ${branch}`;
+  const status = await git("status", "--porcelain");
+  if (status.code || status.stdout.trim())
+    return `refused: not clean — commit first:\n${status.stdout.trimEnd() || status.stderr.trim()}`;
+  const base = String(listPrFiles(ws).find((f) => f.dir === name)?.fm["base"] ?? "main");
+  const onto = `origin/${base}`;
+  const behind = await git("rev-list", "--count", `HEAD..${onto}`);
+  if (behind.code) return `failed: cannot read ${onto}: ${behind.stderr.trim()}`;
+  if (behind.stdout.trim() === "0")
+    return `nothing to rebase: HEAD already holds ${onto} (fetch it first: git -C ${name} fetch origin ${base})`;
+  // The generated files this branch changes; only those need a regenerate at each commit.
+  const touched = (await git("diff", "--name-only", `${onto}...HEAD`)).stdout
+    .split("\n")
+    .filter(Boolean);
+  const attrs = touched.length
+    ? (await git("check-attr", "linguist-generated", "--", ...touched)).stdout
+    : "";
+  const generated = [...attrs.matchAll(/^(.+): linguist-generated: (?:set|true)$/gm)].map(
+    (m) => m[1],
+  );
+  let exec: string[] = [];
+  let note = "";
+  if (generated.length) {
+    const entry = Object.entries(deps.services).find(
+      ([, s]) => s.repo === name && typeof s.regenerate === "string" && s.regenerate.trim(),
+    );
+    if (!entry) {
+      note = `\n  It changes generated ${generated.join(", ")}, and no service of ${name} has a regenerate: in the machine registry: regenerate and amend each commit by hand.`;
+    } else {
+      const feature = String(loadConfigFile(ws, null)["feature"] ?? readEnv(ws, "FEATURE")).trim();
+      const container = containerOf(feature, entry[0]);
+      // `feature` is hand-editable: run only in a container whose /app is this worktree, never another workspace's.
+      const mount = await deps.run("docker", [
+        "inspect",
+        "-f",
+        '{{range .Mounts}}{{if eq .Destination "/app"}}{{.Source}}{{end}}{{end}}',
+        container,
+      ]);
+      const source = mount.stdout.trim();
+      if (mount.code || (source !== dir && source !== fs.realpathSync(dir)))
+        return `refused: ${container}'s /app is ${source || "not mounted (is it running?)"}, not ${dir}`;
+      const inContainer = [
+        "docker",
+        "exec",
+        container,
+        "sh",
+        "-c",
+        // `rebase --exec` takes one line: the multi-line wrapper goes base64, eval'd with $0/$@ kept.
+        `eval "$(printf %s ${Buffer.from(TEMP_HOME_SCRIPT).toString("base64")} | base64 -d)"`,
+        "with-temp-home",
+        "--no-wait",
+        "sh",
+        "-c",
+        String(entry[1].regenerate),
+      ]
+        .map(shellQuote)
+        .join(" ");
+      exec = ["--exec", `${inContainer} && git commit -q --amend --no-edit -a`];
+      note = `\n  Regenerated ${generated.join(", ")} at each commit with ${entry[0]}'s regenerate: in ${container}.`;
+    }
+  }
+  const rebase = await git(
+    "-c",
+    "sequence.editor=true",
+    "-c",
+    "core.editor=true",
+    "-c",
+    "core.hooksPath=/dev/null",
+    // SW-1125: no auto gc or maintenance in the shared clone every workspace's worktree uses.
+    "-c",
+    "maintenance.auto=false",
+    "-c",
+    "gc.auto=0",
+    "rebase",
+    "-q",
+    "--no-update-refs",
+    ...exec,
+    onto,
+  );
+  if (rebase.code) {
+    const conflicts = (await git("diff", "--name-only", "--diff-filter=U")).stdout.trim();
+    await git("rebase", "--abort");
+    return `failed: the rebase stopped and was aborted, so the branch is as it was:\n${(conflicts ? `conflicts: ${conflicts.split("\n").join(", ")}\n` : "") + (rebase.stderr || rebase.stdout).trim()}\nResolve by hand: git -C ${name} rebase ${onto}`;
+  }
+  const pushed = (
+    await git("rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}`)
+  ).stdout.trim();
+  const log = (await git("log", "--oneline", `${onto}..HEAD`)).stdout.trimEnd();
+  return `rebased onto ${onto}:\n${log}${note}\n  Next: ${pushed ? `werkmeister pr push ${name}, then ` : ""}werkmeister pr gate --tests.`;
 }
 
 /** The abandon comment: the reason verbatim, and where the post-mortem survives the folder's removal (SW-795). */

@@ -554,6 +554,8 @@ export interface ServiceEntry {
   standards?: string[];
   /** `none` or `none: <reason>` marks a service with no tests; the gate skips it (SW-119). */
   test?: string;
+  /** Rewrites the repo's generated files (linguist-generated); `pr rebase` runs it at each rebased commit (SW-1292). */
+  regenerate?: string;
   /** Another service whose gate row runs this one's tests too; read by `coveredRows` (SW-574). */
   test_covered_by?: string;
   validate?: string;

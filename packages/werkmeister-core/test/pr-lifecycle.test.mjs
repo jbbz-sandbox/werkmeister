@@ -5313,8 +5313,9 @@ test("wakeMessage: each event opens with the ticket's sentence, all in one messa
       [
         `PR ${URL9} conflicts with main, resolve it.\n  Base moved:\n    abc fix: x`,
         "  Rebase, never merge main in (GitHub can't rebase-merge a branch with a merge from its base):",
-        "    git -C /w/app fetch origin main && git -C /w/app rebase origin/main",
-        "  A conflict in a generated file (a snapshot, a lockfile): take main's copy and regenerate it; never hand-merge it.",
+        "    git -C /w/app fetch origin main",
+        "    werkmeister pr rebase app",
+        "  It regenerates a generated file (a snapshot) at each commit with the repo's registry regenerate:. If it stops on a conflict it aborts and names the files: rebase by hand (git -C /w/app rebase origin/main), take main's copy of a generated file and regenerate it; never hand-merge it.",
         "  Then push it (a lease on the PR head this message saw; refuses anything but this workspace's own clean branch):",
         "    werkmeister pr push app",
         "  Run it exactly like that, from the workspace root: no cd && or pipe. Any extra segment sends the line to auto mode's classifier, which can refuse it as a force-push.",

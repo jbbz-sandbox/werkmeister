@@ -149,6 +149,11 @@
           "description": "Legacy: standards keys used only when `archetype` is unset."
         },
         "test": { "type": "string", "description": "Test command, run from the repo root." },
+        "regenerate": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Rewrites the repo's generated (linguist-generated) files, run from the repo root in the service's container. `werkmeister pr rebase` runs it at each rebased commit and amends the result in. Read from the machine registry only."
+        },
         "test_covered_by": {
           "type": "string",
           "minLength": 1,

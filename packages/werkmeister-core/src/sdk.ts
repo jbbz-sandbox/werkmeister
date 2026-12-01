@@ -168,6 +168,7 @@ export {
   type PrView,
   prPushDir,
   pushPrs,
+  rebasePrs,
   refreshPrStatus,
   watchPrs,
   watchPushedPrs,
