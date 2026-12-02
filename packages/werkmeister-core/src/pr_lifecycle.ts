@@ -45,6 +45,7 @@ import { writeContextSnapshot } from "./context_snapshot.js";
 import { recordGateCoverage, writeCoverageSnapshot } from "./coverage.js";
 import { logsDir } from "./dot_dir.js";
 import { readEnvFile } from "./env_file.js";
+import { reserveRow, rowMemory, waitForRowMemory } from "./gate_rows.js";
 import { GATE_COMPOSE_FILE, renderGateCompose } from "./generate.js";
 import { appInstallationToken, refuseAppToken } from "./github_app.js";
 import { updateNoteStatus } from "./graduate.js";
@@ -1547,7 +1548,7 @@ async function gateChecks(
     // The container's /app, where turbo writes .turbo/runs.
     const repoDir = path.join(ws, file.dir);
     // Killing the host's docker exec leaves the test running in the container, so `timeout` runs in there (SW-1338).
-    const exec = () =>
+    const execBare = () =>
       deps.run(
         "docker",
         [
@@ -1570,6 +1571,28 @@ async function gateChecks(
         undefined,
         limit ? (limit.s + 60) * 1000 : undefined,
       );
+    // SW-1351: a test row counts the rows other gates run now, by their reservations, before it starts,
+    // and holds its own while it runs; admission priced the containers, never what a row grows to.
+    const need = loadAware ? rowMemory(ws, container) : 0;
+    const memWait = await waitForRowMemory(container, need, deps.hostMemory, deps.sleep);
+    rowWaitMs += memWait.waitedMs;
+    if (memWait.short) {
+      push({
+        name,
+        ok: false,
+        detail: `not run: ${memWait.short}, after ${memWait.waitedMs / 60_000} min: rerun`,
+        retry: true,
+      });
+      return { code: 1, stdout: "", stderr: "" };
+    }
+    const exec = async () => {
+      const release = need ? reserveRow(container, need) : () => {};
+      try {
+        return await execBare();
+      } finally {
+        release();
+      }
+    };
     const began = Date.now();
     let attemptStart = began;
     let res = await exec();

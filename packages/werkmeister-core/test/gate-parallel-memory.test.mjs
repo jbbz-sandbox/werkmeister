@@ -1,0 +1,231 @@
+// SW-1351: gates in two workspaces each passed the start-time memory check, then ran their test rows
+// together and Claude Code killed one for low memory. A row counts the rows already running.
+
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { test } from "node:test";
+
+import { dotDir, sandboxHome } from "../dist/config.js";
+import { othersReserved } from "../dist/gate_rows.js";
+import { readPrFiles, runGate } from "../dist/pr_lifecycle.js";
+import { withSandboxHome } from "./fixtures.mjs";
+import { bare, clean, DIFF_API, deps, icmWorkspace } from "./gate-helpers.mjs";
+
+const GIB = 2 ** 30;
+const ROW_EXEC = /^docker exec (feat2?)-api sh -c npm test -w api$/;
+
+/** A workspace of *feature* whose api container reserves 2 GiB for its row (its compose memory limit). */
+function workspace(feature = "feat") {
+  const ws = icmWorkspace();
+  fs.writeFileSync(
+    path.join(ws, "compose.yml"),
+    `services:\n  api:\n    container_name: ${feature}-api\n    deploy:\n      resources:\n        limits:\n          memory: 2G\n`,
+  );
+  fs.writeFileSync(path.join(ws, ".env"), `FEATURE=${feature}\nSANDBOX_SLOT=1\n`);
+  const yml = path.join(dotDir(ws), "workspace.yml");
+  fs.writeFileSync(
+    yml,
+    fs.readFileSync(yml, "utf8").replace("feature: feat", `feature: ${feature}`),
+  );
+  return ws;
+}
+
+const rowsDir = () => path.join(sandboxHome(), "gate-rows");
+const rowFiles = () => (fs.existsSync(rowsDir()) ? fs.readdirSync(rowsDir()) : []);
+
+/**
+ * Deps whose test row logs "<name> start"/"<name> end", calls *onStart*, returns *result* once *until*
+ * resolves; *free* GiB of 16 available.
+ */
+function gateDeps(name, log, opts) {
+  const { free, until = Promise.resolve(), sleep = async () => {}, onStart = () => {} } = opts;
+  const { result = { code: 0 } } = opts;
+  const d = deps([DIFF_API, [/^docker ps/, { stdout: "feat-api\nfeat2-api\n" }]], {
+    hostMemory: () => ({ free: free * GIB, total: 16 * GIB }),
+    sleep: async (ms) => {
+      log.push(`${name} waits`);
+      await sleep(ms);
+    },
+  });
+  const run = d.run;
+  d.run = async (bin, args) => {
+    if (!ROW_EXEC.test([bin, ...bare(args)].join(" "))) return run(bin, args);
+    log.push(`${name} start`);
+    onStart();
+    await until;
+    log.push(`${name} end`);
+    return { stdout: "", stderr: "", ...result };
+  };
+  return d;
+}
+
+const testOk = (g) => g.checks.find((c) => c.name === "test api")?.ok;
+
+test("runGate: of two gates starting together, the second's test row waits for the first's room (SW-1351)", async () => {
+  const [a, b] = [workspace("feat"), workspace("feat2")];
+  const log = [];
+  let releaseA;
+  const aDone = new Promise((r) => {
+    releaseA = r;
+  });
+  let aStarted;
+  const aRunning = new Promise((r) => {
+    aStarted = r;
+  });
+  try {
+    await withSandboxHome(async () => {
+      // 5 GiB free of 16, floor 15% = 2.4 GiB: room for one 2 GiB row (3 left), not two (1 left).
+      const ga = runGate(
+        a,
+        readPrFiles(a)[0],
+        gateDeps("A", log, { free: 5, until: aDone, onStart: aStarted }),
+      );
+      await aRunning;
+      assert.deepEqual(rowFiles(), ["feat-api.json"], "A's row holds its reservation");
+      // B's first wait frees A's row; a B row that never waited frees it too, so the run ends either way.
+      const db = gateDeps("B", log, {
+        free: 5,
+        onStart: () => releaseA(),
+        sleep: async () => {
+          releaseA();
+          await new Promise((r) => setImmediate(r));
+        },
+      });
+      const [ra, rb] = await Promise.all([ga, runGate(b, readPrFiles(b)[0], db)]);
+      assert.equal(testOk(ra), true);
+      assert.equal(testOk(rb), true);
+      assert.deepEqual(rowFiles(), [], "both rows released their reservations");
+    });
+    assert.deepEqual(log.slice(0, 2), ["A start", "B waits"]);
+    assert.ok(log.indexOf("B start") > log.indexOf("A end"), log.join(", "));
+  } finally {
+    clean(a);
+    clean(b);
+  }
+});
+
+test("runGate: a gate alone with room starts its test row with no added wait (SW-1351)", async () => {
+  const ws = workspace();
+  const log = [];
+  try {
+    await withSandboxHome(async () => {
+      const g = await runGate(ws, readPrFiles(ws)[0], gateDeps("A", log, { free: 8 }));
+      assert.equal(testOk(g), true);
+      assert.deepEqual(rowFiles(), []);
+    });
+    assert.deepEqual(log, ["A start", "A end"]);
+  } finally {
+    clean(ws);
+  }
+});
+
+test("runGate: a gate alone never waits on row memory, however tight, as before SW-1351", async () => {
+  const ws = workspace();
+  const log = [];
+  try {
+    await withSandboxHome(async () => {
+      // 3 GiB free less its 2 GiB is under the 2.4 GiB floor: only other gates' rows make a row wait.
+      const g = await runGate(ws, readPrFiles(ws)[0], gateDeps("A", log, { free: 3 }));
+      assert.equal(testOk(g), true);
+    });
+    assert.deepEqual(log, ["A start", "A end"]);
+  } finally {
+    clean(ws);
+  }
+});
+
+test("runGate: a red row releases its reservation too (SW-1351)", async () => {
+  const ws = workspace();
+  try {
+    await withSandboxHome(async () => {
+      const d = gateDeps("A", [], { free: 8, result: { code: 1, stdout: "# fail 1\n" } });
+      const g = await runGate(ws, readPrFiles(ws)[0], d);
+      assert.equal(testOk(g), false);
+      assert.deepEqual(rowFiles(), []);
+    });
+  } finally {
+    clean(ws);
+  }
+});
+
+test("runGate: a row whose exec throws releases its reservation (SW-1351)", async () => {
+  const ws = workspace();
+  try {
+    await withSandboxHome(async () => {
+      const d = gateDeps("A", [], {
+        free: 8,
+        onStart: () => {
+          throw new Error("docker gone");
+        },
+      });
+      await assert.rejects(runGate(ws, readPrFiles(ws)[0], d), /docker gone/);
+      assert.deepEqual(rowFiles(), []);
+    });
+  } finally {
+    clean(ws);
+  }
+});
+
+test("runGate: room that never comes leaves the row unrun after 10 min and asks for a rerun (SW-1351)", async () => {
+  const ws = workspace();
+  const log = [];
+  try {
+    await withSandboxHome(async () => {
+      // Another gate's live row, held for good: this process's own pid, fresh.
+      fs.mkdirSync(rowsDir(), { recursive: true });
+      fs.writeFileSync(
+        path.join(rowsDir(), "other-api.json"),
+        JSON.stringify({ memory: 2 * GIB, pid: process.pid }),
+      );
+      const g = await runGate(ws, readPrFiles(ws)[0], gateDeps("A", log, { free: 5 }));
+      assert.equal(g.retry, true);
+      const row = g.checks.find((c) => c.name === "test api");
+      assert.equal(
+        row.detail,
+        "not run: 5.0 GiB available, other gates' test rows hold 2.0 GiB, this row needs 2.0 GiB, under budget.free_memory 15%, after 10 min: rerun",
+      );
+    });
+    assert.equal(log.filter((l) => l === "A waits").length, 40);
+    assert.equal(log.includes("A start"), false);
+  } finally {
+    clean(ws);
+  }
+});
+
+test("runGate: budget.free_memory 0 turns the row wait off (SW-1351)", async () => {
+  const ws = workspace();
+  const log = [];
+  try {
+    await withSandboxHome(
+      async () => {
+        fs.mkdirSync(rowsDir(), { recursive: true });
+        fs.writeFileSync(
+          path.join(rowsDir(), "other-api.json"),
+          JSON.stringify({ memory: 2 * GIB, pid: process.pid }),
+        );
+        await runGate(ws, readPrFiles(ws)[0], gateDeps("A", log, { free: 5 }));
+      },
+      { config: "budget:\n  free_memory: 0\n" },
+    );
+    assert.deepEqual(log, ["A start", "A end"]);
+  } finally {
+    clean(ws);
+  }
+});
+
+test("othersReserved: counts live rows; a stale file, a dead pid, junk and its own file count nothing (SW-1351)", async () => {
+  await withSandboxHome(async () => {
+    fs.mkdirSync(rowsDir(), { recursive: true });
+    const put = (name, body) => fs.writeFileSync(path.join(rowsDir(), name), body);
+    put("live-api.json", JSON.stringify({ memory: GIB, pid: process.pid }));
+    put("own-api.json", JSON.stringify({ memory: 4 * GIB, pid: process.pid }));
+    // 2^22 is over every platform's pid_max, so no process has it.
+    put("dead-api.json", JSON.stringify({ memory: 8 * GIB, pid: 2 ** 22 }));
+    put("junk-api.json", "{");
+    put("stale-api.json", JSON.stringify({ memory: 16 * GIB, pid: process.pid }));
+    const old = new Date(Date.now() - 4 * 60_000);
+    fs.utimesSync(path.join(rowsDir(), "stale-api.json"), old, old);
+    assert.equal(othersReserved("own-api"), GIB);
+  });
+});

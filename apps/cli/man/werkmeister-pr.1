@@ -27,6 +27,8 @@ Opens PRs from a workspace and tracks them to a release. Each action:
 .IP \(bu 3
 \fBstatus\fR records merged, shipped or closed from GitHub and the repo's release tags.
 .IP \(bu 3
+Each \fBgate\fR test row also counts the test rows other workspaces' gates are running: it waits, up to 10 min, while available memory less their containers' compose memory limits and its own would fall under \fBbudget.free_memory\fR, then reads \fBnot run: … rerun\fR and the gate exits 75. A running row holds its limit in \fB~/.werkmeister/gate\-rows/\fR until it ends; a file a killed gate left stops counting after 3 min. \fBbudget.free_memory: 0\fR turns it off.
+.IP \(bu 3
 \fBadopt\fR records a PR opened outside the workspace.
 .IP \(bu 3
 \fBwatch\fR resumes each opening session once its PR merges, ships or closes; \fB\-\-install\fR schedules it.
