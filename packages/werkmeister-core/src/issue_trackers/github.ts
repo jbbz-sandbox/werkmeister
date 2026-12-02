@@ -10,7 +10,7 @@ import { loadReposConfig } from "../config.js";
 import { loadGithubOrg } from "../global_config.js";
 import { runAsync } from "../proc.js";
 import { childEnv, ghBin } from "../tool_bins.js";
-import type { Issue, IssueTrackerStrategy, TrackerScope } from "./types.js";
+import type { AssignResult, Issue, IssueTrackerStrategy, TrackerScope } from "./types.js";
 
 /** `repo#12` or `owner/repo#12`. */
 export const GITHUB_ISSUE_PATTERN = "^([A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]+#[0-9]+$";
@@ -253,6 +253,25 @@ export function githubTracker(scope: TrackerScope = {}): IssueTrackerStrategy {
         }),
       );
       return lists.flat();
+    },
+
+    async assignIssue(ref): Promise<AssignResult> {
+      const [repo, n] = split(ref);
+      const me = (await gh(["api", "user", "--jq", ".login"])).trim();
+      const read = async () => {
+        const why: string[] = [];
+        const issue = await view(ref, "assignees", why);
+        if (!issue) throw new Error(`could not read ${ref}: ${why.join("; ") || "gh failed"}`);
+        return issue.assignee?.split(", ") ?? [];
+      };
+      const held = await read();
+      if (held.includes(me)) return { ref, outcome: "already", assignee: me };
+      if (held.length) return { ref, outcome: "kept", assignee: held.join(", ") };
+      await gh(["issue", "edit", n, "-R", repo, "--add-assignee", me]);
+      // Read it back: the write is only believed once the issue says so.
+      if (!(await read()).includes(me))
+        throw new Error(`${ref} is not assigned to you after the write`);
+      return { ref, outcome: "assigned", assignee: me };
     },
 
     async updateIssue(ref, update) {

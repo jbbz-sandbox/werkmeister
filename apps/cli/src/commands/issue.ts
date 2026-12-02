@@ -4,6 +4,7 @@
  * werkmeister issue start
  * werkmeister issue ready [--project <name>] [--json]
  * werkmeister issue search <terms...> [--project <name>] [--json]
+ * werkmeister issue assign <refs...> [--to me] [--json]
  *
  * Read or update one issue in this machine's issue tracker (`werkmeister machine setup`
  * picks it). Every call goes through `issueTracker()`, so nothing here names a
@@ -25,6 +26,8 @@
  *         else the only one. search picks its project the same way.
  * search: the project's open issues matching the words (Jira `text ~`, GitHub search), so a
  *         post-mortem comments on or relates one instead of filing a parallel ticket (SW-1312).
+ * assign: give each issue to the person signed in (`--to me`, the only value), reading the
+ *         assignee back to verify; one held by someone else is reported, not reassigned (SW-1304).
  *
  * `ref` may be omitted inside a workspace: the issue is then read from its
  * `.werkmeister/workspace.yml` (the workspace is the folder under a configured
@@ -38,6 +41,7 @@ import { findWorkspaceRoot } from "werkmeister-core/gate";
 import { candidateWorkspaceRoots } from "werkmeister-core/global_config";
 import { issuePosition, issueStatuses, startIssue } from "werkmeister-core/issue_status";
 import {
+  type AssignResult,
   defaultProject,
   type Issue,
   type IssueKind,
@@ -265,8 +269,46 @@ async function search(args: Record<string, unknown>): Promise<void> {
   else for (const i of issues) console.log(`${i.ref}  ${i.status ?? ""}  ${i.title ?? ""}`);
 }
 
+/**
+ * SW-1304: assign each ref to the person signed in. One held by someone else is reported and left alone.
+ * Every ref is parsed before the first write, so a typo never leaves half a wave assigned.
+ */
+async function assign(args: Record<string, unknown>): Promise<void> {
+  const to = String(args.to ?? "me");
+  if (to !== "me") fail(`--to takes only 'me' (got '${to}').`);
+  const texts = String(args.ref ?? "")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!texts.length) fail("give the issues to assign: werkmeister issue assign <ref...>");
+  const targets = texts.map((text) => {
+    const tracker = issueTracker({ text });
+    const ref = tracker.parseRef(text);
+    if (!ref) fail(`'${text}' is not a ${tracker.label} issue ID (e.g. ${tracker.refExample}).`);
+    if (!tracker.assignIssue) fail(`${tracker.label} issues cannot be assigned from here.`);
+    return { ref, assignIssue: tracker.assignIssue.bind(tracker) };
+  });
+  const results: AssignResult[] = [];
+  let failed = false;
+  for (const { ref, assignIssue } of targets) {
+    try {
+      results.push(await assignIssue(ref));
+    } catch (e) {
+      failed = true;
+      error(`Could not assign ${ref}: ${(e as Error).message}`);
+    }
+  }
+  if (args.json) console.log(JSON.stringify(results, null, 2));
+  else
+    for (const r of results)
+      if (r.outcome === "kept") warn(`${r.ref} is held by ${r.assignee}; left alone.`);
+      else if (r.outcome === "already") info(`${r.ref} is already yours.`);
+      else success(`Assigned ${r.ref} to you.`);
+  if (failed) process.exit(1);
+}
+
 export async function run(args: Record<string, unknown>): Promise<void> {
   if (args.action === "ready") return ready(args);
+  if (args.action === "assign") return assign(args);
   if (args.action === "search") return search(args);
   if (args.action === "create") {
     // A Jira project's key files through Jira even when the machine's tracker is GitHub (SW-104).

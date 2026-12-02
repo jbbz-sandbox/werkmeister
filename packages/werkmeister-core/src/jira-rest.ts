@@ -13,7 +13,8 @@
  * wiki-markup strings; v3 returns ADF JSON we'd have to walk.
  *
  * Endpoints used:
- * - `GET /rest/api/3/myself`: verify only (`werkmeister infra connect`)
+ * - `GET /rest/api/3/myself`: verify (`werkmeister infra connect`), and the account `issue assign` writes
+ * - `PUT /rest/api/3/issue/<KEY>/assignee`: `issue assign` (SW-1304)
  * - `GET /rest/api/2/issue/<KEY>?fields=…`: issue card, briefing, form prefill
  * - `GET /rest/api/2/search/jql?jql=key in (…)&fields=status`: batch status
  *   lookup (the old `/rest/api/2/search` is removed; use `/search/jql`)
@@ -88,9 +89,9 @@ async function jiraFetch(
   creds: JiraCreds,
   restPath: string,
   body?: unknown,
-  { accept = "application/json", timeoutMs = 10_000 } = {},
+  { accept = "application/json", timeoutMs = 10_000, put = false } = {},
 ): Promise<Response> {
-  const method = body === undefined ? "GET" : "POST";
+  const method = put ? "PUT" : body === undefined ? "GET" : "POST";
   const start = Date.now();
   let status: number | undefined;
   try {
@@ -129,6 +130,32 @@ export async function jiraMyself(): Promise<{ who: string } | null> {
   return { who: j.emailAddress ?? j.displayName ?? creds.email };
 }
 
+/** The signed-in account's id and name (SW-1304); null without usable creds. Throws on HTTP failure. */
+export async function jiraAccount(): Promise<{ accountId: string; displayName: string } | null> {
+  const creds = await jiraCreds();
+  if (!creds) return null;
+  const j = (await (await jiraFetch(creds, "/rest/api/3/myself")).json()) as {
+    accountId?: string;
+    displayName?: string;
+    emailAddress?: string;
+  };
+  if (!j.accountId) throw new Error("Jira /myself returned no accountId");
+  return { accountId: j.accountId, displayName: j.displayName ?? j.emailAddress ?? j.accountId };
+}
+
+/** Set the issue's assignee (204, no body). Null when no credentials are configured; throws when Jira refuses. */
+export async function assignIssueRest(key: string, accountId: string): Promise<true | null> {
+  const creds = await jiraCreds();
+  if (!creds) return null;
+  await jiraFetch(
+    creds,
+    `/rest/api/3/issue/${encodeURIComponent(key)}/assignee`,
+    { accountId },
+    { put: true },
+  );
+  return true;
+}
+
 async function jiraGet<T>(creds: JiraCreds, restPath: string): Promise<T> {
   return (await (await jiraFetch(creds, restPath)).json()) as T;
 }
@@ -141,7 +168,7 @@ export interface JiraRestIssue {
     description?: string | null;
     status?: { name?: string; statusCategory?: { key?: string } };
     issuetype?: { name?: string };
-    assignee?: { displayName?: string } | null;
+    assignee?: { displayName?: string; accountId?: string } | null;
     comment?: {
       comments?: Array<{ author?: { displayName?: string }; body?: string; created?: string }>;
     };

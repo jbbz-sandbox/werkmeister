@@ -89,6 +89,7 @@ export type { IssueSnapshot } from "./issue_snapshot.js";
 export { type IssuePoint, type IssueStatuses, startIssue } from "./issue_status.js";
 export { issueTracker, type TrackerAt } from "./issue_tracker.js";
 export type {
+  AssignResult,
   Board,
   Issue,
   IssueAttachment,

@@ -740,6 +740,15 @@ List a project's open issues that match the words, to comment on or relate one b
 - `--project <key>`: A project from projects: in config.yaml, or a Jira project key
 - `--json`: Print JSON
 
+#### werkmeister issue assign
+
+Assign issues to you; one held by someone else is reported and left alone
+
+`werkmeister issue assign <refs...>`
+
+- `--to <who>`: Who to assign to: me (the default, and the only value)
+- `--json`: Print JSON
+
 ### Services and infra
 
 #### werkmeister infra intercept

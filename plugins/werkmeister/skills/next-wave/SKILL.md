@@ -40,7 +40,17 @@ Model tier per ticket: `--model mid` for mechanical work (renames, lint/tsc fixe
 
 Estimate the functions each candidate changes (paths and identifiers named in the ticket, plus `git grep` for them). Compare every candidate against the others **and against tickets already in flight** (their workspaces from `werkmeister workspace list`). Walk the candidates in priority order. Two tickets that change the **same function** go in different waves: keep the higher-priority one (on a tie, the one that unblocks more), defer the other and say why. Different functions in the same file are allowed in one wave; note the shared file so the later PR expects a rebase. Shared test files and CHANGELOGs never count.
 
-Show the person the wave as one table — ticket, autonomous or interactive, model, reason — plus the deferred list with a reason each. Then create without waiting unless they object.
+### Assign the wave, before any create (SW-1304)
+
+Once the wave is settled, and before the first `werkmeister workspace new` in step 4, give every ticket in it to the person running the wave: each group lead and every open member folded into it (the union above), not just the leads. A Done member already dropped out.
+
+```bash
+werkmeister issue assign <every lead and open member, space-separated>
+```
+
+One call. It works on Jira and GitHub refs alike, resolves the signed-in user, and reads each issue's `assignee` back to confirm the write. A ticket someone else already holds is reported (`kept`) and left alone: never reassign it. Never check with JQL `assignee = currentUser()`: the search index lags the write by a few seconds and reads 0 right after. If a ref fails, fix that and rerun; the verb skips what is already yours.
+
+Show the person the wave as one table — ticket, autonomous or interactive, model, assignee, reason — plus the deferred list with a reason each. The assignee is you, or the other person's name for each ticket the verb kept. Then create without waiting unless they object.
 
 ## 4. Create the workspaces, one at a time
 
@@ -85,6 +95,7 @@ Everything started carries the `focus` label (set at create, or `werkmeister wor
 | Mistake | What happens | Do instead |
 |---|---|---|
 | Two tickets that edit the same module in one wave | Rebases and conflicts for every later PR | Split by file overlap (step 3) |
+| Creating workspaces before assigning the wave's tickets | The board can't show who runs the wave; someone assigns 30 tickets by hand afterwards | `werkmeister issue assign` first (step 3) |
 | Creating workspaces in parallel | Worktree and slot races on the shared source repo | One `werkmeister workspace new` at a time |
 | Every service on every workspace | Watchers and parallel installs saturate the host (load 155 with 5 runs) | Only what the ticket says to run; stop after `pr open` |
 | Starting a ticket that waits on an unmerged or unreleased one | Wasted run, or a PR built on stale main | Classify it Blocked |

@@ -1710,6 +1710,11 @@ const SPECS: CommandSpec[] = [
         "List a project's open issues that match the words, to comment on or relate one before filing. The project is chosen as for ready: inside a workspace with no projects: entry, its issue's Jira key",
         ["project", "json"],
       ],
+      [
+        "assign",
+        "Assign issues to you; one held by someone else is reported and left alone",
+        ["to", "json"],
+      ],
     ] as const
   ).map(
     ([action, description, flags]): CommandSpec => ({
@@ -1721,6 +1726,7 @@ const SPECS: CommandSpec[] = [
         cmd.description(description);
         if (action === "search")
           cmd.argument("<terms...>", "Words to look for in open issues (SW-1312)");
+        else if (action === "assign") cmd.argument("<refs...>", "Issue IDs to assign");
         else if (action !== "create" && action !== "ready")
           cmd.argument(
             "[ref]",
@@ -1734,6 +1740,7 @@ const SPECS: CommandSpec[] = [
           ],
           status: ["--status <name>", "Move the issue to this status"],
           comment: ["--comment <text>", "Add this comment"],
+          to: ["--to <who>", "Who to assign to: me (the default, and the only value)"],
           project: [
             "--project <key>",
             action === "create"
@@ -1759,8 +1766,9 @@ const SPECS: CommandSpec[] = [
       },
       namespace: ([ref], o) => ({
         action,
-        // `search` takes its words variadic; every other action one optional ref.
+        // `search` and `assign` take theirs variadic; every other action one optional ref.
         ref: Array.isArray(ref) ? ref.join(" ") : (ref ?? null),
+        ...(action === "assign" ? { to: o.to ?? "me" } : {}),
         json: Boolean(o.json),
         status: o.status ?? null,
         comment: o.comment ?? null,

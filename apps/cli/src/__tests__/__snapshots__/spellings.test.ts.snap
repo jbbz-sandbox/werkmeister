@@ -167,6 +167,24 @@ exports[`command spellings > ["intercept","f","-s","api","--leave"] 1`] = `
 }
 `;
 
+exports[`command spellings > ["issue","assign","SW-1","o/app#2","--to","me"] 1`] = `
+{
+  "action": "assign",
+  "attach": false,
+  "attachments": null,
+  "bodyFile": null,
+  "comment": null,
+  "json": false,
+  "project": null,
+  "ref": "SW-1 o/app#2",
+  "relates": [],
+  "status": null,
+  "title": null,
+  "to": "me",
+  "type": null,
+}
+`;
+
 exports[`command spellings > ["issue","create","--project","SW","--title","t","--relates","SW-1","--relates","SW-2"] 1`] = `
 {
   "action": "create",

@@ -43,6 +43,7 @@ export {
 } from "./issue_trackers/github.js";
 export { jiraSitePhrase, jiraSiteRef, savedAttachmentPath } from "./issue_trackers/jira.js";
 export type {
+  AssignResult,
   Issue,
   IssueAttachment,
   IssueComment,
