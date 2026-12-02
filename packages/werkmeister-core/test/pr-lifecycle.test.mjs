@@ -243,7 +243,7 @@ test("gate --tests: no PR file, an uncommitted api change runs only the api test
     assert.equal(g.ok, true, g.lines.join("\n"));
     assert.deepEqual(
       g.lines.filter((l) => /^ {2}[✓✗]/.test(l)).map((l) => l.split(":")[0].trim()),
-      ["✓ tests", "✓ containers", "✓ test api"],
+      ["✓ snapshot", "✓ tests", "✓ containers", "✓ test api"],
     );
     assert.ok(d.calls.includes("docker exec feat-api sh -c npm test -w api"));
     assert.ok(!d.calls.some((c) => c.includes("...HEAD") || c.includes("changeset status")));
