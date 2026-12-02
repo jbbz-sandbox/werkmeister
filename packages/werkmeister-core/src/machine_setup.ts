@@ -379,6 +379,47 @@ export function defaultWorkspaceRepo(runner: Runner = defaultRunner): string {
   return user ? `${user}/${WORKSPACE_ROOT_REPO}` : "";
 }
 
+/**
+ * A problem line when `gh` reports *slug* does not exist (or is hidden from this login); null when
+ * it is visible or `gh` cannot tell (not installed, logged out, offline) — SW-1365.
+ */
+export function workspaceRepoVisibility(
+  slug: string,
+  runner: Runner = defaultRunner,
+): string | null {
+  const [rc, out] = runner(["gh", "repo", "view", "--", slug]);
+  if (rc === 0 || !/Could not resolve to a Repository|HTTP 404/i.test(out)) return null;
+  return (
+    `overrides.workspace_repo ${slug} is not a repository gh can see (\`gh repo view ${slug}\` failed) — ` +
+    "fix the name in ~/.werkmeister/config.yaml, or `gh auth login` as an account that can read it"
+  );
+}
+
+/**
+ * What stops `werkmeister workspace new` from creating a record worktree: *slug* not visible to gh,
+ * no `<reposRoot>/sandbox-workspace` clone, or a clone whose origin is another repo. One line each,
+ * with the command that fixes it. Shared by `machine config --check` and `machine setup`.
+ */
+export function workspaceRepoProblems(
+  reposRoot: string,
+  slug: string,
+  runner: Runner = defaultRunner,
+): string[] {
+  const hidden = workspaceRepoVisibility(slug, runner);
+  if (hidden) return [hidden];
+  const dest = path.join(reposRoot, WORKSPACE_ROOT_REPO);
+  const url = workspaceRepoUrl(slug);
+  if (!fs.existsSync(path.join(dest, ".git"))) {
+    return [`no ${WORKSPACE_ROOT_REPO} clone at ${dest} — git clone ${url} ${dest}`];
+  }
+  const origin = originMismatch(dest, url, runner);
+  if (origin === null) return [];
+  const fix = origin
+    ? `git -C ${dest} remote set-url origin ${url}`
+    : `git -C ${dest} remote add origin ${url}`;
+  return [`${dest} origin is ${origin || "unset"}, not ${slug} — ${fix}`];
+}
+
 // The demo registry's two apps (backend, frontend) live here, checked out
 // alongside `werkmeister` under repos_root so workspaces can worktree it. Cloned
 // only when setup seeds the demo registry — someone bringing their own
@@ -2511,14 +2552,18 @@ export async function runSetup(options: RunSetupOptions = {}): Promise<Step[]> {
   const workspaceRepo =
     options.workspaceRepo ?? (loadWorkspaceRepo() || defaultWorkspaceRepo(runner));
   if (workspaceRepo) {
+    const hidden = workspaceRepoVisibility(workspaceRepo, runner);
+    // A repo gh cannot see is the one finding: cloning or fetching it would only fail the same way.
     steps.push(
-      ...syncRepo(
-        reposRoot,
-        workspaceRootSpec(workspaceRepo),
-        runner,
-        checkOnly,
-        options.repointWorkspaceOrigin,
-      ),
+      ...(hidden
+        ? [{ label: `repo ${WORKSPACE_ROOT_REPO}`, ok: false, detail: hidden }]
+        : syncRepo(
+            reposRoot,
+            workspaceRootSpec(workspaceRepo),
+            runner,
+            checkOnly,
+            options.repointWorkspaceOrigin,
+          )),
     );
   } else {
     steps.push({

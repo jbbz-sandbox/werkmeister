@@ -11,7 +11,7 @@
  *   werkmeister machine config                       # print resolved config + origins + the whole YAML, secrets masked (read-only)
  *   werkmeister machine config --write               # interactive wizard (create or edit), then write
  *   werkmeister machine config --repos-root … …      # non-interactive set
- *   werkmeister machine config --check               # validate; nonzero exit on drift
+ *   werkmeister machine config --check               # validate, incl. the workspace repo and its clone; nonzero exit on drift
  *
  * Values come only from the YAML at runtime; ``WERKMEISTER_*`` env vars are a derived
  * export for backward compatibility. On first run the wizard seeds its defaults
@@ -21,10 +21,11 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { sharedProxySkipReason } from "werkmeister-core/config";
+import { getReposRoot, sharedProxySkipReason } from "werkmeister-core/config";
 import type { PromptSpec } from "werkmeister-core/global_config";
 import * as gc from "werkmeister-core/global_config";
 import { currentLogger } from "werkmeister-core/logger";
+import { workspaceRepoProblems } from "werkmeister-core/machine_setup";
 import { modelTiers } from "werkmeister-core/model_tiers";
 import { Colors, getSandboxRoot, info, success, warn } from "../lib/config.js";
 import { runWizard } from "../lib/wizard.js";
@@ -94,6 +95,8 @@ export async function run(args: Record<string, unknown>): Promise<void> {
 
   if (args.check) {
     const problems = gc.check(cfg);
+    const repo = gc.loadWorkspaceRepo(cfg);
+    if (repo) problems.push(...workspaceRepoProblems(getReposRoot(), repo));
     if (problems.length) {
       for (const p of problems) {
         console.log(`${Colors.RED}✗ ${p}${Colors.RESET}`);
