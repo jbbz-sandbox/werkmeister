@@ -384,7 +384,9 @@ export const askLine = (tool?: string) =>
 
 // SW-1145: a `!` command asked mid-reply read as Idle for two hours; the question tool makes it a Needs you prompt.
 export const handoffLine = (tool?: string) =>
-  `A step only the person can take (a manual step, a \`!\` command for them to run, a browser or host check you can't run) is a hand-off: ask it ${tool ? `through \`${tool}\`` : "as one numbered block at the end of your reply"}. A sentence in a reply is not a hand-off.`;
+  `A step only the person can take (a manual step, a \`!\` command for them to run, a browser or host check you can't run) is a hand-off: ask it ${tool ? `through \`${tool}\`` : "as one numbered block at the end of your reply"}. A sentence in a reply is not a hand-off.` +
+  // SW-1371: sw-1325 asked a `!` check as the 4th question of a decision batch; it took two extra rounds.
+  ` When a decision rests on a hand-off, ask that hand-off first, alone, ${tool ? `in its own \`${tool}\` call` : "in a reply of its own"} that gives the exact command or check, and ask the decisions that depend on it only after its result is in; the other decisions may stay in one batch.`;
 
 export const SELF_CHECK =
   "Review `output/` once against `../../BRIEF.md` and the live issue (`werkmeister issue view`). " +
