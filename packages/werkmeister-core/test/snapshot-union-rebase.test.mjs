@@ -86,6 +86,6 @@ test("pr-rules rule 5 names the union attribute and a regenerating autosquash", 
   const { buildPrRulesMd } = await import("../dist/pr_rules.js");
   assert.match(
     buildPrRulesMd("."),
-    /never hand-merge it\. A rebase over your own per-ticket commits that each change a generated file: when the repo has a registry `regenerate:`, `werkmeister pr rebase --autosquash \[repo\]` folds the `fixup!` commits and regenerates at each commit, in the service's container under a temporary HOME \(it asks first\); otherwise give the file `merge=union` in `\.gitattributes` \(when it holds one entry per line\) and run it as `git rebase --autosquash <base> --exec '<build> && <regenerate> && git commit --amend --no-edit -a'`, so each step regenerates the file\./,
+    /never hand-merge it\. A rebase over your own per-ticket commits that each change a generated file: when the repo has a registry `regenerate:`, `werkmeister pr rebase --autosquash \[repo\]` folds the `fixup!` commits and regenerates at each commit, in a throwaway container of the service's image under a temporary HOME \(it asks first\); otherwise give the file `merge=union` in `\.gitattributes` \(when it holds one entry per line\) and run it as `git rebase --autosquash <base> --exec '<build> && <regenerate> && git commit --amend --no-edit -a'`, so each step regenerates the file\./,
   );
 });

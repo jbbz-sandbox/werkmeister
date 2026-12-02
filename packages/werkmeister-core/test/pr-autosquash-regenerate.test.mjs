@@ -48,14 +48,21 @@ function setup(readmeFixup = false) {
     git(wt, "add", "-A");
     git(wt, "commit", "-qm", "fixup! SW-1 adds a");
   } else add(wt, "c", "fixup! SW-1 adds a");
-  // A stub-only docker, as in pr-rebase-regenerate.test.mjs: `inspect` prints the /app mount;
-  // `exec <container>` is dropped and the rest runs here, in the rebase step's cwd.
+  // A stub-only docker, as in pr-rebase-regenerate.test.mjs: `inspect` prints a container whose /app is
+  // bin/mount (SW-1368); `run … img` is dropped and the rest runs here, in the rebase step's cwd.
   const bin = path.join(tmp, "bin");
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, "mount"), wt);
   fs.writeFileSync(
     path.join(bin, "docker"),
-    '#!/bin/sh\nd="$(dirname "$0")"\n[ "$1" != inspect ] || exec cat "$d/mount"\nshift 2\nexec "$@"\n',
+    [
+      "#!/bin/sh",
+      'd="$(dirname "$0")"',
+      `[ "$1" != inspect ] || { printf '[{"Config":{"Image":"img"},"Mounts":[{"Type":"bind","Source":"%s","Destination":"/app"}]}]' "$(cat "$d/mount")"; exit 0; }`,
+      'while [ "$1" != img ]; do shift; done; shift',
+      'exec sh "$@"',
+      "",
+    ].join("\n"),
     { mode: 0o755 },
   );
   return { tmp, ws, wt, bin };

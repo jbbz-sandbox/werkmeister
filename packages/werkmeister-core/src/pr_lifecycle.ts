@@ -4914,6 +4914,26 @@ export async function rebasePrs(
   return { ok, lines };
 }
 
+/** The part of `docker inspect <container>` the regenerate step reads. */
+type ContainerInspect = {
+  Config?: { Image?: string; WorkingDir?: string; User?: string; Env?: string[] };
+  Mounts?: { Type: string; Name?: string; Source: string; Destination: string }[];
+};
+
+/** The volumes *ws*'s compose.yml declares and does not mark `external`; empty when it can't be read. */
+function ownVolumes(ws: string): Set<string> {
+  try {
+    const vols = YAML.parse(fs.readFileSync(path.join(ws, "compose.yml"), "utf8"))?.volumes ?? {};
+    return new Set(
+      Object.entries(vols as Record<string, { name?: string; external?: boolean } | null>)
+        .filter(([, v]) => !v?.external)
+        .map(([key, v]) => v?.name ?? key),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
 async function rebaseOne(
   ws: string,
   name: string,
@@ -4954,21 +4974,38 @@ async function rebaseOne(
     } else {
       const feature = String(loadConfigFile(ws, null)["feature"] ?? readEnv(ws, "FEATURE")).trim();
       const container = containerOf(feature, entry[0]);
+      const inspect = await deps.run("docker", ["inspect", container]);
+      let found: ContainerInspect = {};
+      try {
+        found = JSON.parse(inspect.stdout)[0] ?? {};
+      } catch {}
+      const mounts = found.Mounts ?? [];
+      const source = mounts.find((m) => m.Destination === "/app")?.Source ?? "";
       // `feature` is hand-editable: run only in a container whose /app is this worktree, never another workspace's.
-      const mount = await deps.run("docker", [
-        "inspect",
-        "-f",
-        '{{range .Mounts}}{{if eq .Destination "/app"}}{{.Source}}{{end}}{{end}}',
-        container,
-      ]);
-      const source = mount.stdout.trim();
-      if (mount.code || (source !== dir && source !== fs.realpathSync(dir)))
+      if (inspect.code || (source !== dir && source !== fs.realpathSync(dir)))
         return `refused: ${container}'s /app is ${source || "not mounted (is it running?)"}, not ${dir}`;
+      const { Image, WorkingDir, User } = found.Config ?? {};
+      if (!Image) return `failed: cannot read ${container}'s image from docker inspect`;
+      // SW-1368: the branch's own build runs in a throwaway container of the service's image with the worktree
+      // and the workspace's own volumes (node_modules, the pnpm/corepack tools) only: no Docker socket, no
+      // werkmeister home, and none of the machine-wide volumes (pnpm store, turbo cache) every workspace's
+      // container shares, which compose.yml declares `external` whatever their name. Of the env, only what finds the tools.
+      const own = mounts.filter((m) => m.Type === "volume" && m.Name && ownVolumes(ws).has(m.Name));
+      const env = (found.Config?.Env ?? []).filter((e) => /^(PATH|COREPACK_[A-Z_]+)=/.test(e));
       const inContainer = [
         "docker",
-        "exec",
-        container,
+        "run",
+        "--rm",
+        "-v",
+        `${source}:/app`,
+        ...own.flatMap((m) => ["-v", `${m.Name}:${m.Destination}`]),
+        ...env.flatMap((e) => ["-e", e]),
+        ...(WorkingDir ? ["-w", WorkingDir] : []),
+        ...(User ? ["-u", User] : []),
+        // As `docker exec` did: the image's entrypoint does not run.
+        "--entrypoint",
         "sh",
+        Image,
         "-c",
         // `rebase --exec` takes one line: the multi-line wrapper goes base64, eval'd with $0/$@ kept.
         `eval "$(printf %s ${Buffer.from(TEMP_HOME_SCRIPT).toString("base64")} | base64 -d)"`,
@@ -4983,7 +5020,7 @@ async function rebaseOne(
         .map(shellQuote)
         .join(" ");
       exec = ["--exec", `${inContainer} && git commit -q --amend --no-edit -a`];
-      note = `\n  Regenerated ${generated.join(", ")} at each commit with ${entry[0]}'s regenerate: in ${container}.`;
+      note = `\n  Regenerated ${generated.join(", ")} at each commit with ${entry[0]}'s regenerate: in a throwaway container of ${container}'s image.`;
     }
   }
   const rebase = await git(

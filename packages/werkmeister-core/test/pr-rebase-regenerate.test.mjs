@@ -18,6 +18,15 @@ const git = (cwd, ...args) =>
 // gen.txt counts src/: two sides that each add a file both write the same new count, so a union
 // merge keeps a stale count (or both lines), as the line-merged snapshot did.
 const REGEN = "ls src | wc -l | tr -d ' ' > gen.txt";
+// SW-1368: `inspect` is the Engine's JSON; the regenerate step is `docker run --rm … --entrypoint sh img -c …`.
+const FAKE_DOCKER = [
+  "#!/bin/sh",
+  'd="$(dirname "$0")"',
+  `[ "$1" != inspect ] || { printf '[{"Config":{"Image":"img"},"Mounts":[{"Type":"bind","Source":"%s","Destination":"/app"}]}]' "$(cat "$d/mount")"; exit 0; }`,
+  'while [ "$1" != img ]; do shift; done; shift',
+  'exec sh "$@"',
+  "",
+].join("\n");
 
 /** A repo `app` under repos_root, the workspace's worktree of it two commits ahead, and main moved by one. */
 function setup() {
@@ -45,17 +54,13 @@ function setup() {
   add(wt, "b", "SW-2 adds b");
   add(src, "m1", "main moves");
   git(src, "push", "-q", "origin", "main");
-  // A stub-only docker: `inspect` prints the /app mount from bin/mount; `exec <container>` is dropped
+  // A stub-only docker: `inspect` prints a container whose /app is bin/mount; `run … img` is dropped
   // and the rest (the with-temp-home wrapper and the regenerate command) runs here, in the rebase
   // step's cwd, as the container would at /app.
   const bin = path.join(tmp, "bin");
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, "mount"), wt);
-  fs.writeFileSync(
-    path.join(bin, "docker"),
-    '#!/bin/sh\nd="$(dirname "$0")"\n[ "$1" != inspect ] || exec cat "$d/mount"\necho "$2" >> "$d/containers"\nshift 2\nexec "$@"\n',
-    { mode: 0o755 },
-  );
+  fs.writeFileSync(path.join(bin, "docker"), FAKE_DOCKER, { mode: 0o755 });
   return { tmp, ws, wt, bin };
 }
 
@@ -111,7 +116,7 @@ test("pr rebase regenerates a generated file at each rebased commit", async () =
   assert.match(result.lines[0], /^app: rebased onto origin\/main:/);
   assert.match(
     result.lines[0],
-    /Regenerated gen\.txt at each commit with api's regenerate: in demo-api/,
+    /Regenerated gen\.txt at each commit with api's regenerate: in a throwaway container of demo-api's image/,
   );
   assert.deepEqual(
     after.map((c) => c.subject),
