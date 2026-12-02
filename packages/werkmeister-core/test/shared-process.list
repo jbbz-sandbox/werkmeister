@@ -70,6 +70,7 @@ test/telepresence-cleanup.test.mjs
 test/telepresence-docker-args.test.mjs
 test/telepresence-runners.test.mjs
 test/test-runs.test.mjs
+test/triage-touches-tests.test.mjs
 test/tsconfig-include.test.mjs
 test/turbo-coverage-deps.test.mjs
 test/typedoc-internal-ref.test.mjs
