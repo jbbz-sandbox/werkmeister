@@ -2304,10 +2304,17 @@ const REAL_PROXY_OPS: ProxyOps = {
  * @returns The hostnames, sorted; empty when none of them is routed.
  */
 export function serviceHosts(workspace: string, service: string): string[] {
-  const starts = serviceStarts(workspace, service);
+  // Compose starts the whole depends_on chain (withLocalDeps), not only the direct deps; a visited set ends a cycle (SW-1315).
+  const starts = new Set<string>();
+  const walk = (s: string): void => {
+    if (starts.has(s)) return;
+    starts.add(s);
+    for (const dep of serviceStarts(workspace, s).slice(1)) walk(dep);
+  };
+  walk(service);
   const services = workspaceServices(loadServices(), workspace);
   return ingressHostnames(
-    Object.fromEntries(Object.entries(services).filter(([name]) => starts.includes(name))),
+    Object.fromEntries(Object.entries(services).filter(([name]) => starts.has(name))),
   );
 }
 
