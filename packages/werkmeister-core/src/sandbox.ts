@@ -3313,6 +3313,23 @@ export async function removeWorkspace(
         : `Local ${branch} in ${src} kept: ${stripAnsi(del?.stderr ?? "").trim() || "git failed"}`,
     );
   }
+  // SW-1383: pr gate's wip snapshots (SW-1350) would keep their objects from gc for good. The trailing
+  // slash keeps a workspace whose name starts with this one's out; the handoff above holds the work.
+  const wip = `refs/werkmeister/wip/${path.basename(target)}/`;
+  for (const src of new Set(sources.filter((s) => s !== target))) {
+    const refs =
+      (await out("-C", src, "for-each-ref", "--format=%(refname) %(objectname)", wip)) ?? "";
+    const gone: string[] = [];
+    const kept: string[] = [];
+    for (const line of refs.split("\n").filter(Boolean)) {
+      const [ref] = line.split(" ");
+      ((await out("-C", src, "update-ref", "-d", ref as string)) !== null ? gone : kept).push(line);
+    }
+    // The SHAs stay findable until gc prunes them: no reflog is kept for refs/werkmeister/*.
+    if (gone.length)
+      parts.push(`Deleted ${gone.length} wip snapshot ref(s) in ${src}:\n  ${gone.join("\n  ")}`);
+    if (kept.length) parts.push(`Kept wip snapshot ref(s) in ${src}:\n  ${kept.join("\n  ")}`);
+  }
 
   return {
     command: `handoff + werkmeister down + remove ${name}`,
