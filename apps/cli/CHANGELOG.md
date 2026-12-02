@@ -1,5 +1,25 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.121.0
+
+### Minor Changes
+
+- c868578: New `werkmeister issue assign <ref...> [--to me]` gives each issue to the person signed in (Jira and GitHub), leaves one someone else holds and reports it, and reads each assignee back instead of searching. `/next-wave` runs it on every lead and open group member before it creates the first workspace, and its wave table shows the assignee (SW-1304).
+- 9cc8332: `werkmeister pr gate` and `pr open` now save each code worktree's uncommitted changes, untracked files included, to `refs/werkmeister/wip/<workspace>/<time>` in its source repo before any row runs, without touching the worktree or its index, and print the ref in a `snapshot` row; the last 5 per workspace are kept (SW-1350).
+
+### Patch Changes
+
+- ec4e604: `werkmeister machine config --check` now fails when `overrides.workspace_repo` is a repo `gh repo view` cannot see, when `<repos_root>/sandbox-workspace` is not cloned, or when its origin is another repo, each with the command that fixes it; `werkmeister machine setup` reports the same unseen repo (SW-1365).
+- 961becb: `werkmeister pr rebase` (and `pr rebase --autosquash`) run the registry's `regenerate:` in a throwaway container, a `docker run --rm` of the service's image, instead of `docker exec` in the service container. The throwaway container mounts only the worktree at `/app` and the feature's own volumes (its `node_modules` and pnpm tools), and takes only `PATH` and `COREPACK_*` from the service's env. It has no Docker socket, no `~/.werkmeister`, and none of the pnpm store or turbo cache volumes that every workspace's container shares. The check that the service container's `/app` is this worktree stays, and so does `with-temp-home --clean-home` (SW-1368).
+- 0879bb2: One live Claude session per workspace (SW-1369). The SessionStart hook records the session's `claude`/`codex` pid. A session that starts while another one in the workspace is alive is told which session holds it (and the question that session is waiting on, if any), and stays read-only (every tool except reads is denied) until the holder exits; then it carries on as the holder. A record whose pid has died is cleared at the next session start, so a crashed session blocks nothing. Headless turns (`claude -p`, `claude-send`) are never held.
+
+  New `werkmeister internal session-live <dir>`: exits 0 and names the holder when the workspace has a live session, with or without `--remote-control`. next-wave's `start-rest.sh` uses it instead of `pgrep --remote-control`: it skips a workspace that already has a live session, counts such sessions toward `--cap`, and confirms a start by it.
+
+- 7284c30: `werkmeister issue create --body-file <relative path>` reads the path from the current folder, and when it is not there, from the workspace root, so an autonomous workspace's agent whose shell sits in a code worktree can still pass `stages/…/<file>.md`. The path must still resolve inside the workspace. A missing file is now refused with the path it looked at (SW-1372).
+- 6e13e0d: Inside a workspace with no `--project` and no `project:`, `werkmeister issue search` and `issue ready` use the Jira key of the workspace's own issue (`SW` from `SW-1338`) before the default project, so on a machine with no `projects:` entry `werkmeister issue search <words>` searches the workspace's project (SW-1374).
+- 6339132: `werkmeister issue search` and `issue ready` take a Jira project key as `--project` (`--project SW`), as `issue create` does, and no longer fail with `no project` on a machine with Jira set up and no `projects:` list in config.yaml. A `projects:` name still works, and a key matches the project that tracks it. Search, ready and create share one project lookup, so they agree (SW-1375).
+- 45647b4: `werkmeister pr open` retries the workspace record-branch push once, 10 s later, when it fails the way GitHub's one-off SSH failures do (`Could not read from remote repository`, as the code push already retries, SW-410). When the retry fails too, the line says that close-out (`werkmeister workspace close`) pushes the record branch, so there is nothing to do now. The code PR still opens either way (SW-1377).
+
 ## 0.120.5
 
 ## 0.120.4
