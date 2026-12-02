@@ -475,6 +475,27 @@ function nextGateRun(ws: string, stem: string): number {
   return n;
 }
 
+/**
+ * SW-1389: the Mac-load reruns this PR file's gate has asked for since its last pass. Kept in the
+ * workspace as `nextGateRun`'s count is; `"count"` adds one, `null` clears it. Returns the count before.
+ */
+function macLoadReruns(ws: string, stem: string, op?: "count" | null): number {
+  const file = path.join(dotDir(ws), `mac-load-reruns-${stem}`);
+  let n = 0;
+  try {
+    n = Number.parseInt(fs.readFileSync(file, "utf8"), 10) || 0;
+    if (op === null) fs.rmSync(file, { force: true });
+  } catch {
+    // none yet
+  }
+  try {
+    if (op === "count") fs.writeFileSync(file, `${n + 1}\n`);
+  } catch {
+    // a lost count must not fail the gate
+  }
+  return n;
+}
+
 // ---- PR files --------------------------------------------------------------
 
 // ---- Gate ------------------------------------------------------------------
@@ -952,6 +973,7 @@ export async function runGate(
     const passed = !!result?.checks.every(
       (c) => c.ok || (testsOnly && (c.name === "exercise" || c.name === "review")),
     );
+    if (passed) macLoadReruns(ws, file.stem, null);
     if (pass.key && !pass.reused && !(passed && !pass.key.clean)) {
       const { clean: _clean, ...key } = pass.key;
       const by = testsOnly ? "pr gate --tests" : rebase ? "pr open" : "pr gate";
@@ -1405,6 +1427,9 @@ async function gateChecks(
     ? []
     : [stagesCheck(ws), ...(record ? [record] : []), ...(followUps ? [followUps] : [])];
   let capacityShort = false;
+  // SW-1389: read once per run, so every red row of the run that has the rerun gets it, and it counts once.
+  const macRerunUsed = macLoadReruns(ws, file.stem) >= 1;
+  let macRerunCounted = false;
   // After a NO_CAPACITY start, the rows that then find no container are its consequence, not a verdict.
   const NO_CONTAINER = /no running container|container not running|not run — fix the rows above/;
   // A load wait inside the row, left out of its duration_ms (SW-1101).
@@ -1660,11 +1685,19 @@ async function gateChecks(
         reading && loadAware && !timedOut && loadOnlyFailure(res.stdout + res.stderr)
           ? { load: reading.load[0], limit: hostLoadLimit(reading.cores) }
           : { load: 0, limit: 0 };
-      // shortcut: a change that makes a test hang reads as load while the host stays over the limit; count
-      // load retries per PR file (as gate.start's retry does) if a run ever loops on it.
       // SW-1361: any red row under Mac load, not only timeouts: timing asserts (`waited_s 302`) broke there too.
       const macOver = mac && loadAware && !timedOut ? macLoadOver(process.platform, mac) : null;
-      if (macOver) {
+      // SW-1389: one Mac-load rerun per PR file until a pass, so a real failure on a busy Mac shows red.
+      if (macOver && macRerunUsed) {
+        lines.splice(
+          -1,
+          0,
+          `failed under Mac load ${macOver.load.toFixed(1)} (over ${macOver.limit}, budget.host_load_mac): not rerun, this PR file had its Mac-load rerun`,
+        );
+        add(name, false, lines.join("\n"));
+      } else if (macOver) {
+        if (!macRerunCounted) macLoadReruns(ws, file.stem, "count");
+        macRerunCounted = true;
         lines.splice(
           -1,
           0,
