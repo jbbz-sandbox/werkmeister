@@ -335,8 +335,9 @@ const STATE_CLEAR_POINTS =
   " When the fix adds persisted state (a file, a record field, a marker), list each write and each clear point (every path that ends what the state stands for: success, failure, the other entry points to the same lifecycle) and give each clear point a test.";
 
 // SW-1050: sw-1024's reaper hold waited on a nudge a session might never take, holding capacity for a day.
+// SW-1373: sw-1363's 10-minute lock bound was shorter than `start-<feature>`'s hold over a whole compose up.
 const HOLD_BOUND =
-  " When the fix keeps, holds or defers something until another party acts (a reaper keep, a queue hold, a wait), give the hold a time bound, name what happens when it expires, and test a case past the bound.";
+  " When the fix keeps, holds or defers something until another party acts (a reaper keep, a queue hold, a wait), give the hold a time bound, name what happens when it expires, and test a case past the bound. List each caller that the bound applies to with its longest legitimate hold and the source line that shows it, and check the bound against the longest; a bound shorter than a real hold needs a refresh or a different bound.";
 
 // SW-1160: sw-1140 listed `machine migrate` as a caller of the shared writer but not that it writes other workspaces' files.
 const SHARED_WRITER_CALLERS =
