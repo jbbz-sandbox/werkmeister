@@ -1734,7 +1734,7 @@ const SPECS: CommandSpec[] = [
             "--project <key>",
             action === "create"
               ? "The Jira project key to file in"
-              : "A project from projects: in config.yaml",
+              : "A project from projects: in config.yaml, or a Jira project key",
           ],
           type: ["--type <type>", "bug, feature or task (mapped to the tracker's issue type)"],
           title: ["--title <text>", "The issue's summary"],

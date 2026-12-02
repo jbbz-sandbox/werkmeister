@@ -36,9 +36,10 @@ vi.mock("werkmeister-core/issue_tracker", () => ({
   projectOf: () => s.wsProject,
   trackerById: () => ({}),
   issueBriefing: () => "",
-  issueTracker: (at: { project?: string }) => ({
+  issueTracker: () => ({ id: "github" }),
+  projectTracker: (p: { name: string }) => ({
     listReady: async (board?: unknown) => {
-      s.asked.push({ project: at.project, board });
+      s.asked.push({ project: p.name, board });
       return s.ready ?? [{ ref: "acme/web#9", status: "Ready", title: "nine" }];
     },
   }),

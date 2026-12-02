@@ -728,7 +728,7 @@ List a project's open work in priority order
 
 `werkmeister issue ready`
 
-- `--project <key>`: A project from projects: in config.yaml
+- `--project <key>`: A project from projects: in config.yaml, or a Jira project key
 - `--json`: Print JSON
 
 #### werkmeister issue search
@@ -737,7 +737,7 @@ List a project's open issues that match the words, to comment on or relate one b
 
 `werkmeister issue search <terms...>`
 
-- `--project <key>`: A project from projects: in config.yaml
+- `--project <key>`: A project from projects: in config.yaml, or a Jira project key
 - `--json`: Print JSON
 
 ### Services and infra
