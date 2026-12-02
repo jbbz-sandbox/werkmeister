@@ -592,6 +592,18 @@ test("each template renders with no undefined and a route per stage", async () =
             lint < c.indexOf("run `werkmeister pr gate --tests`"),
             `${wt}/${d}: lint before gate`,
           );
+          // SW-1395: the fix stage regenerates docs after help edits and runs every test of the touched command before the gate.
+          if (d === "02_fix") {
+            assert.match(
+              c,
+              /^10\. .*After editing a command's help text or docs, regenerate what the repo builds from them \(man pages, a CLI reference\) with its own docs command and run its docs check, where its tests run\. Before `pr gate --tests`, also run every test file that mocks or covers the touched command or module \(`git grep -l <module or command>` in the tests\), not only the new test file/m,
+              `${wt}/${d}`,
+            );
+            assert.ok(
+              c.indexOf("its own docs command") < c.indexOf("run `werkmeister pr gate --tests`"),
+              `${wt}/${d}: docs regeneration before gate`,
+            );
+          }
           // SW-125: skips are named in the test step and in the file that records the run.
           assert.match(c, /A skipped test is not a pass: name each one/, `${wt}/${d}`);
           assert.match(

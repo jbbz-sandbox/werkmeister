@@ -140,8 +140,12 @@ const TEST_TAIL =
 // SW-1021: per-row gate logs reached the record only at `pr open` (sw-1008); SW-1244: stage record files by name.
 const GATE_LOGS =
   " Each record commit after a gate run stages the gate's logs by name, `git -C <absolute workspace path> add '.werkmeister/logs/gate-*.log'` (`gate-run.log` and the per-row `gate-<repo>-<row>.log` the gate writes beside it), never `git commit -a`.";
+// SW-1395: sw-1365 lost two gate runs to a stale man page and an older test whose mock lacked a new import.
+const FIX_TEST_REACH =
+  "After editing a command's help text or docs, regenerate what the repo builds from them (man pages, a CLI reference) with its own docs command and run its docs check, where its tests run. Before `pr gate --tests`, also run every test file that mocks or covers the touched command or module (`git grep -l <module or command>` in the tests), not only the new test file: an older test's mock can lack a new import. ";
 const TEST_STEP =
   HOST_TESTS +
+  FIX_TEST_REACH +
   "Once it passes, run `werkmeister pr gate --tests` (from the workspace, as a background job with its log, as rule 3 of `_shared/pr-rules.md` shows) and fix what it fails; record both exit codes. " +
   TEST_TAIL +
   GATE_LOGS;
