@@ -108,7 +108,8 @@ interface Answers {
  * choices like "seed the demo registry" or "install telepresence").
  */
 async function configureMachine(interactive: boolean): Promise<Answers> {
-  const cfg = gc.load();
+  // Not load(): fail before the wizard and writeSecret, not at save() once every answer is in.
+  const cfg = gc.loadForWrite();
   const currentIngress = gc.loadIngress(cfg);
 
   // --- 1. paths -----------------------------------------------------------
