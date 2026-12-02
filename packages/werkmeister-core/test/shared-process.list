@@ -47,6 +47,7 @@ test/lifecycle-proxy.test.mjs
 test/lint-workflows.test.mjs
 test/mcp-gen-vars.test.mjs
 test/model-tiers.test.mjs
+test/next-wave-overlap.test.mjs
 test/node-modules-volume.test.mjs
 test/notes-context.test.mjs
 test/package-root.test.mjs
