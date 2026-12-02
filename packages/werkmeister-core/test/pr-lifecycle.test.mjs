@@ -2685,6 +2685,40 @@ test("runGate: keeps the exec marker fresh while a row runs, and stops after", a
   }
 });
 
+// SW-1264: execRun hands back a row's output only at exit, so a long row left a redirected log silent.
+test("runGate: says a long row is still running each minute, and stops after", async (t) => {
+  const ws = icmWorkspace();
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const lines = [];
+  try {
+    const d = deps([DIFF_API]);
+    let execs = 0;
+    const run = d.run;
+    d.run = async (cmd, args, ...rest) => {
+      // The first row (release) runs 130 s, a minute at a time (one big tick moves the mocked clock to
+      // its end before any callback runs): two lines, at 1 and 2 min.
+      if (cmd === "docker" && args[0] === "exec" && !execs++)
+        for (const ms of [60_000, 60_000, 10_000]) t.mock.timers.tick(ms);
+      return run(cmd, args, ...rest);
+    };
+    await withReporter({ emit: (e) => lines.push(e.msg) }, () => gate(ws, d));
+    assert.ok(execs > 0, d.calls.join("\n"));
+    const beats = lines.filter((l) => l.startsWith("still running"));
+    assert.deepEqual(beats, [
+      "still running the release row in feat-api: 1 min so far; its output is saved when it ends",
+      "still running the release row in feat-api: 2 min so far; its output is saved when it ends",
+    ]);
+    for (let i = 0; i < 3; i++) t.mock.timers.tick(60_000);
+    assert.equal(
+      lines.filter((l) => l.startsWith("still running")).length,
+      2,
+      "none after the row",
+    );
+  } finally {
+    clean(ws);
+  }
+});
+
 // SW-1213: the plugin's Stop guard holds its proposed-item prompt while this marker is fresh.
 for (const outcome of ["pass", "fail", "throw"]) {
   test(`runGate: gate-running is there and beaten while the gate runs, gone after a ${outcome} (SW-1213)`, async (t) => {

@@ -49,6 +49,7 @@ import { reserveRow, rowMemory, waitForRowMemory } from "./gate_rows.js";
 import { GATE_COMPOSE_FILE, renderGateCompose } from "./generate.js";
 import { appInstallationToken, refuseAppToken } from "./github_app.js";
 import { updateNoteStatus } from "./graduate.js";
+import { elapsedText, startHeartbeat } from "./heartbeat.js";
 import { eachIssue, type IssueStatuses, issueStatuses, moveIssue } from "./issue_status.js";
 import { groupOf, issueIdOf, issueRefsOf, issueTracker, projectOf } from "./issue_tracker.js";
 import type { IssueTrackerStrategy } from "./issue_trackers/types.js";
@@ -1587,9 +1588,15 @@ async function gateChecks(
     }
     const exec = async () => {
       const release = need ? reserveRow(container, need) : () => {};
+      // SW-1264: execRun hands back the output only at exit, so a long row said nothing for its whole run.
+      const stopBeat = startHeartbeat(
+        (ms) =>
+          `still running the ${name} row in ${container}: ${elapsedText(ms)} so far; its output is saved when it ends`,
+      );
       try {
         return await execBare();
       } finally {
+        stopBeat();
         release();
       }
     };

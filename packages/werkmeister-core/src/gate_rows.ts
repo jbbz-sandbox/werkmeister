@@ -11,6 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { sandboxHome } from "./config.js";
+import { elapsedText, startHeartbeat } from "./heartbeat.js";
 import { info } from "./reporter.js";
 import { parseSize } from "./scheduler.js";
 import { composeServices, freeMemoryLimit } from "./scheduler_state.js";
@@ -126,10 +127,20 @@ export async function waitForRowMemory(
   if (!short) return { short, waitedMs: 0 };
   info(`waiting up to ${WAIT_MS / 60_000} min for memory before the test row: ${short}`);
   let waitedMs = 0;
-  while (short && waitedMs < WAIT_MS) {
-    await sleep(POLL_MS);
-    waitedMs += POLL_MS;
-    short = shortNow();
+  // SW-1264: a line a minute, with the latest shortfall; *short* is only null once the loop ends.
+  const stop = startHeartbeat(
+    (ms) =>
+      `still waiting for memory before the test row: ${short}, ${elapsedText(ms)} so far, ` +
+      `up to ${Math.max(0, Math.round((WAIT_MS - ms) / 60_000))} min left`,
+  );
+  try {
+    while (short && waitedMs < WAIT_MS) {
+      await sleep(POLL_MS);
+      waitedMs += POLL_MS;
+      short = shortNow();
+    }
+  } finally {
+    stop();
   }
   return { short, waitedMs };
 }

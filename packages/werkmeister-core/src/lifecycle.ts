@@ -106,6 +106,7 @@ import { load as loadGlobalConfig } from "./global_config.js";
 import { reconcileGraduating } from "./graduate.js";
 import { writeAgentStateHooks } from "./harness/claude/hooks_gen.js";
 import { hooksAvailable } from "./harness/layout.js";
+import { elapsedText, startHeartbeat } from "./heartbeat.js";
 import { ensurePortForwardsHealthy, waitForForwards } from "./k8s.js";
 import { sandboxLock } from "./locks.js";
 import { recordEvent, runTag, timed } from "./metrics.js";
@@ -715,6 +716,11 @@ export async function admitServiceStart(
   let released: string[] = [];
   let admitted = false;
   let parked = false;
+  // SW-1264: a line a minute while it waits, so a redirected log doesn't read as a stall.
+  let latest: number | null = null;
+  // The deadline's own clock (sleeps only), for "min left": a slow `admit` doesn't spend the wait.
+  let spent = 0;
+  let stopBeat = () => {};
   try {
     for (let waited = 0; ; waited += SERVICE_POLL_MS) {
       // Never byPerson: an agent's gate in a person's workspace must not stop another run's containers.
@@ -756,6 +762,8 @@ export async function admitServiceStart(
         position = await admitOrQueue(feature, workspace, false, starting);
       }
       if (position === null) {
+        // Admitted: restarting a released set below is no longer a wait (review).
+        stopBeat();
         admitted = true;
         // Through compose, not by name: a db + app pair needs depends_on order and health waits (SW-686).
         if (
@@ -798,16 +806,25 @@ export async function admitServiceStart(
           "NO_CAPACITY",
         );
       }
+      latest = position;
+      spent = waited;
       if (!waited) {
         warn(
           // SW-734: say how a wait the person doesn't want ends.
           `Waiting for capacity to start ${services.join(", ")}: position ${position}, up to ${Math.round(waitMs / 60_000)} min. ` +
             "Stopping the command ends the wait; `pr gate` and `pr open` start no service the PR file's `skip_tests` names.",
         );
+        // Wall-clock, not per poll: it also speaks during one slow daemon `admit` (a preemption, up to 15 min).
+        stopBeat = startHeartbeat(
+          (ms) =>
+            `still waiting for capacity to start ${services.join(", ")}: queue position ${latest}, ` +
+            `${elapsedText(ms)} so far, up to ${Math.max(0, Math.round((waitMs - spent) / 60_000))} min left`,
+        );
       }
       await sleep(SERVICE_POLL_MS);
     }
   } finally {
+    stopBeat();
     if (!admitted && !parked) {
       await dequeue(feature);
       clearWaiting(workspace);

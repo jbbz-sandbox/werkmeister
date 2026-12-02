@@ -34,6 +34,7 @@ import { envVar, sandboxHome } from "./config.js";
 import { docker } from "./docker.js";
 import { SandboxError } from "./errors.js";
 import { load as loadGlobalConfig } from "./global_config.js";
+import { elapsedText, startHeartbeat } from "./heartbeat.js";
 import { sandboxLock } from "./locks.js";
 import { recordEvent, runTag } from "./metrics.js";
 import { info } from "./reporter.js";
@@ -505,10 +506,20 @@ export async function waitForMacLoad(
     `waiting up to ${minutes(GATE_MAC_WAIT_MS)} min for Mac load ${over.load.toFixed(1)} to fall to ${over.limit} (budget.host_load_mac) before the test row`,
   );
   let waitedMs = 0;
-  while (over && waitedMs < GATE_MAC_WAIT_MS) {
-    await deps.sleep(LOAD_POLL_MS);
-    waitedMs += LOAD_POLL_MS;
-    over = macLoadOver(platform, deps.hostLoad());
+  // SW-1264: a line a minute, with the latest reading; *over* is only null once the loop ends.
+  const stop = startHeartbeat(
+    (ms) =>
+      `still waiting for Mac load ${over?.load.toFixed(1)} to fall to ${over?.limit} (budget.host_load_mac) ` +
+      `before the test row: ${elapsedText(ms)} so far, up to ${Math.max(0, Math.round((GATE_MAC_WAIT_MS - ms) / 60_000))} min left`,
+  );
+  try {
+    while (over && waitedMs < GATE_MAC_WAIT_MS) {
+      await deps.sleep(LOAD_POLL_MS);
+      waitedMs += LOAD_POLL_MS;
+      over = macLoadOver(platform, deps.hostLoad());
+    }
+  } finally {
+    stop();
   }
   return { over, waitedMs };
 }

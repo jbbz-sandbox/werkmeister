@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { readPrFiles, runGate } from "../dist/pr_lifecycle.js";
+import { withReporter } from "../dist/reporter.js";
+import { waitForMacLoad } from "../dist/scheduler_state.js";
 import { withSandboxHome } from "./fixtures.mjs";
 import { API_EXEC, answer, clean, DIFF_API, deps, gate, icmWorkspace } from "./gate-helpers.mjs";
 
@@ -152,4 +154,39 @@ test("runGate on macOS: a red row under a quiet Mac stays red (SW-1361)", async 
   } finally {
     clean(ws);
   }
+});
+
+// SW-1264: the wait printed one line and then nothing for up to 10 min, which read as a stalled gate.
+test("waitForMacLoad: says it is still waiting each minute, with the latest load (SW-1264)", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  // The first read, then one per 15 s poll: 900 from the 3rd poll, 800 from the 7th, quiet at the 10th.
+  const host = macHost([BUSY, BUSY, BUSY, 900, 900, 900, 900, 800, 800, 800, 0.5], 0.5);
+  host.sleep = async (ms) => {
+    host.slept.push(ms);
+    t.mock.timers.tick(ms);
+  };
+  const lines = [];
+  const r = await withSandboxHome(() =>
+    withReporter({ emit: (e) => lines.push(e.msg) }, () => waitForMacLoad(host, "darwin")),
+  );
+  assert.equal(r.over, null);
+  assert.equal(host.slept.length, 10);
+  assert.deepEqual(lines.slice(1), [
+    "still waiting for Mac load 900.0 to fall to 16 (budget.host_load_mac) before the test row: 1 min so far, up to 9 min left",
+    "still waiting for Mac load 800.0 to fall to 16 (budget.host_load_mac) before the test row: 2 min so far, up to 8 min left",
+  ]);
+  t.mock.timers.tick(180_000);
+  assert.equal(lines.length, 3, "no line once the wait is over");
+});
+
+test("waitForMacLoad: a quiet Mac prints nothing, now or later (SW-1264)", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const lines = [];
+  await withSandboxHome(() =>
+    withReporter({ emit: (e) => lines.push(e.msg) }, () =>
+      waitForMacLoad(macHost(0.5, 0.5), "darwin"),
+    ),
+  );
+  t.mock.timers.tick(180_000);
+  assert.deepEqual(lines, []);
 });
