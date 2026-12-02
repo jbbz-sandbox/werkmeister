@@ -557,7 +557,7 @@ export async function waitForSetupLoad(
 
 type ComposeService = Record<string, any>;
 
-function composeServices(
+export function composeServices(
   workspace: string,
   composePath = path.join(workspace, COMPOSE_FILE),
 ): Record<string, ComposeService> {
