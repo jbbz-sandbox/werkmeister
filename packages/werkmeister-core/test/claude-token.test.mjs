@@ -151,6 +151,26 @@ test("--claude-token with no token inside a Claude session says to run it from y
   }
 });
 
+// SW-1392: a person's run stopped three times on the bare "export it first", from a zsh assignment without export.
+test("--claude-token with no token outside a Claude session names the likely cause and the one-line form", () => {
+  const s = setup({ claude: "true" });
+  try {
+    const r = spawnSync(s.wrapper, ["--claude-token", "--no-wait", "sh", "-c", "echo ran"], {
+      encoding: "utf8",
+      env: { ...s.env, CLAUDE_CODE_OAUTH_TOKEN: "", CLAUDECODE: "" },
+    });
+    assert.equal(r.status, 2);
+    assert.match(
+      r.stderr,
+      /CLAUDE_CODE_OAUTH_TOKEN is empty in this process: a zsh assignment without export does not reach it/,
+    );
+    assert.ok(r.stderr.includes('CLAUDE_CODE_OAUTH_TOKEN="$(pbpaste)" sh <script>'), r.stderr);
+    assert.equal(r.stdout, "", "the command never ran");
+  } finally {
+    s.done();
+  }
+});
+
 /** Run claude-probe against a stub claude that prints *body* on stdout and noise on stderr. */
 function probe(body, { underWrapper = true } = {}) {
   const s = setup({
@@ -356,7 +376,7 @@ test("an autonomous run denies --claude-token; an interactive one does not", () 
 });
 
 const TOKEN_RULE =
-  /A script that runs a real `claude` \(a permission-mode A\/B, the real matcher\) keeps the temp HOME and logs claude in with a token, never the real HOME: claude's tool calls, hooks and MCP servers inherit its HOME\..*`--claude-token` as its first argument, which logs in only the `claude` on PATH.*`\.werkmeister\/bin\/claude-probe`.*The transcripts stay under the temp HOME and go with it.*A token probe runs in the person's own terminal with the token exported, never as `!`.*Otherwise, give the person one `! sh <absolute path>` line/;
+  /A script that runs a real `claude` \(a permission-mode A\/B, the real matcher\) keeps the temp HOME and logs claude in with a token, never the real HOME: claude's tool calls, hooks and MCP servers inherit its HOME\..*`--claude-token` as its first argument, which logs in only the `claude` on PATH.*`\.werkmeister\/bin\/claude-probe`.*The transcripts stay under the temp HOME and go with it.*A token probe runs in the person's own terminal, never as `!`.*`printf '%s' "\$\(pbpaste\)" \| wc -c`.*length only, never the value.*`CLAUDE_CODE_OAUTH_TOKEN="\$\(pbpaste\)" sh <absolute path>`.*Otherwise, give the person one `! sh <absolute path>` line/;
 
 test("the host-script rule says keep the temp HOME and log in with a token, in the ICM stages that carry it", () => {
   assert.match(HOST_SCRIPT_RULE, TOKEN_RULE);
