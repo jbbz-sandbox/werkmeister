@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as http from "node:http";
+import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
@@ -81,6 +82,24 @@ function fakeDaemon() {
       daemon.server.close(() => resolve());
     });
   return daemon;
+}
+
+// SW-1387: a freed listen(0) port is ephemeral, so another test's server can bind it and answer the proxy.
+// This band is below every OS's ephemeral range and k8s NodePorts (as fixture_workspace.ts's, SW-899),
+// so only an explicit bind of the same number could take it; fetch refuses port 1 outright (SW-743).
+async function bandPort() {
+  const range = "/proc/sys/net/ipv4/ip_local_port_range";
+  const low = fs.existsSync(range) ? Number(fs.readFileSync(range, "utf8").split(/\s+/)[0]) : 32768;
+  for (;;) {
+    const port = 20_000 + Math.floor(Math.random() * 9000);
+    assert.ok(port < low, `port ${port} is inside this host's ephemeral range`);
+    const s = net.createServer();
+    const ok = await new Promise((resolve) => {
+      s.once("error", () => resolve(false));
+      s.listen(port, "127.0.0.1", () => s.close(() => resolve(true)));
+    });
+    if (ok) return port;
+  }
 }
 
 // A starved proxy start outran the SDK's implicit 60 s request timeout (-32001) under host load (SW-567).
@@ -194,10 +213,7 @@ test("an idle session hears of a rebuild through the status poll", async (t) => 
 });
 
 test("daemon down: the call fails with the command that starts it", async (t) => {
-  const daemon = fakeDaemon();
-  await daemon.listen();
-  const port = daemon.port;
-  await daemon.close();
+  const port = await bandPort();
   const { client } = await startProxy(t, port, { env: { WERKMEISTER_PROXY_RETRY_MS: "1000" } });
 
   const result = await client.callTool({ name: "echo", arguments: {} });
@@ -207,7 +223,7 @@ test("daemon down: the call fails with the command that starts it", async (t) =>
 
 test("a call made while the daemon restarts waits for it", async (t) => {
   const daemon = fakeDaemon();
-  await daemon.listen();
+  await daemon.listen(await bandPort());
   const { client } = await startProxy(t, daemon.port);
   await client.listTools();
 
