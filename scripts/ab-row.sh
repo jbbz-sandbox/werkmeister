@@ -83,7 +83,9 @@ run() { # <label> [cmd...]
   shift
   k=1
   while :; do
-    docker exec -w /app "$container" sh "$out/bin/measure-row.sh" -w "$ws" -o "$out" -l "$label" -- "$@" >/dev/null
+    # docker exec passes the container only what -e names, so forward the load knobs the host set (SW-1402).
+    # shellcheck disable=SC2086 # each expansion is the two words "-e NAME", or nothing
+    docker exec ${ROW_LOAD_LIMIT:+-e ROW_LOAD_LIMIT} ${ROW_LOAD_WAIT:+-e ROW_LOAD_WAIT} -w /app "$container" sh "$out/bin/measure-row.sh" -w "$ws" -o "$out" -l "$label" -- "$@" >/dev/null
     rc=$?
     [ "$rc" -ne 75 ] || { echo "ab-row: $label refused, VM busy; stopping" | tee -a "$out/ab.txt"; exit 75; }
     [ -s "$out/$label/totals.txt" ] || die "$label wrote no totals (exit $rc)"
