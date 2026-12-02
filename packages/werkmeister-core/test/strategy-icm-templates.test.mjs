@@ -736,6 +736,12 @@ test("each template renders with no undefined and a route per stage", async () =
           assert.match(c, /every table in `exercise\.md`/, `${wt}/${d}`);
           assert.match(c, /superseded run in prose, not as a `FAIL` row/, `${wt}/${d}`);
           assert.match(c, /heading that starts `Baseline`.*the gate skips/, `${wt}/${d}`); // SW-941
+          // SW-1393: a results table left under the Baseline heading was skipped: `has no PASS row`.
+          assert.match(
+            c,
+            /results table goes under its own heading \(e\.g\. `## After the fix`\), never under the Baseline heading/,
+            `${wt}/${d}`,
+          );
         }
         // SW-399: lint runs after the release entry is added, before the commit.
         if (d.endsWith("_propose"))
