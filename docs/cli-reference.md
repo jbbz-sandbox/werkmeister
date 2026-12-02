@@ -281,7 +281,7 @@ Show all features, services, resource usage
 `werkmeister feature status`
 
 - `-v, --verbose`: Show individual container details
-- `--intercepts`: Show Telepresence intercept state only (per feature service; cheap — skips docker and k8s probes).
+- `--intercepts`: Show Telepresence intercept state only (per feature service; cheap — skips the container and k8s probes, after one Docker engine ping).
 - `--json`: Output structured JSON (useful for agent-driven diagnosis)
 
 Shows shared infrastructure, every active feature and the k8s port-forwards in one view.
@@ -324,6 +324,8 @@ Shows shared infrastructure, every active feature and the k8s port-forwards in o
 - `paused (0/M)` (cyan) — every container paused
 - `down (0/M)` (red) — no containers running
 - `no containers` (dim) — compose file exists but no containers found
+
+When the Docker engine can't be reached (the engine client fails to load, the socket is missing, or the daemon doesn't answer within 10 s), status prints `Can't reach the Docker engine: <cause>` and exits 1 rather than show an empty view.
 
 A feature's row ends with its CPU and memory and how long ago it started, when known. A container that keeps restarting adds a red `✗ <service> crash-looping (N restarts)` line under it; `--verbose` lists each container. Features waiting for a slot show as `Waiting for capacity: <feature> (#1)`.
 

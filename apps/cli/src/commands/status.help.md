@@ -41,6 +41,8 @@ Shows shared infrastructure, every active feature and the k8s port-forwards in o
 - `down (0/M)` (red) — no containers running
 - `no containers` (dim) — compose file exists but no containers found
 
+When the Docker engine can't be reached (the engine client fails to load, the socket is missing, or the daemon doesn't answer within 10 s), status prints `Can't reach the Docker engine: <cause>` and exits 1 rather than show an empty view.
+
 A feature's row ends with its CPU and memory and how long ago it started, when known. A container that keeps restarting adds a red `✗ <service> crash-looping (N restarts)` line under it; `--verbose` lists each container. Features waiting for a slot show as `Waiting for capacity: <feature> (#1)`.
 
 **`werkmeister infra status`** shows only the k8s port-forwards (`feature status --k8s` is deprecated). Each forward is one row: the listen port on this machine mapped to the remote port, the health check (`(tcp)` or an HTTP path) and `alive`, `dead` or `unknown`:

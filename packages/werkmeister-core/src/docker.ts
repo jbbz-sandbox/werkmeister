@@ -24,6 +24,7 @@ import * as tar from "tar-fs";
 
 import { BLUE, CYAN, GREEN, MAGENTA, RESET, YELLOW } from "./colors.js";
 import { loadDockerode } from "./dockerode_load.js";
+import { SandboxError } from "./errors.js";
 import { ProcError, run } from "./proc.js";
 
 /**
@@ -137,6 +138,22 @@ let client: Dockerode | null = null;
 /** The shared client. The endpoint is resolved once, on first use. */
 export function docker(): Dockerode {
   return (client ??= new (loadDockerode())(resolveEndpoint()));
+}
+
+/**
+ * Throws a `DOCKER_UNREACHABLE` {@link SandboxError} naming the cause when the Engine client
+ * won't load or the daemon won't answer. The reads below turn both into an empty result, so a
+ * command that reports state calls this first rather than show "nothing running" (SW-1419).
+ */
+export async function assertEngine(): Promise<void> {
+  try {
+    await withTimeout(10, "docker ping", docker().ping());
+  } catch (err) {
+    throw new SandboxError(
+      `Can't reach the Docker engine: ${(err as Error).message}`,
+      "DOCKER_UNREACHABLE",
+    );
+  }
 }
 
 /** One compose container, with the fields `docker compose ps --format json` reports. */
