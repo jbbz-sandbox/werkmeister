@@ -2,7 +2,7 @@ name: Install
 description: pnpm, Node and node_modules, installed from the cached pnpm store.
 inputs:
   node-version:
-    description: Node major to install. 24 for everything but the node-floor job.
+    description: Node version to install. 24 for everything but the node-floor job, which pins the engines floor (22.18).
     default: "24"
 runs:
   using: composite
