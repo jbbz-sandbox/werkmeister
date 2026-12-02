@@ -2877,8 +2877,18 @@ export async function openPrs(
         .filter((e) => e.isFile())
         .map((e) => path.join(".werkmeister", "logs", e.name)),
     ];
+    const record = () => deps.commitRecord(ws, "chore: record opened PR(s)", [...opened, ...logs]);
+    let rec = await record();
+    // SW-1377: the record push meets the same one-off SSH failures as the code push (SW-410): retry once.
+    const transient = () => !rec.ok && TRANSIENT_PUSH.test(rec.message);
+    if (transient()) {
+      await deps.sleep(PUSH_RETRY_MS[0]);
+      rec = await record();
+    }
     lines.push(
-      (await deps.commitRecord(ws, "chore: record opened PR(s)", [...opened, ...logs])).message,
+      transient()
+        ? `${rec.message}\n  (retried once; close-out, werkmeister workspace close, pushes the record branch: nothing to do now)`
+        : rec.message,
     );
   }
   // A failed file still needs the containers to be fixed and re-gated.
