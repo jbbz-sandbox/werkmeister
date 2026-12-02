@@ -1,5 +1,22 @@
 # vscode-plugin
 
+## 0.122.1
+
+### Patch Changes
+
+- Updated dependencies [896faef]
+- Updated dependencies [74d64c2]
+- Updated dependencies [640dfee]
+- Updated dependencies [355e3a1]
+- Updated dependencies [d771981]
+- Updated dependencies [f338141]
+- Updated dependencies [0219ea8]
+- Updated dependencies [2b969e5]
+- Updated dependencies [96a0d72]
+- Updated dependencies [4fe3aa5]
+  - werkmeister-core@0.122.1
+  - werkmeister-ui@0.7.124
+
 ## 0.122.0
 
 ### Patch Changes

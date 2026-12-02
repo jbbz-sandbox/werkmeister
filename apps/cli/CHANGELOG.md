@@ -1,5 +1,32 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.122.1
+
+### Patch Changes
+
+- 74d64c2: `werkmeister feature up --service` now checks `/etc/hosts` for every routed service compose starts, including dependencies of dependencies. Before, it checked only the service and its direct `depends_on`, so a missing hosts entry for `dep2` in `lib -> dep -> dep2` got no warning (SW-1315).
+- 640dfee: Each test row in `werkmeister pr gate` now counts the test rows that other workspaces' gates are running before it starts. It waits up to 10 min while available memory, less their containers' compose memory limits and its own, would fall under `budget.free_memory`. If memory still doesn't free up, the row doesn't run and the gate exits 75.
+
+  A running row holds its limit in `~/.werkmeister/gate-rows/` until it ends. A file left by a killed gate stops counting after 3 min.
+
+  Before this, gates that started together each passed the start-time memory check, then ran their rows at the same time until Claude Code killed one for low memory (SW-1351).
+
+- 355e3a1: On macOS, `werkmeister pr gate`'s test rows now wait for the Mac's own load. Before each test row, the gate waits up to 10 min while the Mac's 1-minute load is over `budget.host_load_mac`. If it's still over after that, the row doesn't run and the gate exits 75.
+
+  The row's container was admitted before the Mac got busy, and the Docker VM's load inside it stayed around 4 while the Mac sat near 150, so timing tests failed.
+
+  A red test row that ends with the Mac over that limit now ends with `failed under Mac load N (over L, budget.host_load_mac): rerun`, and the gate exits 75 whatever failed.
+
+  A failed row's load line now gives the Mac's load and the Docker VM's side by side, each labelled. When the VM can't be read, it says so instead of showing the Mac's load as the VM's. A failed `with-temp-home` run inside a container now says `Docker VM load` (SW-1361).
+
+- d771981: ICM stage contracts: when a decision rests on a hand-off (a `!` command, a host or browser check), the contract now says to ask that hand-off first, alone, in its own question-tool call with the exact command, and to ask the decisions that depend on it only after its result is in; other decisions may stay in one batch (SW-1371).
+- f338141: ICM bugfix reproduce stage: when the fix bounds a hold, step 5 now also lists each caller the bound applies to with its longest legitimate hold and the source line that shows it, and checks the bound against the longest; a bound shorter than a real hold needs a refresh or a different bound (SW-1373).
+- 0219ea8: ICM feature research step 1 now lists the tests that read a change indirectly: the snapshot tests of parsed options for a new or changed CLI flag, each test that mocks the whole module for a new export another package calls, and the tests that pin which stages carry a text added to a stage (SW-1380).
+- 2b969e5: `werkmeister workspace close` and `abandon` now delete the workspace's `refs/werkmeister/wip/<workspace>/` snapshots that `pr gate` and `pr open` save in each source repo, in the same step that deletes its local branch, so `git gc` can reclaim their objects. Another workspace's snapshots stay, including one whose name starts with this workspace's (SW-1383).
+- 0e1b139: `werkmeister pr rebase --autosquash` now folds `fixup!` and `squash!` commits and runs the repo's `regenerate:` at each commit. Before, the CLI dropped `--autosquash` before it reached the rebase, so it ran a plain rebase and printed `nothing to rebase` whenever HEAD already held `origin/<base>` (SW-1384).
+- 96a0d72: `werkmeister machine config` and `machine setup` no longer rewrite a `config.yaml` that doesn't parse. Before, they read it as empty and wrote back only the settings they set, so paths, jira, ingress, projects and every other section were lost. Now `save()` refuses over a file it can't read or parse, or whose top level isn't a mapping, and the command exits 1 with `Could not read config.yaml, nothing changed: <reason>`. `machine setup` stops before its first question (SW-1386).
+- 4fe3aa5: ICM bugfix fix stage, step 10: after editing a command's help text or docs, regenerate what the repo builds from them with its own docs command and run its docs check; before `pr gate --tests`, also run every test file that mocks or covers the touched command or module, not only the new test file (SW-1395).
+
 ## 0.122.0
 
 ### Minor Changes
