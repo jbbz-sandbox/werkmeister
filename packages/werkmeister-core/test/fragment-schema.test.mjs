@@ -317,3 +317,14 @@ test("core validate says the fixture's file flags take a path relative to the wo
     /Give every file flag a path relative to the worktree/,
   );
 });
+
+// SW-1403: dropping NODE_TEST_CONTEXT turns off the CLI's Docker and telepresence test checks too.
+test("core validate says a probe pins the CLI's root and never drops NODE_TEST_CONTEXT (SW-1403)", () => {
+  const text = fragment.services["werkmeister-core"].validate;
+  assert.match(text, /A probe that spawns the built CLI .* pins the root in the child env/);
+  assert.match(text, /Never drop `NODE_TEST_CONTEXT` instead/);
+  assert.doesNotMatch(
+    text,
+    /drops `NODE_TEST_CONTEXT` from the child env|minus `NODE_TEST_CONTEXT`/,
+  );
+});
