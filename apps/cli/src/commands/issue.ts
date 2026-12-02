@@ -95,6 +95,24 @@ export function newIssueFromArgs(
 }
 
 /**
+ * SW-1372: a relative --body-file is read from the cwd, else, when not there, from the workspace root: an
+ * agent's shell can sit in a code worktree below the root, and the run's files are named from the root.
+ */
+export function bodyFilePath(bodyFile: string, workspace: string | null): string {
+  if (!workspace || !bodyFile || bodyFile === "-" || path.isAbsolute(bodyFile)) return bodyFile;
+  const fromRoot = path.join(workspace, bodyFile);
+  // Never stat a path out of the workspace: the refusal must not tell whether one exists.
+  if (!inside(fromRoot, workspace)) return bodyFile;
+  return fs.existsSync(bodyFile) ? bodyFile : fromRoot;
+}
+
+/** *p* is *root* or under it, by its text (no symlink is followed). */
+const inside = (p: string, root: string) => {
+  const rel = path.relative(root, path.resolve(p));
+  return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+};
+
+/**
  * SW-815: an autonomous workspace's `issue create` is pre-approved, so it files only in its own issue's
  * project and posts only a file inside the workspace: no stdin, no path out of it (a symlink is resolved).
  * Null when the call may go ahead; a person's workspace is not limited.
@@ -121,7 +139,8 @@ export function unattendedCreateRefusal(
     const root = fs.realpathSync(workspace);
     return real.startsWith(`${root}${path.sep}`) ? null : outside;
   } catch {
-    return outside;
+    const missing = inside(bodyFile, workspace) && !fs.existsSync(bodyFile);
+    return missing ? `${outside} No file at ${path.resolve(bodyFile)}.` : outside;
   }
 }
 
@@ -257,12 +276,11 @@ export async function run(args: Record<string, unknown>): Promise<void> {
       fail(
         `${tracker.label} issues are filed with its own CLI: gh issue create -R <owner>/<repo>.`,
       );
-    const refusal = unattendedCreateRefusal(
-      args,
-      findWorkspaceRoot(process.cwd(), candidateWorkspaceRoots()),
-    );
+    const workspace = findWorkspaceRoot(process.cwd(), candidateWorkspaceRoots());
+    const bodyFile = bodyFilePath((args.bodyFile as string | null) ?? "", workspace);
+    const refusal = unattendedCreateRefusal({ ...args, bodyFile }, workspace);
     if (refusal) fail(refusal);
-    const issue = newIssueFromArgs(args);
+    const issue = newIssueFromArgs({ ...args, bodyFile });
     if (typeof issue === "string") fail(issue);
     // Every --relates value is checked to be exactly one key before anything is filed, so a typo never
     // leaves an unlinked issue. parseRef alone finds a key inside "SW-29x" or "SW-1,SW-2", hence the equality.
