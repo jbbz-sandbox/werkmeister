@@ -7,8 +7,9 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import { dotDir, sandboxHome } from "../dist/config.js";
-import { othersReserved } from "../dist/gate_rows.js";
+import { othersReserved, waitForRowMemory } from "../dist/gate_rows.js";
 import { readPrFiles, runGate } from "../dist/pr_lifecycle.js";
+import { withReporter } from "../dist/reporter.js";
 import { withSandboxHome } from "./fixtures.mjs";
 import { bare, clean, DIFF_API, deps, icmWorkspace } from "./gate-helpers.mjs";
 
@@ -228,4 +229,39 @@ test("othersReserved: counts live rows; a stale file, a dead pid, junk and its o
     fs.utimesSync(path.join(rowsDir(), "stale-api.json"), old, old);
     assert.equal(othersReserved("own-api"), GIB);
   });
+});
+
+// SW-1264: the row's memory wait printed one line and then nothing for up to 10 min.
+test("waitForRowMemory: says it is still waiting each minute (SW-1264)", async (t) => {
+  // Real time to start: another row's file older than 3 min counts nothing.
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+  const lines = [];
+  let reads = 0;
+  let polls = 0;
+  await withSandboxHome(async () => {
+    fs.mkdirSync(rowsDir(), { recursive: true });
+    fs.writeFileSync(
+      path.join(rowsDir(), "other-api.json"),
+      JSON.stringify({ memory: 2 * GIB, pid: process.pid }),
+    );
+    // 5 GiB free for the first read and 9 polls, then 8: room at the 10th poll (150 s).
+    const hostMemory = () => ({ free: (reads++ < 10 ? 5 : 8) * GIB, total: 16 * GIB });
+    const sleep = async (ms) => {
+      polls++;
+      t.mock.timers.tick(ms);
+    };
+    const r = await withReporter({ emit: (e) => lines.push(e.msg) }, () =>
+      waitForRowMemory("feat-api", 2 * GIB, hostMemory, sleep),
+    );
+    assert.equal(r.short, null);
+  });
+  assert.equal(polls, 10);
+  const short =
+    "5.0 GiB available, other gates' test rows hold 2.0 GiB, this row needs 2.0 GiB, under budget.free_memory 15%";
+  assert.deepEqual(lines.slice(1), [
+    `still waiting for memory before the test row: ${short}, 1 min so far, up to 9 min left`,
+    `still waiting for memory before the test row: ${short}, 2 min so far, up to 8 min left`,
+  ]);
+  t.mock.timers.tick(180_000);
+  assert.equal(lines.length, 3, "no line once the wait is over");
 });

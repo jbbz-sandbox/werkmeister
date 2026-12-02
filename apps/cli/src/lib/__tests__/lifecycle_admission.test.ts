@@ -478,6 +478,55 @@ describe("admitServiceStart", () => {
     expect(readQueue()).toEqual([]);
   });
 
+  // SW-1264: one line at the first poll, then silence for up to 30 min read as a stalled gate.
+  describe("its heartbeat", () => {
+    const beats = () =>
+      vi
+        .mocked(info)
+        .mock.calls.map(([msg]) => msg)
+        .filter((m) => m.startsWith("still waiting"));
+    beforeEach(() => {
+      vi.mocked(info).mockClear();
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it("says it is still waiting each minute, with its queue position", async () => {
+      const other = workspace("other", { autonomous: true });
+      session(other);
+      const mine = workspace("mine", { autonomous: true });
+      fs.writeFileSync(path.join(mine, "compose.yml"), ON_DEMAND);
+      writeLeases({ mine: { slot: 2, workspace: mine } });
+      busy(other, 7);
+      let polls = 0;
+      const sleep = async (ms: number) => {
+        vi.advanceTimersByTime(ms);
+        session(other); // still working at the fake clock's time
+        if (++polls === 10) busy(other, 4); // room at 150 s
+      };
+      await admitServiceStart("mine", mine, "api", { sleep });
+      expect(polls).toBe(10);
+      expect(beats()).toEqual([
+        "still waiting for capacity to start api: queue position 1, 1 min so far, up to 9 min left",
+        "still waiting for capacity to start api: queue position 1, 2 min so far, up to 8 min left",
+      ]);
+      vi.advanceTimersByTime(180_000);
+      expect(beats()).toHaveLength(2);
+    });
+
+    it("prints none when the start is admitted at once", async () => {
+      const other = workspace("other", { autonomous: true });
+      session(other);
+      const mine = workspace("mine", { autonomous: true });
+      fs.writeFileSync(path.join(mine, "compose.yml"), ON_DEMAND);
+      writeLeases({ mine: { slot: 2, workspace: mine } });
+      busy(other, 1);
+      await admitServiceStart("mine", mine, "api", { sleep: async () => expect.fail("waited") });
+      vi.advanceTimersByTime(180_000);
+      expect(beats()).toEqual([]);
+    });
+  });
+
   it("fails NO_CAPACITY after the wait and leaves the queue", async () => {
     const other = workspace("other", { autonomous: true });
     session(other); // working: SW-546 would otherwise take an idle holder's lease
@@ -622,6 +671,46 @@ describe("admitServiceStart", () => {
       true,
     );
     expect(readQueue()).toEqual([]);
+  });
+
+  // SW-1264 review: once admitted, bringing the released set back is no longer a capacity wait.
+  it("says nothing about waiting while it brings a released set back after admission", async () => {
+    fs.writeFileSync(path.join(tmp, "config.yaml"), "budget:\n  memory: 8G\n  cpus: 6\n");
+    const other = workspace("other", { autonomous: true });
+    session(other);
+    const mine = workspace("mine", { autonomous: true });
+    fs.writeFileSync(path.join(mine, "compose.yml"), CORE_AND_API);
+    writeLeases({ mine: { slot: 2, workspace: mine } });
+    let mineCpus = 3;
+    both(other, mine, 3, () => mineCpus);
+    vi.mocked(getContainerStatus).mockResolvedValueOnce([
+      { name: "mine-core", status: "running", service: "core" } as never,
+    ]);
+    vi.mocked(composeStop).mockImplementation(async (f: string) => {
+      if (f === "mine") mineCpus = 0;
+      return true;
+    });
+    vi.mocked(info).mockClear();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      // The restart's health waits take 3 min, a minute at a time.
+      vi.mocked(composeUpServiceAsync).mockImplementationOnce(async () => {
+        for (let i = 0; i < 3; i++) vi.advanceTimersByTime(60_000);
+        return true;
+      });
+      const sleep = async () => {
+        session(other);
+        both(other, mine, 0, () => mineCpus); // room on the next poll
+      };
+      await admitServiceStart("mine", mine, "api", { sleep });
+      const waits = vi
+        .mocked(info)
+        .mock.calls.map(([msg]) => msg)
+        .filter((m) => m.startsWith("still waiting"));
+      expect(waits).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a released set that fails to come back names what stayed stopped (SW-686)", async () => {
