@@ -40,14 +40,15 @@ test("runGate on macOS: a timeouts-only red row's rerun line and load note both 
     assert.match(row.detail, /failed under host load 90\.0 \(over 8\): rerun/);
     assert.equal(
       row.detail.split("\n").at(-1),
-      "host load 90.0 / 90.0 / 90.0 (1, 5, 15 min) on 4 cores",
+      // SW-1361: the Mac's beside it, each labelled.
+      "Mac load 0.1 / 0.1 / 0.1 (1, 5, 15 min) on 4 cores; Docker VM load 90.0 / 90.0 / 90.0 (1, 5, 15 min) on 4 cores",
     );
   } finally {
     clean(ws);
   }
 });
 
-test("runGate on macOS: an unreadable VM load leaves the host's in the note and no rerun line (SW-1249)", async () => {
+test("runGate on macOS: an unreadable VM load says so beside the Mac's, with no rerun line (SW-1249, SW-1361)", async () => {
   const ws = icmWorkspace();
   try {
     const d = answer(
@@ -59,7 +60,8 @@ test("runGate on macOS: an unreadable VM load leaves the host's in the note and 
     assert.doesNotMatch(row.detail, /rerun/);
     assert.equal(
       row.detail.split("\n").at(-1),
-      "host load 0.1 / 0.1 / 0.1 (1, 5, 15 min) on 4 cores",
+      // SW-1361: said so, never the Mac's load passed off as the VM's.
+      "Mac load 0.1 / 0.1 / 0.1 (1, 5, 15 min) on 4 cores; Docker VM load unreadable",
     );
   } finally {
     clean(ws);

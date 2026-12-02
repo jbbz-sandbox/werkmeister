@@ -935,7 +935,9 @@
     "[ \"$status\" -eq 0 ] || {",
     "  load=$(uptime 2>/dev/null | sed 's/.*load averages*: //; s/,//g')",
     "  [ -n \"$load\" ] || { read -r l1 l5 l15 _ </proc/loadavg && load=\"$l1 $l5 $l15\"; } 2>/dev/null",
-    "  echo \"with-temp-home: exit $status${load:+; host load $load on $(getconf _NPROCESSORS_ONLN) cores}\" >&2",
+    "  # In a container the load is the Docker VM's, not the Mac's the gate reports (SW-1361).",
+    "  src=host; [ ! -f /.dockerenv ] || src=\"Docker VM\"",
+    "  echo \"with-temp-home: exit $status${load:+; $src load $load on $(getconf _NPROCESSORS_ONLN) cores}\" >&2",
     "}",
     "exit \"$status\"",
     ""

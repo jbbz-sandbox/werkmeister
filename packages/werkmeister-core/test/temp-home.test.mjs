@@ -60,12 +60,18 @@ test("exit status passes through; no command is a usage error", () => {
   }
 });
 
+// In a container (the gate's rows, this suite's own run) the load is the Docker VM's; on a host, the host's (SW-1361).
+const LOAD_SOURCE = fs.existsSync("/.dockerenv") ? "Docker VM" : "host";
+
 test("a failing command reports host load on stderr; a passing one prints nothing extra (SW-209)", () => {
   const { root, bin } = wrapper();
   try {
     const failed = spawnSync(bin, ["sh", "-c", "exit 3"], { encoding: "utf8" });
     assert.equal(failed.status, 3);
-    assert.match(failed.stderr, /^with-temp-home: exit 3; host load [\d. ]+ on \d+ cores$/m);
+    assert.match(
+      failed.stderr,
+      new RegExp(`^with-temp-home: exit 3; ${LOAD_SOURCE} load [\\d. ]+ on \\d+ cores$`, "m"),
+    );
     const passed = spawnSync(bin, ["true"], { encoding: "utf8" });
     assert.equal(passed.status, 0);
     assert.equal(passed.stderr, "");
@@ -393,7 +399,10 @@ test("no uptime: the failure line reads /proc/loadavg, or leaves the load out, w
     assert.equal(r.status, 3);
     assert.doesNotMatch(r.stderr, /not found/);
     const line = fs.existsSync("/proc/loadavg")
-      ? /^with-temp-home: exit 3; host load [\d.]+ [\d.]+ [\d.]+ on \d+ cores$/m
+      ? new RegExp(
+          `^with-temp-home: exit 3; ${LOAD_SOURCE} load [\\d.]+ [\\d.]+ [\\d.]+ on \\d+ cores$`,
+          "m",
+        )
       : /^with-temp-home: exit 3$/m;
     assert.match(r.stderr, line);
   } finally {

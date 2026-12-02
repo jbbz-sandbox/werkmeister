@@ -129,11 +129,13 @@ import {
   hostLoadLimit,
   loadReading,
   lowMemory,
+  macLoadOver,
   portHolders,
   readHostLoad,
   readHostMemory,
   readVmLoad,
   waitForHostLoadNow,
+  waitForMacLoad,
 } from "./scheduler_state.js";
 import { getServicePort } from "./slots.js";
 import { repoDirs } from "./standards.js";
@@ -1524,8 +1526,22 @@ async function gateChecks(
       );
       return { code: 1, stdout: "", stderr: "" };
     }
+    // SW-1361: a test row waits on the Mac's own load, which admission read only when the container started.
+    if (loadAware) {
+      const { over, waitedMs } = await waitForMacLoad(deps, process.platform);
+      rowWaitMs += waitedMs;
+      if (over) {
+        push({
+          name,
+          ok: false,
+          detail: `not run: Mac load ${over.load.toFixed(1)} still over ${over.limit} (budget.host_load_mac) after ${waitedMs / 60_000} min: rerun`,
+          retry: true,
+        });
+        return { code: 1, stdout: "", stderr: "" };
+      }
+    }
     // The container's HOME is the real one, ~/.werkmeister mounted (SW-329). Inline, not the workspace's
-    // copy: docs-site doesn't mount the workspace; --no-wait: the gate never waits on load (SW-542);
+    // copy: docs-site doesn't mount the workspace; --no-wait: the wrapper's VM-load wait is not the gate's (SW-542, SW-1361);
     // --clean-home: a row that writes its HOME's .werkmeister fails here as in CI (SW-1177).
     // TURBO_RUN_SUMMARY: turbo writes each task's time to .turbo/runs, read into test.run events (SW-1101).
     // The container's /app, where turbo writes .turbo/runs.
@@ -1592,7 +1608,13 @@ async function gateChecks(
     if (res.code) lines.push(failedRowExcerpt(res.stdout + res.stderr, tail), saved);
     // One reading for the note and the rerun line below, so they can't disagree (SW-1249).
     const reading = res.code ? await loadReading(deps, process.platform) : null;
-    if (res.code) {
+    // SW-1361: on macOS both, labelled; an unreadable VM no longer passes the Mac's load off as its own.
+    const mac = res.code && process.platform === "darwin" ? deps.hostLoad() : null;
+    if (mac)
+      lines.push(
+        `${loadNote(mac.load, mac.cores, "Mac")}; ${reading ? loadNote(reading.load, reading.cores, "Docker VM") : "Docker VM load unreadable"}`,
+      );
+    else if (res.code) {
       const { load, cores } = reading ?? deps.hostLoad();
       lines.push(loadNote(load, cores));
     }
@@ -1610,7 +1632,16 @@ async function gateChecks(
           : { load: 0, limit: 0 };
       // shortcut: a change that makes a test hang reads as load while the host stays over the limit; count
       // load retries per PR file (as gate.start's retry does) if a run ever loops on it.
-      if (limit && load > limit) {
+      // SW-1361: any red row under Mac load, not only timeouts: timing asserts (`waited_s 302`) broke there too.
+      const macOver = mac && loadAware && !timedOut ? macLoadOver(process.platform, mac) : null;
+      if (macOver) {
+        lines.splice(
+          -1,
+          0,
+          `failed under Mac load ${macOver.load.toFixed(1)} (over ${macOver.limit}, budget.host_load_mac): rerun`,
+        );
+        push({ name, ok: false, detail: lines.join("\n"), retry: true });
+      } else if (limit && load > limit) {
         // Before the load note, which stays last (SW-209).
         lines.splice(-1, 0, `failed under host load ${load.toFixed(1)} (over ${limit}): rerun`);
         push({ name, ok: false, detail: lines.join("\n"), retry: true });
