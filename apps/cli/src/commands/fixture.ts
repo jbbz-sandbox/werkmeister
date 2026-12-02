@@ -440,9 +440,12 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
     };
     let code = 0;
     // compose.yml from the base fragment, then the branch's lands: a workspace inited before its change (SW-817).
-    if (fx.applyFragmentChange) {
+    // --gate promises demo-lib running, and the gate re-runs its setup one-shot from compose.yml, which only init writes (SW-1367).
+    const [first] = steps;
+    const initFirst = Array.isArray(first) && first[0] === "workspace" && first[1] === "init";
+    if (fx.applyFragmentChange || (opts.gate && !initFirst)) {
       code = await runStep(["workspace", "init", "--no-build"], fx.workspace, env);
-      if (code === 0) fx.applyFragmentChange();
+      if (code === 0) fx.applyFragmentChange?.();
     }
     for (const step of code === 0 ? steps : []) {
       // Close-out deletes the workspace folder; a later step runs from the fixture root (SW-1126).
