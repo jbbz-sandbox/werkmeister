@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as tick } from "node:timers/promises";
-import { sqsSource, startGithubIngest } from "./dist/github_ingest.js";
+import { sqsBrokerSource, sqsSource, startGithubIngest } from "./dist/github_ingest.js";
 
 const msg = (delivery, repo = "o/app", handle = delivery) => ({
   ReceiptHandle: handle,
@@ -130,4 +130,60 @@ test("every line of a pass reaches the log, the desktop hand-off included", asyn
   await h.done();
   assert.ok(h.calls.logs.some((l) => l.includes("(d1): #7: no change")));
   assert.ok(h.calls.logs.some((l) => l.includes("desktop pass owed for o/app")));
+});
+
+// SW-1382: the broker mode.
+
+test("a refused sign-in logs the sign-in-expired line once and stops polling, with no backoff", async () => {
+  const expired = Object.assign(new Error("GitHub rejected the refresh token"), {
+    name: "IngestSignInExpired",
+  });
+  let receives = 0;
+  const logs = [];
+  const slept = [];
+  startGithubIngest(
+    {
+      receive: async () => {
+        receives++;
+        throw expired;
+      },
+    },
+    {
+      watch: async () => ({ lines: [] }),
+      track: (work) => work(),
+      log: (m) => logs.push(m),
+      sleep: async (ms) => slept.push(ms),
+    },
+  );
+  await tick(30);
+  assert.equal(receives, 1);
+  assert.deepEqual(logs, ["github ingest: sign-in expired; run werkmeister machine ingest-login"]);
+  assert.deepEqual(slept, []);
+});
+
+test("sqsBrokerSource: receives and deletes on the session's queue, asking for a session each poll", async () => {
+  const sent = [];
+  let asked = 0;
+  const sessions = {
+    current: async () => {
+      asked++;
+      return { queueUrl: "https://sqs/werkmeister-ingest-1", region: "us-east-1", credentials: {} };
+    },
+  };
+  const client = {
+    send: async (cmd) => {
+      sent.push([cmd.constructor.name, cmd.input.QueueUrl]);
+      return { Messages: [{ Body: "b1", ReceiptHandle: "h1" }] };
+    },
+  };
+  const source = await sqsBrokerSource(sessions, client);
+  const [m] = await source.receive();
+  await m.ack();
+  await source.receive();
+  assert.equal(asked, 2);
+  assert.deepEqual(sent, [
+    ["ReceiveMessageCommand", "https://sqs/werkmeister-ingest-1"],
+    ["DeleteMessageCommand", "https://sqs/werkmeister-ingest-1"],
+    ["ReceiveMessageCommand", "https://sqs/werkmeister-ingest-1"],
+  ]);
 });

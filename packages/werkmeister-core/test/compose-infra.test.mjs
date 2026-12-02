@@ -193,6 +193,7 @@ function withShellEnv(vars, fn) {
 const NO_SHELL_SECRETS = {
   JIRA_API_TOKEN: undefined,
   GITHUB_INGEST_SECRET_ACCESS_KEY: undefined,
+  GITHUB_INGEST_REFRESH_TOKEN: undefined,
   MONGO_PASSWORD: undefined,
   MONGO_USER: undefined,
 };
@@ -200,13 +201,14 @@ const NO_SHELL_SECRETS = {
 test("env carries the Mongo keys from secrets.env, not the other secrets", async () => {
   await writeFile(
     path.join(home, "secrets.env"),
-    "JIRA_API_TOKEN=jira\nGITHUB_INGEST_SECRET_ACCESS_KEY=aws\nMONGO_PASSWORD=pw\nMONGO_USER=u\n",
+    "JIRA_API_TOKEN=jira\nGITHUB_INGEST_SECRET_ACCESS_KEY=aws\nGITHUB_INGEST_REFRESH_TOKEN=ghr\nMONGO_PASSWORD=pw\nMONGO_USER=u\n",
   );
   const { env } = withShellEnv(NO_SHELL_SECRETS, () => composeInvocation());
   assert.equal(env.MONGO_PASSWORD, "pw");
   assert.equal(env.MONGO_USER, "u");
   assert.equal(env.JIRA_API_TOKEN, undefined);
   assert.equal(env.GITHUB_INGEST_SECRET_ACCESS_KEY, undefined);
+  assert.equal(env.GITHUB_INGEST_REFRESH_TOKEN, undefined);
 });
 
 // As env_file did, only secrets.env sets the forwarder's Mongo keys: a shell's own MONGO_USER

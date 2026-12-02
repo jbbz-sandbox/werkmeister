@@ -31,14 +31,18 @@ import {
   STREAM_HEADER,
 } from "werkmeister-core/daemon_client";
 import { SandboxError } from "werkmeister-core/errors";
-import { githubIngestConfig } from "werkmeister-core/github_ingest";
+import {
+  brokerSessions,
+  githubIngestBrokerConfig,
+  githubIngestConfig,
+} from "werkmeister-core/github_ingest";
 import { grantAfterLoadDrop } from "werkmeister-core/lifecycle";
 import { createLogger } from "werkmeister-core/logger";
 import { watchPrs } from "werkmeister-core/pr_lifecycle";
 import { ownScheduler } from "werkmeister-core/scheduler_client";
 import { readQueue } from "werkmeister-core/scheduler_state";
 import { DAEMON_LABEL } from "werkmeister-core/web_servers";
-import { sqsSource, startGithubIngest } from "./github_ingest.js";
+import { sqsBrokerSource, sqsSource, startGithubIngest } from "./github_ingest.js";
 import { resolveFeature, SCOPE_HEADER } from "./lib/feature.js";
 import { restartGuard } from "./lib/self_restart.js";
 import { readOrCreateToken, type Scope, scopeOf } from "./lib/token.js";
@@ -128,7 +132,20 @@ async function startHttp(): Promise<void> {
   // Lifecycle notices stay on stderr, launchd's mcp-server.log: the daemon logs at error, which would drop them.
   const log = (msg: string) => console.error(`[werkmeister-mcp] ${msg}`);
   const ingest = githubIngestConfig();
-  if (ingest) {
+  const broker = githubIngestBrokerConfig();
+  if (broker) {
+    // With broker_url set the key pair is ignored (SW-1382).
+    try {
+      startGithubIngest(await sqsBrokerSource(brokerSessions(broker)), {
+        watch: (opts) => watchPrs(opts),
+        track: (work) => guard.track(work),
+        log,
+      });
+      log(`github ingest: polling via broker ${broker.brokerUrl}`);
+    } catch (e) {
+      log(`github ingest: off, could not start: ${(e as Error).message}`);
+    }
+  } else if (ingest) {
     // Ingest is optional: a missing SDK must never keep the daemon from serving.
     try {
       startGithubIngest(await sqsSource(ingest), {

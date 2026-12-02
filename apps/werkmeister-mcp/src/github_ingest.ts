@@ -1,4 +1,8 @@
-import { type GithubIngestConfig, parseIngestMessage } from "werkmeister-core/github_ingest";
+import {
+  type BrokerSession,
+  type GithubIngestConfig,
+  parseIngestMessage,
+} from "werkmeister-core/github_ingest";
 
 /** One event off a transport: its raw body, and `ack` to tell the transport it was handled. */
 export interface SourceMessage {
@@ -50,6 +54,11 @@ export function startGithubIngest(source: EventSource, deps: IngestDeps): { stop
         batch = await source.receive();
         backoff = 0;
       } catch (e) {
+        // Retrying can't fix a sign-in GitHub refused; the 10-minute pr watch schedule carries on.
+        if ((e as Error).name === "IngestSignInExpired") {
+          deps.log("github ingest: sign-in expired; run werkmeister machine ingest-login");
+          return;
+        }
         backoff = Math.min(backoff ? backoff * 2 : BACKOFF_MIN_MS, BACKOFF_MAX_MS);
         deps.log(
           `github ingest: receive failed: ${(e as Error).message}; retry in ${backoff / 1000}s`,
@@ -103,45 +112,68 @@ export function startGithubIngest(source: EventSource, deps: IngestDeps): { stop
   };
 }
 
-/** The SQS {@link EventSource}: 20 s long polls, ack deletes. The SDK loads only when ingest is configured. */
-export async function sqsSource(
-  cfg: GithubIngestConfig,
-  client?: {
-    send: (command: object) => Promise<{ Messages?: { Body?: string; ReceiptHandle?: string }[] }>;
-  },
-): Promise<EventSource> {
-  const { SQSClient, ReceiveMessageCommand, DeleteMessageCommand } = await import(
-    "@aws-sdk/client-sqs"
+// Method syntax on purpose: its parameter is checked bivariantly, so the SDK's SQSClient fits.
+type SqsClient = {
+  send(command: object): Promise<{ Messages?: { Body?: string; ReceiptHandle?: string }[] }>;
+};
+
+/** One 20 s long poll of up to 10 on `queueUrl`; each message's ack deletes it. */
+async function receiveFrom(
+  sqs: SqsClient,
+  queueUrl: string,
+  C: typeof import("@aws-sdk/client-sqs"),
+): Promise<SourceMessage[]> {
+  const { Messages = [] } = await sqs.send(
+    new C.ReceiveMessageCommand({
+      QueueUrl: queueUrl,
+      WaitTimeSeconds: 20,
+      MaxNumberOfMessages: 10,
+    }),
   );
+  return Messages.flatMap(({ Body, ReceiptHandle }) =>
+    ReceiptHandle
+      ? [
+          {
+            body: Body ?? "",
+            ack: async () => {
+              await sqs.send(new C.DeleteMessageCommand({ QueueUrl: queueUrl, ReceiptHandle }));
+            },
+          },
+        ]
+      : [],
+  );
+}
+
+/** The SQS {@link EventSource}: 20 s long polls, ack deletes. The SDK loads only when ingest is configured. */
+export async function sqsSource(cfg: GithubIngestConfig, client?: SqsClient): Promise<EventSource> {
+  const C = await import("@aws-sdk/client-sqs");
   const sqs =
     client ??
-    new SQSClient({
+    new C.SQSClient({
       region: cfg.region,
       credentials: { accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey },
     });
+  return { receive: () => receiveFrom(sqs, cfg.queueUrl, C) };
+}
+
+/**
+ * SW-1382: the broker mode. The queue, region and 1-hour keys come from the broker session;
+ * the SDK calls `credentials` again as the keys near expiry.
+ */
+export async function sqsBrokerSource(
+  sessions: { current(): Promise<BrokerSession> },
+  client?: SqsClient,
+): Promise<EventSource> {
+  const C = await import("@aws-sdk/client-sqs");
+  let sqs = client;
   return {
     receive: async () => {
-      const { Messages = [] } = await sqs.send(
-        new ReceiveMessageCommand({
-          QueueUrl: cfg.queueUrl,
-          WaitTimeSeconds: 20,
-          MaxNumberOfMessages: 10,
-        }),
-      );
-      return Messages.flatMap(({ Body, ReceiptHandle }) =>
-        ReceiptHandle
-          ? [
-              {
-                body: Body ?? "",
-                ack: async () => {
-                  await sqs.send(
-                    new DeleteMessageCommand({ QueueUrl: cfg.queueUrl, ReceiptHandle }),
-                  );
-                },
-              },
-            ]
-          : [],
-      );
+      const s = await sessions.current();
+      const c = (sqs ??= new C.SQSClient({
+        region: s.region,
+        credentials: async () => (await sessions.current()).credentials,
+      }));
+      return receiveFrom(c, s.queueUrl, C);
     },
   };
 }
