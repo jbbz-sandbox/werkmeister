@@ -669,8 +669,30 @@ function moveSecretKeys(cfg: GlobalConfig): void {
   info(`Moved the ${sections.join(" and ")} credentials from ${configPath()} to ${file}`);
 }
 
-/** Write the config YAML (creating ~/.werkmeister/ as needed). */
+/**
+ * `loadConfig()` for a caller about to write config.yaml: a file that exists but won't read
+ * or parse, or parses to something other than a mapping, throws, where {@link load} would hand
+ * back `{}` for the write to replace it (SW-1386).
+ */
+export function loadForWrite(): GlobalConfig {
+  const refuse = (reason: string) =>
+    new SandboxError(`Could not read config.yaml, nothing changed: ${reason}`, "CONFIG_UNREADABLE");
+  const p = configPath();
+  let data: unknown;
+  try {
+    data = fs.existsSync(p) ? YAML.parse(fs.readFileSync(p, "utf8")) : null;
+  } catch (e) {
+    throw refuse((e as Error).message);
+  }
+  // null: a missing or empty file, i.e. nothing configured yet.
+  if (data !== null && !isDict(data)) throw refuse("its top level is not a mapping");
+  return (data ?? {}) as GlobalConfig;
+}
+
+/** Write the config YAML (creating ~/.werkmeister/ as needed); refuses over one that won't parse. */
 export function save(cfg: GlobalConfig): string {
+  // First: moveSecretKeys below writes secrets.env before config.yaml.
+  loadForWrite();
   const p = configPath();
   refuseInsideContainer(p);
   keepStoredRoot(cfg);
