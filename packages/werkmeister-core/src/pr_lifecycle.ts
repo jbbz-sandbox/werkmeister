@@ -1611,8 +1611,11 @@ async function gateChecks(
       });
       return { code: 1, stdout: "", stderr: "" };
     }
+    // The first attempt runs on the reservation the wait holds (SW-1396); a rerun takes a new one.
+    let held: (() => void) | null = memWait.release;
     const exec = async () => {
-      const release = need ? reserveRow(container, need) : () => {};
+      const release = held ?? (need ? reserveRow(container, need) : () => {});
+      held = null;
       // SW-1264: execRun hands back the output only at exit, so a long row said nothing for its whole run.
       const stopBeat = startHeartbeat(
         (ms) =>

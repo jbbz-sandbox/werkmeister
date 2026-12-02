@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import { dotDir, sandboxHome } from "../dist/config.js";
-import { othersReserved, waitForRowMemory } from "../dist/gate_rows.js";
+import { othersReserved, rowMemory, waitForRowMemory } from "../dist/gate_rows.js";
 import { readPrFiles, runGate } from "../dist/pr_lifecycle.js";
 import { withReporter } from "../dist/reporter.js";
 import { withSandboxHome } from "./fixtures.mjs";
@@ -83,7 +83,11 @@ test("runGate: of two gates starting together, the second's test row waits for t
         gateDeps("A", log, { free: 5, until: aDone, onStart: aStarted }),
       );
       await aRunning;
-      assert.deepEqual(rowFiles(), ["feat-api.json"], "A's row holds its reservation");
+      assert.deepEqual(
+        rowFiles(),
+        [`feat-api-${process.pid}.json`],
+        "A's row holds its reservation",
+      );
       // B's first wait frees A's row; a B row that never waited frees it too, so the run ends either way.
       const db = gateDeps("B", log, {
         free: 5,
@@ -220,7 +224,7 @@ test("othersReserved: counts live rows; a stale file, a dead pid, junk and its o
     fs.mkdirSync(rowsDir(), { recursive: true });
     const put = (name, body) => fs.writeFileSync(path.join(rowsDir(), name), body);
     put("live-api.json", JSON.stringify({ memory: GIB, pid: process.pid }));
-    put("own-api.json", JSON.stringify({ memory: 4 * GIB, pid: process.pid }));
+    put(`own-api-${process.pid}.json`, JSON.stringify({ memory: 4 * GIB, pid: process.pid }));
     // 2^22 is over every platform's pid_max, so no process has it.
     put("dead-api.json", JSON.stringify({ memory: 8 * GIB, pid: 2 ** 22 }));
     put("junk-api.json", "{");
@@ -228,6 +232,95 @@ test("othersReserved: counts live rows; a stale file, a dead pid, junk and its o
     const old = new Date(Date.now() - 4 * 60_000);
     fs.utimesSync(path.join(rowsDir(), "stale-api.json"), old, old);
     assert.equal(othersReserved("own-api"), GIB);
+  });
+});
+
+test("rowMemory reads the gate's compose.gate.yml first and falls back to compose.yml (SW-1396)", () => {
+  const ws = workspace();
+  try {
+    const limit = (name, mem) =>
+      `  ${name}:\n    container_name: ${name}\n    deploy:\n      resources:\n        limits:\n          memory: ${mem}\n`;
+    assert.equal(rowMemory(ws, "feat-api"), 2 * GIB, "compose.yml alone");
+    fs.writeFileSync(
+      path.join(ws, "compose.gate.yml"),
+      `services:\n${limit("feat-api", "4G")}${limit("feat-new", "1G")}`,
+    );
+    assert.equal(rowMemory(ws, "feat-api"), 4 * GIB, "the branch's raised limit");
+    assert.equal(rowMemory(ws, "feat-new"), GIB, "a container only the gate compose has");
+    fs.writeFileSync(path.join(ws, "compose.gate.yml"), `services:\n${limit("feat-new", "1G")}`);
+    assert.equal(rowMemory(ws, "feat-api"), 2 * GIB, "not in compose.gate.yml: compose.yml's");
+  } finally {
+    clean(ws);
+  }
+});
+
+test("waitForRowMemory reserves before it checks and releases before it sleeps (SW-1396)", async () => {
+  const own = `own-api-${process.pid}.json`;
+  await withSandboxHome(async () => {
+    fs.mkdirSync(rowsDir(), { recursive: true });
+    fs.writeFileSync(
+      path.join(rowsDir(), "other-api.json"),
+      JSON.stringify({ memory: 2 * GIB, pid: process.pid }),
+    );
+    const seen = { check: [], sleep: [] };
+    let free = 5;
+    const w = await waitForRowMemory(
+      "own-api",
+      2 * GIB,
+      () => {
+        seen.check.push(rowFiles().includes(own));
+        return { free: free * GIB, total: 16 * GIB };
+      },
+      async () => {
+        seen.sleep.push(rowFiles().includes(own));
+        free = 8;
+      },
+    );
+    assert.equal(w.short, null);
+    assert.deepEqual(seen, { check: [true, true], sleep: [false] });
+    assert.ok(rowFiles().includes(own), "held once there is room");
+    w.release();
+    assert.deepEqual(rowFiles(), ["other-api.json"]);
+  });
+});
+
+test("a reservation file is per gate: othersReserved counts its container's file of another pid (SW-1396)", async () => {
+  await withSandboxHome(async () => {
+    fs.mkdirSync(rowsDir(), { recursive: true });
+    const put = (name, pid) =>
+      fs.writeFileSync(path.join(rowsDir(), name), JSON.stringify({ memory: GIB, pid }));
+    put(`own-api-${process.pid}.json`, process.pid);
+    // The parent is alive: another gate of the same workspace's container.
+    put(`own-api-${process.ppid}.json`, process.ppid);
+    assert.equal(othersReserved("own-api"), GIB);
+    const w = await waitForRowMemory(
+      "feat-api",
+      GIB,
+      () => ({ free: 16 * GIB, total: 16 * GIB }),
+      async () => {},
+    );
+    assert.ok(rowFiles().includes(`feat-api-${process.pid}.json`));
+    w.release();
+  });
+});
+
+test("othersReserved removes a killed gate's file, stale or dead-pid, and keeps live, own and half-written ones (SW-1396 review)", async () => {
+  await withSandboxHome(async () => {
+    fs.mkdirSync(rowsDir(), { recursive: true });
+    const put = (name, body) => fs.writeFileSync(path.join(rowsDir(), name), body);
+    put("live-api-1.json", JSON.stringify({ memory: GIB, pid: process.pid }));
+    put(`own-api-${process.pid}.json`, JSON.stringify({ memory: GIB, pid: process.pid }));
+    put("dead-api-2.json", JSON.stringify({ memory: GIB, pid: 2 ** 22 }));
+    put("junk-api-3.json", "{");
+    put("stale-api-4.json", JSON.stringify({ memory: GIB, pid: process.pid }));
+    const old = new Date(Date.now() - 4 * 60_000);
+    fs.utimesSync(path.join(rowsDir(), "stale-api-4.json"), old, old);
+    assert.equal(othersReserved("own-api"), GIB);
+    assert.deepEqual(rowFiles().sort(), [
+      "junk-api-3.json",
+      "live-api-1.json",
+      `own-api-${process.pid}.json`,
+    ]);
   });
 });
 
