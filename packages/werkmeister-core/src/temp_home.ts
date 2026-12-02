@@ -25,6 +25,8 @@ claude_token= claude_bin=
     echo "with-temp-home: --claude-token: export CLAUDE_CODE_OAUTH_TOKEN first (claude setup-token)" >&2
     # A ! command runs in the agent's Claude session (CLAUDECODE set, no token), not the person's terminal (SW-1325).
     [ -z "\${CLAUDECODE:-}" ] || echo "with-temp-home: --claude-token: this runs inside a Claude session (CLAUDECODE is set), which has no token: run it from your own terminal with CLAUDE_CODE_OAUTH_TOKEN exported, not with ! in a Claude session" >&2
+    # A person's terminal: an unexported zsh assignment or an empty clipboard cost a probe three tries (SW-1392).
+    [ -n "\${CLAUDECODE:-}" ] || echo "with-temp-home: --claude-token: CLAUDE_CODE_OAUTH_TOKEN is empty in this process: a zsh assignment without export does not reach it; set it on the same line, after checking its length (printf '%s' \\"\\$(pbpaste)\\" | wc -c): CLAUDE_CODE_OAUTH_TOKEN=\\"\\$(pbpaste)\\" sh <script>" >&2
     exit 2
   }
   claude_bin=$(command -v claude) || { echo "with-temp-home: --claude-token: no claude on PATH" >&2; exit 2; }
