@@ -67,10 +67,18 @@ const FAKE_DOCKER = `#!/bin/sh
 case $1 in
 inspect) case $3 in *Mounts*) echo "$REPO" ;; *) echo true ;; esac ;;
 exec)
-  while [ $# -gt 0 ]; do case $1 in -o) out=$2 ;; -l) l=$2 ;; esac; shift; done
+  fwd=''
+  while [ $# -gt 0 ]; do case $1 in -o) out=$2 ;; -l) l=$2 ;; -e) fwd="$fwd $2" ;; esac; shift; done
   [ "$l" != "\${FAIL_AT:-}" ] || exit 75
   # HIGH_AT's first HIGH_TIMES attempts (default 1) report other workspaces' load, with a wall time the medians must not show.
   mkdir -p "$out/$l" && n=$(cat "$out/.n-$l" 2>/dev/null || echo 0) && echo $((n + 1)) >"$out/.n-$l"
+  # LOAD_CHECK: stand in for the container, which sees only the variables docker exec passes with -e (SW-1402), and
+  # keep what its wait_quiet prints. The row's VM is busy at 5 cores; the sleep stub ends the wait after its first line.
+  if [ -n "$LOAD_CHECK" ]; then
+    set --
+    for v in $fwd; do set -- "$@" "$v=$(printenv "$v")"; done
+    env -i PATH="$STUBS:$PATH" ROW_BUSY=5 LIB="$LIB" "$@" sh -c '. "$LIB"; wait_quiet' 2>"$out/$l/wait.txt" || :
+  fi
   wall=$(cat "$REPO/a.txt") others=0
   if [ "$l" = "\${HIGH_AT:-}" ] && [ "$n" -lt "\${HIGH_TIMES:-1}" ]; then wall=999 others=188.8; fi
   printf 'label %s\\nwall_s %s\\ncpu_s 1\\nothers_cpu_s %s\\n' "$l" "$wall" "$others" >"$out/$l/totals.txt" ;;
@@ -84,6 +92,8 @@ const abRepo = async () => {
   writeFileSync(join(ws, ".werkmeister", "workspace.yml"), "");
   mkdirSync(join(ws, "bin"));
   writeFileSync(join(ws, "bin", "docker"), FAKE_DOCKER, { mode: 0o755 });
+  mkdirSync(join(ws, "stubs"));
+  writeFileSync(join(ws, "stubs", "sleep"), '#!/bin/sh\nkill -TERM "$PPID"\n', { mode: 0o755 });
   mkdirSync(repo);
   const git = (...a) =>
     promisify(execFile)(
@@ -104,11 +114,52 @@ const abRepo = async () => {
       [join(import.meta.dirname, "ab-row.sh"), "-o", join(ws, "out"), "-n", "2", "-b", "HEAD"],
       {
         cwd: repo,
-        env: { ...process.env, PATH: `${join(ws, "bin")}:${process.env.PATH}`, REPO: repo, ...env },
+        env: {
+          ...process.env,
+          PATH: `${join(ws, "bin")}:${process.env.PATH}`,
+          REPO: repo,
+          STUBS: join(ws, "stubs"),
+          LIB: lib,
+          ...env,
+        },
       },
     );
   return { repo, ab, out: join(ws, "out") };
 };
+
+// What the row's wait_quiet printed in the container for the first run, with the host's env as given.
+const rowWaitOutput = async (env) => {
+  const { ab, out } = await abRepo();
+  await ab({ LOAD_CHECK: "1", ...env });
+  return readFileSync(join(out, "A1", "wait.txt"), "utf8");
+};
+
+// SW-1402: docker exec gives the container only what -e passes, so the host's values never reached row-lib.sh.
+test("ab-row passes a host ROW_LOAD_WAIT to the row, and keeps the 600 s default when unset", async () => {
+  const unset = { ROW_LOAD_WAIT: undefined, ROW_LOAD_LIMIT: undefined };
+  assert.match(
+    await rowWaitOutput({ ...unset, ROW_LOAD_WAIT: "3600" }),
+    /^row: waiting up to 3600 s for VM busy 5 cores to fall to 1\.0 /m,
+  );
+  assert.match(
+    await rowWaitOutput({ ...unset, ROW_LOAD_WAIT: "0" }),
+    /^row: waiting up to 0 s for VM busy 5 cores/m,
+  );
+  const defaults = /^row: waiting up to 600 s for VM busy 5 cores to fall to 1\.0 /m;
+  assert.match(await rowWaitOutput(unset), defaults);
+  // Set but empty reads as unset in row-lib's `${ROW_LOAD_WAIT:-600}`, so it must not be forwarded as empty.
+  assert.match(await rowWaitOutput({ ...unset, ROW_LOAD_WAIT: "" }), defaults);
+});
+
+test("ab-row passes a host ROW_LOAD_LIMIT to the row, so the ceiling changes", async () => {
+  const unset = { ROW_LOAD_WAIT: undefined, ROW_LOAD_LIMIT: undefined };
+  assert.match(
+    await rowWaitOutput({ ...unset, ROW_LOAD_LIMIT: "2.5" }),
+    /^row: waiting up to 600 s for VM busy 5 cores to fall to 2\.5 \(ROW_LOAD_LIMIT\)$/m,
+  );
+  // Above the 5 busy cores the row starts at once and says nothing.
+  assert.equal(await rowWaitOutput({ ...unset, ROW_LOAD_LIMIT: "9" }), "");
+});
 
 test("ab-row runs A on the base and B on the branch, and leaves the tree on B", async () => {
   const { repo, ab } = await abRepo();
