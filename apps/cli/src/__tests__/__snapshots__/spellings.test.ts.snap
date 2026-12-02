@@ -323,6 +323,7 @@ exports[`command spellings > ["pause","f"] 1`] = `
 exports[`command spellings > ["pr","adopt","--no-pr","on base","sandbox"] 1`] = `
 {
   "action": "adopt",
+  "autosquash": false,
   "install": false,
   "json": false,
   "noPr": "on base",
@@ -339,6 +340,7 @@ exports[`command spellings > ["pr","adopt","--no-pr","on base","sandbox"] 1`] = 
 exports[`command spellings > ["pr","adopt","12","sandbox"] 1`] = `
 {
   "action": "adopt",
+  "autosquash": false,
   "install": false,
   "json": false,
   "noPr": null,
@@ -355,6 +357,7 @@ exports[`command spellings > ["pr","adopt","12","sandbox"] 1`] = `
 exports[`command spellings > ["pr","new","sandbox","--slug","s"] 1`] = `
 {
   "action": "new",
+  "autosquash": false,
   "install": false,
   "json": false,
   "noPr": null,
@@ -371,6 +374,7 @@ exports[`command spellings > ["pr","new","sandbox","--slug","s"] 1`] = `
 exports[`command spellings > ["pr","open","sandbox","--no-wait"] 1`] = `
 {
   "action": "open",
+  "autosquash": false,
   "install": false,
   "json": false,
   "noPr": null,
@@ -384,9 +388,27 @@ exports[`command spellings > ["pr","open","sandbox","--no-wait"] 1`] = `
 }
 `;
 
+exports[`command spellings > ["pr","rebase","sandbox","--autosquash"] 1`] = `
+{
+  "action": "rebase",
+  "autosquash": true,
+  "install": false,
+  "json": false,
+  "noPr": null,
+  "pr": null,
+  "repo": "sandbox",
+  "revertOnly": false,
+  "slug": null,
+  "tests": false,
+  "uninstall": false,
+  "wait": true,
+}
+`;
+
 exports[`command spellings > ["pr","watch","--install"] 1`] = `
 {
   "action": "watch",
+  "autosquash": false,
   "install": true,
   "json": false,
   "noPr": null,

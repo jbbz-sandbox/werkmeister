@@ -213,6 +213,10 @@ const CASES: [string[], string[]][] = [
     ["pr", "new", "sandbox", "--slug", "s"],
   ],
   [
+    ["pr", "rebase", "sandbox", "--autosquash"],
+    ["pr", "rebase", "sandbox", "--autosquash"],
+  ],
+  [
     ["issue", "view", "SW-1", "--json"],
     ["issue", "view", "SW-1", "--json"],
   ],
