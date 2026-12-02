@@ -1560,6 +1560,21 @@ const SPECS: CommandSpec[] = [
     }),
   },
   {
+    name: "internal session-live",
+    group: "Internal:",
+    help: "",
+    load: () => import("./commands/session_live.js"),
+    configure: (cmd) => {
+      cmd
+        .description(
+          "Exit 0 and name the holder when a workspace already has a live Claude session, with or " +
+            "without --remote-control; else exit 3. next-wave's start-rest.sh asks it before each launch",
+        )
+        .argument("<dir>", "The workspace folder");
+    },
+    namespace: ([dir]) => ({ dir }),
+  },
+  {
     name: "internal reap",
     group: "Internal:",
     help: "",

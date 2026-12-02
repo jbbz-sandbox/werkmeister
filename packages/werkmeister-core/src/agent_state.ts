@@ -70,6 +70,10 @@ export interface SessionRecord {
   stopped?: true;
   /** The stopped turn's last paragraph when it asked nothing: an autonomous workspace's guessed ask (SW-1145). */
   reply?: string;
+  /** The `claude`/`codex` process the session runs in, found at SessionStart; it holds the workspace while alive (SW-1369). */
+  pid?: number;
+  /** The session that held the workspace when this one started; this one stays read-only while it lives. */
+  held?: string;
 }
 
 /** Past this with no hook event, a busy session has crashed or been killed (SW-487 Q7). */
@@ -109,6 +113,8 @@ function sessionOf(s: any): SessionRecord | null {
   if (typeof s.ask?.what === "string" && typeof s.ask.at === "string") r.ask = s.ask;
   if (s.stopped === true) r.stopped = true;
   if (typeof s.reply === "string") r.reply = s.reply;
+  if (Number.isInteger(s.pid) && s.pid > 1) r.pid = s.pid;
+  if (typeof s.held === "string" && SESSION_ID.test(s.held)) r.held = s.held;
   return r;
 }
 
@@ -160,6 +166,140 @@ function removeIfStale(file: string, fresh: (r: SessionRecord) => boolean): void
   } catch {
     /* read-only or foreign-owned sessions dir */
   }
+}
+
+const HARNESSES = new Set(["claude", "codex"]);
+
+function psLines(args: string[]): string[] {
+  return execFileSync("ps", args, { encoding: "utf8", timeout: 2000 }).split("\n");
+}
+
+/** The `claude`/`codex` process this hook runs under, or undefined (no `ps`, or a host that runs it under another name). */
+export function harnessPid(): number | undefined {
+  try {
+    const parent = new Map<number, [number, string]>();
+    for (const l of psLines(["-axo", "pid=,ppid=,comm="])) {
+      const m = l.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
+      if (m) parent.set(Number(m[1]), [Number(m[2]), path.basename(m[3])]);
+    }
+    for (let p = process.ppid; p > 1; ) {
+      const e = parent.get(p);
+      if (!e) return undefined;
+      if (HARNESSES.has(e[1])) return p;
+      p = e[0];
+    }
+  } catch {
+    /* no ps: the record keeps no pid and never holds the workspace */
+  }
+  return undefined;
+}
+
+/** Whether *pid* still runs a harness: a dead pid, or one reused by another program, holds nothing. */
+function harnessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EPERM") return false;
+  }
+  try {
+    return HARNESSES.has(path.basename(psLines(["-o", "comm=", "-p", String(pid)])[0].trim()));
+  } catch {
+    return false;
+  }
+}
+
+/** The session holding a workspace: the one a second session there waits behind (SW-1369). */
+export interface SessionHolder {
+  id: string;
+  pid: number;
+  ask?: SessionAsk;
+}
+
+/**
+ * The live session holding *root* other than *self* (and other than *selfPid*'s process, which `/clear` gives a new
+ * id): a record whose pid still runs a harness and that isn't itself held behind another. With *clear*, records
+ * whose pid has died are deleted, so a crashed session frees the workspace. Records without a pid never hold.
+ * A dead session's open question goes with its record: nothing can answer it there any more (SW-1353).
+ * shortcut: pids are this host's, so a session in a devcontainer reads as dead from the host and vice versa, and a
+ * start on the other side deletes its record; record the host beside the pid if sessions there share a workspace.
+ */
+export function sessionHolder(
+  root: string,
+  self: string | null,
+  selfPid?: number,
+  clear = false,
+): SessionHolder | null {
+  for (const { id, file, r } of sessionFiles(root)) {
+    if (id === self || r.pid === undefined || r.pid === selfPid || r.held) continue;
+    if (harnessAlive(r.pid)) return { id, pid: r.pid, ...(r.ask && { ask: r.ask }) };
+    if (clear) fs.rmSync(file, { force: true });
+  }
+  return null;
+}
+
+const heldText = (h: SessionHolder) =>
+  `Another Claude session (${h.id}, pid ${h.pid}) holds this workspace` +
+  (h.ask ? `, waiting on the person: "${h.ask.what}"` : "") +
+  ". This session is read-only until that one ends: tell the person, and don't start or continue the run " +
+  "here. To take over, the person closes the other session (SW-1369).";
+
+// What a held session may still run: nothing here edits the workspace or starts anything.
+const READ_ONLY_TOOLS = new Set([
+  "Read",
+  "Glob",
+  "Grep",
+  "LS",
+  "NotebookRead",
+  "WebFetch",
+  "WebSearch",
+  "AskUserQuestion",
+  "ToolSearch",
+  "TodoWrite",
+]);
+
+const isHeadless = () => process.env.CLAUDE_CODE_ENTRYPOINT?.startsWith("sdk") ?? false;
+
+/**
+ * The PreToolUse deny for a session started while another held the workspace, or null. Once the holder is gone the
+ * session's `held` mark is dropped and it goes on as the holder. Headless turns are never held.
+ */
+export function heldGate(input: Record<string, any>, root: string): object | null {
+  const id = input["session_id"];
+  if (input["hook_event_name"] !== "PreToolUse" || isHeadless() || typeof id !== "string")
+    return null;
+  if (!SESSION_ID.test(id)) return null;
+  const file = sessionPath(root, id);
+  const own = sessionOf(readJson(file));
+  if (!own?.held) return null;
+  const holder = sessionHolder(root, id, own.pid);
+  if (!holder) {
+    delete own.held;
+    writeAtomic(file, own);
+    return null;
+  }
+  if (READ_ONLY_TOOLS.has(String(input["tool_name"] ?? ""))) return null;
+  return {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: heldText(holder),
+    },
+  };
+}
+
+/**
+ * At an interactive SessionStart: this session's harness pid, and the holder it starts behind (null: it holds the
+ * workspace itself). Dead holders' records are cleared on the way.
+ */
+function startClaim(
+  input: Record<string, any>,
+  root: string,
+): { pid?: number; holder: SessionHolder | null } | null {
+  const id = input["session_id"];
+  if (input["hook_event_name"] !== "SessionStart" || input["agent_id"] || isHeadless()) return null;
+  if (typeof id !== "string" || !SESSION_ID.test(id)) return null;
+  const pid = harnessPid();
+  return { pid, holder: sessionHolder(root, id, pid, true) };
 }
 
 const lastOf = (s: SessionRecord) => Date.parse(s.last ?? s.at);
@@ -1237,16 +1377,26 @@ function withContext(wake: object | null, context: string, event = "UserPromptSu
 }
 
 /** Apply one hook event to its session's record in the workspace holding its cwd. Returns the file written, or null. */
-export function record(input: Record<string, any>, now = new Date()): string | null {
+export function record(
+  input: Record<string, any>,
+  now = new Date(),
+  claim: ReturnType<typeof startClaim> = null,
+): string | null {
   const root = findRecordRoot(String(input["cwd"] || process.cwd()));
   const id = input["session_id"];
   if (!root || typeof id !== "string" || !SESSION_ID.test(id)) return null;
   const file = sessionPath(root, id);
   const current = sessionOf(readJson(file));
-  const headless = process.env.CLAUDE_CODE_ENTRYPOINT?.startsWith("sdk") ?? false;
+  const headless = isHeadless();
   // `claude -p --resume <id>` shares an open session's id: its busy/idle counts, its end must not end that session.
   const foreign = headless && current !== null && !current.headless;
   const next = nextSession(input, current, now, { headless, foreign });
+  if (claim && next) {
+    if (claim.pid) next.pid = claim.pid;
+    else delete next.pid;
+    if (claim.holder) next.held = claim.holder.id;
+    else delete next.held;
+  }
   if (!foreign)
     for (const e of askEvents(input, current, next, now, path.basename(root)))
       recordEvent({ ...e, ...runTag(root) }, now.toISOString());
@@ -1273,19 +1423,26 @@ export function main(): void {
     const parsed = raw.trim() ? JSON.parse(raw) : {};
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return;
     const root = findRecordRoot(String(parsed["cwd"] || process.cwd()));
-    const gate = root ? pauseGate(parsed, root) : null;
+    const gate = root ? (pauseGate(parsed, root) ?? heldGate(parsed, root)) : null;
     if (gate) {
       console.log(JSON.stringify(gate));
       return;
     }
+    const claim = root ? startClaim(parsed, root) : null;
     const nudge = root ? deliverResumeNudge(parsed, root) : null;
     const wake = root ? deliverWake(parsed, root) : null;
-    const wait = [nudge, root && serviceWaitContext(parsed, root)].filter(Boolean).join("\n\n");
+    const wait = [
+      claim?.holder && heldText(claim.holder),
+      nudge,
+      root && serviceWaitContext(parsed, root),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
     if (wait) console.log(JSON.stringify(withContext(wake, wait, parsed["hook_event_name"])));
     else if (wake) console.log(JSON.stringify(wake));
     // A blocked Stop isn't the end of the turn, so it records nothing, like the pause gate.
     if (wake && parsed["hook_event_name"] === "Stop") return;
-    record(parsed);
+    record(parsed, new Date(), claim);
     // The agent commits stage output itself, so the next tool call is the first werkmeister sees of it (SW-777).
     if (root && parsed["hook_event_name"] === "PostToolUse" && !parsed["agent_id"])
       recordStageDone(root);
