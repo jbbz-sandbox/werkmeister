@@ -343,6 +343,10 @@ test("SW-1156: resuming an auto-mode session continues it headless in auto mode"
     log,
     /--disallowedTools \S.*Bash\(werkmeister daemon restart:\*\).* --permission-mode auto /,
   );
+  // SW-1299: the logged-in claude stays the person's to run, as in an autonomous workspace's settings.
+  const wrapper = path.join(fs.realpathSync(ws), ".werkmeister", "bin", "with-temp-home");
+  for (const rule of [wrapper, ".werkmeister/bin/with-temp-home"])
+    assert.ok(log.includes(`Bash(${rule} --claude-token*)`), `${rule} --claude-token denied`);
   assert.match(log, /--resume s-1 /);
   assert.equal(fs.existsSync(nudgeFile), false);
   assert.ok(projectDir.startsWith(home), "the transcript is under the test's HOME");
@@ -382,6 +386,29 @@ test("SW-1156: claude-send to an auto-mode session keeps auto; another mode keep
   const log = await waitLog();
   assert.match(log, /--permission-mode acceptEdits /);
   assert.doesNotMatch(log, /--disallowedTools/);
+});
+test("SW-1299: an auto-mode turn in a code worktree denies the workspace's wrapper, not the worktree's", async (t) => {
+  const tree = path.join(ws, "repo");
+  fs.mkdirSync(path.join(tree, ".werkmeister"), { recursive: true });
+  t.after(() => fs.rmSync(tree, { recursive: true, force: true }));
+  const treeProject = path.join(home, ".claude", "projects", tree.replace(/[^a-zA-Z0-9]/g, "-"));
+  fs.mkdirSync(treeProject, { recursive: true });
+  t.after(() => fs.rmSync(treeProject, { recursive: true, force: true }));
+  const line = (o) => `${JSON.stringify({ sessionId: "s-1", cwd: tree, ...o })}\n`;
+  fs.writeFileSync(
+    path.join(treeProject, "s-1.jsonl"),
+    line({ type: "user", uuid: "u1", message: { role: "user", content: "start" } }) +
+      line({ type: "user", uuid: "u2", permissionMode: "auto" }),
+  );
+  await startTurn("demo-ws", tree, "hi", "s-1", null);
+  const log = await waitLog();
+  assert.match(log, /--permission-mode auto /);
+  const wrapper = path.join(fs.realpathSync(ws), ".werkmeister", "bin", "with-temp-home");
+  assert.ok(log.includes(`Bash(${wrapper} --claude-token*)`), log);
+  assert.ok(
+    !log.includes(`${path.join("repo", ".werkmeister", "bin")}`),
+    "not the worktree's wrapper",
+  );
 });
 test("SW-1156: an unattended turn ignores the session's auto mode", async (t) => {
   sessionInMode(t, "auto");
