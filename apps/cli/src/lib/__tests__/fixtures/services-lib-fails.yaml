@@ -1,0 +1,12 @@
+# The --gate fixture's registry with lib's test failing (SW-1367): the gate must still fail its row.
+services:
+  lib:
+    type: cli
+    repo: app
+    path: packages/lib
+    test: "false"
+repos:
+  app:
+    services: [lib]
+    path_mappings:
+      packages/lib: lib
