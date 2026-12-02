@@ -1,5 +1,20 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.122.2
+
+### Patch Changes
+
+- 2eedce0: `werkmeister pr gate` starts service containers again. Its `start` rows failed with `Cannot find module 'docker-modem'`: inside the gate, Node's module loader resolved dockerode to its pnpm link path, where its dependencies aren't found. dockerode now loads from its real path, which also covers a CLI run with `NODE_PRESERVE_SYMLINKS=1` or `--preserve-symlinks` (SW-1385).
+- dfd7bd2: `werkmeister pr gate` now asks for a Mac-load rerun for only one gate run per PR file. After that run, a red test row that ends with the Mac over `budget.host_load_mac` stays red, with `not rerun, this PR file had its Mac-load rerun` and the load note, until a gate of that PR file passes. Before, a real failure could exit 75 run after run while the Mac stayed busy (SW-1389).
+- 372b6f4: The generated ICM stage contracts that write `exercise.md` now say that the results table goes under its own heading (e.g. `## After the fix`), never under the `Baseline` heading. The gate skips the Baseline section, so a table left there failed `pr open` with `has no PASS row` (SW-1393).
+- cdbe512: `werkmeister pr gate` test-row memory reservations (SW-1396):
+
+  - A row reserves its container's limit from `compose.gate.yml` first, the branch's settings the gate starts it with, then from `compose.yml`.
+  - It now writes its reservation before it counts other gates' reservations, and drops it while it waits. Two gates whose checks ran within milliseconds could both start before.
+  - Each reservation is `~/.werkmeister/gate-rows/<container>-<pid>.json`, one per gate, so a second gate in the same workspace no longer overwrites or deletes the first's.
+
+- 97cc846: `werkmeister pr gate --tests` now stops on a failed exercise or review table check before any lint or test row, as `pr gate` does. Before, it ran every row (about 15 min) and only then failed on the table (SW-1397).
+
 ## 0.122.1
 
 ### Patch Changes
