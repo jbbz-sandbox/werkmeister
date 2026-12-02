@@ -1868,8 +1868,14 @@ async function gateChecks(
   // Outside the block above, so `pr gate --tests` in the stage that commits catches it (SW-1139).
   if (groupOf(loadConfigFile(ws, null)).length)
     add("revert", ...(await revertAloneCheck(dir, base, deps)));
-  // Reported, not a stop: the lint and test rows still run, as for the revert row.
-  if (testsOnly) tableRows(true);
+  // SW-1397: a table check stops the rows, as in the full gate (pr-rules rule 3); the revert row does not.
+  if (testsOnly) {
+    tableRows(true);
+    if (checks.some((c) => !c.ok && (c.name === "exercise" || c.name === "review"))) {
+      add("tests", false, "not run — fix the rows above first");
+      return { ...done(), ok: false };
+    }
+  }
 
   // The shared registry holds main's fragment; a branch that renames packages
   // must be tested with its own `test:` filters and path mappings (SW-25).

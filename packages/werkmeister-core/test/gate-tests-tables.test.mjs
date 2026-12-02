@@ -50,8 +50,8 @@ const writeAll = (ws, name, text) => {
 test("pr gate --tests fails an exercise.md result that is neither PASS nor FAIL, naming the row", async () => {
   const { ok, out, passKept } = await gateAfter((ws) => writeAll(ws, "exercise.md", BAD));
   assert.equal(ok, false, out);
-  // The lint and test rows passed, so `pr open` can still reuse them once the table is fixed.
-  assert.ok(passKept, "the gate pass record is kept");
+  // SW-1397: the table check stops the gate before any lint or test row, so there is no pass to keep.
+  assert.equal(passKept, false, "no row ran, so no gate pass record");
   assert.match(
     out,
     /✗ exercise: stages\/[\w-]+\/output\/exercise\.md has a result `each of 5 commits reverts alone` that is neither PASS nor FAIL under "## Gate": \| revert \| each of 5 commits reverts alone \|/,
