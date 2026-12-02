@@ -265,6 +265,13 @@ exports[`command spellings > ["logs","f","api"] 1`] = `
 }
 `;
 
+exports[`command spellings > ["machine","ingest-login","--broker-url","https://b.example/","--client-id","Iv1.x"] 1`] = `
+{
+  "broker_url": "https://b.example/",
+  "client_id": "Iv1.x",
+}
+`;
+
 exports[`command spellings > ["machine","tokens","--remove"] 1`] = `
 {
   "remove": true,

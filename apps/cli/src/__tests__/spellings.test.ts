@@ -304,6 +304,10 @@ const CASES: [string[], string[]][] = [
     ["machine", "tokens", "--remove"],
   ],
   [
+    ["machine", "ingest-login", "--broker-url", "https://b.example/", "--client-id", "Iv1.x"],
+    ["machine", "ingest-login", "--broker-url", "https://b.example/", "--client-id", "Iv1.x"],
+  ],
+  [
     ["stats", "--collect", "5"],
     ["machine", "stats", "--collect", "5"],
   ],

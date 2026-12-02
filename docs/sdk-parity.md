@@ -126,6 +126,7 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `machine detect` | `planFragment`, `planSummary`, `collectQuestions`, `applyAnswers`, `renderFragment`, `validateFragment`, `writeFragment` | |
 | `machine clean` | `planClean`, `runClean` | |
 | `machine tokens` | `staleTokens`, `revokeWorkspaceToken` | |
+| `machine ingest-login` | | excluded: a person enters a code on github.com (device flow), once per machine (SW-1382) |
 | `machine stats` | `runCollection`, `containerStats` | |
 | `machine optimize` | `optimizeReport` | |
 | `machine setup` | | excluded: an interactive wizard that prompts a person at each step |

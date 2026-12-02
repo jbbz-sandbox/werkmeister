@@ -55,6 +55,7 @@ import dashboardHelp from "./commands/dashboard.help.md";
 import detectHelp from "./commands/detect.help.md";
 import downHelp from "./commands/down.help.md";
 import hooksHelp from "./commands/hooks.help.md";
+import ingestLoginHelp from "./commands/ingest_login.help.md";
 import initWorkspaceHelp from "./commands/init-workspace.help.md";
 import interceptHelp from "./commands/intercept.help.md";
 import issueHelp from "./commands/issue.help.md";
@@ -706,6 +707,19 @@ const SPECS: CommandSpec[] = [
         .option("--remove", "Delete the stale tokens (default: list only)");
     },
     namespace: (_a, o) => ({ remove: Boolean(o.remove) }),
+  },
+  {
+    name: "machine ingest-login",
+    group: "Machine:",
+    help: ingestLoginHelp,
+    load: () => import("./commands/ingest_login.js"),
+    configure: (cmd) => {
+      cmd
+        .description("Sign this machine in to a shared github-ingest stack (GitHub device flow)")
+        .option("--broker-url <url>", "The stack's broker URL (https), saved to config.yaml")
+        .option("--client-id <id>", "The GitHub App's client ID, saved to config.yaml");
+    },
+    namespace: (_a, o) => ({ broker_url: o.brokerUrl ?? null, client_id: o.clientId ?? null }),
   },
   {
     name: "machine stats",
