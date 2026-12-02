@@ -938,8 +938,17 @@ test("human checks ask through the harness's question tool, or a numbered block 
 
     const [bugRoot, bugStd] = tmp();
     dirs.push(bugRoot, bugStd);
+    // SW-1371: a hand-off a decision rests on goes first, alone; its dependent decisions wait for its result.
+    const handoffFirst = (call) =>
+      `When a decision rests on a hand-off, ask that hand-off first, alone, ${call} that gives the exact command or check, and ask the decisions that depend on it only after its result is in; the other decisions may stay in one batch.`;
+    assert.match(claude.contracts[0], /^# 01_research/);
+    for (const c of claude.contracts)
+      assert.ok(c.includes(handoffFirst("in its own `AskUserQuestion` call")), c.split("\n")[0]);
+
     const bugfix = await initIcm(bugRoot, bugStd, "false", { work_type: "bugfix" });
     for (const c of bugfix.contracts) assert.match(human(c), /`AskUserQuestion`/);
+    for (const c of bugfix.contracts)
+      assert.ok(c.includes(handoffFirst("in its own `AskUserQuestion` call")), c.split("\n")[0]);
 
     const [codexRoot, codexStd] = tmp();
     dirs.push(codexRoot, codexStd);
@@ -949,12 +958,15 @@ test("human checks ask through the harness's question tool, or a numbered block 
     for (const c of codex.contracts) {
       assert.match(human(c), /Ask this check as one numbered block at the end of your reply/);
       assert.doesNotMatch(c, /AskUserQuestion/);
+      assert.ok(c.includes(handoffFirst("in a reply of its own")), c.split("\n")[0]);
     }
 
     const [autoRoot, autoStd] = tmp();
     dirs.push(autoRoot, autoStd);
     const auto = await initIcm(autoRoot, autoStd, "true");
     for (const c of auto.contracts.slice(0, -1)) assert.doesNotMatch(c, /Ask this check/);
+    for (const c of auto.contracts)
+      assert.ok(c.includes(handoffFirst("in its own `AskUserQuestion` call")), c.split("\n")[0]);
     // SW-771: the propose self-check asks for the PR file's approval through the question tool.
     assert.match(auto.contracts.at(-1), /Ask this check through `AskUserQuestion`/);
   } finally {

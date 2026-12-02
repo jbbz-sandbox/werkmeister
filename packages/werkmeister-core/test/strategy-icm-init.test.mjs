@@ -857,7 +857,7 @@ for (const autonomous of ["true", "false"])
         for (const d of ["01_reproduce", "02_fix", "03_exercise", "04_propose"])
           assert.match(
             fs.readFileSync(path.join(root, "stages", d, "CONTEXT.md"), "utf8"),
-            /^- A step only the person can take \(a manual step, a `!` command for them to run, a browser or host check you can't run\) is a hand-off: ask it through `AskUserQuestion`\. A sentence in a reply is not a hand-off\.$/m,
+            /^- A step only the person can take \(a manual step, a `!` command for them to run, a browser or host check you can't run\) is a hand-off: ask it through `AskUserQuestion`\. A sentence in a reply is not a hand-off\. When a decision rests on a hand-off, .* the other decisions may stay in one batch\.$/m,
             d,
           );
       },
