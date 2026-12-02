@@ -631,6 +631,16 @@ export function writeSecret(name: string, value: string): void {
   writeSecretLines(file, lines);
 }
 
+/** Drop every *name* line from secrets.env (0600), other lines kept; no file, nothing to do. */
+export function removeSecret(name: string): void {
+  const file = secretsPath();
+  if (!fs.existsSync(file)) return;
+  refuseInsideContainer(file);
+  const lines = secretLines(file);
+  const kept = lines.filter((l) => !l.trim().startsWith(`${name}=`));
+  if (kept.length !== lines.length) writeSecretLines(file, kept);
+}
+
 /**
  * Credentials belong in secrets.env, not in a file people read to check a setting
  * (SW-759, SW-945). Moves any left in *cfg* there; secrets.env is written before the key
