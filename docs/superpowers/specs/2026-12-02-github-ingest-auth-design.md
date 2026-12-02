@@ -2,7 +2,7 @@
 
 Design, 2026-12-02. Nothing here is built yet. § Follow-up tickets lists the work. File references are to `main` at f4872cb.
 
-Today github-ingest serves one person. This design lets anyone who signs in with GitHub use the same deployed stack, and makes sure each person only receives events for repos they can read.
+Today github-ingest serves one person. This design lets a small, named group of GitHub users (about 5 at first, on about 5 repos) share one deployed stack. Each person only receives events for repos they can read. Repos can belong to the stack's owner or to the other users, who install the owner's App on their own repos.
 
 ## Why
 
@@ -47,7 +47,7 @@ werkmeister daemon ──(1) device-flow sign-in ─▶ GitHub (ghu_ user token)
 
 | Setting | Today | Change |
 |---|---|---|
-| Where it can be installed | only on this account | **any account** |
+| Where it can be installed | only on this account | **any account**, because other users install it on repos they own |
 | Device flow | off | **on** (General → "Enable Device Flow") |
 | User token expiry | n/a | **on** (the default): user tokens last 8 hours, refresh tokens 6 months |
 | Repository permissions | Checks, Actions, Pull requests, Issues, Metadata (read) | unchanged |
@@ -74,7 +74,7 @@ A second Lambda behind a function URL with `authType: NONE`. Like the ingest Lam
 `POST /session` with `Authorization: Bearer ghu_…`:
 
 1. **Who:** `GET https://api.github.com/user`. A 401 here returns 401. Keep `id` (numeric, never changes) and `login` (for logs only; logins can be renamed).
-2. **Allowed?** If the stack has an allowlist (§ Open questions), check `id` or the user's orgs against it. Otherwise any GitHub user passes.
+2. **Allowed?** Check `id` against the stack's `AllowedUserIds` parameter, a comma-separated list of GitHub numeric user ids. Anyone else gets 403, so they never get a queue or keys. This is the default, not an option: the App is public, so anyone can install it, and the allowlist is what keeps strangers from using the stack.
 3. **Which repos:** `GET /user/installations`, then `GET /user/installations/{id}/repositories` for each, paginated. GitHub returns only repos that **both** the App is installed on **and** the user can access, with a `permissions` object per repo. Keep repos where `permissions.pull` is true.
 4. **Subscriptions:** replace the user's rows in DynamoDB with that list (§ Data model). Rows not in the new list are deleted, so lost access drops off here.
 5. **Queue:** `CreateQueue` for `werkmeister-ingest-<id>` (idempotent with the same attributes) with the shared DLQ as its redrive target.
@@ -129,7 +129,7 @@ With `broker_url` set, the old keys are ignored. Everything after `receive()` (d
 
 ## Data model
 
-One DynamoDB table, `Subscriptions`, on-demand billing:
+One DynamoDB table, `Subscriptions`, in **provisioned** mode at 1 read and 1 write capacity unit, and the same for its index. DynamoDB's always-free allowance (25 read and 25 write units, 25 GB) covers provisioned capacity. It's unclear whether it covers on-demand, which may be billed from the first request, so don't use on-demand. At this size the table is at most a few dozen tiny rows.
 
 | Attribute | Example | Role |
 |---|---|---|
@@ -153,6 +153,7 @@ DynamoDB TTL deletes expired rows within a day or two, not on the dot. That's wh
 
 ## Security notes
 
+- **Strangers installing the App.** Because the App is public, anyone can install it, and their webhooks arrive correctly signed. They pass the HMAC check but have no subscribers, so the ingest Lambda returns 204 and queues nothing. Each one is still a Lambda invocation. If that becomes noise, the ingest Lambda can also drop events whose `installation.account.id` isn't an allowed user or org.
 - **Public endpoints.** Both function URLs are open to the internet, as the ingest one is today. The ingest one is gated by the HMAC, the broker by a GitHub token GitHub must accept. Each request is still a Lambda invocation you pay for. Consider a reserved concurrency limit on the broker so a flood can't run up a bill or starve the ingest Lambda.
 - **No long-lived AWS secrets leave AWS.** Machines hold a GitHub refresh token instead. Leaking it exposes that one user's events and the read-only reach of the App, and the user can revoke it from GitHub's settings.
 - **The broker holds no secret of its own.** It never sees the App's private key or client secret; it only forwards the user's token to GitHub.
@@ -160,7 +161,15 @@ DynamoDB TTL deletes expired rows within a day or two, not on the dot. That's wh
 
 ## Cost
 
-Each user's daemon long-polls its own queue, so empty receives scale with users: about 130k requests per user per month (see the Cost section in [docs/github-ingest.md](../../github-ingest.md#cost)). The 1M-request SQS free tier covers roughly 7 users. Past that, it's about 5 cents per user per month at $0.40 per million requests. Events now cost one `SendMessage` per subscriber plus one DynamoDB query. Broker calls are about 730 per user per month, well inside the Lambda free tier for a small group.
+At the planned size (about 5 users, about 5 repos) everything stays in AWS's always-free allowances:
+
+| Service | Use per month | Free allowance |
+|---|---|---|
+| SQS | about 130k empty long polls per queue ([docs/github-ingest.md](../../github-ingest.md#cost)), so about 650k for 5 queues, plus a few requests per event | 1M requests |
+| DynamoDB | at most a few dozen rows; 2 read and 2 write units provisioned (table + index) | 25 read units, 25 write units, 25 GB |
+| Lambda | about 730 broker calls per user (one an hour), plus one ingest call per webhook | 1M invocations |
+
+The thing that can push past free is the number of **queues**, because each polling daemon costs about 130k requests whether or not events arrive. The free tier covers about 7 queues. With one queue per machine (§ Open questions 2) and 2 machines each, 5 users is 10 queues and about 1.3M requests: about 12 cents a month at $0.40 per million.
 
 ## Rejected
 
@@ -184,15 +193,15 @@ During step 3 the ingest Lambda sends each event to both the old queue and the s
 
 ## Open questions
 
-1. **Who may sign in?** "Any GitHub user" lets strangers create queues and cost you a little each. Options: an allowlist of user ids or org ids in a stack parameter, or a cap on total users. I'd ship with an org allowlist and make "open" an explicit choice.
-2. **One queue per user, or per machine?** Today two machines can't share a queue ("Use only one machine per queue"). Per user keeps that limit per user. A queue per `(user, machine)` lifts it, at the cost of one more tag in the policy and one send per machine.
+1. ~~**Who may sign in?**~~ Decided: an allowlist of GitHub user ids (`AllowedUserIds`), see § 3.
+2. **One queue per user, or per machine?** Today two machines can't share a queue ("Use only one machine per queue"). Per user keeps that limit per user and stays free at 5 users. A queue per `(user, machine)` lifts it, at the cost of one more tag in the policy, one send per machine, and possibly a few cents a month (§ Cost).
 3. **All accessible repos, or only repos the daemon cares about?** This design subscribes users to every repo they can see through the App, which can be hundreds in a big org. The daemon could instead send the repos it has PR files for, and the broker would verify only those. Fewer sends, but a new PR file waits for the next session call unless the daemon calls the broker early.
 4. **Collaborator removal in seconds?** The `member` and `organization` events could delete rows faster than the hourly re-check, but I'm not sure which App permissions they need. Check GitHub's webhook docs before relying on them.
-5. **Who runs the stack?** This design works for a hosted stack (one deployer, many users) and for self-hosting (one person, as today). If there will be a hosted one, the CLI should default `broker_url` to it.
+5. **Who runs the stack?** One owner deploys it and the allowed users point at it. The CLI could default `broker_url` to that stack, or each user sets it once during `werkmeister machine ingest-login`.
 
 ## Follow-up tickets
 
-1. Stack: DynamoDB table, poller role with ABAC, broker Lambda and function URL, shared DLQ redrive for per-user queues. Remove nothing yet.
+1. Stack: DynamoDB table (provisioned, 1/1), `AllowedUserIds` parameter, poller role with ABAC, broker Lambda and function URL, shared DLQ redrive for per-user queues. Remove nothing yet.
 2. Ingest Lambda: `subscribers(repo)` dependency, fan-out, handling `installation`, `installation_repositories` and `github_app_authorization`.
 3. Broker Lambda: `POST /session`, with tests that stub GitHub and STS.
 4. CLI: `werkmeister machine ingest-login` (device flow, refresh-token storage).
