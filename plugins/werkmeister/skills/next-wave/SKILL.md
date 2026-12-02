@@ -40,6 +40,17 @@ Model tier per ticket: `--model mid` for mechanical work (renames, lint/tsc fixe
 
 Estimate the functions each candidate changes (paths and identifiers named in the ticket, plus `git grep` for them). Compare every candidate against the others **and against tickets already in flight** (their workspaces from `werkmeister workspace list`). Walk the candidates in priority order. Two tickets that change the **same function** go in different waves: keep the higher-priority one (on a tie, the one that unblocks more), defer the other and say why. Different functions in the same file are allowed in one wave; note the shared file so the later PR expects a rebase. Shared test files and CHANGELOGs never count.
 
+### Impact overlap (SW-1250)
+
+Then check what each candidate reaches, not only what it names. A candidate's impact set is the files on its triage `Touches:` comment (a group's is the union of its members'). Only for a candidate without one, and only when the Graphify MCP is connected, call `graphify_impact` on the symbols it names (every call in one message). An empty answer is not proof of no overlap: the graph misses imports across packages, so fall back to `git -C <repo checkout> grep -l <symbol> origin/main`, as triage does.
+
+Two candidates whose impact sets share a file (test files and CHANGELOGs excepted), or a candidate and a workspace in flight, never start as separate parallel workspaces:
+
+- **grouped**: they are already in one triage group, so they are one candidate and one workspace (the `group` field), as above;
+- **sequenced**: otherwise the higher-ranked one starts and the other is deferred to a later wave, naming the shared file. Don't make a new group here: that is triage's.
+
+Show each overlap in the wave table (an `Overlap` column: the shared file and `grouped` or `sequenced`) and each sequenced ticket in the deferred list. Tickets with no overlap start as before. No Graphify MCP connected: skip this check, write `impact check skipped: no Graphify MCP` above the wave table, and run the rest of next-wave unchanged.
+
 ### Assign the wave, before any create (SW-1304)
 
 Once the wave is settled, and before the first `werkmeister workspace new` in step 4, give every ticket in it to the person running the wave: each group lead and every open member folded into it (the union above), not just the leads. A Done member already dropped out.
@@ -95,6 +106,7 @@ Everything started carries the `focus` label (set at create, or `werkmeister wor
 | Mistake | What happens | Do instead |
 |---|---|---|
 | Two tickets that edit the same module in one wave | Rebases and conflicts for every later PR | Split by file overlap (step 3) |
+| Two tickets whose impact sets share a file started in parallel | Merge conflicts, or one PR invalidates the other | Group or sequence them (step 3, Impact overlap) |
 | Creating workspaces before assigning the wave's tickets | The board can't show who runs the wave; someone assigns 30 tickets by hand afterwards | `werkmeister issue assign` first (step 3) |
 | Creating workspaces in parallel | Worktree and slot races on the shared source repo | One `werkmeister workspace new` at a time |
 | Every service on every workspace | Watchers and parallel installs saturate the host (load 155 with 5 runs) | Only what the ticket says to run; stop after `pr open` |
