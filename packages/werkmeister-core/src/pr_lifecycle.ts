@@ -5119,7 +5119,8 @@ async function rebaseOne(
       const own = mounts.filter((m) => m.Type === "volume" && m.Name && ownVolumes(ws).has(m.Name));
       const env = (found.Config?.Env ?? []).filter((e) => /^(PATH|COREPACK_[A-Z_]+)=/.test(e));
       const inContainer = [
-        "docker",
+        // As execRun's docker: the rebase's exec shell gets childEnv's PATH, where /usr/bin beats a fake.
+        toolBin("docker"),
         "run",
         "--rm",
         "-v",

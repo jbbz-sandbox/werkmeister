@@ -1708,6 +1708,7 @@ const SPECS: CommandSpec[] = [
           wait: o.wait !== false,
           tests: Boolean(o.tests),
           revertOnly: Boolean(o.revertOnly),
+          autosquash: Boolean(o.autosquash),
           json: Boolean(o.json),
           install: Boolean(o.install),
           uninstall: Boolean(o.uninstall),
