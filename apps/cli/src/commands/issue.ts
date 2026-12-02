@@ -21,7 +21,8 @@
  *         Exits 0 when the tracker refuses or a fetch fails, so a stage never fails on it.
  * ready:  a project's open work in priority order: its board's ready column in
  *         board rank, else the scope's open issues (SW-104). The project is
- *         --project, else the workspace's, else the default one, else the only one.
+ *         --project, else the workspace's, else its issue's Jira key (SW-1374), else the default one,
+ *         else the only one. search picks its project the same way.
  * search: the project's open issues matching the words (Jira `text ~`, GitHub search), so a
  *         post-mortem comments on or relates one instead of filing a parallel ticket (SW-1312).
  *
@@ -210,9 +211,12 @@ function projectNamed(name: string): Project | undefined {
 function projectFrom(args: Record<string, unknown>) {
   const projects = loadProjects();
   const workspace = findWorkspaceRoot(process.cwd(), candidateWorkspaceRoots());
-  const name =
-    (args.project as string | null) ||
-    (workspace === null ? "" : projectOf(loadConfigFile(workspace, null)));
+  const cfg = workspace === null ? null : loadConfigFile(workspace, null);
+  // SW-1374: else the Jira key of the workspace's own issue, for a machine with no projects: entry.
+  const issueKey = /^([A-Z][A-Z0-9]+)-\d+$/i.exec(issueIdOf(cfg))?.[1] ?? "";
+  // Only a key that names a project: otherwise the default or only project, as before.
+  const ownKey = issueKey && projectNamed(issueKey) ? issueKey : "";
+  const name = (args.project as string | null) || projectOf(cfg) || ownKey;
   const project = name
     ? projectNamed(name)
     : (defaultProject() ?? (projects.length === 1 ? projects[0] : undefined));
