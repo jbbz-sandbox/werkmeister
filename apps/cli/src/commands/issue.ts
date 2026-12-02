@@ -45,9 +45,10 @@ import {
   issueIdOf,
   issueTracker,
   type NewIssue,
+  type Project,
   projectOf,
+  projectTracker,
   savedAttachmentPath,
-  trackerById,
 } from "werkmeister-core/issue_tracker";
 import { loadProjects } from "werkmeister-core/projects";
 import { loadConfigFile, readAutonomous } from "werkmeister-core/workspace_prompts";
@@ -171,14 +172,16 @@ async function ready(args: Record<string, unknown>): Promise<void> {
   const project = projectFrom(args);
   let issues: Issue[];
   try {
-    issues = await issueTracker({ project: project.name }).listReady(project.board);
+    issues = await projectTracker(project).listReady(project.board);
   } catch (e) {
     fail(`Could not list ready work in ${project.name}: ${(e as Error).message}`);
   }
   // No board: leave out what the project's statuses place past new, e.g. a GitHub `status: in progress`
   // label: another workspace holds it, maybe on another machine (SW-1320). A board lists its ready column.
   if (!project.board) {
-    const s = issueStatuses({ project: project.name });
+    // A Jira key with no projects: entry has the machine's statuses.
+    const configured = loadProjects().some((p) => p.name === project.name);
+    const s = issueStatuses(configured ? { project: project.name } : undefined);
     issues = issues.filter((i) => issuePosition(i, s) === 0);
   }
   if (args.json) console.log(JSON.stringify(issues, null, 2));
@@ -186,21 +189,38 @@ async function ready(args: Record<string, unknown>): Promise<void> {
   else for (const i of issues) console.log(`${i.ref}  ${i.status ?? ""}  ${i.title ?? ""}`);
 }
 
-/** --project, else the workspace's project, else the default or only one; fails naming the choices. */
+const JIRA_KEY = /^[A-Z][A-Z0-9]+$/;
+
+/**
+ * SW-1375: a `projects:` name, else the project whose Jira key *name* is, else on a Jira machine that key
+ * itself, as `issue create --project <key>` files there: search, ready and create share this lookup.
+ */
+function projectNamed(name: string): Project | undefined {
+  const projects = loadProjects();
+  const key = name.trim().toUpperCase();
+  const named =
+    projects.find((p) => p.name === name) ??
+    projects.find((p) => p.tracker === "jira" && p.scope.project === key);
+  // The key goes into JQL, so only a key's shape is taken.
+  if (named || !JIRA_KEY.test(key) || issueTracker().id !== "jira") return named;
+  return { name: key, tracker: "jira", scope: { project: key }, issueStatuses: {}, default: false };
+}
+
+/** --project (a projects: name or a Jira key), else the workspace's project, else the default or only one; fails naming the choices. */
 function projectFrom(args: Record<string, unknown>) {
   const projects = loadProjects();
-  if (!projects.length)
-    fail(
-      "no project: add one under projects: in ~/.werkmeister/config.yaml (docs/configuration.md § Projects)",
-    );
   const workspace = findWorkspaceRoot(process.cwd(), candidateWorkspaceRoots());
   const name =
     (args.project as string | null) ||
     (workspace === null ? "" : projectOf(loadConfigFile(workspace, null)));
   const project = name
-    ? projects.find((p) => p.name === name)
+    ? projectNamed(name)
     : (defaultProject() ?? (projects.length === 1 ? projects[0] : undefined));
   const names = projects.map((p) => p.name).join(", ");
+  if (!project && !projects.length)
+    fail(
+      `no project${name ? ` '${name}'` : ""}: add one under projects: in ~/.werkmeister/config.yaml (docs/configuration.md § Projects), or on Jira pass --project <project key>`,
+    );
   if (!project)
     fail(name ? `no project '${name}' (one of: ${names})` : `pass --project (one of: ${names})`);
   return project;
@@ -213,7 +233,7 @@ async function search(args: Record<string, unknown>): Promise<void> {
   const project = projectFrom(args);
   let issues: Issue[];
   try {
-    issues = await issueTracker({ project: project.name }).searchOpen(terms);
+    issues = await projectTracker(project).searchOpen(terms);
   } catch (e) {
     fail(`Could not search ${project.name}: ${(e as Error).message}`);
   }
@@ -227,10 +247,8 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   if (args.action === "search") return search(args);
   if (args.action === "create") {
     // A Jira project's key files through Jira even when the machine's tracker is GitHub (SW-104).
-    const key = String(args.project ?? "").toUpperCase();
-    const tracker = loadProjects().some((p) => p.tracker === "jira" && p.scope.project === key)
-      ? trackerById("jira")
-      : issueTracker();
+    const named = projectNamed(String(args.project ?? "").toUpperCase());
+    const tracker = named ? projectTracker(named) : issueTracker();
     if (!tracker.createIssue)
       fail(
         `${tracker.label} issues are filed with its own CLI: gh issue create -R <owner>/<repo>.`,
