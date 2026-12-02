@@ -322,6 +322,11 @@ const WHOLE_REPO_GREP =
 const MOVED_FILE_READERS =
   " When the change moves code to another file or renames a file, `git grep` the old path, and each moved name, across the whole repo, tests included, and list every file that reads it as a touch-point: a test can read a file by its path.";
 
+// SW-1380: sw-1356 found three tests that read its change indirectly only at the gate.
+// Generic per SW-143; a repo's own file names (werkmeister's spellings snapshot) live in its services.yaml.
+const INDIRECT_READERS =
+  " List the tests that read the change indirectly: for a new or changed CLI flag, the snapshot tests of parsed options; for a new export another package calls, each test there that mocks the whole module; for text added to a stage, the tests that pin which stages carry that text.";
+
 // SW-885: sw-707 changed sandboxRoot() and listed only template callers; the daemon plist entry it also roots was missed.
 const RESOLVER_CALLERS =
   " When the fix changes a shared root or path resolver (a function that picks the tool's root, home or infra folder), list every caller that writes or starts something outside the workspace (a daemon or launchd entry, a proxy config, shared infra, the tool's home folder) and settle how the change reaches each before the fix is decided.";
@@ -513,7 +518,8 @@ const feature: Stage[] = [
           // SW-1002: sw-777 grepped one package and missed apps/cli's test of the same value.
           "For each value the change alters (a string, a default, a command), grep tests and fixtures for that exact value with one `git grep` from the repo root across every package and app, not only the package the change touches, and list the hits; `inventory.md` records the command and its scope. Never write that no test covers it without that grep. " +
           INSERTION_NEIGHBOURS +
-          MOVED_FILE_READERS,
+          MOVED_FILE_READERS +
+          INDIRECT_READERS,
         `Find the test command in \`../../.werkmeister/werkmeister-context.md\` and copy it verbatim — do not restate it from memory. ${SERVICE_RESEARCH_RULES}`,
         "Check what is already installed that could do the job before recommending anything new. " +
           // Moved from docs/harnesses.md: adapter runs kept deciding from a harness's docs, not its binary.

@@ -120,6 +120,13 @@ test("each template renders with no undefined and a route per stage", async () =
           assert.match(c, /definition site \(file and line\)/, `${wt}/${d}`);
           assert.match(c, /`git log -S <name>`/, `${wt}/${d}`);
           assert.match(c, /list "remove" as an option/, `${wt}/${d}`);
+          // SW-1380: feature research step 1 lists the tests that read the change indirectly.
+          if (wt === "feature" && d.endsWith("_research"))
+            assert.match(
+              c,
+              /^1\. .*a test can read a file by its path\. List the tests that read the change indirectly: for a new or changed CLI flag, the snapshot tests of parsed options; for a new export another package calls, each test there that mocks the whole module; for text added to a stage, the tests that pin which stages carry that text\./m,
+              `${wt}/${d}`,
+            );
           assert.match(
             c,
             d.endsWith("_research")
