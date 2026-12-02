@@ -1,5 +1,12 @@
 # werkmeister-tui
 
+## 0.0.9
+
+### Patch Changes
+
+- werkmeister-core@0.122.0
+- werkmeister-vscode@0.122.0
+
 ## 0.0.8
 
 ### Patch Changes
