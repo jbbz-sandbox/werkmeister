@@ -32,6 +32,7 @@ import {
   readPaused,
   readSessions,
   sessionGone,
+  sessionHolder,
   sweepStaleSessions,
   writeNudge,
 } from "./agent_state.js";
@@ -3590,6 +3591,19 @@ export async function getDockerUi(): Promise<{
   const ctx = stripAnsi(res.stdout).trim().toLowerCase();
   if (ctx.includes("orbstack")) return { provider: "orbstack", url: "https://orb.local" };
   return { provider: ctx || "docker", url: null };
+}
+
+/**
+ * What holds workspace *ws* now, or null: the hooks' holder record (a live `claude`/`codex` pid), else an
+ * interactive harness whose cwd is in *ws* (a session whose hook recorded no pid). Launchers ask it before
+ * starting a session there, whatever flags that session runs with (SW-1369).
+ */
+export async function sessionLive(ws: string): Promise<string | null> {
+  const holder = sessionHolder(ws, null);
+  if (holder) return `session ${holder.id} (pid ${holder.pid})`;
+  return (await claudeOpenIn(ws, harnessIdOf(ws)).catch(() => false))
+    ? "a harness process in the workspace"
+    : null;
 }
 
 // A live session would fork under a second `claude -p --resume`, so the nudge

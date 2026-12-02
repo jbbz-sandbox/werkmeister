@@ -26,9 +26,16 @@ for i in "${!ALL[@]}"; do
   [ "${ALL[$i]}" = -- ] && { START=("${ALL[@]:$((i + 1))}"); unset 'ALL[i]'; break; }
 done
 
+# Any live session counts, with or without --remote-control (SW-1369): VS Code and Desktop sessions run without it.
+live() { werkmeister internal session-live "$1" >/dev/null 2>&1; }
+# 0 is live, 3 is free; anything else (an older global werkmeister without the command) would read every
+# workspace as free, so the cap and the no-relaunch rule would silently stop holding.
+werkmeister internal session-live "$S" >/dev/null 2>&1
+case $? in 0|3) ;; *) echo "stopped: \`werkmeister internal session-live\` is missing or failing; update the global werkmeister"; exit 2 ;; esac
+
 running() {
   local n=0 d
-  for d in "${ALL[@]}"; do pgrep -f -- "--remote-control $(basename "$d")" >/dev/null && n=$((n + 1)); done
+  for d in "${ALL[@]}"; do live "$d" && n=$((n + 1)); done
   echo "$n"
 }
 
@@ -57,6 +64,7 @@ launch() {
 for D in "${START[@]}"; do
   W=$(basename "$D")
   said=
+  live "$D" && { echo "skipped $W: it already has a live session"; continue; }
   while [ "$(running)" -ge "$CAP" ]; do
     [ -n "$said" ] || { echo "waiting: $(running) wave sessions running (cap $CAP), next is $W"; said=1; }
     sleep "$POLL"
@@ -69,11 +77,13 @@ for D in "${START[@]}"; do
       *) echo "skipped $W: it never fits the budget, or the budget can't be read"; continue ;;
     esac
   fi
+  # A window that opened late during the waits above is a session already: never a second launch.
+  live "$D" && { echo "skipped $W: it already has a live session"; continue; }
   launch "$D" || { echo "skipped $W: its start prompt could not be made"; continue; }
   ok=
   for _ in $(seq 12); do
-    pgrep -f -- "--remote-control $W" >/dev/null && { ok=1; break; }
+    live "$D" && { ok=1; break; }
     sleep "$CONFIRM"
   done
-  [ -n "$ok" ] && echo "started $W" || echo "not confirmed $W: no --remote-control process after 60 s"
+  [ -n "$ok" ] && echo "started $W" || echo "not confirmed $W: no session after 60 s"
 done

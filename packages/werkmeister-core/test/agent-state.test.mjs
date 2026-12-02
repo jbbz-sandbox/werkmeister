@@ -2,7 +2,7 @@
 // session records Claude Code hooks write (one file per session since SW-487), else from the transcript tail.
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -1241,4 +1241,103 @@ test("readSessions: agent-state.json sessions{} no longer count", () => {
     JSON.stringify({ sessions: { old: { status: "busy", at } } }),
   );
   assert.deepEqual(readSessions(dir), {});
+});
+
+/** A process named `claude` (a copy of sleep) running in *cwd*, standing in for a live session's harness. */
+function fakeClaude(cwd) {
+  const bin = fs.mkdtempSync(path.join(home, "bin-"));
+  fs.copyFileSync("/bin/sleep", path.join(bin, "claude"));
+  fs.chmodSync(path.join(bin, "claude"), 0o755);
+  const p = spawn(path.join(bin, "claude"), ["300"], { cwd, stdio: "ignore" });
+  return p;
+}
+
+// SW-1369: a second session in a workspace with a live one is told so at start and can't edit.
+test("one session: a second session is warned at start, naming the holder and its question, and can't edit", async () => {
+  const dir = workspace("m-two", null);
+  const holder = fakeClaude(dir);
+  try {
+    const at = new Date().toISOString();
+    const ask = { kind: "question", what: "Approve the root cause?", at, source: "session" };
+    write(
+      path.join(dir, ".werkmeister", "sessions", "first.json"),
+      JSON.stringify({ status: "idle", at, last: at, pid: holder.pid, ask }),
+    );
+    const start = hook({ hook_event_name: "SessionStart", cwd: dir, session_id: "second" });
+    const ctx = start?.hookSpecificOutput?.additionalContext ?? "";
+    assert.match(ctx, /first/, "names the holder session");
+    assert.match(ctx, /Approve the root cause\?/, "says the holder waits on the person");
+    const tool = (session_id, tool_name) =>
+      hook({ hook_event_name: "PreToolUse", tool_name, cwd: dir, session_id });
+    const edit = tool("second", "Edit");
+    assert.equal(edit?.hookSpecificOutput?.permissionDecision, "deny");
+    assert.match(edit.hookSpecificOutput.permissionDecisionReason, /first.*read-only/s);
+    assert.equal(tool("second", "Bash")?.hookSpecificOutput?.permissionDecision, "deny");
+    assert.equal(tool("second", "Read"), null, "reading stays open");
+    assert.equal(
+      tool("first", "Edit"),
+      null,
+      "the holder never waits behind the session it holds off",
+    );
+    assert.equal(readSessions(dir).second.held, "first");
+    // Headless turns (claude -p, claude-send) are never held.
+    process.env.CLAUDE_CODE_ENTRYPOINT = "sdk-cli";
+    try {
+      assert.equal(hook({ hook_event_name: "SessionStart", cwd: dir, session_id: "relay" }), null);
+      assert.equal(tool("relay", "Edit"), null);
+    } finally {
+      delete process.env.CLAUDE_CODE_ENTRYPOINT;
+    }
+    // The holder exits: the second session goes on and now holds the workspace.
+    await new Promise((r) => {
+      holder.on("exit", r);
+      holder.kill();
+    });
+    assert.equal(tool("second", "Edit"), null);
+    assert.equal(readSessions(dir).second.held, undefined);
+  } finally {
+    holder.kill();
+  }
+});
+
+test("one session: a lock whose holder pid is dead blocks nothing and is cleared", () => {
+  const dir = workspace("m-stale", null);
+  const gone = spawnSync("true").pid; // exited: its pid is dead
+  const at = new Date().toISOString();
+  const file = path.join(dir, ".werkmeister", "sessions", "crashed.json");
+  write(file, JSON.stringify({ status: "busy", at, last: at, pid: gone }));
+  assert.equal(hook({ hook_event_name: "SessionStart", cwd: dir, session_id: "next" }), null);
+  assert.equal(
+    hook({ hook_event_name: "PreToolUse", tool_name: "Edit", cwd: dir, session_id: "next" }),
+    null,
+  );
+  assert.equal(fs.existsSync(file), false, "the dead holder's record is cleared");
+  assert.ok(file.startsWith(home), "the lock lives under the test's temp HOME");
+  // A pid reused by another program (this test's node) holds nothing either.
+  write(file, JSON.stringify({ status: "busy", at, last: at, pid: process.pid }));
+  assert.equal(hook({ hook_event_name: "SessionStart", cwd: dir, session_id: "next2" }), null);
+  // A record without a pid (an older hook, or no harness found) never holds the workspace.
+  write(file, JSON.stringify({ status: "busy", at, last: at }));
+  assert.equal(hook({ hook_event_name: "SessionStart", cwd: dir, session_id: "next3" }), null);
+  assert.ok(fs.existsSync(file), "a pid-less record is left to the age rule");
+});
+
+test("one session: SessionStart records the pid of the claude process the hook runs under", () => {
+  const dir = workspace("m-pid", null);
+  const bin = fs.mkdtempSync(path.join(home, "bin-"));
+  fs.copyFileSync("/bin/sh", path.join(bin, "claude"));
+  fs.chmodSync(path.join(bin, "claude"), 0o755);
+  const entry = new URL("../dist/agent_state.js", import.meta.url).href;
+  const script = `import { main } from "${entry}"; main();`;
+  // `; echo $$` keeps the shell from exec-ing node, so it stays the hook's parent, as Claude Code's is.
+  const r = spawnSync(
+    path.join(bin, "claude"),
+    ["-c", `"${process.execPath}" --input-type=module -e '${script}'; echo $$`],
+    {
+      input: JSON.stringify({ hook_event_name: "SessionStart", cwd: dir, session_id: "s" }),
+      encoding: "utf8",
+    },
+  );
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readSessions(dir).s.pid, Number(r.stdout.trim()));
 });

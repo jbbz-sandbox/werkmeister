@@ -1,4 +1,4 @@
-// start-rest.sh with werkmeister, pgrep and open faked on PATH (SW-1220): rank order, the session cap,
+// start-rest.sh with werkmeister and open faked on PATH (SW-1220): rank order, the session cap,
 // and `budget fits` deciding when each start goes.
 // Run: node --test plugins/werkmeister/skills/next-wave/start-rest.test.mjs
 
@@ -37,16 +37,19 @@ if [ "$1 $2" = "budget fits" ]; then
   code=$(head -1 "$f"); sed -i.bak 1d "$f"; exit "$code"
 fi
 [ "$1 $2" = "workspace prompt" ] && echo '{"prompt":"go","model":"opus"}'
+# A launched session (the live file), or a hook record whose pid still runs (SW-1369).
+if [ "$1 $2" = "internal session-live" ]; then
+  grep -qx -- "$(basename "$3")" "${live}" && exit 0
+  for p in $(cat "$3"/.werkmeister/sessions/*.json 2>/dev/null | grep -o '"pid":[0-9]*' | cut -d: -f2); do
+    kill -0 "$p" 2>/dev/null && exit 0
+  done
+  exit 3
+fi
 exit 0
 `,
     0o755,
   );
-  write(
-    path.join(bin, "pgrep"),
-    `#!/bin/bash\ngrep -qx -- "\${3#--remote-control }" "${live}"\n`,
-    0o755,
-  );
-  // A launch: the session's Terminal opens and its claude runs with --remote-control <name>.
+  // A launch: the session's Terminal opens and its claude runs in the workspace.
   write(
     path.join(bin, "open"),
     `#!/bin/bash\necho "open $*" >>"${log}"\nn=$(basename "\${@: -1}" .command)\necho "$n" >>"${live}"\n`,
@@ -149,7 +152,66 @@ test("the interactive decisions file is appended to the start prompt", async () 
   );
 });
 
+// SW-1369: a session opened without --remote-control (the VS Code route, a person's `claude`) was invisible
+// to the old pgrep check; it must still stop a second launch and count toward the cap.
+/** A live session in *d* without --remote-control: its hook record, holding a live pid. */
+function liveWithoutRc(d) {
+  // Plain sleep: macOS kills a copied system binary (exit 137), and the faked check reads only the pid.
+  const p = spawn("sleep", ["300"], { cwd: d, stdio: "ignore" });
+  const at = new Date().toISOString();
+  write(
+    path.join(d, ".werkmeister", "sessions", "s1.json"),
+    JSON.stringify({ status: "busy", at, last: at, pid: p.pid }),
+  );
+  return p;
+}
+
+test("a workspace with a live session lacking --remote-control is not launched again", async () => {
+  const [a, b] = ["sw-1", "sw-2"].map(ws);
+  const holder = liveWithoutRc(a);
+  try {
+    const { out } = await startRest(["--cap", "4", a, b]);
+    assert.deepEqual(opened(), ["sw-2"]);
+    assert.match(out, /skipped sw-1: it already has a live session/);
+  } finally {
+    holder.kill();
+  }
+});
+
+test("a live session lacking --remote-control counts toward the cap", async () => {
+  const [a, b] = ["sw-1", "sw-2"].map(ws);
+  const holder = liveWithoutRc(a);
+  try {
+    let seenOpen;
+    const { out } = await startRest(["--cap", "1", a, "--", b], async (soFar) => {
+      await until(soFar, "waiting:");
+      seenOpen = opened();
+      holder.kill(); // sw-1's session ends
+    });
+    assert.deepEqual(seenOpen, [], "sw-1's session fills the cap of 1");
+    assert.match(out, /waiting: 1 wave sessions running \(cap 1\), next is sw-2/);
+    assert.deepEqual(opened(), ["sw-2"]);
+  } finally {
+    holder.kill();
+  }
+});
+
 // SW-1313: the first two starts go through the script too, without the budget check.
+// SW-1369 review: an older global werkmeister has no session-live and exits 1; read as "free", every
+// workspace would launch again and the cap would never hold.
+test("a werkmeister without session-live stops the script before any launch", async () => {
+  const [a] = ["sw-1"].map(ws);
+  write(
+    path.join(bin, "werkmeister"),
+    `#!/bin/bash\necho "werkmeister $*" >>"${log}"\nexit 1\n`,
+    0o755,
+  );
+  const { code, out } = await startRest(["--no-fits", a]);
+  assert.equal(code, 2);
+  assert.match(out, /stopped: `werkmeister internal session-live` is missing or failing/);
+  assert.deepEqual(opened(), []);
+});
+
 test("--no-fits starts each in order with no budget fits call", async () => {
   const ds = ["sw-2", "sw-1"].map(ws);
   fs.writeFileSync(path.join(fitsDir, "sw-2"), "1\n"); // would be skipped if fits were asked
