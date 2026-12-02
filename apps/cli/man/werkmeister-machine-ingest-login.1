@@ -1,0 +1,33 @@
+.TH WERKMEISTER-MACHINE-INGEST-LOGIN 1 "" "werkmeister" "Werkmeister Manual"
+.SH NAME
+werkmeister\-machine\-ingest\-login \- Sign this machine in to a shared github\-ingest stack (GitHub device flow)
+.SH SYNOPSIS
+\fBwerkmeister machine ingest\-login\fR
+.SH OPTIONS
+.TP
+\fB\-\-broker\-url <url>\fR
+The stack's broker URL (https), saved to config.yaml
+.TP
+\fB\-\-client\-id <id>\fR
+The GitHub App's client ID, saved to config.yaml
+.SH DESCRIPTION
+.PP
+\fBWhat it does:\fR
+.IP 1. 3
+Signs this machine in to a shared github\-ingest stack with the GitHub App's device flow: it prints a code to enter at github.com/login/device and waits
+.IP 2. 3
+Asks the broker for a session, to check that this GitHub user may use the stack
+.IP 3. 3
+When the broker answers, stores the refresh token in \fB~/.werkmeister/secrets.env\fR as \fBGITHUB_INGEST_REFRESH_TOKEN\fR (owner\-only), saves \fB\-\-broker\-url\fR/\fB\-\-client\-id\fR, when given, under \fBgithub_ingest:\fR in config.yaml, and removes the old \fBGITHUB_INGEST_ACCESS_KEY_ID\fR/\fBGITHUB_INGEST_SECRET_ACCESS_KEY\fR lines from secrets.env, since the daemon no longer needs them
+.PP
+No AWS key pair is ever written. The daemon trades the stored token at the broker each hour for 1\-hour keys that reach only your own queue.
+.PP
+\fBWhen to use:\fR
+.IP \(bu 3
+Once per machine, with the broker URL and client ID from the stack's owner, then \fBwerkmeister daemon restart\fR
+.IP \(bu 3
+When the daemon log shows \fBgithub ingest: sign\-in expired; run werkmeister machine ingest\-login\fR
+.PP
+If the broker refuses your GitHub user (not on the stack's \fBAllowedUserIds\fR) or cannot be reached, the command exits 1 and saves nothing: the daemon keeps any key pair it has. See docs/github\-ingest.md.
+.SH SEE ALSO
+\fBwerkmeister\fR(1)
