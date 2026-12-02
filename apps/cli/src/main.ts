@@ -1700,10 +1700,14 @@ const SPECS: CommandSpec[] = [
         "Move the workspace's issue (or <ref>) to in progress and fast-forward its worktrees",
         ["attach"],
       ],
-      ["ready", "List a project's open work in priority order", ["project", "json"]],
+      [
+        "ready",
+        "List a project's open work in priority order. The project is --project, else the workspace's, else its issue's Jira key, else the default or only one",
+        ["project", "json"],
+      ],
       [
         "search",
-        "List a project's open issues that match the words, to comment on or relate one before filing",
+        "List a project's open issues that match the words, to comment on or relate one before filing. The project is chosen as for ready: inside a workspace with no projects: entry, its issue's Jira key",
         ["project", "json"],
       ],
     ] as const

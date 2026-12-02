@@ -724,7 +724,7 @@ Move the workspace's issue (or \<ref>) to in progress and fast-forward its workt
 
 #### werkmeister issue ready
 
-List a project's open work in priority order
+List a project's open work in priority order. The project is --project, else the workspace's, else its issue's Jira key, else the default or only one
 
 `werkmeister issue ready`
 
@@ -733,7 +733,7 @@ List a project's open work in priority order
 
 #### werkmeister issue search
 
-List a project's open issues that match the words, to comment on or relate one before filing
+List a project's open issues that match the words, to comment on or relate one before filing. The project is chosen as for ready: inside a workspace with no projects: entry, its issue's Jira key
 
 `werkmeister issue search <terms...>`
 
