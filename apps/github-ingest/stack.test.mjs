@@ -59,3 +59,132 @@ function queueId(dlq) {
   );
   return id;
 }
+
+// Multi-user path: docs/superpowers/specs/2026-12-02-github-ingest-auth-design.md.
+
+test("Subscriptions: provisioned 1/1 (free tier), repo + user_id keys, TTL, byUser index", () => {
+  template.resourceCountIs("AWS::DynamoDB::Table", 1);
+  template.hasResourceProperties("AWS::DynamoDB::Table", {
+    BillingMode: Match.absent(),
+    ProvisionedThroughput: { ReadCapacityUnits: 1, WriteCapacityUnits: 1 },
+    KeySchema: [
+      { AttributeName: "repo", KeyType: "HASH" },
+      { AttributeName: "user_id", KeyType: "RANGE" },
+    ],
+    TimeToLiveSpecification: { AttributeName: "expires_at", Enabled: true },
+    GlobalSecondaryIndexes: [
+      Match.objectLike({
+        IndexName: "byUser",
+        KeySchema: [
+          { AttributeName: "user_id", KeyType: "HASH" },
+          { AttributeName: "repo", KeyType: "RANGE" },
+        ],
+        ProvisionedThroughput: { ReadCapacityUnits: 1, WriteCapacityUnits: 1 },
+      }),
+    ],
+  });
+});
+
+test("AllowedUserIds: optional, numeric ids only", () => {
+  template.hasParameter("AllowedUserIds", { Type: "String", Default: "" });
+  const pattern = new RegExp(template.toJSON().Parameters.AllowedUserIds.AllowedPattern);
+  for (const ok of ["", "1", "583231,9919"]) assert.ok(pattern.test(ok), ok);
+  for (const bad of ["octocat", "1,", ",1", "1, 2", "1;2"]) assert.ok(!pattern.test(bad), bad);
+});
+
+test("user poller role: only the broker may assume it, only with the gh_user_id tag, for 1 h", () => {
+  const role = userPollerRole();
+  assert.equal(role.Properties.MaxSessionDuration, 3600);
+  const [trust] = role.Properties.AssumeRolePolicyDocument.Statement;
+  assert.deepEqual(trust.Action, ["sts:AssumeRole", "sts:TagSession"]);
+  assert.deepEqual(trust.Principal, { AWS: { "Fn::GetAtt": [lambdaRoleId("broker"), "Arn"] } });
+  assert.deepEqual(trust.Condition, { Null: { "aws:RequestTag/gh_user_id": "false" } });
+});
+
+test("user poller role: receive/delete on werkmeister-ingest-${gh_user_id} only", () => {
+  const statements = policyFor(userPollerId());
+  assert.equal(statements.length, 1);
+  assert.deepEqual(statements[0].Action, ["sqs:ReceiveMessage", "sqs:DeleteMessage"]);
+  assert.match(
+    arnText(statements[0].Resource),
+    /:werkmeister-ingest-\$\{aws:PrincipalTag\/gh_user_id\}$/,
+  );
+});
+
+test("broker: public URL; allowlist, table, DLQ and role in env; no Scan, no reserved concurrency", () => {
+  template.resourceCountIs("AWS::Lambda::Url", 2);
+  template.hasResourceProperties("AWS::Lambda::Function", {
+    Handler: "broker.handler",
+    Runtime: "nodejs22.x",
+    ReservedConcurrentExecutions: Match.absent(),
+    Environment: {
+      Variables: {
+        ALLOWED_USER_IDS: { Ref: "AllowedUserIds" },
+        TABLE_NAME: Match.anyValue(),
+        DLQ_ARN: { "Fn::GetAtt": [queueId(true), "Arn"] },
+        QUEUE_PREFIX: "werkmeister-ingest-",
+        POLLER_ROLE_ARN: { "Fn::GetAtt": [userPollerId(), "Arn"] },
+      },
+    },
+  });
+  const statements = policyFor(lambdaRoleId("broker"));
+  const actions = statements.flatMap((s) => [s.Action].flat());
+  assert.ok(!actions.includes("dynamodb:Scan"));
+  const sqsStmt = statements.find((s) => [s.Action].flat().includes("sqs:CreateQueue"));
+  assert.match(arnText(sqsStmt.Resource), /:werkmeister-ingest-\*$/);
+  const sts = statements.find((s) => [s.Action].flat().includes("sts:AssumeRole"));
+  assert.deepEqual(sts.Resource, { "Fn::GetAtt": [userPollerId(), "Arn"] });
+});
+
+test("ingest Lambda: can send to per-user queues and query/delete subscriptions, nothing broader", () => {
+  const statements = policyFor(lambdaRoleId("handler"));
+  const send = statements.find(
+    (s) => s.Action === "sqs:SendMessage" && arnText(s.Resource).endsWith(":werkmeister-ingest-*"),
+  );
+  assert.ok(send);
+  const dynamo = statements
+    .flatMap((s) => [s.Action].flat())
+    .filter((a) => a.startsWith("dynamodb:"));
+  assert.deepEqual(dynamo.sort(), [
+    "dynamodb:BatchWriteItem",
+    "dynamodb:DeleteItem",
+    "dynamodb:Query",
+  ]);
+});
+
+test("outputs include the broker URL and table name", () => {
+  template.hasOutput("BrokerUrl", {});
+  template.hasOutput("SubscriptionsTable", {});
+});
+
+/** The resolved text of an ARN built with Fn::Join, with intrinsic parts dropped. */
+function arnText(resource) {
+  return resource["Fn::Join"][1].filter((p) => typeof p === "string").join("");
+}
+
+function userPollerId() {
+  const ids = Object.keys(template.findResources("AWS::IAM::Role")).filter((k) =>
+    k.startsWith("UserPoller"),
+  );
+  assert.equal(ids.length, 1);
+  return ids[0];
+}
+
+function userPollerRole() {
+  return template.findResources("AWS::IAM::Role")[userPollerId()];
+}
+
+/** The execution role of the Lambda whose handler file is `file` (`handler` or `broker`). */
+function lambdaRoleId(file) {
+  const fn = Object.values(template.findResources("AWS::Lambda::Function")).find(
+    (f) => f.Properties.Handler === `${file}.handler`,
+  );
+  return fn.Properties.Role["Fn::GetAtt"][0];
+}
+
+/** Every statement of the inline policies attached to `roleId`. */
+function policyFor(roleId) {
+  return Object.values(template.findResources("AWS::IAM::Policy"))
+    .filter((p) => JSON.stringify(p.Properties.Roles ?? []).includes(roleId))
+    .flatMap((p) => p.Properties.PolicyDocument.Statement);
+}
