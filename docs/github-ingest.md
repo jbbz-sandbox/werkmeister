@@ -12,43 +12,74 @@ GitHub App webhook ─▶ Lambda function URL ─▶ SQS queue ─(5 failed rece
 - **The queue** keeps messages for 14 days, and so does its DLQ.
 - **The daemon** runs one `pr watch` pass for each repo a batch names, and only over workspaces that have a PR file for that repo. Events for other repos are logged as ignored and deleted. A message is deleted only after its pass finishes. A pass that throws leaves the message for redelivery, and after 5 receives it moves to the DLQ. Delivery ids are remembered, so a redelivered event doesn't run a second pass. A session opened in the Claude desktop app is out of the daemon's reach: the pass leaves a stamp in `~/.werkmeister/pr-push/`, and the werkmeister mod in a running desktop session picks it up within about 15 s and runs the pass that messages that session. The 10-minute desktop pass stays the fallback.
 
-There's nothing to set up per repo. The App is installed on all of your repos, and a repo's events act as soon as a workspace on this machine has a PR file for it.
+There's nothing to set up per repo. Once the App is installed on a repo you can read, its events act as soon as a workspace on this machine has a PR file for it.
 
 The infra code is in `apps/github-ingest` (AWS CDK). The daemon side is `apps/werkmeister-mcp/src/github_ingest.ts`.
 
 ## Setup
 
-Do it once for each part: the AWS account, the GitHub account, and each machine.
+One person, the stack's owner, deploys the stack and owns the GitHub App. Up to a handful of allowed GitHub users then share it: each one gets their own queue and only the events of repos they can read. Each machine signs in with GitHub; no machine holds an AWS key pair.
 
-### 1. AWS: deploy the stack
+```
+                     ┌─ ingest Lambda: checks the signature, looks up the repo's subscribers ─┐
+GitHub App webhook ─▶┘                                                                        └─▶ werkmeister-ingest-<github user id> (+ DLQ)
+                                                                                                          ▲ receive/delete, 1-hour keys
+werkmeister daemon ─ device-flow sign-in (once) ─ hourly POST /session to the broker Lambda ──────────────┘
+```
+
+The broker checks the caller's GitHub user against the stack's `AllowedUserIds`, subscribes them to every repo they can read through the App, creates their queue, and returns keys that reach only that queue. Losing access to a repo takes effect at the next hourly session; uninstalling the App, removing a repo from it or revoking the App takes effect within seconds.
+
+### 1. AWS: deploy the stack (owner)
 
 You need the AWS CLI with credentials for the account (`aws configure`), and a fresh worktree install (`pnpm install --frozen-lockfile` at the repo root).
 
 ```sh
 # export AWS_REGION=us-east-2     # only to leave your profile's region; bootstrap and deploy must match
 SECRET=$(openssl rand -hex 32)    # keep it for step 2
+gh api users/<login> --jq .id     # each allowed user's numeric GitHub id
 cd apps/github-ingest
 pnpm exec cdk bootstrap           # first time in this account and region only
-pnpm exec cdk deploy --parameters WebhookSecret=$SECRET
-aws iam create-access-key --user-name werkmeister-github-ingest-poller
+pnpm exec cdk deploy --parameters WebhookSecret=$SECRET --parameters AllowedUserIds=<id>,<id>
 ```
 
-`cdk deploy` prints `FunctionUrl`, `QueueUrl`, `DlqUrl` and `PollerUser`. The stack goes to your AWS profile's region, or `AWS_REGION` when set, and to `us-east-1` when neither is set. Use the same region in step 3. Setting `CDK_DEFAULT_REGION` has no effect, because the CDK CLI overwrites it. The access key belongs to a user that can only `sqs:ReceiveMessage` and `sqs:DeleteMessage` on that one queue. The stack doesn't create the key itself, because a CloudFormation output would show its secret.
+`cdk deploy` prints `FunctionUrl`, `BrokerUrl`, `QueueUrl`, `DlqUrl`, `PollerUser` and `SubscriptionsTable`. The stack goes to your AWS profile's region, or `AWS_REGION` when set, and to `us-east-1` when neither is set. Setting `CDK_DEFAULT_REGION` has no effect, because the CDK CLI overwrites it. To add or remove a user later, deploy again with a new `AllowedUserIds`; with it empty, the broker refuses everyone. `QueueUrl` and `PollerUser` belong to the [older key-pair setup](#older-setup-one-queue-and-a-key-pair), which stays until every machine has moved.
 
-### 2. GitHub: create and install the App
+### 2. GitHub: create and install the App (owner)
 
-Go to GitHub → Settings → Developer settings → GitHub Apps → New GitHub App. If an organization owns the repos, go to Organization settings → Developer settings → GitHub Apps instead, because a private App can only be installed on the account that owns it.
+Go to GitHub → Settings → Developer settings → GitHub Apps → New GitHub App.
 
 - **Webhook URL:** the `FunctionUrl` output. **Webhook secret:** `$SECRET` from step 1.
 - **Repository permissions**, all read-only: Checks, Actions, Pull requests, Issues, Metadata.
-- **Subscribe to events:** Check run, Workflow run, Pull request, Pull request review, Pull request review comment, Issue comment.
-- **Where can this App be installed:** only on this account.
+- **Subscribe to events:** Check run, Workflow run, Pull request, Pull request review, Pull request review comment, Issue comment, Installation, Installation repositories. (A revoked App is reported to every App without subscribing.)
+- **Where can this App be installed:** any account, so each allowed user can install it on their own repos. A stranger who installs it gets nothing: their events have no subscriber, and the broker refuses them.
+- On the **General** page: tick **Enable Device Flow**, and leave **Expire user authorization tokens** on.
 
-Then install it from the App's **Install App** tab with **All repositories**.
+Install it from the App's **Install App** tab on your repos. Give each allowed user the App's **Client ID** (General page; not the App ID) and the `BrokerUrl` output, and have them install the App on the repos they want events for. The client ID and broker URL are not secrets; the App's client secret is never needed.
 
 To let the PR status refresh read as the App ([Calls that run as the App](#calls-that-run-as-the-app)), note the **App ID** on the App's **General** page, and under **Private keys** generate a key. GitHub downloads it as a `.pem` file. This part is optional: without it, ingest works the same and every `gh` call runs as you.
 
-### 3. Each machine: point the daemon at the queue
+### 3. Each machine: sign in
+
+```sh
+werkmeister machine ingest-login --broker-url <BrokerUrl> --client-id <Client ID>
+werkmeister daemon restart
+```
+
+`ingest-login` prints a code to enter at https://github.com/login/device. Then it checks the broker once. When the broker answers, it stores the GitHub refresh token in `~/.werkmeister/secrets.env` (owner-only) as `GITHUB_INGEST_REFRESH_TOKEN`, saves `broker_url` and `client_id` under `github_ingest:` in `~/.werkmeister/config.yaml`, and removes any old `GITHUB_INGEST_ACCESS_KEY_ID`/`GITHUB_INGEST_SECRET_ACCESS_KEY` lines from secrets.env. If your GitHub user isn't on `AllowedUserIds`, or the broker can't be reached, it says so and saves nothing.
+
+The daemon log (`~/.werkmeister/sandbox-mcp.log`) should then show `github ingest: polling via broker …`. <!-- name-check: ignore: the daemon's real log file name --> The daemon keeps the GitHub access token in memory, gets fresh 1-hour AWS keys from the broker before the old ones expire, and writes each rotated refresh token back to secrets.env.
+
+If GitHub stops accepting the sign-in (unused for six months, or you revoked the App), the log shows `github ingest: sign-in expired; run werkmeister machine ingest-login` and polling stops; the 10-minute `pr watch` schedule carries on. Run `ingest-login` again, then `werkmeister daemon restart`.
+
+Your queue serves one machine: a second machine signed in as the same GitHub user would take events meant for the first. The machine that misses an event still catches up on the 10-minute schedule.
+
+With `broker_url` set, the daemon ignores the key-pair settings below. Remove `broker_url` (and restore the key pair) to go back.
+
+### Older setup: one queue and a key pair
+
+This is the single-user setup the stack started with. It keeps working until every machine uses `ingest-login`; then the shared queue, the `werkmeister-github-ingest-poller` user and this mode are removed. The Lambda sends every event to the shared queue as well as to the subscribers' queues until then.
+
+Create the poller's key once: `aws iam create-access-key --user-name werkmeister-github-ingest-poller`. That user can only `sqs:ReceiveMessage` and `sqs:DeleteMessage` on the shared queue. The stack doesn't create the key itself, because a CloudFormation output would show its secret.
 
 Add this to `~/.werkmeister/config.yaml`:
 
@@ -97,6 +128,8 @@ To turn it off, delete either line. werkmeister doesn't manage which repos the A
 ## Cost
 
 One poller makes 2,592,000 s ÷ 20 s ≈ 130k receive requests a month, however many repos there are. Each event adds about three requests (send, receive, delete) and one Lambda invocation. That's well within the SQS free tier (1M requests) and the Lambda free tier (1M invocations). Events from repos with no workspace still cross the queue before the daemon ignores them. The function URL is public: a bad signature is rejected cheaply, but every request is still an invocation.
+
+Each signed-in user's queue costs its own ~130k polls a month, so the free tier covers about 7 queues. The broker adds one Lambda call per user per hour (about 730 a month), and the Subscriptions table is provisioned at 1 read and 1 write unit, inside DynamoDB's always-free allowance. The broker URL is public too: a request without a token GitHub accepts gets a 401, a user not on `AllowedUserIds` a 403.
 
 ## Alternatives to the AWS backend
 
