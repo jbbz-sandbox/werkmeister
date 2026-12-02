@@ -6,8 +6,9 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
+import { findWorkspaceRoot } from "../../gate.js";
+import { candidateWorkspaceRoots } from "../../global_config.js";
 import { runCapture, shellQuote } from "../../tool_bins.js";
-import { AUTONOMOUS_DENY } from "../autonomous_deny.js";
 import { signalFrom } from "../sessions.js";
 import { runTurn } from "../turn.js";
 import type {
@@ -111,8 +112,12 @@ export async function startTurn(
       deny: workspaceDenyRules(root, true),
     }),
     json: opts.wait,
-    // Nobody watches a headless turn, so the classifier gets the unattended deny floor under it.
-    ...(mode === "auto" && { mode, deny: AUTONOMOUS_DENY }),
+    // Nobody watches a headless turn, so the classifier gets the unattended deny floor under it,
+    // --claude-token rules included (SW-1299). Configured roots, as a worktree cwd has its own `.werkmeister/`.
+    ...(mode === "auto" && {
+      mode,
+      deny: workspaceDenyRules(findWorkspaceRoot(cwd, candidateWorkspaceRoots()) ?? cwd, true),
+    }),
   });
 
   const stdout = await runTurn(name, bin, args, cwd, Boolean(opts.wait));
