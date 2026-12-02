@@ -10,6 +10,7 @@ import * as path from "node:path";
 import { loadJira, loadSandboxIssuesProject } from "../global_config.js";
 import { harness } from "../harness/index.js";
 import {
+  assignIssueRest,
   boardColumnRest,
   createIssueRest,
   fetchIssueRest,
@@ -17,12 +18,14 @@ import {
   fetchStatusesRest,
   isJiraPlaceholder,
   type JiraRestIssue,
+  jiraAccount,
   jiraMyself,
   linkIssueRest,
   searchIssuesRest,
   updateIssueRest,
 } from "../jira-rest.js";
 import type {
+  AssignResult,
   Issue,
   IssueAttachment,
   IssueComment,
@@ -408,6 +411,26 @@ export function jiraTracker(scope: TrackerScope = {}): IssueTrackerStrategy {
 
     async linkIssue(ref, to) {
       if (!(await linkIssueRest(ref, to))) throw new Error(NO_REST);
+    },
+
+    async assignIssue(ref): Promise<AssignResult> {
+      const me = await jiraAccount();
+      if (!me) throw new Error(NO_REST);
+      const read = async () => {
+        const why: string[] = [];
+        const rest = await fetchIssueRest(ref, why);
+        if (!rest) throw new Error(`could not read ${ref}: ${why.join("; ") || "no answer"}`);
+        return rest.fields?.assignee ?? null;
+      };
+      const held = await read();
+      if (held && held.accountId !== me.accountId)
+        return { ref, outcome: "kept", assignee: held.displayName ?? held.accountId ?? "someone" };
+      if (held) return { ref, outcome: "already", assignee: me.displayName };
+      await assignIssueRest(ref, me.accountId);
+      // Read the field back: a search for assignee = currentUser() lags the write by seconds.
+      if ((await read())?.accountId !== me.accountId)
+        throw new Error(`${ref} is not assigned to you after the write`);
+      return { ref, outcome: "assigned", assignee: me.displayName };
     },
 
     async downloadAttachment(attachment, dir) {

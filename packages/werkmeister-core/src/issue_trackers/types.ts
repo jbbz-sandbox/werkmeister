@@ -168,6 +168,27 @@ export interface IssueUpdate {
 }
 
 /**
+ * What `assignIssue` did with one issue: `assigned` (now yours, read back), `already` (it was yours,
+ * nothing written) or `kept` (someone else holds it, nothing written; `assignee` names them).
+ *
+ * @example
+ * ```ts
+ * import { type AssignResult, issueTracker } from "werkmeister-core/sdk";
+ *
+ * const r: AssignResult | undefined = await issueTracker().assignIssue?.("PROJ-42");
+ * if (r?.outcome === "kept") console.log(`${r.ref} stays with ${r.assignee}`);
+ * ```
+ */
+export interface AssignResult {
+  /** The issue's ref. */
+  ref: string;
+  /** What happened. */
+  outcome: "assigned" | "already" | "kept";
+  /** Who holds the issue now, as the tracker names them. */
+  assignee: string;
+}
+
+/**
  * The kind of issue to file: a bug, a feature or a task. Each tracker maps it to its own type.
  *
  * @example
@@ -314,6 +335,11 @@ export interface IssueTrackerStrategy {
    * Rejects with the tracker's reason.
    */
   searchOpen(terms: string): Promise<Issue[]>;
+  /**
+   * Assigns the issue to whoever is signed in, unless someone else holds it. Reads the issue's
+   * `assignee` back to verify, never a search: the index lags a write. Rejects with the tracker's reason.
+   */
+  assignIssue?(ref: string): Promise<AssignResult>;
   /** Moves the issue to `update.status` (by name) and/or adds `update.comment`. Rejects with the tracker's reason. */
   updateIssue(ref: string, update: IssueUpdate): Promise<void>;
   /** Whether this machine can read issues: `ok` and `who` is signed in, else `reason` and `fix`, the command or doc that repairs it. Never throws. */

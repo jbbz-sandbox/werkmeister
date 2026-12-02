@@ -66,6 +66,7 @@
     "./man/werkmeister-issue-start.1",
     "./man/werkmeister-issue-ready.1",
     "./man/werkmeister-issue-search.1",
+    "./man/werkmeister-issue-assign.1",
     "./man/werkmeister-infra-intercept.1",
     "./man/werkmeister-infra-connect.1",
     "./man/werkmeister-infra-proxy-reload.1",

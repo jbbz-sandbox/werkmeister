@@ -120,6 +120,9 @@ List a project's open work in priority order. The project is \-\-project, else t
 .TP
 \fBissue search\fR <terms...>
 List a project's open issues that match the words, to comment on or relate one before filing. The project is chosen as for ready: inside a workspace with no projects: entry, its issue's Jira key
+.TP
+\fBissue assign\fR <refs...>
+Assign issues to you; one held by someone else is reported and left alone
 .SS Services and infra
 .TP
 \fBinfra intercept\fR [feature]
@@ -254,6 +257,7 @@ Restart the daemon, through launchd when launchd owns it
 \fBwerkmeister\-issue\-start\fR(1),
 \fBwerkmeister\-issue\-ready\fR(1),
 \fBwerkmeister\-issue\-search\fR(1),
+\fBwerkmeister\-issue\-assign\fR(1),
 \fBwerkmeister\-infra\-intercept\fR(1),
 \fBwerkmeister\-infra\-connect\fR(1),
 \fBwerkmeister\-infra\-proxy\-reload\fR(1),

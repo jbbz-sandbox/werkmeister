@@ -95,8 +95,12 @@ if [ "$tool" = gh ]; then
     "repo view") exit "$(get repoView 0)" ;;
     "label create") grep -Fxq -- "$3" "$dir/labels" || printf '%s\\n' "$3" >> "$dir/labels" ;;
     "issue edit")
-      if [ "$6" = --add-label ] && ! grep -Fxq -- "$7" "$dir/labels"; then fail "'$7' not found"; fi ;;
-    "issue view") [ -f "$dir/issue.json" ] || fail "could not resolve"; show issue.json ;;
+      if [ "$6" = --add-label ] && ! grep -Fxq -- "$7" "$dir/labels"; then fail "'$7' not found"; fi
+      # SW-1304: an assignment sticks, so \`issue view --json assignees\` reads it back.
+      [ "$6" = --add-assignee ] && printf '%s\\n' "$7" > "$dir/assignee"; true ;;
+    "issue view")
+      if [ "$7" = assignees ] && [ -f "$dir/assignee" ]; then IFS= read -r a < "$dir/assignee"; out "{\\"assignees\\":[{\\"login\\":\\"$a\\"}]}"; exit 0; fi
+      [ -f "$dir/issue.json" ] || fail "could not resolve"; show issue.json ;;
     "issue list") show issues.json ;;
     "project item-list") show items.json ;;
     "issue close"|"issue comment"|"issue reopen") ;;
@@ -255,10 +259,16 @@ export async function startFakeJira(): Promise<FakeDaemon> {
       parent: { key: "SW-586", fields: { summary: "Deleted epic" } },
     },
   };
+  // SW-1304: who holds each issue; `PUT …/assignee` sets it. SW-598 starts with someone else.
+  const ME = { accountId: "acct-me", displayName: "Fixture Me" };
+  const assignee = new Map<string, { accountId: string; displayName: string }>([
+    ["SW-598", { accountId: "acct-other", displayName: "Someone Else" }],
+  ]);
   const issue = (key: string) => ({
     key,
     fields: {
       summary: "fixture issue",
+      assignee: assignee.get(key) ?? null,
       status: { name: statusOf(key) },
       issuetype: { name: "Task" },
       comment: { comments: [] },
@@ -274,6 +284,15 @@ export async function startFakeJira(): Promise<FakeDaemon> {
       res
         .writeHead(code, { "content-type": "application/json" })
         .end(json === undefined ? "" : JSON.stringify(json));
+    if (req.method === "GET" && url.pathname === "/rest/api/3/myself")
+      return reply(200, { ...ME, emailAddress: "me@fixture.invalid" });
+    const put = /^\/rest\/api\/3\/issue\/([A-Z][A-Z0-9]*-\d+)\/assignee$/.exec(url.pathname)?.[1];
+    if (put && req.method === "PUT") {
+      if (JSON.parse(body || "{}").accountId !== ME.accountId)
+        return reply(400, { errorMessages: ["fake jira: only the signed-in account"] });
+      assignee.set(put, ME);
+      return reply(204);
+    }
     const m = /^\/rest\/api\/2\/issue\/([A-Z][A-Z0-9]*-\d+)(\/transitions|\/comment)?$/.exec(
       url.pathname,
     );

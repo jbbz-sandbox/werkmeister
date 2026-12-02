@@ -225,6 +225,10 @@ const CASES: [string[], string[]][] = [
     ["issue", "create", "--project", "SW", "--type", "bug", "--title", "t"],
   ],
   [
+    ["issue", "assign", "SW-1", "o/app#2", "--to", "me"],
+    ["issue", "assign", "SW-1", "o/app#2", "--to", "me"],
+  ],
+  [
     [
       "issue",
       "create",
