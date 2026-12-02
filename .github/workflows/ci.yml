@@ -130,7 +130,8 @@ jobs:
   # SW-77: engines promises Node >=22, so the suites the gate names run on 22
   # itself. Everything else stays on 24, whose bundled npm the release needs.
   # SW-1362: the root engines says >=22.18 (the plugin tests import .ts files,
-  # type stripping); setup-node's `22` installs the newest 22.x, above that.
+  # type stripping). SW-1381: pinned to that floor, since setup-node's `22`
+  # installs the newest 22.x and a break in 22.18-22.22 would pass.
   node-floor:
     needs: queued
     if: ${{ !cancelled() && needs.queued.outputs.tested != 'true' && github.head_ref != 'changeset-release/main' }}
@@ -143,7 +144,7 @@ jobs:
           git config --global user.email "ci@users.noreply.github.com"
       - uses: ./.github/actions/install
         with:
-          node-version: 22
+          node-version: "22.18"
       - run: pnpm turbo run test --continue --filter=werkmeister --filter=werkmeister-mcp --filter=werkmeister-core
       - run: sh scripts/require-clean-home.sh
         if: ${{ !cancelled() }}
