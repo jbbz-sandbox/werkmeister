@@ -152,6 +152,19 @@ test("ingest Lambda: can send to per-user queues and query/delete subscriptions,
   ]);
 });
 
+test("ingest and broker may query the byUser index (a revoke drops every row of a user)", () => {
+  for (const file of ["handler", "broker"]) {
+    const stmt = policyFor(lambdaRoleId(file)).find((s) =>
+      [s.Action].flat().includes("dynamodb:Query"),
+    );
+    const resources = [stmt.Resource].flat().map((r) => JSON.stringify(r));
+    assert.ok(
+      resources.some((r) => r.includes("/index/*")),
+      `${file}: ${resources.join(", ")}`,
+    );
+  }
+});
+
 test("outputs include the broker URL and table name", () => {
   template.hasOutput("BrokerUrl", {});
   template.hasOutput("SubscriptionsTable", {});
