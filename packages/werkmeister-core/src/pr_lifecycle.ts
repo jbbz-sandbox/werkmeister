@@ -925,6 +925,8 @@ export async function runGate(
   const tag = runTag(ws);
   recordEvent({ event: "gate.start", workspace, run, retry: nextGateRun(ws, file.stem), ...tag });
   const pass: PassState = {};
+  // Before any row: `pr open` may rebase, and a long test row is when the most work sits only on disk.
+  const snapshot = await snapshotWip(path.join(ws, file.dir), workspace, deps);
   try {
     result = await gateChecks(
       ws,
@@ -938,6 +940,7 @@ export async function runGate(
       reuse,
       pass,
     );
+    result.checks.unshift(snapshot);
   } finally {
     clearInterval(beat);
     // A dirty-tree pass tested the uncommitted tree, not HEAD: it neither writes nor drops the record.
@@ -1176,6 +1179,75 @@ export function verifiedNoChange(body: string): Set<string> {
       for (const k of line.match(/\b[A-Za-z][A-Za-z0-9]*-\d+\b/g) ?? []) keys.add(k.toUpperCase());
   }
   return keys;
+}
+
+const WIP_KEEP = 5;
+const SHA = /^[0-9a-f]{40,64}$/;
+
+/**
+ * SW-1350: saves *dir*'s uncommitted tree, untracked files included, to `refs/werkmeister/wip/<workspace>/<time>`
+ * in its source repo, through a temporary index so the worktree and its index stay untouched. sw-403 lost most of
+ * a worktree mid-gate with its work only on disk. Never fails the gate: the row is always ok.
+ */
+export async function snapshotWip(
+  dir: string,
+  workspace: string,
+  deps: Pick<Deps, "run">,
+  keep = WIP_KEEP,
+): Promise<GateCheck> {
+  const row = (detail: string): GateCheck => ({ name: "snapshot", ok: true, detail });
+  let tmp = "";
+  // A fixed identity: commit-tree fails on a machine or container with no user.name.
+  const env = {
+    GIT_INDEX_FILE: "",
+    GIT_AUTHOR_NAME: "werkmeister",
+    GIT_AUTHOR_EMAIL: "werkmeister@localhost",
+    GIT_COMMITTER_NAME: "werkmeister",
+    GIT_COMMITTER_EMAIL: "werkmeister@localhost",
+  };
+  const git = async (...args: string[]) => {
+    const r = await deps.run("git", ["-C", dir, ...args], undefined, env);
+    if (r.code !== 0)
+      throw new Error(r.stderr.trim().split("\n")[0] || `git ${args[0]} exit ${r.code}`);
+    return r.stdout.trim();
+  };
+  const sha = (s: string) => {
+    if (!SHA.test(s)) throw new Error("no tree");
+    return s;
+  };
+  try {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "wm-wip-"));
+    env.GIT_INDEX_FILE = path.join(tmp, "index");
+    await git("read-tree", "HEAD");
+    await git("add", "-A");
+    const tree = sha(await git("write-tree"));
+    if (tree === (await git("rev-parse", "HEAD^{tree}"))) return row("nothing uncommitted");
+    const prefix = `refs/werkmeister/wip/${workspace}/`;
+    const list = async () =>
+      (await git("for-each-ref", "--sort=-refname", "--format=%(refname) %(tree)", prefix))
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => l.split(" "));
+    // A rerun on the same tree, a damaged one above all, must not push the last good snapshot out.
+    const [newest, newestTree] = (await list())[0] ?? [];
+    if (newestTree === tree) return row(`unchanged since ${newest}`);
+    const commit = sha(
+      await git("commit-tree", tree, "-p", "HEAD", "-m", `werkmeister wip ${workspace}`),
+    );
+    const ref = prefix + new Date().toISOString().replace(/[-:.]/g, "");
+    await git("update-ref", ref, commit);
+    for (const [old] of (await list()).slice(keep)) await git("update-ref", "-d", old as string);
+    // The ref is a whole tree on the pre-gate HEAD: checkout fits only there, cherry-pick after `pr open` rebased.
+    return row(
+      `saved uncommitted changes to ${ref} (restore: git checkout ${ref} -- . on its parent commit, or git cherry-pick --no-commit ${ref} after a rebase)`,
+    );
+  } catch (e) {
+    return row(
+      `could not save uncommitted changes — ${e instanceof Error ? e.message : String(e)}`,
+    );
+  } finally {
+    if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 /**
