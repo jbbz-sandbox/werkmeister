@@ -1,5 +1,11 @@
 # sandbox-core
 
+## 0.120.5
+
+### Patch Changes
+
+- e747c2c: The PR gate's stages check looks only at stage folders: a Finder `stages/.DS_Store` (or any other file or dot-entry under `stages/`) no longer fails it as `no output yet: .DS_Store` (SW-1347).
+
 ## 0.120.4
 
 ### Patch Changes
