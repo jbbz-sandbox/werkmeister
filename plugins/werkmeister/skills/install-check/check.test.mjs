@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 
 const CHECK = path.join(import.meta.dirname, "check.sh");
-let t, repo, bin, log;
+let t, repo, home, bin, log;
 
 function write(p, body, mode) {
   fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -26,45 +26,60 @@ function fake(name, fail = false) {
   );
 }
 
-beforeEach(() => {
-  t = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "install-check-")));
-  repo = path.join(t, "repo");
-  bin = path.join(t, "bin");
-  log = path.join(t, "calls.log");
-  const cli = path.join(repo, "apps/cli");
-  write(path.join(cli, "werkmeister"), "#!/bin/sh\n", 0o755);
-  write(path.join(cli, "w9r"), "#!/bin/sh\n", 0o755);
+/**
+ * A stand-in checkout at `at`, with the binaries on PATH, env.sh and the plugin dir pointing at it.
+ * Its bundle is stale, as after a main pull (core and CLI source newer than it), unless `fresh`.
+ */
+function checkout(at, { fresh = false } = {}) {
+  const cli = path.join(at, "apps/cli");
+  for (const b of ["werkmeister", "w9r"]) {
+    write(path.join(cli, b), "#!/bin/sh\n", 0o755);
+    fs.rmSync(path.join(bin, b), { force: true });
+    fs.symlinkSync(path.join(cli, b), path.join(bin, b));
+  }
   write(path.join(cli, "dist/main.js"), "");
-  // A main pull: core and CLI source newer than the CLI bundle.
-  const old = new Date(Date.now() - 60_000);
-  fs.utimesSync(path.join(cli, "dist/main.js"), old, old);
-  write(path.join(repo, "packages/werkmeister-core/src/a.ts"), "");
+  write(path.join(at, "packages/werkmeister-core/src/a.ts"), "");
   write(path.join(cli, "src/main.ts"), "");
+  const old = new Date(Date.now() - 60_000);
+  const aged = fresh
+    ? [path.join(cli, "src/main.ts"), path.join(at, "packages/werkmeister-core/src/a.ts")]
+    : [path.join(cli, "dist/main.js")];
+  for (const f of aged) fs.utimesSync(f, old, old);
   write(
-    path.join(repo, "plugins/werkmeister/.mcp.json"),
+    path.join(at, "plugins/werkmeister/.mcp.json"),
     JSON.stringify({ mcpServers: { werkmeister: { command: "werkmeister" } } }),
   );
-  const home = path.join(t, "home");
   write(path.join(home, ".werkmeister/env.sh"), `export WERKMEISTER_ROOT=${cli}\n`);
   write(
     path.join(home, ".claude/settings.json"),
-    JSON.stringify({ env: { CLAUDE_CODE_PLUGIN_DIRS: path.join(repo, "plugins/werkmeister") } }),
+    JSON.stringify({ env: { CLAUDE_CODE_PLUGIN_DIRS: path.join(at, "plugins/werkmeister") } }),
   );
+  return cli;
+}
+
+beforeEach(() => {
+  t = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "install-check-")));
+  repo = path.join(t, "repo");
+  home = path.join(t, "home");
+  bin = path.join(t, "bin");
+  log = path.join(t, "calls.log");
   fs.mkdirSync(bin);
-  fs.symlinkSync(path.join(cli, "werkmeister"), path.join(bin, "werkmeister"));
-  fs.symlinkSync(path.join(cli, "w9r"), path.join(bin, "w9r"));
+  checkout(repo);
   fake("npm", true); // never reached: the binaries resolve into the repo
 });
 afterEach(() => {
   cwd = undefined;
   configFile = undefined;
+  noRepo = false;
   fs.rmSync(t, { recursive: true, force: true });
 });
 
 let cwd; // SW-1228: `--pull` refuses inside a workspace, so the default cwd is a temp dir, not this checkout
 let configFile;
+let noRepo = false; // SW-1316: check.sh then finds the checkout from config.yaml, or ~/repos/werkmeister
 function run(...args) {
-  const env = { ...process.env, HOME: path.join(t, "home"), WERKMEISTER_REPO: repo };
+  const env = { ...process.env, HOME: home, WERKMEISTER_REPO: repo };
+  if (noRepo) delete env.WERKMEISTER_REPO;
   env.PATH = `${bin}:${process.env.PATH}`;
   delete env.CLAUDE_CODE_PLUGIN_DIRS;
   delete env.WERKMEISTER_CONFIG_FILE; // a test that wants a relocated home sets configFile
@@ -362,4 +377,67 @@ test("queue-pr waits on a PR already in the queue, and still fails on any other 
   assert.match(refused.stdout, /^ERROR #7 could not be queued/m);
   assert.match(refused.stdout + refused.stderr, /Resource not accessible/, "gh's reason is kept");
   assert.doesNotMatch(refused.stdout, /MERGED/);
+});
+
+// SW-1316: with WERKMEISTER_REPO unset, check.sh finds the checkout from config.yaml's
+// paths.werkmeister_root (its apps/cli), and falls back to ~/repos/werkmeister only when that is unset.
+
+test("finds a checkout outside ~/repos from paths.werkmeister_root", () => {
+  noRepo = true;
+  const cli = checkout(path.join(t, "elsewhere/werkmeister"), { fresh: true });
+  write(
+    path.join(home, ".werkmeister/config.yaml"),
+    `version: 1\npaths:\n  werkmeister_root: ${cli}\n`,
+  );
+  const r = run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, new RegExp(`^OK {4}werkmeister -> ${cli}/werkmeister$`, "m"));
+});
+
+test("expands a leading ~ and strips quotes in the configured value", () => {
+  noRepo = true;
+  checkout(path.join(home, "src/werkmeister"), { fresh: true });
+  write(
+    path.join(home, ".werkmeister/config.yaml"),
+    `paths:\n  repos_root: /r\n  werkmeister_root: "~/src/werkmeister/apps/cli"\n`,
+  );
+  const r = run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test("reads config.yaml beside a relocated WERKMEISTER_CONFIG_FILE", () => {
+  noRepo = true;
+  const cli = checkout(path.join(t, "elsewhere/werkmeister"), { fresh: true });
+  configFile = path.join(t, "alt/config.yaml");
+  write(configFile, `paths:\n  werkmeister_root: ${cli}\n`);
+  write(
+    path.join(home, ".werkmeister/config.yaml"),
+    "paths:\n  werkmeister_root: /nowhere/apps/cli\n",
+  );
+  const r = run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test("WERKMEISTER_REPO still wins over the config", () => {
+  checkout(repo, { fresh: true });
+  write(
+    path.join(home, ".werkmeister/config.yaml"),
+    "paths:\n  werkmeister_root: /nowhere/apps/cli\n",
+  );
+  const r = run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test("no werkmeister_root in the config, or no config: falls back to ~/repos/werkmeister", () => {
+  noRepo = true;
+  for (const cfg of ["paths:\n  repos_root: /r\n", null]) {
+    fs.rmSync(path.join(home, ".werkmeister"), { recursive: true, force: true });
+    if (cfg) write(path.join(home, ".werkmeister/config.yaml"), cfg);
+    const r = run();
+    assert.equal(r.status, 2, r.stdout);
+    assert.match(r.stdout, new RegExp(`repo CLI not found at ${home}/repos/werkmeister/apps/cli`));
+    checkout(path.join(home, "repos/werkmeister"), { fresh: true });
+    assert.equal(run().status, 0);
+    fs.rmSync(path.join(home, "repos"), { recursive: true, force: true });
+  }
 });
