@@ -254,6 +254,7 @@ export function hostLoadLimit(cores: number): number {
  * 1-min load of the Mac itself above which every scheduler admission waits (SW-1236): `budget.host_load_mac`,
  * else 4 × cores; 0 is off. The VM's limit can't see the Mac stall: at Mac load 309 the VM stayed under 24.
  * Not with-temp-home: macOS's load also counts idle daemons (SW-556), and test runs sit inside admitted containers.
+ * A gate's test row waits on it too, {@link waitForMacLoad}: admission came before the row (SW-1361).
  */
 export function hostLoadMacLimit(cores: number = os.availableParallelism()): number {
   return budgetNumber("host_load_mac", 4 * cores);
@@ -262,10 +263,12 @@ export function hostLoadMacLimit(cores: number = os.availableParallelism()): num
 /** The Mac's 1-min load and its limit when the load is over it, else null; off macOS null (SW-1236). Exported for `budget fits` (SW-1220). */
 export function macLoadOver(
   platform: NodeJS.Platform = process.platform,
+  // The gate passes its own seam's reading, so a test can fake the Mac (SW-1361).
+  reading: { load: number[]; cores: number } = readHostLoad(),
 ): { load: number; limit: number } | null {
   if (platform !== "darwin") return null;
-  const limit = hostLoadMacLimit();
-  const load = os.loadavg()[0];
+  const limit = hostLoadMacLimit(reading.cores);
+  const load = reading.load[0];
   return limit && load > limit ? { load, limit } : null;
 }
 
@@ -481,6 +484,33 @@ export async function waitForHostLoadNow(
     spent: true,
     note: `ran with ${state()}; the ${minutes(WRAPPER_LOAD_WAIT_MS)} min host-load wait is spent`,
   };
+}
+
+// A gate runs in the background, so it can wait past an agent's 2 min Bash timeout (SW-1361).
+const GATE_MAC_WAIT_MS = 10 * 60_000;
+
+/**
+ * Before a gate test row on macOS: up to 10 min while the Mac's own 1-min load is over
+ * `budget.host_load_mac` (SW-1361). Admission priced the row's container once, before the Mac got busy,
+ * and the Docker VM's load inside it stayed ~4 while the Mac sat at ~150. Returns the reading still over
+ * when the wait is spent, else null, and how long it waited.
+ */
+export async function waitForMacLoad(
+  deps: Pick<HostLoadDeps, "hostLoad" | "sleep">,
+  platform: NodeJS.Platform = process.platform,
+): Promise<{ over: { load: number; limit: number } | null; waitedMs: number }> {
+  let over = macLoadOver(platform, deps.hostLoad());
+  if (!over) return { over, waitedMs: 0 };
+  info(
+    `waiting up to ${minutes(GATE_MAC_WAIT_MS)} min for Mac load ${over.load.toFixed(1)} to fall to ${over.limit} (budget.host_load_mac) before the test row`,
+  );
+  let waitedMs = 0;
+  while (over && waitedMs < GATE_MAC_WAIT_MS) {
+    await deps.sleep(LOAD_POLL_MS);
+    waitedMs += LOAD_POLL_MS;
+    over = macLoadOver(platform, deps.hostLoad());
+  }
+  return { over, waitedMs };
 }
 
 /**
