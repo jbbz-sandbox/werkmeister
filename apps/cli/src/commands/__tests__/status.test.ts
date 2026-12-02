@@ -32,6 +32,11 @@ vi.mock("werkmeister-core/compose", async (orig) => ({
   ]),
 }));
 vi.mock("werkmeister-core/k8s", () => ({ getPerServiceStatus: vi.fn(async () => []) }));
+// SW-1419's Engine check: status_engine.test.ts covers it, these cases mock every read after it.
+vi.mock("werkmeister-core/docker", async (orig) => ({
+  ...(await orig<typeof import("werkmeister-core/docker")>()),
+  assertEngine: vi.fn(async () => {}),
+}));
 // The SW-610 check lists the host's infra containers: never from a unit test.
 vi.mock("werkmeister-core/compose_infra", async (orig) => ({
   ...(await orig<typeof import("werkmeister-core/compose_infra")>()),

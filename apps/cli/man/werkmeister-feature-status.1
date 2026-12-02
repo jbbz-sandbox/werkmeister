@@ -9,7 +9,7 @@ werkmeister\-feature\-status \- Show all features, services, resource usage
 Show individual container details
 .TP
 \fB\-\-intercepts\fR
-Show Telepresence intercept state only (per feature service; cheap — skips docker and k8s probes).
+Show Telepresence intercept state only (per feature service; cheap — skips the container and k8s probes, after one Docker engine ping).
 .TP
 \fB\-\-json\fR
 Output structured JSON (useful for agent\-driven diagnosis)
@@ -62,6 +62,8 @@ Shows shared infrastructure, every active feature and the k8s port\-forwards in 
 \fBdown (0/M)\fR (red) — no containers running
 .IP \(bu 3
 \fBno containers\fR (dim) — compose file exists but no containers found
+.PP
+When the Docker engine can't be reached (the engine client fails to load, the socket is missing, or the daemon doesn't answer within 10 s), status prints \fBCan't reach the Docker engine: <cause>\fR and exits 1 rather than show an empty view.
 .PP
 A feature's row ends with its CPU and memory and how long ago it started, when known. A container that keeps restarting adds a red \fB✗ <service> crash\-looping (N restarts)\fR line under it; \fB\-\-verbose\fR lists each container. Features waiting for a slot show as \fBWaiting for capacity: <feature> (#1)\fR.
 .PP

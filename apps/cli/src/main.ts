@@ -461,7 +461,7 @@ const SPECS: CommandSpec[] = [
         )
         .option(
           "--intercepts",
-          "Show Telepresence intercept state only (per feature service; cheap — skips docker and k8s probes).",
+          "Show Telepresence intercept state only (per feature service; cheap — skips the container and k8s probes, after one Docker engine ping).",
         )
         .option("--json", "Output structured JSON (useful for agent-driven diagnosis)");
     },
@@ -1420,7 +1420,7 @@ const SPECS: CommandSpec[] = [
         .option("-v, --verbose", "Show individual container details")
         .option(
           "--intercepts",
-          "Show Telepresence intercept state only (per feature service; cheap — skips docker and k8s probes).",
+          "Show Telepresence intercept state only (per feature service; cheap — skips the container and k8s probes, after one Docker engine ping).",
         )
         .option("--json", "Output structured JSON (useful for agent-driven diagnosis)");
     },

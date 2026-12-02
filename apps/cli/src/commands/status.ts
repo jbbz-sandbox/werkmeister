@@ -7,6 +7,7 @@
 import { type CacheSnapshot, cacheSnapshots } from "werkmeister-core/build_caches";
 import { getContainerStatus, liveProject } from "werkmeister-core/compose";
 import { K8S_FORWARDS_CONTAINER, warnStaleInfra } from "werkmeister-core/compose_infra";
+import { assertEngine } from "werkmeister-core/docker";
 import { type ForwardStatus, getPerServiceStatus } from "werkmeister-core/k8s";
 import type { HostSummary, ProjectHealth, Usage } from "werkmeister-core/resources";
 import { waitingQueue } from "werkmeister-core/scheduler_client";
@@ -395,6 +396,7 @@ function runK8sOnly(k8s: ForwardStatus[], asJson: boolean): void {
 
 /** Execute the `werkmeister feature status` command. */
 export async function run(args: Record<string, unknown>): Promise<void> {
+  await assertEngine();
   if (args.k8s) {
     runK8sOnly(await getPerServiceStatus(), Boolean(args.json));
     if (!args.json) await warnStaleInfra();
