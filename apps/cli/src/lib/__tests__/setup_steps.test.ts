@@ -43,6 +43,7 @@ import {
   syncVscodeExtension,
   vscodeExtensionState,
   WORKSPACE_ROOT_REPO,
+  workspaceRepoProblems,
   workspaceRepoUrl,
 } from "werkmeister-core/machine_setup";
 import {
@@ -1374,5 +1375,73 @@ describe("syncEditorSchemas", () => {
     const [step] = syncEditorSchemas(false, true, settings, schemas);
     expect(step).toMatchObject({ ok: false, optional: true });
     expect(fs.readFileSync(settings, "utf8")).toBe("{ nope");
+  });
+});
+
+describe("workspaceRepoProblems (SW-1365)", () => {
+  const slug = "jbbz-sandbox/sandbox-workspace";
+  const clone = () => path.join(home.dir, WORKSPACE_ROOT_REPO);
+  const withClone = () => fs.mkdirSync(path.join(clone(), ".git"), { recursive: true });
+  const visible = { "gh repo view": [0, "{}"] as [number, string] };
+
+  it("reports a repo gh cannot see, with the setting to fix", () => {
+    const runner = fakeRunner({ "gh repo view": [1, "Could not resolve to a Repository"] });
+    withClone();
+    const text = workspaceRepoProblems(home.dir, "jbbz-sandbox/sandbox-workspaces", runner).join(
+      "\n",
+    );
+    expect(text).toContain("gh repo view jbbz-sandbox/sandbox-workspaces");
+    expect(text).toContain("overrides.workspace_repo");
+  });
+
+  it("reports a missing clone with the clone command for the configured repo", () => {
+    const problems = workspaceRepoProblems(home.dir, slug, fakeRunner(visible));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(`git clone ${workspaceRepoUrl(slug)} ${clone()}`);
+  });
+
+  it("reports a clone whose origin differs, with a set-url command", () => {
+    withClone();
+    const runner = fakeRunner({
+      ...visible,
+      "git -C": [0, "https://github.com/JayAndCory/sandbox-workspace.git\n"],
+    });
+    const problems = workspaceRepoProblems(home.dir, slug, runner);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(
+      `git -C ${clone()} remote set-url origin ${workspaceRepoUrl(slug)}`,
+    );
+  });
+
+  it("passes a visible repo with a matching clone, in SSH form too", () => {
+    withClone();
+    const runner = fakeRunner({ ...visible, "git -C": [0, `git@github.com:${slug}.git\n`] });
+    expect(workspaceRepoProblems(home.dir, slug, runner)).toEqual([]);
+  });
+
+  it("makes machine setup fail on a repo gh cannot see, via the same check", async () => {
+    const steps = await runSetup({
+      checkOnly: true,
+      reposRoot: home.dir,
+      runner: fakeRunner({ "gh repo view": [1, "Could not resolve to a Repository"] }),
+      workspaceRepo: "jbbz-sandbox/sandbox-workspaces",
+      hostnames: [],
+      jira: null,
+      pathDirs: {},
+    });
+    const bad = steps.filter((s) => s.label === `repo ${WORKSPACE_ROOT_REPO}` && !s.ok);
+    expect(bad.map((s) => s.optional ?? false)).toContain(false);
+    expect(bad[0].detail).toContain("gh repo view jbbz-sandbox/sandbox-workspaces");
+  });
+
+  it("says nothing about visibility when gh is missing or logged out", () => {
+    withClone();
+    const git = { "git -C": [0, `git@github.com:${slug}.git\n`] as [number, string] };
+    expect(workspaceRepoProblems(home.dir, slug, fakeRunner(git))).toEqual([]); // gh: 127
+    const loggedOut = fakeRunner({
+      ...git,
+      "gh repo view": [4, "To get started with GitHub CLI, please run: gh auth login"],
+    });
+    expect(workspaceRepoProblems(home.dir, slug, loggedOut)).toEqual([]);
   });
 });

@@ -5,9 +5,15 @@
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("werkmeister-core/global_config", () => ({ load: () => ({}), check: vi.fn() }));
+vi.mock("werkmeister-core/global_config", () => ({
+  load: () => ({}),
+  check: vi.fn(),
+  loadWorkspaceRepo: vi.fn(() => ""),
+}));
+vi.mock("werkmeister-core/machine_setup", () => ({ workspaceRepoProblems: vi.fn(() => []) }));
 
-import { check } from "werkmeister-core/global_config";
+import { check, loadWorkspaceRepo } from "werkmeister-core/global_config";
+import { workspaceRepoProblems } from "werkmeister-core/machine_setup";
 import { withReporter } from "werkmeister-core/reporter";
 import { run } from "../config.js";
 import { makeRecorder } from "./helpers/recorder.js";
@@ -42,6 +48,15 @@ it("names --write when a problem is one it fixes", async () => {
   ]);
   await expect(checkRun()).rejects.toThrow("exit 1");
   expect(out).toContain("run `werkmeister machine config --write` to converge");
+});
+
+it("fails on a workspace repo problem and lists it (SW-1365)", async () => {
+  vi.mocked(check).mockReturnValue([]);
+  vi.mocked(loadWorkspaceRepo).mockReturnValue("acme/typo");
+  vi.mocked(workspaceRepoProblems).mockReturnValue(["acme/typo is not a repository gh can see"]);
+  await expect(checkRun()).rejects.toThrow("exit 1");
+  expect(out).toContain("acme/typo is not a repository gh can see");
+  expect(vi.mocked(workspaceRepoProblems).mock.calls[0][1]).toBe("acme/typo");
 });
 
 it("does not name --write when no problem is one it fixes", async () => {
