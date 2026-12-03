@@ -23,12 +23,24 @@ test("next-wave step 3 checks impact overlap before starting tickets in parallel
   );
   assert.match(section, /fall back to `git -C <repo checkout> grep -l <symbol> origin\/main`/);
   assert.match(section, /never start as separate parallel workspaces/);
-  assert.match(section, /\*\*grouped\*\*/);
-  assert.match(section, /\*\*sequenced\*\*/);
-  assert.match(section, /an `Overlap` column: the shared file and `grouped` or `sequenced`/);
+  assert.match(section, /an `Overlap` column: the shared file and `sequenced`/);
   assert.match(section, /Tickets with no overlap start as before/);
+});
+
+// SW-1411: a triage group is already one candidate, so "grouped" never fired between two; and the Touches:
+// comments need no MCP, so a Graphify outage no longer lets two tickets on one file start in parallel.
+test("next-wave sequences overlapping candidates and still compares Touches: without Graphify", () => {
+  const section = skill.slice(
+    skill.indexOf("### Impact overlap"),
+    skill.indexOf("### Assign the wave"),
+  );
+  assert.match(section, /Members of one triage group are already one candidate/);
+  assert.match(section, /an overlap between separate candidates is \*\*sequenced\*\*/);
+  assert.doesNotMatch(section, /\*\*grouped\*\*/);
   assert.match(
     section,
-    /No Graphify MCP connected: skip this check, write `impact check skipped: no Graphify MCP`/,
+    /No Graphify MCP connected: still compare the candidates that have a `Touches:` comment, and use the `git grep` fallback/,
   );
+  assert.match(section, /write `impact check partial: no Graphify MCP` above the wave table/);
+  assert.doesNotMatch(section, /impact check skipped/);
 });
