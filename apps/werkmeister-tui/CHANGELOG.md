@@ -1,5 +1,17 @@
 # werkmeister-tui
 
+## 0.0.13
+
+### Patch Changes
+
+- Updated dependencies [e599dcd]
+- Updated dependencies [b5ccf9a]
+- Updated dependencies [f98a7ab]
+- Updated dependencies [71e986d]
+- Updated dependencies [f42debb]
+  - werkmeister-core@0.123.0
+  - werkmeister-vscode@0.123.0
+
 ## 0.0.12
 
 ### Patch Changes
