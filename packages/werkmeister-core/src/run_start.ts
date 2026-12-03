@@ -11,7 +11,7 @@ export const GATE_LINE =
 
 /** What an autonomous run may not do, as markdown bullets. */
 export const RUN_LIMITS = [
-  "Tests never call the real Jira or GitHub APIs; the tracker is mocked. The only real issue updates are the status moves `werkmeister issue start` and `werkmeister pr open` make for this ticket and its `group:` members; run both. A follow-up the run finds is filed with `werkmeister issue create --relates <this ticket>` (SW-815); no other tracker writes.",
+  "Tests never call the real Jira or GitHub APIs; the tracker is mocked. The only real issue updates are the status moves `werkmeister issue start` and `werkmeister pr open` make for this ticket and its `group:` members; run both. A follow-up the run finds is filed with `werkmeister issue create --relates <this ticket>` (SW-815), and only when it cost real time (one extra gate run or more, a fixup, or a person's time), could lose data or is a security gap, and `werkmeister issue search` finds no open ticket for it; a match, or one-off friction, goes in the stage output for the post-mortem instead (SW-1399). No other tracker writes.",
   "Never read or write the real `~/.werkmeister`; tests use a temporary HOME. To see the machine config's shape run `werkmeister machine config`: it masks secrets such as `jira.api_token`.",
   "No `npm link`, `npm`/`pnpm install -g`, `npm publish`, `werkmeister infra proxy-reload`, and no other workspaces.",
   'Where the ticket says "to confirm", use it as written unless the code shows a reason to change it, and record each choice in the stage output for PR review.',

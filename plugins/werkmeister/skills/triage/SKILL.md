@@ -91,6 +91,7 @@ The list is the project's own, not this skill's: `repo.components` in the repo's
 | Section | Usual fix |
 |---|---|
 | New since last triage | Place it (step 3) |
+| Run-filed tickets per week (Jira) | Nothing to fix: tickets runs and post-mortems filed (their body's `Workspace:` field) beside all created, last 6 weeks; the count SW-1399's filing bar should bring down |
 | No component | Assign one from § Components (step 3) |
 | Order problems | Move the blocker up or the blocked item down; work in progress to the top; with `--epic-steps`, a step's "relates to" ticket to just below that step; a Low card above higher ones down (parked) or its priority up; epics to the end |
 | Dependency written but not linked | Add a "blocks" link, on GitHub a "blocked by" relationship (the description's "Depends on" was never linked) |
