@@ -52,6 +52,7 @@ test/node-modules-volume.test.mjs
 test/notes-context.test.mjs
 test/package-root.test.mjs
 test/plugin-names.test.mjs
+test/postmortem-app-lessons.test.mjs
 test/postmortem-overlap.test.mjs
 test/pr-file-worktree-bounds.test.mjs
 test/pr-guard.test.mjs
