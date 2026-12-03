@@ -41,19 +41,19 @@ Do not rebuild the CLI or run `werkmeister registry sync` at close-out, even aft
    what could have been done differently plus the action that makes it stick
    (step 6). The person accepts, edits or rejects each. Batch them in one
    question where the asking tool allows. Ask even in an `autonomous` run:
-   close-out is the person's step. Decide file or known issue by cost, not by
-   whether a workaround exists. File a tracker issue, and propose fixing it,
-   when the problem costs time or efficiency and will happen again: a wait,
-   rerun or manual step every run hits is a cost every run pays, however easy
-   the workaround (a gate that waits on its own load, a flaky test that fails
-   one run in five). Also file when it could lose data or is a security gap.
-   Propose a known-issue row (step 4) only for a problem seen once or rarely
-   whose workaround costs next to nothing (a one-off network blip a rerun
-   cleared).
+   close-out is the person's step. Decide file or known issue by cost and
+   recurrence, not by whether a workaround exists (SW-1399). File a tracker
+   issue, and propose fixing it, only when the problem cost real time in this
+   run (one extra gate run or more, a fixup, or a person's time) or has
+   happened before (`werkmeister issue search` finds it, or a
+   `../KNOWN-ISSUES.md` row names it: the ticket then links the first
+   occurrence, and the row is marked filed). Also file when it could lose data
+   or is a security gap. Anything else is one-off friction: a known-issue row
+   (step 4), not a ticket.
 4. **Triage each `left:` row,** one question per row, in order. Ask even in an
    `autonomous` run. Show the finding, its file and its `left:` reason, then offer
-   these, recommending **known issue** only for a rare finding with a
-   near-free workaround, and **file** when it will recur and cost time (step 3):
+   these, recommending **file** only when the finding meets step 3's bar, else
+   **known issue**:
    - **file:** a tracker issue through the workspace's `issues-report.md`
      (search first, as it says). The body names the workspace and the PR URL
      (the PR file's `url:`); relate it to the workspace's issue where the filing
@@ -100,6 +100,13 @@ Do not rebuild the CLI or run `werkmeister registry sync` at close-out, even aft
       put that key in Action, instead of filing a parallel ticket. When it covers
       only part, file with `--relates <KEY>` and say in the body what the new one
       adds (SW-1312).
+      Type the filing by what happened, not by what the fix proposes:
+      something that behaves wrong today (a command fails, a contract misleads,
+      a check misses) is a bug, even when the fix reads as "make X do Y"; a
+      feature is new behaviour nothing promised before. A proposed new contract
+      rule names the failure it prevents and the run where it happened (record
+      branch and file); when it would only restate an existing rule, the ticket
+      sharpens that rule instead of adding one (SW-1399).
    2. **Standards edit:** in the standards tree (`werkmeister standards check`
       prints it). Show the person the edit before saving it.
    3. **Memory entry, only for one person's own preferences,** such as their PR
@@ -110,8 +117,8 @@ Do not rebuild the CLI or run `werkmeister registry sync` at close-out, even aft
       note inside the workspace: it is removed at close-out.
 
    **Known issue** (a row in `../KNOWN-ISSUES.md`, as in step 4) is the action
-   only for a rare problem with a near-free workaround (step 3), in place of
-   the ranks above; a recurring cost is filed and fixed through rank 1.
+   for one-off friction that misses step 3's bar, in place of the ranks above;
+   a real cost or a recurrence is filed and fixed through rank 1.
 
    **Already enforced by `<check>`** (for example `name:check`) is also an action
    when a shipped check already catches the problem: confirm it does, name the

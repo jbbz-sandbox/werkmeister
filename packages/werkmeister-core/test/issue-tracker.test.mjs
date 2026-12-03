@@ -184,7 +184,10 @@ test("werkmeister_issues_project sends werkmeister issues to that Jira project",
         /JQL `project = PROJ AND text ~ "<keywords>"`.*\(Werkmeister issues: JQL `project = SW AND /,
       );
       assert.doesNotMatch(md, /gh issue|GitHub label/);
-      assert.match(md, /^\| bug \| something that is broken \| Bug \|$/m);
+      assert.match(
+        md,
+        /^\| bug \| something behaves wrong today \(a command fails, a contract or doc misleads, a check misses\), even when the fix reads as "make X do Y" \| Bug \|$/m,
+      );
     },
     {
       config:

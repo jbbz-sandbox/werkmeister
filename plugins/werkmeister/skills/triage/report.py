@@ -122,6 +122,19 @@ def checks(keys, f, epic_steps, ref_re):
 
 no_component = lambda keys, f: [k for k in keys if not f[k].get('components') and f[k]['issuetype']['name'] != 'Epic']
 
+RUN_FILED = re.compile(r'\*Workspace:\*')  # the issues guide's body field: **Workspace:** in markdown, *Workspace:* in Jira wiki
+def run_filed_weeks(issues, today, weeks=6):
+    """(Monday, run-filed, all created) for each of the last `weeks` weeks, oldest first (SW-1399)."""
+    mondays = [today - dt.timedelta(days=today.weekday(), weeks=n) for n in range(weeks - 1, -1, -1)]
+    rows = {m: [0, 0] for m in mondays}
+    for i in issues:
+        d = _jc.jira_time(i['fields']['created']).date()
+        row = rows.get(d - dt.timedelta(days=d.weekday()))
+        if row:
+            row[0] += bool(RUN_FILED.search(text(i['fields'].get('description') or '')))
+            row[1] += 1
+    return [(m, *rows[m]) for m in mondays]
+
 GH_REF = r'(?:[\w.-]+/[\w.-]+)?#\d+'
 def gh_fields(nodes, components):
     """Projects (v2) items in board order, as the Jira fields placement() and checks() read. Priority and
@@ -217,6 +230,15 @@ if a.self_test:
     assert code_named('Make a scratch Projects board by hand, 1/2.5 of it.') == [] and code_named(None) == []
     named = {'K-1': {'description': wiki}, 'K-2': {'description': 'no code here'}}
     assert code_lines(['K-1', 'K-2'], named, lambda k: k) == ['- [K-1](K-1): seedDashboardHome, apps/cli/src/commands/serve.ts:57']
+
+    # run-filed tickets per week (SW-1399): markdown and wiki Workspace: fields count, others only as created
+    filed = lambda created, desc=None: {'fields': {'created': created, 'description': desc}}
+    weeks = run_filed_weeks([filed('2026-12-01T10:00:00.000-0800', '- **Workspace:** sw-1 (post-mortem)'),
+                             filed('2026-11-30T00:30:00.000+0000', '* *Workspace:* sw-2 (03_implement)'),
+                             filed('2026-11-24T09:00:00.000+0000', 'Filed by hand; the workspace is mentioned.'),
+                             filed('2026-11-25T09:00:00.000+0000'),
+                             filed('2026-10-01T09:00:00.000+0000', '**Workspace:** too old')], dt.date(2026, 12, 2), weeks=2)
+    assert weeks == [(dt.date(2026, 11, 23), 0, 2), (dt.date(2026, 11, 30), 2, 2)], weeks
     print('self-test ok')
     sys.exit(0)
 
@@ -296,6 +318,19 @@ md = (f"# {a.project} backlog check, {now:%Y-%m-%d}\n\n{len(rank)} open issues. 
       + lst('Dependencies written in the description but not linked', unlinked)
       + sec(f'In Review for over {a.review_days} days', review)
       + sec(f'To Do with no update for {a.stale_days}+ days', stale))
+
+if a.tracker == 'jira':  # SW-1399: how many tickets runs and post-mortems file, the count the filing bar should bring down
+    oldest = run_filed_weeks([], now.date())[0][0]
+    jq = urllib.parse.quote(f'project = {a.project} AND created >= "{oldest}" ORDER BY created')
+    found, token = [], None
+    while True:
+        page = get(f'/rest/api/2/search/jql?jql={jq}&fields=created,description&maxResults=100'
+                   + (f'&nextPageToken={urllib.parse.quote(token)}' if token else ''))
+        found += page.get('issues', [])
+        token = page.get('nextPageToken')
+        if not token: break
+    md += ('\n## Run-filed tickets per week (Workspace: field in the body)\n\n| Week of | Run-filed | All created |\n|---|---|---|\n'
+           + '\n'.join(f'| {m} | {r} | {c} |' for m, r, c in run_filed_weeks(found, now.date())) + '\n')
 if a.details:
     open_keys = set(rank)
     board = [f"| {n} | [{k}]({link(k)}) | {f[k]['issuetype']['name']} | {f[k]['priority']['name']} | {f[k]['status']['name']} | {comp(k)} | {f[k]['summary'][:90]} | "

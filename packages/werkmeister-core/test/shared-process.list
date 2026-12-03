@@ -59,6 +59,7 @@ test/pr-rules-gate-tests.test.mjs
 test/proc-logging.test.mjs
 test/projects.test.mjs
 test/relay-check.test.mjs
+test/run-filing-bar.test.mjs
 test/scheduler.test.mjs
 test/serve-static.test.mjs
 test/snapshot-format.test.mjs
