@@ -702,10 +702,14 @@ export function exportWorkflow(
     if (!(e instanceof WorkflowError)) throw e;
   }
   const dropped = new Set<string>();
+  const lostSelfChecks: string[] = [];
+  // The template's own stage paths, so its {{at:…}} renders as reverse() can read it back.
+  const tv = vars(contextFromDisk(root), template);
   const stages: Record<string, unknown>[] = [];
   const files: Record<string, string> = {};
   dirs.forEach((dir, i) => {
-    const realGrants = new Set(template.find((s) => s.name === names[i])?.grants ?? []);
+    const t = template.find((s) => s.name === names[i]);
+    const realGrants = new Set(t?.grants ?? []);
     const lines = fs.readFileSync(path.join(stagesRoot, dir, "CONTEXT.md"), "utf8").split("\n");
     const job = lines[0].slice(`# ${dir} — `.length);
     let standards: Stage["standards"] = "none";
@@ -713,6 +717,7 @@ export function exportWorkflow(
     const out: string[] = [`# ${names[i]} — ${job}`];
     let section = "";
     let selfCheck: string[] | null = null;
+    const humanCheck: string[] = [];
     let fenced = false;
     for (const line of lines.slice(1)) {
       // A `##` inside a code fence is text, as the loader reads it.
@@ -739,6 +744,7 @@ export function exportWorkflow(
         !(section === "Process" && line.startsWith("0. ")) &&
         !(section === "Human check" && line === ask)
       ) {
+        if (section === "Human check" && !h) humanCheck.push(line);
         out.push(line);
       }
     }
@@ -747,6 +753,13 @@ export function exportWorkflow(
       // An autonomous workspace never rendered its human checks; the loader needs one.
       out.push("## Human check", text, "");
       if (text !== SELF_CHECK) out.push("## Self-check", text, "");
+    } else {
+      // SW-1121: a non-autonomous workspace never rendered its self-checks; only the template has them.
+      const c = t?.contract(tv);
+      if (c?.selfCheck && humanCheck.join("\n").trim() === c.humanCheck.trim()) {
+        while (out.at(-1) === "") out.pop();
+        out.push("", "## Self-check", c.selfCheck);
+      } else if (c?.selfCheck) lostSelfChecks.push(names[i]);
     }
     const row = pipeline.find((l) => l.startsWith(`| \`${dir}\` | ${job} | `)) ?? "";
     const cells = row.slice(`| \`${dir}\` | ${job} | `.length, -" |".length);
@@ -759,7 +772,7 @@ export function exportWorkflow(
       writes: cells.slice(0, cut),
       check: cells.slice(cut + 3),
     };
-    const roles = template.find((s) => s.name === names[i])?.roles;
+    const roles = t?.roles;
     if (roles?.length) stage.role = roles.length === 1 ? roles[0] : roles;
     const gate = GATE_ROW.exec(enter);
     if (i > 0 && gate) stages[i - 1].gate = gate[1];
@@ -794,6 +807,10 @@ export function exportWorkflow(
             "autonomous workspace: its human checks were never rendered; each stages/<name>.md uses its self-check as the human check",
           ]
         : []),
+      ...lostSelfChecks.map(
+        (s) =>
+          `self-check not recovered for ${s}: its human check differs from the ${workType} template's, so an autonomous run gets the generic self-check; add a ## Self-check to stages/${s}.md`,
+      ),
       ...(dropped.size
         ? [
             `dropped grants ${[...dropped].join(", ")}: listed under Pre-approved but not granted by those stages in this workspace's ${workType} template`,

@@ -203,3 +203,61 @@ test("SW-1122: a symlink from ~/.werkmeister/workflows into a repo gets a repo's
     assert.equal(grantsFor(path.join(root, "feature")), ALLOWED_GRANTS, "linked root");
   });
 });
+
+test("SW-1121: a non-autonomous export keeps the built-in self-checks, so it renders autonomously the same", async () => {
+  await withSandboxHome(async (home) => {
+    // The built-in's autonomous rendering, before the export replaces it.
+    const builtIn = rendered(initWs(home, "feature", true));
+    const out = path.join(sandboxHome(), "workflows", "feature");
+    const { warnings } = exportWorkflow(initWs(home, "feature", false), out);
+    assert.ok(!warnings.some((w) => /self-check/.test(w)), warnings);
+    assert.match(fs.readFileSync(path.join(out, "stages", "propose.md"), "utf8"), /## Self-check/);
+    assert.deepEqual(rendered(initWs(home, "feature", true)), builtIn);
+  });
+});
+
+test("SW-1121: a non-autonomous export whose human check was edited warns, not recovers", async () => {
+  await withSandboxHome(async (home) => {
+    const a = initWs(home, "feature", false);
+    const dir = fs.readdirSync(path.join(a, "stages")).find((d) => d.endsWith("_propose"));
+    const ctx = path.join(a, "stages", dir, "CONTEXT.md");
+    fs.writeFileSync(
+      ctx,
+      fs.readFileSync(ctx, "utf8").replace("## Human check\n", "## Human check\nMine.\n"),
+    );
+    const out = path.join(home, "export");
+    const { warnings } = exportWorkflow(a, out);
+    assert.ok(
+      warnings.some((w) => /^self-check not recovered for propose:/.test(w)),
+      warnings,
+    );
+    assert.doesNotMatch(
+      fs.readFileSync(path.join(out, "stages", "propose.md"), "utf8"),
+      /## Self-check/,
+    );
+  });
+});
+
+test("SW-1121: a self-check recovered from an external workflow keeps its {{at:…}} variables", async () => {
+  await withSandboxHome(async (home) => {
+    // A user workflow `demo`: the feature export, its propose self-check pointing at research.
+    const demo = path.join(sandboxHome(), "workflows", "demo");
+    exportWorkflow(initWs(home, "feature", false), demo);
+    const md = path.join(demo, "stages", "propose.md");
+    fs.writeFileSync(
+      md,
+      fs
+        .readFileSync(md, "utf8")
+        .replace(
+          "## Self-check\n",
+          "## Self-check\nRe-read {{at:research}}/output/decisions.md.\n",
+        ),
+    );
+    const out = path.join(home, "export");
+    const { warnings } = exportWorkflow(initWs(home, "demo", false), out);
+    assert.ok(!warnings.some((w) => /self-check/.test(w)), warnings);
+    const propose = fs.readFileSync(path.join(out, "stages", "propose.md"), "utf8");
+    assert.match(propose, /## Self-check\nRe-read \{\{at:research\}\}\/output\/decisions\.md\./);
+    assert.doesNotMatch(propose, /undefined/);
+  });
+});
