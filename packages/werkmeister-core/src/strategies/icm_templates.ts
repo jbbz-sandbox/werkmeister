@@ -757,7 +757,8 @@ const bugfix: Stage[] = [
       doNotLoad: "`BRIEF.md` (`repro.md` carries the settled scope), `.werkmeister/*.yml`.",
       process: [
         `Reload the running code: ${v.restart}. ${RELOAD_RULE} ${HOSTNAME_RULE} ${STATIC_PAGE_RULE} ${NARROW_VIEWPORT_RULE} ${NO_SERVICE_RULE} ${PROBE_RULE}`,
-        "Rerun the reproduction steps from `repro.md` exactly. Capture the output.",
+        // SW-1404: sw-1387's moved probe imported @modelcontextprotocol/sdk and failed from 01_reproduce/output.
+        "Rerun the reproduction steps from `repro.md` exactly. Capture the output. A probe the fix stage moved to `stages/01_reproduce/output/` that imports package dependencies fails there with `ERR_MODULE_NOT_FOUND` (node resolves bare imports from the file's own folder, which has no `node_modules`): copy it back into the package folder it was written in (the path `repro.md`'s command ran it from), run it there with that same command, then delete the copy so the worktree stays clean.",
         `Exercise one neighbouring path through each caller \`repro.md\` listed. Capture the output. ${EXERCISE_WORKAROUND} ${TIMING_CLAIM}`,
         `Write \`output/exercise.md\`: steps 2–3 as ${exerciseFormat("detail")}.`,
         // SW-678: these edits come after the fix stage's gate; one service's test command missed docs-site's (sw-631, sw-669).
