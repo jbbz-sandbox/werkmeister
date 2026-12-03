@@ -103,6 +103,11 @@ def group_of(comments, lead, ref_re):
     members = marks[-1].split(' for ', 1)[-1].split('One commit per ticket')[0]  # a note after the template text names no members
     return list(dict.fromkeys(m for m in re.findall(ref_re, members) if m != lead))
 
+work_type = lambda fields: 'bugfix' if fields['issuetype']['name'] == 'Bug' else 'feature'  # next-wave's --work-type
+def mixed_members(lead, members, f):
+    """Open members whose work type differs from the lead's (SW-1422): a group runs under its lead's stages."""
+    return [m for m in members if m in f and work_type(f[m]) != work_type(f[lead])]
+
 def link_text(l, open_keys):
     o = l.get('outwardIssue') or l.get('inwardIssue')
     verb = l['type'].get('outward' if 'outwardIssue' in l else 'inward') or ('blocked by' if l['type']['name'] == 'Blocks' else l['type']['name'])
@@ -226,6 +231,9 @@ if a.self_test:
     assert group_of([say('Grouped PR (triage 1): SW-1 leads … for SW-2.'), say('Superseded (triage 2): no longer leads; see the newest Grouped PR comment on SW-5')], 'SW-1', ref) is None
     assert group_of([], 'SW-1', ref) is None
     assert group_of([say('Grouped PR (triage 3): SW-1 leads one workspace and one PR for SW-2. One commit per ticket so each can be reverted alone. (SW-7 shipped in PR #9.)')], 'SW-1', ref) == ['SW-2']
+    typed = {k: {'issuetype': {'name': t}} for k, t in (('L', 'Task'), ('S', 'Story'), ('B', 'Bug'), ('B2', 'Bug'))}
+    assert mixed_members('L', ['S', 'B', 'GONE'], typed) == ['B']  # a Story is feature work too; a closed member isn't judged
+    assert mixed_members('B', ['B2', 'L', 'S'], typed) == ['L', 'S']
 
     # GitHub: a canned `gh api graphql` page in board order, through the same checks
     def item(n, labels=(), blocked=(), subs=0, state='OPEN', body=''):
@@ -409,7 +417,9 @@ if a.details:
         m = group_of((f[k].get('comment') or {}).get('comments', []), k, ref_re)
         if m is None: continue
         shipped = [x for x in m if x not in open_keys]
-        groups.append(f"- {k} ({comp(k)}, {len(m) + 1} tickets) ← {', '.join(m)}" + (f"; closed, drop from the group: {', '.join(shipped)}" if shipped else ''))
+        mixed = ', '.join(f"{x} ({f[x]['issuetype']['name']})" for x in mixed_members(k, m, f))
+        groups.append(f"- {k} ({comp(k)}, {len(m) + 1} tickets) ← {', '.join(m)}" + (f"; closed, drop from the group: {', '.join(shipped)}" if shipped else '')
+                      + (f"; mixed work types ({work_type(f[k])} lead): {mixed}: split it (SKILL.md step 3)" if mixed else ''))
     md += lst('Open groups (newest Grouped PR comment on each lead)', groups)
     md += f"\n## New tickets in full ({len(new)})\n" + ''.join(
         f"\n### [{k}]({link(k)}) {f[k]['summary']}\n\n{f[k]['issuetype']['name']}, {f[k]['priority']['name']}, {f[k]['status']['name']}, component: {comp(k) or 'none'}. "
