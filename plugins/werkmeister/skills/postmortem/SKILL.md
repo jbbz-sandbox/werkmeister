@@ -94,6 +94,12 @@ Do not rebuild the CLI or run `werkmeister registry sync` at close-out, even aft
       skill or generated-text change. A `_shared/` or other generated file belongs
       here too: the workspace's copy is regenerated, and removed at close-out. Use
       the workspace's `issues-report.md`; `werkmeister issue create --project SW …`.
+      When the lesson names one repo's files, scripts or commands, the ticket
+      targets that repo's `.werkmeister/services.yaml` `test:`/`validate:` text
+      or its archetype (SW-143, SW-190), not the generic ICM templates: check
+      this before filing a change to generated contract text. When both are
+      needed, file the generic rule in neutral words and put the repo's names
+      in its services.yaml (SW-1410).
       Before filing, run `werkmeister issue search <the change's key words and the
       file it touches>`. When an open ticket already asks for the same change, add
       this run's evidence to it (`werkmeister issue update <KEY> --comment …`) and
