@@ -26,10 +26,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { sourceInfraRoot } from "./config.js";
+import { type ArchetypeRegistry, sourceInfraRoot } from "./config.js";
 import { loadManifest } from "./gate.js";
 import { harnessLayoutFor } from "./harness/layout.js";
-import { info, success } from "./reporter.js";
+import { info, success, warn } from "./reporter.js";
 import { generateSkills, skillNameFor, validateModuleReferences } from "./skill_gen.js";
 import type { StandardsManifest } from "./standards.js";
 import {
@@ -120,6 +120,69 @@ export function renderWorkspaceSkills(
 export function workspaceSkillsDir(workspaceRoot: string): string {
   return path.join(workspaceRoot, harnessLayoutFor(workspaceRoot).skillsDir);
 }
+
+/** The vendored skill bundles an archetype's `skills:` names: infra/archetype-skills/<name>/ (SW-1428). */
+export function archetypeSkillsSourceDir(): string {
+  return path.join(sourceInfraRoot(), "archetype-skills");
+}
+
+/** Return error strings for archetype `skills:` names with no bundle. */
+export function validateArchetypeSkills(
+  archetypes: ArchetypeRegistry,
+  sourceDir: string = archetypeSkillsSourceDir(),
+): string[] {
+  const errors: string[] = [];
+  for (const name of Object.keys(archetypes).sort()) {
+    for (const skill of archetypes[name]?.skills ?? []) {
+      if (!fs.existsSync(path.join(sourceDir, skill, "SKILL.md"))) {
+        errors.push(
+          `services.yaml: archetype '${name}' lists skill '${skill}' — ` +
+            `no infra/archetype-skills/${skill}/SKILL.md`,
+        );
+      }
+    }
+  }
+  return errors;
+}
+
+/**
+ * Project the named archetype skill bundles into the workspace; returns the folders written.
+ *
+ * Managed set = the bundle names in *sourceDir*: each wanted one is replaced whole (so stale
+ * and stray files go), each unwanted one is removed. A folder is ours only when it holds
+ * {@link ARCHETYPE_SKILL_MARKER}: a same-named skill the person installed is warned about and
+ * left as it is. Other skill folders (`w9r-*`, the person's) are never touched.
+ */
+export function writeArchetypeSkills(
+  workspaceRoot: string,
+  names: string[],
+  sourceDir: string = archetypeSkillsSourceDir(),
+): string[] {
+  const managed = isDir(sourceDir)
+    ? fs
+        .readdirSync(sourceDir, { withFileTypes: true })
+        .filter((e) => e.isDirectory())
+        .map((e) => e.name)
+    : [];
+  const target = workspaceSkillsDir(workspaceRoot);
+  const written: string[] = [];
+  for (const name of managed.sort()) {
+    const dest = path.join(target, name);
+    if (fs.existsSync(dest) && !fs.existsSync(path.join(dest, ARCHETYPE_SKILL_MARKER))) {
+      if (names.includes(name)) warn(`${dest} is not werkmeister's copy — left as it is`);
+      continue;
+    }
+    fs.rmSync(dest, { recursive: true, force: true });
+    if (!names.includes(name)) continue;
+    fs.cpSync(path.join(sourceDir, name), dest, { recursive: true });
+    fs.writeFileSync(path.join(dest, ARCHETYPE_SKILL_MARKER), "");
+    written.push(dest);
+  }
+  return written;
+}
+
+/** Written into each projected archetype skill: its folder is werkmeister's to replace or remove. */
+export const ARCHETYPE_SKILL_MARKER = ".werkmeister-archetype-skill";
 
 /**
  * Project the w9r-* skills into the workspace; returns paths written.

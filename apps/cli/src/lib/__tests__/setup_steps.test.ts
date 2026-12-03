@@ -149,11 +149,20 @@ describe("scaffold content", () => {
   it("ships every archetype the self-host and demo fragments reference", () => {
     expect(Object.keys(REGISTRY_DEFAULTS.archetypes)).toEqual([
       "node-web",
+      "react-19",
       "node-service",
       "node-tool",
       "mcp-client",
     ]);
     expect(Object.keys(REGISTRY_DEFAULTS.mcp_servers)).toEqual(["context7", "werkmeister"]);
+  });
+
+  it("ships react-19 as node-web plus the react-19 standard and its skill (SW-1428)", () => {
+    const { "node-web": web, "react-19": react } = REGISTRY_DEFAULTS.archetypes;
+    expect(react.standards).toEqual([...web.standards, "react-19"]);
+    expect(react.mcp_servers).toEqual(["context7"]);
+    expect(react.test).toBe("npm test");
+    expect(react.skills).toEqual(["vercel-react-best-practices"]);
   });
 
   it("renders a parseable services.local.yaml carrying only k8s_context", () => {

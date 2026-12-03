@@ -168,6 +168,7 @@ test("mergeRegistry layers defaults, fragments and derives repos", () => {
   ]);
   assert.deepEqual(Object.keys(out.archetypes), [
     "node-web",
+    "react-19",
     "node-service",
     "node-tool",
     "mcp-client",

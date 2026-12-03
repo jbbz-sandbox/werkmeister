@@ -79,8 +79,14 @@ export function detectPackages(ctx: DetectContext, ws: Workspace): Finding[] {
 
     const web = WEB_DEPS.find((d) => d in deps);
     const api = API_DEPS.find((d) => d in deps);
+    // The range's lower-bound major; a range with no number (`*`, `catalog:`) stays node-web.
+    const reactMajor = Number(/(\d+)/.exec(String(deps.react ?? ""))?.[1] ?? 0);
+    // react-19's skill and standard are for the web; an Expo / React Native app stays node-web.
+    const react19 = reactMajor >= 19 && !("react-native" in deps);
     const marker: [string, string, string] | null = web
-      ? ["web", "node-web", `${file} → dependency ${web}`]
+      ? react19
+        ? ["web", "react-19", `${file} → dependency react ${deps.react}`]
+        : ["web", "node-web", `${file} → dependency ${web}`]
       : api
         ? ["api", "node-service", `${file} → dependency ${api}`]
         : pkg.bin

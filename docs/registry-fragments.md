@@ -20,7 +20,7 @@ services:
   my-api:
     path: services/my-api         # within the repo; `.` for the whole repo; a `..` segment fails the merge
     type: api                     # api | web | library | cli | extension
-    archetype: node-service       # optional; node-web | node-service | node-tool | mcp-client
+    archetype: node-service       # optional; node-web | react-19 | node-service | node-tool | mcp-client
     test: "npm test"
     validate: "..."               # optional; how a person or agent checks a change by hand (overrides the archetype's). See "Test commands and validation guidance"
     stages:                       # optional; text the matching ICM stage contracts add (overrides the archetype's, per role). See "Stage text"

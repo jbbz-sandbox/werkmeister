@@ -185,6 +185,12 @@ export const REGISTRY_DEFAULTS: Record<string, any> = {
       mcp_servers: ["context7"],
       test: "npm test",
     },
+    "react-19": {
+      standards: ["ui", "config", "testing", "react-19"],
+      mcp_servers: ["context7"],
+      test: "npm test",
+      skills: ["vercel-react-best-practices"],
+    },
     "node-service": { standards: ["service", "testing"], test: "npm test" },
     "node-tool": {
       standards: ["engineering", "testing"],

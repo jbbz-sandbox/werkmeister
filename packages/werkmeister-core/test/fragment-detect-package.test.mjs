@@ -169,3 +169,22 @@ test("a typecheck script without a test script adds no test command", () => {
   const [svc] = run({ "package.json": { name: "lib", scripts: { typecheck: "tsc --noEmit" } } });
   assert.equal(svc.fields.test, undefined);
 });
+
+// SW-1428: next precedes react in WEB_DEPS, so the react range is read on its own.
+test("react 19 or newer is react-19, with the range as evidence; older or unnumbered react is node-web", () => {
+  const archetype = (deps) => {
+    const [svc] = run({ "package.json": { name: "web", dependencies: deps } });
+    return [svc.fields.archetype.value, svc.fields.archetype.source];
+  };
+  assert.deepEqual(archetype({ next: "^15.1.0", react: "^19.0.0" }), [
+    "react-19",
+    "package.json → dependency react ^19.0.0",
+  ]);
+  assert.equal(archetype({ vite: "^6", react: "^18.3.1" })[0], "node-web");
+  assert.equal(archetype({ vite: "^6" })[0], "node-web");
+  assert.equal(archetype({ vite: "^6", react: "catalog:" })[0], "node-web");
+  assert.equal(
+    archetype({ expo: "~53.0.0", react: "19.0.0", "react-native": "0.79.2" })[0],
+    "node-web",
+  );
+});

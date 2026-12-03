@@ -135,7 +135,7 @@
         "type": { "enum": ["api", "web", "library", "cli", "extension"] },
         "archetype": {
           "type": "string",
-          "description": "Key in the registry's `archetypes:` (defaults: node-web, node-service, node-tool, mcp-client). Selects standards and MCP servers."
+          "description": "Key in the registry's `archetypes:` (defaults: node-web, react-19, node-service, node-tool, mcp-client). Selects standards, MCP servers and skills."
         },
         "caches": {
           "type": "array",

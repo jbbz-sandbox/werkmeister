@@ -147,6 +147,11 @@ archetypes:
     standards:   [ui, config, testing]   # → routing table + generated skills
     mcp_servers: [context7]              # → .mcp.json union
     test: "npm test"                     # → w9r-tester-<archetype> ({service} expands)
+  react-19:                              # node-web plus the react-19 standard and a skill
+    standards:   [ui, config, testing, react-19]
+    mcp_servers: [context7]
+    test: "npm test"
+    skills: [vercel-react-best-practices]  # → .claude/skills/, from infra/archetype-skills/ (init only)
 
 services:
   backend: { repo: werkmeister, archetype: node-web, ... }
