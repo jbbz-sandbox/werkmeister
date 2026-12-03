@@ -352,7 +352,7 @@ function show(label: string, file: string): void {
 
 // SW-1255: only init writes compose.yml (and .env's FEATURE), so a bare first step fails twice.
 const INIT_FIRST =
-  "feature up, pr gate and pr open need init's compose.yml: put init first, e.g. `workspace init --no-build --then feature up` or `--gate workspace init --no-build --then pr open`";
+  "feature up, pr gate and pr open need init's compose.yml: put init first, e.g. `workspace init --no-build --then feature up` (`--gate` runs init itself)";
 
 export async function run(argv: string[], base = cliWorktree()): Promise<void> {
   const parsed = parse(argv, base);
@@ -442,7 +442,10 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
     // compose.yml from the base fragment, then the branch's lands: a workspace inited before its change (SW-817).
     // --gate promises demo-lib running, and the gate re-runs its setup one-shot from compose.yml, which only init writes (SW-1367).
     const [first] = steps;
-    const initFirst = Array.isArray(first) && first[0] === "workspace" && first[1] === "init";
+    const initFirst =
+      Array.isArray(first) &&
+      (first[0] === "workspace" || first[0] === "ws") &&
+      first[1] === "init";
     if (fx.applyFragmentChange || (opts.gate && !initFirst)) {
       code = await runStep(["workspace", "init", "--no-build"], fx.workspace, env);
       if (code === 0) fx.applyFragmentChange?.();
