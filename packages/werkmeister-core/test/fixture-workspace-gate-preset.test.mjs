@@ -34,7 +34,29 @@ test("the gate fixture's one-file change runs lib's test in its container, logge
   );
 });
 
-test("a gate fixture behind origin/main fails the base row after a fetch, before any docker exec (SW-669)", async () => {
+// SW-1415: `pr open` rebases it by itself, so the gate passes it with a note and runs the tests on HEAD as is.
+test("a gate fixture behind origin/main that rebases cleanly passes the base row with a note and runs the tests", async () => {
+  await withFixtureWorkspace(
+    async (fx) => {
+      await withReporter(collectingReporter(), () =>
+        initWorkspace({}, fx.workspace, { build: false }),
+      );
+      const head = git(fx.repo, "rev-parse", "HEAD");
+      const { ok, lines } = await gatePrs(fx.workspace);
+      const out = lines.join("\n");
+      assert.equal(ok, true, out);
+      assert.match(
+        out,
+        /✓ base: 2 commits behind origin\/main; it rebases with no conflict, so `werkmeister pr open` rebases it and reruns the tests on the result/,
+      );
+      assert.equal(git(fx.repo, "rev-parse", "HEAD"), head, "pr gate never rebases");
+      assert.match(fs.readFileSync(fx.dockerLog, "utf8"), /^exec /m, "the tests ran");
+    },
+    { gate: true, behind: true },
+  );
+});
+
+test("a gate fixture behind origin/main whose rebase conflicts fails the base row after a fetch, before any docker exec (SW-669)", async () => {
   await withFixtureWorkspace(
     async (fx) => {
       await withReporter(collectingReporter(), () =>
@@ -52,13 +74,8 @@ test("a gate fixture behind origin/main fails the base row after a fetch, before
       assert.match(out, /✗ tests: not run — fix the rows above first/);
       const calls = fs.existsSync(fx.dockerLog) ? fs.readFileSync(fx.dockerLog, "utf8") : "";
       assert.doesNotMatch(calls, /^exec /m);
-      // After the rebase the command names, the same gate passes.
-      git(fx.repo, "rebase", "-q", "origin/main");
-      const again = await gatePrs(fx.workspace);
-      assert.equal(again.ok, true, again.lines.join("\n"));
-      assert.match(again.lines.join("\n"), /✓ base: up to date with origin\/main/);
     },
-    { gate: true, behind: true },
+    { gate: true, behind: true, change: "x.txt" },
   );
 });
 

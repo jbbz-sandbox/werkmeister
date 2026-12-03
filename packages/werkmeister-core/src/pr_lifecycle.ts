@@ -1809,8 +1809,7 @@ async function gateChecks(
     const status = await deps.run("git", ["-C", dir, "status", "--porcelain"]);
     // SW-857: unpushed, so a rebase needs no force-push; the rows below then test the rebased HEAD.
     // Only this workspace's own checked-out branch, and only when nothing above already failed the gate.
-    const tryRebase =
-      rebase &&
+    const canRebase =
       behind.code === 0 &&
       count > 0 &&
       !pushed &&
@@ -1821,21 +1820,38 @@ async function gateChecks(
       file.dir === path.basename(file.dir) &&
       (await deps.run("git", ["-C", dir, "rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim() ===
         branch;
-    // No hooks: the dry-run push above skips them too, so no repo hook runs on the host mid-gate.
-    const rebased = tryRebase
-      ? await deps.run("git", [
-          "-c",
-          "core.hooksPath=/dev/null",
+    // SW-1415: `pr gate` asks whether `pr open`'s rebase would apply, moving no ref, index or file.
+    // shortcut: merge-tree checks the final trees, not each replayed commit; a middle-commit conflict then fails at `pr open`'s rebase, which aborts safely.
+    const clean =
+      !rebase &&
+      canRebase &&
+      (
+        await deps.run("git", [
           "-C",
           dir,
-          "rebase",
-          "-q",
+          "merge-tree",
+          "--write-tree",
+          "--no-messages",
           `origin/${base}`,
+          "HEAD",
         ])
-      : null;
+      ).code === 0;
+    // No hooks: the dry-run push above skips them too, so no repo hook runs on the host mid-gate.
+    const rebased =
+      rebase && canRebase
+        ? await deps.run("git", [
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-C",
+            dir,
+            "rebase",
+            "-q",
+            `origin/${base}`,
+          ])
+        : null;
     // SW-987: a clean rebase line-merges a generated file both sides changed and can leave it stale.
     const attrs =
-      rebased?.code === 0 && overlap.length
+      (rebased?.code === 0 || clean) && overlap.length
         ? await deps.run("git", ["-C", dir, "check-attr", "linguist-generated", "--", ...overlap])
         : null;
     const generated = attrs?.code
@@ -1859,19 +1875,22 @@ async function gateChecks(
     }
     add(
       "base",
-      behind.code === 0 && (count === 0 || pushed || (rebased?.code === 0 && !generated.length)),
+      behind.code === 0 &&
+        (count === 0 || pushed || ((rebased?.code === 0 || clean) && !generated.length)),
       behind.code
         ? `cannot check against origin/${base}: ${(behind.stderr || behind.stdout).trim()}`
         : pushed
           ? `${commits}; ${branch} is already pushed, so \`pr watch\` flags a conflict; after a rebase \`werkmeister pr push\` force-pushes it with a lease (rule 5)${also}`
           : generated.length
-            ? `rebased onto origin/${base} (was ${commits}); both sides changed generated ${generated.join(", ")}: regenerate it with the repo's generator (\`.werkmeister/werkmeister-context.md\` names it), amend it into its ticket's commit, then rerun (rule 5)`
+            ? `${rebased ? `rebased onto origin/${base} (was ${commits})` : `${commits} — \`git -C ${file.dir} rebase origin/${base}\``}; both sides changed generated ${generated.join(", ")}: regenerate it with the repo's generator (\`.werkmeister/werkmeister-context.md\` names it), amend it into its ticket's commit, then rerun (rule 5)`
             : rebased?.code === 0
               ? `rebased onto origin/${base} (was ${commits}); the tests below run on the rebased branch${changedToo && `${changedToo}recheck the spec and tests that name them`}${relocked(theirs, base)}`
-              : conflict ||
-                (count
-                  ? `${commits} — \`git -C ${file.dir} rebase origin/${base}\` (keeps one commit per ticket), rerun the tests, then rerun; \`werkmeister pr open\` does this rebase by itself when it applies cleanly${also}`
-                  : `up to date with origin/${base}`),
+              : clean
+                ? `${commits}; it rebases with no conflict, so \`werkmeister pr open\` rebases it and reruns the tests on the result; the tests below run on HEAD as is${changedToo && `${changedToo}recheck the spec and tests that name them`}`
+                : conflict ||
+                  (count
+                    ? `${commits} — \`git -C ${file.dir} rebase origin/${base}\` (keeps one commit per ticket), rerun the tests, then rerun; \`werkmeister pr open\` does this rebase by itself when it applies cleanly${also}`
+                    : `up to date with origin/${base}`),
     );
     if (behind.code === 0) {
       const merges = await mergesFromBase(dir, base, deps.run);

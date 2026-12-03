@@ -2198,6 +2198,81 @@ test("gate: a pushed branch behind origin/<base> passes the base row with a note
   }
 });
 
+const MERGE_TREE = /merge-tree --write-tree --no-messages origin\/main HEAD$/;
+
+// SW-1415: `pr open` rebases a branch whose rebase applies cleanly, so the gate need not stop on it.
+test("gate: an unpushed branch behind origin/<base> that rebases cleanly passes the base row with a note and runs the tests (SW-1415)", async () => {
+  const ws = icmWorkspace();
+  try {
+    const d = deps([DIFF_API, BEHIND, UNPUSHED, ON_BRANCH, [MERGE_TREE, { stdout: "abc\n" }]]);
+    const g = await gate(ws, d);
+    assert.deepEqual(failed(g), []);
+    assert.match(
+      g.checks.find((c) => c.name === "base").detail,
+      /^3 commits behind origin\/main; it rebases with no conflict, so `werkmeister pr open` rebases it and reruns the tests on the result/,
+    );
+    assert.ok(!d.calls.some((c) => / rebase /.test(c)), "pr gate never rebases (SW-857)");
+    assert.ok(
+      d.calls.some((c) => /^docker exec/.test(c)),
+      "the tests ran",
+    );
+  } finally {
+    clean(ws);
+  }
+});
+
+test("gate: an unpushed branch behind origin/<base> whose rebase would conflict still fails the base row (SW-1415)", async () => {
+  const ws = icmWorkspace();
+  try {
+    const d = deps([
+      DIFF_API,
+      BEHIND,
+      UNPUSHED,
+      ON_BRANCH,
+      [MERGE_TREE, { code: 1, stdout: "abc\napps/api/x.ts\n" }],
+    ]);
+    const g = await gate(ws, d);
+    assert.deepEqual(failed(g), ["base", "tests"]);
+    assert.match(
+      g.checks.find((c) => c.name === "base").detail,
+      /3 commits behind origin\/main — `git -C \S+ rebase origin\/main`/,
+    );
+    assert.deepEqual(
+      d.calls.filter((c) => /^docker exec/.test(c)),
+      [],
+    );
+  } finally {
+    clean(ws);
+  }
+});
+
+// SW-987's case: a clean rebase that line-merges a generated file still stops `pr open`, so the gate stops too.
+test("gate: a clean rebase over a generated file both sides changed still fails the base row (SW-1415)", async () => {
+  const ws = icmWorkspace();
+  try {
+    const d = deps([
+      [DIFF_API[0], { stdout: "apps/api/x.ts\napps/api/snap.json\n" }],
+      BEHIND,
+      UNPUSHED,
+      ON_BRANCH,
+      [MERGE_TREE, { stdout: "abc\n" }],
+      [/diff --name-only HEAD\.\.\.origin\/main$/, { stdout: "apps/api/snap.json\n" }],
+      [
+        /check-attr linguist-generated -- apps\/api\/snap\.json$/,
+        { stdout: "apps/api/snap.json: linguist-generated: set\n" },
+      ],
+    ]);
+    const g = await gate(ws, d);
+    assert.deepEqual(failed(g), ["base", "tests"]);
+    assert.match(
+      g.checks.find((c) => c.name === "base").detail,
+      /3 commits behind origin\/main — `git -C \S+ rebase origin\/main`.*both sides changed generated apps\/api\/snap\.json/,
+    );
+  } finally {
+    clean(ws);
+  }
+});
+
 test("gate: base commits in files the branch touches are named in the base row, which still passes when pushed (SW-191)", async () => {
   const ws = icmWorkspace();
   try {
