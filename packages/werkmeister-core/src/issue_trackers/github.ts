@@ -186,6 +186,7 @@ export function githubTracker(scope: TrackerScope = {}): IssueTrackerStrategy {
         const { items = [] } = JSON.parse(out) as {
           items?: Array<{
             status?: string;
+            labels?: string[];
             content?: {
               type?: string;
               number?: number;
@@ -196,9 +197,10 @@ export function githubTracker(scope: TrackerScope = {}): IssueTrackerStrategy {
           }>;
         };
         // Order as returned: the board's own. --query already filters; the check also drops PRs and drafts.
-        return items.flatMap(({ status, content: c }) =>
+        // Labels kept (SW-1323): a claim adds `status: in progress` but leaves the card in this column.
+        return items.flatMap(({ status, labels = [], content: c }) =>
           c?.type === "Issue" && status?.toLowerCase() === board.ready.toLowerCase()
-            ? [{ ref: `${c.repository}#${c.number}`, title: c.title, status, url: c.url }]
+            ? [{ ref: `${c.repository}#${c.number}`, title: c.title, status, labels, url: c.url }]
             : [],
         );
       }
