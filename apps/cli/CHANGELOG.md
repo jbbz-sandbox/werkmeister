@@ -1,5 +1,19 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.123.0
+
+### Minor Changes
+
+- af5ab37: A `react-19` archetype for React 19 web services: `node-web`'s standards plus a `react-19` module (`ui, config, testing, react-19`), `context7`, and the `vercel-react-best-practices` skill. `werkmeister machine detect` picks it when a web package's `react` range starts at 19 or above. An archetype can now list `skills:`, bundles from `apps/cli/infra/archetype-skills/` that `workspace init` copies into the workspace's skills folder. The registry check (`standards check`) needs a `react-19` module in your standards tree once you upgrade, even if no service uses the archetype yet (SW-1428).
+
+### Patch Changes
+
+- e599dcd: `werkmeister pr push` now pushes a rewrite of the workspace's own PR branch that no conflict flagged: a CI fix folded into its ticket's commit, or a branch `pr rebase` moved onto a newer base. It leases on the PR head it reads itself and refuses unless the branch holds the same PR commits by subject, each kept or modified (none dropped or added), and the branch once held that head, so a session finishes its own auto-fix without a hand force-push. `pr autosquash` now folds a pushed branch too and names `pr push` next (SW-1062).
+- 1545e17: `werkmeister workflow export` of a workspace that isn't autonomous keeps each stage's custom self-check (the built-in `propose` stage's "ask the person to approve each PR file"), taken from the workspace's template when the stage's human check is unchanged. Before, the export had no `## Self-check`, so an autonomous run of it fell back to the generic one without a warning. Where the human check was edited, the command now warns instead (SW-1121).
+- b5ccf9a: `werkmeister issue ready` on a GitHub Projects board no longer lists an issue another workspace claimed. A claim adds the `status: in progress` label but leaves the card in the board's ready column, so `/next-wave` on a second machine made a second workspace for it. The board's cards now keep their labels, and the list leaves out those with the project's `in_progress` or `in_review` label, as it already did without a board (SW-1323).
+- f98a7ab: Grouped PRs: the implement and propose stage contracts now say to run the repo's `Format:` command on a fixup's own files before committing it, so formatting stays in the commit that owns the lines. When `pr gate`'s revert-alone row fails only because a later commit reformatted a commit's lines (the conflict is whitespace only), it now says "formatting only" and names the two-fixup fix (SW-1355).
+- 5fd55c7: `with-fixture-workspace --gate ws init …` no longer inits twice: the `ws` alias counts as init first, like `workspace init`. The usage hint now says `--gate` runs init itself instead of showing a `--gate workspace init …` example (SW-1408).
+
 ## 0.122.3
 
 ### Patch Changes

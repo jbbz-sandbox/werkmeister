@@ -1,5 +1,15 @@
 # sandbox-core
 
+## 0.123.0
+
+### Patch Changes
+
+- e599dcd: `werkmeister pr push` now pushes a rewrite of the workspace's own PR branch that no conflict flagged: a CI fix folded into its ticket's commit, or a branch `pr rebase` moved onto a newer base. It leases on the PR head it reads itself and refuses unless the branch holds the same PR commits by subject, each kept or modified (none dropped or added), and the branch once held that head, so a session finishes its own auto-fix without a hand force-push. `pr autosquash` now folds a pushed branch too and names `pr push` next (SW-1062).
+- b5ccf9a: `werkmeister issue ready` on a GitHub Projects board no longer lists an issue another workspace claimed. A claim adds the `status: in progress` label but leaves the card in the board's ready column, so `/next-wave` on a second machine made a second workspace for it. The board's cards now keep their labels, and the list leaves out those with the project's `in_progress` or `in_review` label, as it already did without a board (SW-1323).
+- f98a7ab: Grouped PRs: the implement and propose stage contracts now say to run the repo's `Format:` command on a fixup's own files before committing it, so formatting stays in the commit that owns the lines. When `pr gate`'s revert-alone row fails only because a later commit reformatted a commit's lines (the conflict is whitespace only), it now says "formatting only" and names the two-fixup fix (SW-1355).
+- 71e986d: SW-1399: runs file a follow-up ticket only when the problem cost real time (an extra gate run, a fixup, a person's time) or has happened before; one-off friction goes to the post-mortem's KNOWN-ISSUES. The issues guide types a filing by what happened: something that behaves wrong today is a bug.
+- f42debb: ICM stage contracts: a hand-off puts each `!` or terminal command on its own line in the reply first, then asks for its result through the question tool; the question may repeat the command but never carries it alone, since a `!` line can't be run from the question dialog (SW-1407).
+
 ## 0.122.3
 
 ### Patch Changes
