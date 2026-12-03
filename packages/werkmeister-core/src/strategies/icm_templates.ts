@@ -195,6 +195,9 @@ const AUTOSQUASH_GRANTS = ["pr autosquash:*"];
 // SW-669: the gate's base row fails a branch behind its base; a rebase after the first push needs a force-push the agent can't run.
 const REBASE =
   " Then, in each worktree, `git fetch origin <base>`; if `git rev-list --count HEAD..origin/<base>` is not 0, `git rebase origin/<base>` (keeping one commit per ticket) and rerun the tests before the PR file.";
+// SW-1355: an unformatted fixup's lines were reformatted by a later ticket's fixup, so revert-alone failed.
+const FORMAT_FIXUP =
+  " For each fixup, run the repo's `Format:` command on that fixup's own files before you commit it, so the formatting lands in the commit that owns those lines and never in a later ticket's.";
 // SW-1297: a verify-only member shipped as an empty commit, which Rebase and merge dropped.
 const VERIFIED_NO_CHANGE =
   " A member verified with no code change ships no commit (Rebase and merge drops an empty one): the PR body lists it on a `verified, no change:` line with its evidence, and the gate's group row accepts it there.";
@@ -207,7 +210,7 @@ const groupStep = (v: IcmVars) =>
           // SW-1139: sw-1116 appended three tickets' tests to one file, so two commits would not revert alone.
           "Put each ticket's new tests in a test file of its own, not one another ticket's tests also go in, and keep one ticket's edits off lines next to another ticket's where you can: `werkmeister pr gate --tests` reverts each commit alone in a throwaway worktree and fails naming the one that conflicts. " +
           // SW-904: sw-856 split nine tickets' mixed diff by hunk afterwards; `git apply --cached -U0` misplaced code.
-          `Commit each ticket as soon as its change, test and release entry pass, before starting the next; a later fix to an earlier ticket goes in as ${FOLD}. ` +
+          `Commit each ticket as soon as its change, test and release entry pass, before starting the next; a later fix to an earlier ticket goes in as ${FOLD}.${FORMAT_FIXUP} ` +
           // SW-1337: sw-411 found 6 commits that would not revert alone only after the full test run.
           "After each ticket's commit, run `werkmeister pr gate --revert-only` alone, as its own Bash call, and fix a commit that does not revert alone before starting the next ticket. " +
           "Never split a mixed diff afterwards by hunk (`git apply --cached` with small context, `git add -p`); if a split can't be avoided, stage whole-file versions per commit. " +
@@ -460,7 +463,7 @@ const propose: Stage = {
       "Walk every acceptance criterion in `BRIEF.md`. For each, write a row whose result cell is exactly PASS or FAIL (MANUAL for a criterion only the reviewer can check, e.g. it needs a real PR or the desktop app, with why in the evidence; never PASS for a check nobody ran), with the file and line in a prior `output/` that proves it in a separate evidence column. A FAIL routes back to the owning stage — do not fix it here.",
       v.group.length
         ? // Lint before the fold, so a lint fix lands in a commit and the gate's clean row holds.
-          `The commits are already made, one per ticket: keep them, never squash to one per repo. For a repo with \`ship: tag\` and a \`release_check\` in the registry, write the release entry it needs (the \`Release check:\` line in \`werkmeister-context.md\` names its command). Run ${LINT} Then fold everything uncommitted into its ticket's commit (${FOLD}), each ticket's release entry into that ticket's own commit, and check that \`git log --oneline origin/main..HEAD\` in each worktree shows one commit per ticket (the workspace's issue and ${keys(v.group)}), each message starting with its key. ${RELEASE_AFTER_COMMIT}${REBASE}`
+          `The commits are already made, one per ticket: keep them, never squash to one per repo. For a repo with \`ship: tag\` and a \`release_check\` in the registry, write the release entry it needs (the \`Release check:\` line in \`werkmeister-context.md\` names its command). Run ${LINT} Then fold everything uncommitted into its ticket's commit (${FOLD}), each ticket's release entry into that ticket's own commit, and check that \`git log --oneline origin/main..HEAD\` in each worktree shows one commit per ticket (the workspace's issue and ${keys(v.group)}), each message starting with its key.${FORMAT_FIXUP} ${RELEASE_AFTER_COMMIT}${REBASE}`
         : "In each code worktree you touched (`git -C <repo>`), commit on its branch with a message that names the change, not the stage. For a repo with `ship: tag` and a `release_check` in the registry, add the release entry it needs (the `Release check:` line in `werkmeister-context.md` names its command) in the same commit. " +
           // SW-399: a changeset written after the last lint run failed the gate only at `pr open`.
           `Before committing, run ${LINT} ${RELEASE_AFTER_COMMIT}${REBASE}`,
