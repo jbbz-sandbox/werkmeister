@@ -13,7 +13,7 @@ Writes an ICM workspace's stages as a workflow folder: \fBworkflow.yaml\fR and o
 .PP
 \fB<workspace>\fR is a workspace name, as \fBwerkmeister workspace list\fR prints it, or a path (\fB.\fR or anything with a \fB/\fR). It refuses a workspace that isn't icm, or a \fB\-\-to\fR folder that exists and isn't empty. Before it finishes, it loads the folder as \fBworkspace init\fR would, and removes what it wrote if that fails.
 .PP
-An autonomous workspace never rendered its human checks, so each exported stage uses its self\-check as the human check, and the command warns.
+An autonomous workspace never rendered its human checks, so each exported stage uses its self\-check as the human check, and the command warns. A workspace that isn't autonomous never rendered its self\-checks, so each stage takes its template's self\-check when the stage name matches and its human check is unchanged; when the human check was edited, the command warns instead.
 .PP
 Put the folder at \fB~/.werkmeister/workflows/<type>/\fR or \fB<repo>/.werkmeister/workflows/<type>/\fR to use it: see "Adding your own workflow" in \fBdocs/icm\-workflows.md\fR. A repo's workflow may not grant \fBworkspace serve:*\fR or \fBpr autosquash:*\fR; the command warns when the export carries them.
 .SH EXAMPLES

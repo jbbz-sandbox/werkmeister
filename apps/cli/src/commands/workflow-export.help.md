@@ -4,7 +4,7 @@ Writes an ICM workspace's stages as a workflow folder: `workflow.yaml` and one `
 
 `<workspace>` is a workspace name, as `werkmeister workspace list` prints it, or a path (`.` or anything with a `/`). It refuses a workspace that isn't icm, or a `--to` folder that exists and isn't empty. Before it finishes, it loads the folder as `workspace init` would, and removes what it wrote if that fails.
 
-An autonomous workspace never rendered its human checks, so each exported stage uses its self-check as the human check, and the command warns.
+An autonomous workspace never rendered its human checks, so each exported stage uses its self-check as the human check, and the command warns. A workspace that isn't autonomous never rendered its self-checks, so each stage takes its template's self-check when the stage name matches and its human check is unchanged; when the human check was edited, the command warns instead.
 
 Put the folder at `~/.werkmeister/workflows/<type>/` or `<repo>/.werkmeister/workflows/<type>/` to use it: see "Adding your own workflow" in `docs/icm-workflows.md`. A repo's workflow may not grant `workspace serve:*` or `pr autosquash:*`; the command warns when the export carries them.
 
