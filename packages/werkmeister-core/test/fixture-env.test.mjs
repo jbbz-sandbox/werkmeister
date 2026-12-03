@@ -9,9 +9,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import { seedFixture } from "../dist/fixture_workspace.js";
-
-// Core and the CLI it bundles: a fixture step runs both (SW-918 review: apps/cli read CLAUDE_PROJECT_DIR).
-const SRCS = ["../src", "../../../apps/cli/src"].map((d) => path.resolve(import.meta.dirname, d));
+import { resolverVars } from "./resolver-vars.mjs";
 
 /** Read on purpose with the caller's value, each with why that can't reach a real service, repo or HOME. */
 const EXEMPT = {
@@ -24,30 +22,6 @@ const EXEMPT = {
   WERKMEISTER_CLAUDE_TOKEN_FILE:
     "named in the generated claude-probe script only, never read by src; with-temp-home --claude-token sets it (SW-1207)",
 };
-
-/** Every binary or path variable a src module reads: process.env.X, process.env["X"], envVar("X"), registryPath(…, "X", …). */
-function resolverVars() {
-  const vars = new Set();
-  const walk = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) walk(p);
-      else if (p.endsWith(".ts") && !p.includes(`${path.sep}__tests__${path.sep}`)) {
-        const src = fs.readFileSync(p, "utf8");
-        for (const [, a, b] of src.matchAll(
-          /process\.env(?:\.([A-Z][A-Z0-9_]*)|\["([A-Z][A-Z0-9_]*)"\])/g,
-        ))
-          vars.add(a ?? b);
-        for (const [, v] of src.matchAll(
-          /(?:envVar|registryPath)\((?:"[a-z_]+", )?"([A-Z][A-Z0-9_]*)"/g,
-        ))
-          vars.add(`WERKMEISTER_${v}`);
-      }
-    }
-  };
-  for (const d of SRCS) walk(d);
-  return [...vars].filter((v) => /_(BIN|FILE|YAML|ROOT|HOME|DIR)$/.test(v)).sort();
-}
 
 test("every binary or path variable src reads is set by the fixture, never the caller's (SW-918)", () => {
   const vars = resolverVars();

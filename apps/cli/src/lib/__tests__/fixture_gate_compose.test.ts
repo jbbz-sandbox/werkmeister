@@ -63,6 +63,8 @@ it("a failing lib test still fails the gate", async () => {
 it("--gate with init already first runs init once; without --gate no init runs", async () => {
   const both = await fixture(["--gate", "workspace", "init", "--no-build", "--then", "--version"]);
   expect(both.code, both.stderr).toBe(0);
+  const alias = await fixture(["--gate", "ws", "init", "--no-build", "--then", "--version"]);
+  expect(inits(alias.stdout + alias.stderr)).toBe(1); // SW-1408: the ws alias counts as init first
   const gateOnly = await fixture(["--gate", "--version"]);
   expect(gateOnly.code, gateOnly.stderr).toBe(0);
   const bare = await fixture(["--version"]);

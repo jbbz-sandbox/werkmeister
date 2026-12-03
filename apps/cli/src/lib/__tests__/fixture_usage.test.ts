@@ -11,7 +11,7 @@ it("the usage names init before feature up, pr gate and pr open (SW-1255)", asyn
     const usage = String(error.mock.calls.at(-1)?.[0]);
     expect(usage).toMatch(/feature up, pr gate and pr open need init's compose\.yml/);
     expect(usage).toMatch(/workspace init --no-build --then feature up\b/);
-    expect(usage).toMatch(/--gate workspace init --no-build --then pr open\b/);
+    expect(usage).toMatch(/`--gate` runs init itself/);
   } finally {
     error.mockRestore();
     process.exitCode = 0;
