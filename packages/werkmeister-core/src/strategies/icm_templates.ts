@@ -190,7 +190,7 @@ const PER_SERVICE =
 const keys = (group: string[]) => group.map((k) => `\`${k}\``).join(", ");
 // SW-1059: auto mode denies `git -c sequence.editor=…` and refuses `GIT_SEQUENCE_EDITOR=…`, so the fold is a pre-approved command.
 const FOLD =
-  "`git commit --fixup <sha>`, then `werkmeister pr autosquash` (it rebases onto the merge-base with the base, so nothing moves onto an untested base, and refuses a pushed branch)";
+  "`git commit --fixup <sha>`, then `werkmeister pr autosquash` (it rebases onto the merge-base with the base, so nothing moves onto an untested base; on a pushed branch, then `werkmeister pr push`)";
 const AUTOSQUASH_GRANTS = ["pr autosquash:*"];
 // SW-669: the gate's base row fails a branch behind its base; a rebase after the first push needs a force-push the agent can't run.
 const REBASE =

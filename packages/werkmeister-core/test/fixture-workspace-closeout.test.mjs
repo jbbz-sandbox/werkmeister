@@ -209,7 +209,7 @@ test("worktrees: pr autosquash folds a fixup! commit into its ticket's commit an
   );
 });
 
-test("worktrees: pr autosquash refuses a dirty tree, another branch, a merge commit, a pushed branch and another name", async () => {
+test("worktrees: pr autosquash refuses a dirty tree, another branch, a merge commit and another name, and folds a pushed branch", async () => {
   await withFixtureWorkspace(
     async (fx) => {
       const branch = git(fx.repo, "branch", "--show-current");
@@ -254,8 +254,11 @@ test("worktrees: pr autosquash refuses a dirty tree, another branch, a merge com
       assert.equal(git(fx.repo, "rev-parse", "HEAD"), merged);
       git(fx.repo, "reset", "-q", "--hard", head);
 
+      // SW-1062: a pushed branch folds, and the line names pr push next.
       git(fx.repo, "push", "-q", "origin", branch);
-      await refused(/refused: .* is on origin, so folding it needs a force-push/);
+      const pushed = await autosquash(fx.workspace);
+      assert.equal(pushed.ok, true, pushed.lines.join("\n"));
+      assert.match(pushed.lines[0], /Next: werkmeister pr push/);
     },
     { worktrees: true },
   );
