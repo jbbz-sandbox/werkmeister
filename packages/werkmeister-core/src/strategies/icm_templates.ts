@@ -310,7 +310,9 @@ const RED_BY_SOURCE =
   "To show a test red, revert the fix in source without losing it (an uncommitted fix: save it with `git diff -- <files> > <scratch>/fix.patch`, revert with `git apply -R`, restore with `git apply`; a committed one: `git show <its commit>~:<file> > <file>`, restore with `git checkout -- <file>`; never the shared stash), rebuild with a forced rebuild that reuses no cache (`--force`), run the test, then restore the source and force-rebuild again. Never edit `dist/` or another build output by hand.";
 
 // SW-914: sw-899's unformatted, untracked reproduce probe failed the fix stage's lint chain and the clean-worktree check.
-const PROBE_FORMAT = " Run the repo's `Format:` command (`werkmeister-context.md`) on it.";
+// SW-1417: sw-1402's Format needed the container, which the run limits keep down until the gate.
+const PROBE_FORMAT =
+  " Run the repo's `Format:` command (`werkmeister-context.md`) on it. When that command runs in a container that is not up, don't start the container for it: the fix stage's format step runs it on the files you touched, the test included, once the container is up. Note the deferral in `repro.md`.";
 const PROBE_HOME =
   "Before the lint chain, fold the reproduce stage's failing test into the ticket's committed test, or move it to `stages/01_reproduce/output/`: an untracked file in the worktree fails the lint chain and the gate's clean-worktree check.";
 
