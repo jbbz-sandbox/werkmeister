@@ -601,6 +601,8 @@ export interface Archetype {
   /** Default ICM stage text for its services (SW-190). */
   stages?: StageText;
   caches?: string[];
+  /** Skill bundles under infra/archetype-skills/ projected into the workspace's skills dir at init (SW-1428). */
+  skills?: string[];
   [key: string]: unknown;
 }
 

@@ -252,6 +252,14 @@ A private app that exists only in a checkout: it is not published, and nothing f
 
 Transitive dev-only licences outside the usual set: Artistic-2.0 (vsce's `istextorbinary` family), WTFPL (`@azu/style-format`), CC-BY-3.0 (`spdx-exceptions`, a data file), BSD-3-Clause reported as `BSD` (`speakingurl`, under vitepress: its legacy `licenses` array), Python-2.0 (`argparse`), BlueOak-1.0.0, 0BSD, CC0-1.0, Unlicense. `jszip` is `MIT OR GPL-3.0-or-later` and is taken as MIT.
 
+## Vendored content
+
+Third-party files copied into the repo and shipped in the npm package under `infra/**`. Each folder carries its licence text; `apps/cli/infra/archetype-skills/README.md` records the upstream commit and local edits.
+
+| Content | Upstream | Licence | Where |
+|---|---|---|---|
+| vercel-react-best-practices skill | vercel-labs/agent-skills `skills/react-best-practices` | MIT (Vercel) | `apps/cli/infra/archetype-skills/vercel-react-best-practices/`, copied into workspaces whose archetype lists it |
+
 ## Required host software
 
 The code checks only Node (via `engines`; the wrapper fails with "could not locate a node runtime") and Telepresence. The other minimums are what the docs and CI use.

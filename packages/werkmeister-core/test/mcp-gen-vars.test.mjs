@@ -8,7 +8,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { resolveWorkspaceMcpServers, writeWorkspaceMcp } from "../dist/mcp_gen.js";
+import {
+  resolveWorkspaceMcpServers,
+  validateArchetypeMcpServers,
+  writeWorkspaceMcp,
+} from "../dist/mcp_gen.js";
 import { REGISTRY_DEFAULTS } from "../dist/scaffold.js";
 
 const DEFINITIONS = {
@@ -83,4 +87,9 @@ test("no default archetype projects the container-only werkmeister server", () =
     writeWorkspaceMcp(ws, resolveWorkspaceMcpServers(present, archetypes), mcp_servers);
     assert.equal(readServers(ws).werkmeister, undefined);
   });
+});
+
+test("every default archetype's MCP servers are defined in the default registry (SW-1428)", () => {
+  const { archetypes, mcp_servers } = REGISTRY_DEFAULTS;
+  assert.deepEqual(validateArchetypeMcpServers(archetypes, mcp_servers), []);
 });

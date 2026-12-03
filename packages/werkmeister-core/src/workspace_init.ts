@@ -113,6 +113,7 @@ import {
   resolveModelInput,
   slugToTask,
 } from "./workspace_prompts.js";
+import { validateArchetypeSkills, writeArchetypeSkills } from "./workspace_skills.js";
 import { mintWorkspaceToken, workspaceTokenFile } from "./workspace_token.js";
 import {
   commitRecord,
@@ -1001,6 +1002,16 @@ async function initWorkspaceUntimed(
   );
   if (mcpPath) {
     success(`Wrote ${mcpPath}`);
+  }
+  // Archetype skills: the same union and lifecycle as .mcp.json, for either strategy (SW-1428).
+  for (const err of validateArchetypeSkills(archetypes)) {
+    warn(err);
+  }
+  const archetypeSkills = [
+    ...new Set(Object.keys(present).flatMap((a) => archetypes[a]?.skills ?? [])),
+  ].sort();
+  for (const dir of writeArchetypeSkills(workspaceRoot, archetypeSkills)) {
+    success(`Wrote ${path.relative(workspaceRoot, dir)}/`);
   }
   mintWorkspaceToken(workspaceName, workspaceRoot);
   success(`Workspace token: ${path.relative(workspaceRoot, workspaceTokenFile(workspaceRoot))}`);
