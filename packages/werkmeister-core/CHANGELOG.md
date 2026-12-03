@@ -1,5 +1,16 @@
 # sandbox-core
 
+## 0.122.3
+
+### Patch Changes
+
+- 8239511: The generated `.werkmeister/bin/with-temp-home` now unsets the caller's werkmeister path overrides: `WERKMEISTER_CONFIG_FILE`, `_CACHE_FILE`, `_SERVICES_YAML`, `_PORTS_YAML`, `_MODEL_PRICING_YAML`, `_CERTS_DIR`, `_WORKSPACES_ROOT`, `_REPOS_ROOT` and `_WORKSPACE_CONFIG`. `configPath()` reads `WERKMEISTER_CONFIG_FILE` before HOME. So when a caller exported it (a test helper or a shell), a temp-HOME run used to resolve `~/.werkmeister` to the real one; the overrides `env.sh` exports had the same effect. Now the command's config and home are under its temp HOME. Existing workspaces get the new wrapper at their next `werkmeister machine migrate` or `workspace init` (SW-1364).
+- 4738fd9: `with-temp-home --claude-token` with an empty token, run outside a Claude session, now says why: `CLAUDE_CODE_OAUTH_TOKEN` is empty in this process, and a zsh assignment without `export` does not reach it. It also gives the fix: check the copied token's length with `printf '%s' "$(pbpaste)" | wc -c`, then run `CLAUDE_CODE_OAUTH_TOKEN="$(pbpaste)" sh <script>` as one line. The host-script rule in the ICM stage contracts and `werkmeister-context.md` now gives the person those same two lines for a token probe, instead of a bare `sh <path>` with the token "exported" (SW-1392).
+- 1d9c4a6: The ICM bugfix and incident exercise stage now says how to rerun a reproduce probe the fix stage moved to `stages/01_reproduce/output/` when it imports package dependencies: node can't resolve them there (`ERR_MODULE_NOT_FOUND`), so copy it back into the package folder it was written in, run it with the command `repro.md` recorded, then delete the copy (SW-1404).
+- 274e20a: The ICM review step (feature and refactor implement, bugfix and incident exercise) now gives the review subagent a fallback when `ponytail:ponytail-review` is not installed: review `git diff` and the untracked files by hand, group findings as Must fix / Should fix / Nice to have, and say which route it took, which `review.md` records (SW-1416).
+- 061dde0: The ICM bugfix and incident reproduce stage no longer conflicts with the run limits when the repo's `Format:` command needs a container that is not up: it leaves Format to the fix stage's format step, which runs once the container is up, and notes the deferral in `repro.md` (SW-1417).
+- e9dff41: `werkmeister feature status` (and `infra status`) now prints `Can't reach the Docker engine: <cause>` and exits 1 when the Docker engine client fails to load, the socket is missing, or the daemon doesn't answer within 10 s. Before, it exited 0 and showed an empty state: infra "not running", "No active features" and the caches "not created". werkmeister-core exports the check as `assertEngine()` from `werkmeister-core/docker` (SW-1419).
+
 ## 0.122.2
 
 ### Patch Changes
