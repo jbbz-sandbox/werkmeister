@@ -1277,6 +1277,27 @@ export async function snapshotWip(
 }
 
 /**
+ * SW-1355: true when every diff3 conflict block in *file* has its HEAD side equal to its base side (the
+ * reverted commit's own lines) once whitespace is removed: a later commit only reformatted them.
+ * shortcut: whitespace only; a formatter's added comma or parenthesis reads as a content conflict.
+ */
+function formattingOnly(file: string): boolean {
+  let text: string;
+  try {
+    // A conflicted symlink is not followed out of the throwaway clone.
+    if (!fs.lstatSync(file).isFile()) return false;
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    return false;
+  }
+  const blocks = [
+    ...text.matchAll(/^<{7}[^\n]*\n([\s\S]*?)^\|{7}[^\n]*\n([\s\S]*?)^={7}\n[\s\S]*?^>{7}/gm),
+  ];
+  const bare = (s: string) => s.replace(/\s+/g, "");
+  return blocks.length > 0 && blocks.every(([, ours, base]) => bare(ours) === bare(base));
+}
+
+/**
  * SW-1139: each commit of a grouped PR must revert alone. sw-1116 found two that conflicted only at
  * review (one shared test file, adjacent lines), and fixing it meant rebuilding every commit. Each
  * commit is reverted in its own throwaway clone of HEAD, so HEAD and the working tree are untouched.
@@ -1318,11 +1339,16 @@ export async function revertAloneCheck(
             ]);
       if (add.code !== 0)
         return [false, `cannot make a throwaway clone — ${(add.stderr || add.stdout).trim()}`];
-      if ((await deps.run("git", ["-C", wt, "revert", "--no-commit", sha])).code === 0) continue;
+      // diff3 markers carry the commit's own side, so a formatting-only conflict can be told apart (SW-1355).
+      const revert = ["-c", "merge.conflictStyle=diff3", "-C", wt, "revert", "--no-commit", sha];
+      if ((await deps.run("git", revert)).code === 0) continue;
       const files = await deps.run("git", ["-C", wt, "diff", "--name-only", "--diff-filter=U"]);
       const subject = await deps.run("git", ["-C", dir, "log", "-1", "--format=%s", sha]);
+      const conflicted = files.stdout.trim().split("\n").filter(Boolean);
+      const drift =
+        conflicted.length > 0 && conflicted.every((f) => formattingOnly(path.join(wt, f)));
       failed.push(
-        `${sha.slice(0, 7)} ${subject.stdout.trim()} does not revert alone (conflicts in ${files.stdout.trim().split("\n").join(", ") || "unknown files"})`,
+        `${sha.slice(0, 7)} ${subject.stdout.trim()} does not revert alone (conflicts in ${conflicted.join(", ") || "unknown files"})${drift ? `: formatting only — a later commit reformatted its lines. Fold two fixups: one on that commit putting the old form back, one on ${sha.slice(0, 7)} applying the new form, then werkmeister pr autosquash` : ""}`,
       );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });

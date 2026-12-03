@@ -1123,3 +1123,19 @@ test("group renders per-ticket commits, a range review and kept commits; unset k
     fs.rmSync(standardsDir, { recursive: true, force: true });
   }
 });
+
+// SW-1355: formatting a later fixup's files reformatted an earlier ticket's unformatted lines, so the
+// earlier commit no longer reverted alone. Each fixup's own files are formatted before it is committed.
+test("group: each fixup's own files are formatted before it is committed; unset says nothing", async () => {
+  const dirs = [0, 1, 2, 3].map((i) => fs.mkdtempSync(path.join(os.tmpdir(), `icm-fmt-${i}-`)));
+  try {
+    const on = await initIcm(dirs[0], dirs[1], "false", { group: "SW-2" });
+    const [, , implement, propose] = on.contracts;
+    const rule = /run the repo's `Format:` command on that fixup's own files before you commit it/;
+    for (const c of [implement, propose]) assert.match(c, rule);
+    const off = await initIcm(dirs[2], dirs[3], "false");
+    for (const c of off.contracts) assert.doesNotMatch(c, rule);
+  } finally {
+    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
