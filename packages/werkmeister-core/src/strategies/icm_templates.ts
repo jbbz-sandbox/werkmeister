@@ -234,6 +234,11 @@ const reviewStep = (rerun: string, { group, questionTool }: IcmVars) =>
   }" — not how you built it, so the review is not anchored on your reasoning. ` +
   // SW-764: sw-753's background review wrote its transcript once and never reported; the session waited 3.5 h.
   "Run that subagent in the foreground when nothing else is pending. When it runs in the background, check its transcript's last-write time; after 10 minutes with no write, stop it and relaunch it once, and tell the person if the relaunch stalls too. " +
+  // SW-1416: ponytail is an optional plugin (SW-643); sw-1402's reviewer got "Unknown skill" and improvised.
+  `Add to the brief: "if that skill is not available to you (an 'Unknown skill' reply), review the same changes by hand instead: read ${
+    group.length ? "`git diff origin/main...HEAD`, `git diff HEAD`" : "`git diff HEAD`"
+  } and each untracked file, group your findings as **Must fix**, **Should fix** and **Nice to have**, and say at the top of your report which route you took". ` +
+  "`review.md` names the route the review took: the skill, or the hand review. " +
   // SW-431: a diff-scoped review missed two trust-boundary holes in a newly pre-approved wrapper (sw-292).
   `If the change adds or widens an allow rule or another pre-approved command, add to the brief: "this change pre-approves a command: list every file, env var, network address or process it can reach from its arguments, and treat each that leaves the workspace or its temp HOME as Must fix. ${FILE_WRITE_REACH}". ` +
   // SW-479: an exercise script that could restart the host daemon was rated Should fix and left open (sw-439).
