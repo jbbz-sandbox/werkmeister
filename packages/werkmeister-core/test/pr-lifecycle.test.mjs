@@ -7116,7 +7116,10 @@ test("pr push refuses another branch, a dirty tree, a merged-in base and a stale
       ],
       [
         "stale lease",
-        [[/ls-remote/, { stdout: `def456\trefs/heads/${own}\n` }]],
+        [
+          [/ls-remote/, { stdout: `def456\trefs/heads/${own}\n` }],
+          [/rev-list -n 1 def456 --not/, { stdout: "def456\n" }],
+        ],
         /not abc123, the head the conflict wake saw/,
       ],
     ];
@@ -7150,6 +7153,7 @@ test("pr push leases on the conflict wake's head, so a fetch that moved origin/<
     const fetched = [
       [/rev-parse --verify -q refs\/remotes\/origin\//, { stdout: "rev999\n" }],
       [/ls-remote origin refs\/heads\//, { stdout: `rev999\trefs/heads/${own}\n` }],
+      [/rev-list -n 1 rev999 --not/, { stdout: "rev999\n" }],
     ];
     let d = pushDeps(own, fetched);
     let r = await pushPrs(ws, undefined, d);
@@ -7169,13 +7173,22 @@ test("pr push leases on the conflict wake's head, so a fetch that moved origin/<
       assert.ok(!d.calls.some((c) => / push /.test(c)), `${label}: nothing pushed`);
     }
 
-    // No conflict_head: refused with the reason, nothing pushed.
+    // No conflict_head (SW-1062): a rewrite that drops a PR commit, or that can't be compared, is refused.
     fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace("conflict_head: abc123\n", ""));
-    d = pushDeps(own);
-    r = await pushPrs(ws, undefined, d);
-    assert.equal(r.ok, false, r.lines.join("\n"));
-    assert.match(r.lines[0], /conflict_head/);
-    assert.ok(!d.calls.some((c) => / push /.test(c)), "missing head: nothing pushed");
+    const prCommits = /log --reverse --no-merges --format=%s origin\/main\.\.abc123$/;
+    for (const [label, theirs] of [
+      ["dropped", { stdout: "SW-1 one\nSW-2 two\n" }],
+      ["cannot compare", { code: 128, stdout: "" }],
+    ]) {
+      d = pushDeps(own, [
+        [prCommits, theirs],
+        [/log --reverse --no-merges --format=%s origin\/main\.\.HEAD$/, { stdout: "SW-1 one\n" }],
+      ]);
+      r = await pushPrs(ws, undefined, d);
+      assert.equal(r.ok, false, `${label}: ${r.lines.join("\n")}`);
+      assert.match(r.lines[0], /drops or adds commits/, label);
+      assert.ok(!d.calls.some((c) => / push /.test(c)), `${label}: nothing pushed`);
+    }
   } finally {
     clean(ws);
   }

@@ -4849,13 +4849,47 @@ export async function mergesFromBase(dir: string, base: string, run: Run): Promi
 }
 
 /**
- * Force-pushes each open PR's rebased branch with a lease, so a session can finish rule 5's
- * conflict fix without the person. The lease is the PR file's `conflict_head:`, the PR head the
- * conflict wake saw (a fetch can't move it), and becomes the pushed head after a push. Refuses,
- * and pushes nothing for that file, unless: the worktree is one of
+ * SW-1062: null when HEAD holds the same PR commits as *head*, in order, each kept or modified as a fold
+ * or rebase leaves them: their subjects since `origin/<base>` match. Else what differs ("" when it can't
+ * compare). Subjects, not `git range-diff`: its patch-similarity pairing splits a fixup that rewrites
+ * most of a small commit into a dropped one and an added one.
+ */
+async function rewriteOutsidePr(
+  dir: string,
+  base: string,
+  head: string,
+  deps: Deps,
+): Promise<string | null> {
+  const subjects = async (tip: string) => {
+    const r = await deps.run("git", [
+      "-C",
+      dir,
+      "log",
+      "--reverse",
+      "--no-merges",
+      "--format=%s",
+      `origin/${base}..${tip}`,
+    ]);
+    return r.code ? null : r.stdout.split("\n").filter(Boolean);
+  };
+  const [theirs, ours] = [await subjects(head), await subjects("HEAD")];
+  if (!theirs?.length || !ours) return "";
+  if (theirs.length === ours.length && theirs.every((s, i) => s === ours[i])) return null;
+  return [
+    ...theirs.filter((s) => !ours.includes(s)).map((s) => `dropped: ${s}`),
+    ...ours.filter((s) => !theirs.includes(s)).map((s) => `added: ${s}`),
+  ].join("\n");
+}
+
+/**
+ * Force-pushes each open PR's rewritten branch with a lease, so a session can finish rule 5's
+ * fix without the person. After a conflict the lease is the PR file's `conflict_head:`, the PR head the
+ * conflict wake saw (a fetch can't move it), and becomes the pushed head after a push. With none (a CI
+ * fix folded in, a `pr rebase`), the lease is origin's head as read here, and HEAD must hold the same PR
+ * commits by subject, in order (none dropped or added). Refuses, and pushes nothing for that file, unless: the worktree is one of
  * this workspace's own (checked without git); the branch is this workspace's own (the PR file's `branch:`, checked out, `<user>/<workspace>[-<slug>]`, not the
- * base); the worktree is clean; it holds no merge commit from its base; the PR file has a
- * `conflict_head:`; and origin's branch is still that head.
+ * base); the worktree is clean; it holds no merge commit from its base; origin's branch is still
+ * the `conflict_head:` when there is one; and this branch once held the lease (its reflog).
  *
  * @param ws - The workspace folder.
  * @param only - A code worktree's directory name or a PR file's name, as for `pr gate`.
@@ -4929,22 +4963,36 @@ async function pushOne(ws: string, all: PrFile[], f: PrFile, deps: Deps): Promis
   if (merges !== 0)
     return `refused: ${merges === null ? "cannot count" : merges} merge commit(s) from origin/${base} — rebase instead: git -C ${f.dir} rebase origin/${base}`;
   // SW-890: never origin/<branch>: a full fetch moves it onto a reviewer's commit, and the lease then drops it.
-  const lease = reason(f.fm["conflict_head"]);
-  if (!lease)
-    return `refused: ${f.stem} has no conflict_head — \`pr push\` only finishes a conflict \`pr watch\` flagged (it records the PR head it saw); push new commits with \`git push\``;
+  const flagged = reason(f.fm["conflict_head"]);
   const remote = await git("ls-remote", "origin", `refs/heads/${branch}`);
   const live = remote.stdout.split(/\s/)[0] ?? "";
-  if (remote.code || live !== lease)
-    return `refused: origin's ${branch} is ${live || "unreadable"}, not ${lease}, the head the conflict wake saw — someone pushed to the PR since. \`git -C ${f.dir} fetch origin ${branch}\`, rebase keeping their commits (\`git -C ${f.dir} log ${lease}..origin/${branch}\` lists them), then ask the person to push: \`git -C ${f.dir} push --force-with-lease=${branch}:${live || "<origin's head>"} origin ${branch}\``;
   // A commit pushed before the wake is in the lease but was never in this branch, so the rebase lacks it.
   // shortcut: reads the newest 500 reflog entries; a branch rewritten more often than that refuses, push by hand.
-  const held = await git("log", "-g", "-n", "500", "--format=%H", `refs/heads/${branch}`);
-  const entries = held.code ? [] : held.stdout.split("\n").filter(Boolean);
-  const unseen = entries.length
-    ? await git("rev-list", "-n", "1", lease, "--not", ...entries)
-    : null;
-  if (!unseen || unseen.code || unseen.stdout.trim())
+  const log = await git("log", "-g", "-n", "500", "--format=%H", `refs/heads/${branch}`);
+  const entries = log.code ? [] : log.stdout.split("\n").filter(Boolean);
+  const held = async (sha: string) => {
+    const unseen = entries.length
+      ? await git("rev-list", "-n", "1", sha, "--not", ...entries)
+      : null;
+    return !!unseen && !unseen.code && !unseen.stdout.trim();
+  };
+  // SW-1062: with no conflict flagged (a CI fix, a `pr rebase`) the lease is the PR head read here, and
+  // the reflog and same-commits checks stand in for the wake's record. A conflict_head an earlier push
+  // left behind, which a later `git push` of this branch's own commits moved past, takes that path too.
+  const stale = !!flagged && !remote.code && !!live && live !== flagged && (await held(live));
+  if (flagged && !stale && (remote.code || live !== flagged))
+    return `refused: origin's ${branch} is ${live || "unreadable"}, not ${flagged}, the head the conflict wake saw — someone pushed to the PR since. \`git -C ${f.dir} fetch origin ${branch}\`, rebase keeping their commits (\`git -C ${f.dir} log ${flagged}..origin/${branch}\` lists them), then ask the person to push: \`git -C ${f.dir} push --force-with-lease=${branch}:${live || "<origin's head>"} origin ${branch}\``;
+  if (!flagged && (remote.code || !live))
+    return `refused: cannot read origin's ${branch}${remote.code ? `: ${(remote.stderr || remote.stdout).trim()}` : " (not pushed: use werkmeister pr open)"}`;
+  const check = !flagged || stale;
+  const lease = check ? live : flagged;
+  if (!(await held(lease)))
     return `refused: origin's ${branch} is ${lease}, which ${f.dir}'s ${branch} never held — someone pushed to the PR before the conflict, and your rebase would drop it. \`git -C ${f.dir} fetch origin ${branch} && git -C ${f.dir} rebase origin/${branch}\` (keeps their commits), rebase onto origin/${base} again, then rerun`;
+  if (check) {
+    const odd = await rewriteOutsidePr(dir, base, lease, deps);
+    if (odd !== null)
+      return `refused: the rewrite drops or adds commits, or rewords or reorders them, relative to origin's ${branch} (${lease.slice(0, 12)}), so it is not a CI fix or rebase of the PR's own commits${odd ? `:\n${odd}` : ""}\npush new commits with \`git push\`; for anything else (an \`amend!\` reword too) ask the person`;
+  }
   const pushed = (await git("rev-parse", "HEAD")).stdout.trim();
   const push = await git(
     "push",
@@ -4954,6 +5002,8 @@ async function pushOne(ws: string, all: PrFile[], f: PrFile, deps: Deps): Promis
     branch,
   );
   if (push.code) return `failed: ${(push.stderr || push.stdout).trim()}`;
+  if (check)
+    return `pushed ${branch} (lease ${lease.slice(0, 12)}); rerun the gate's tests (rule 5)`;
   // A second push in the same fix (the gate's tests failed, amend) leases on what this push put there.
   writePrFields(f, { conflict_head: pushed });
   const rec = await deps.commitRecord(ws, "chore: record pushed PR head", [
@@ -4968,8 +5018,8 @@ async function pushOne(ws: string, all: PrFile[], f: PrFile, deps: Deps): Promis
  * `git rebase --autosquash` onto the merge-base with `origin/<base>`, with a no-op editor and hooks
  * off, set here rather than by the agent (auto mode denies `git -c` and refuses `GIT_SEQUENCE_EDITOR=`).
  * Refuses, and rewrites nothing in that worktree, unless: it is one of this workspace's own; it has
- * this workspace's `<user>/<workspace>` branch checked out; it is clean; it holds no merge commit from
- * its base; and it has no `origin/<branch>` tracking ref (pushed), since folding a pushed commit needs a force-push.
+ * this workspace's `<user>/<workspace>` branch checked out; it is clean; and it holds no merge commit from
+ * its base. A pushed branch folds too, and its line names `pr push` next.
  *
  * @param ws - The workspace folder.
  * @param only - A code worktree's directory name; omitted, every worktree.
@@ -5062,7 +5112,11 @@ async function autosquashOne(ws: string, name: string, deps: Deps): Promise<stri
   if ((await git("rev-parse", "HEAD^{tree}")).stdout.trim() !== tree)
     return `failed: the tree changed — check git -C ${name} reflog`;
   const log = (await git("log", "--oneline", `origin/${base}..HEAD`)).stdout.trimEnd();
-  return `folded ${n} commit(s), tree unchanged:\n${log}`;
+  // The tracking ref `pr open`'s push left: no network call from this pre-approved command.
+  const pushed = (
+    await git("rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}`)
+  ).stdout.trim();
+  return `folded ${n} commit(s), tree unchanged:\n${log}${pushed ? `\n  Next: werkmeister pr push ${name} (the branch is on origin), then werkmeister pr gate --tests.` : ""}`;
 }
 
 // SW-1292: a rebase left union-merged snapshots stale under each commit; Q4 keeps regenerate: registry-only.
@@ -5254,7 +5308,8 @@ async function rebaseOne(
 
 /**
  * `pr autosquash`'s checks before a fold, shared with `pr rebase --autosquash` (SW-1346): no merge commit
- * from the base, not pushed, a merge-base, and a fixup to fold. The merge-base and the fold count, or the line to print.
+ * from the base, a merge-base, and a fixup to fold. The merge-base and the fold count, or the line to print.
+ * A pushed branch folds too: `pr push` takes the rewrite when it only modifies the PR's commits (SW-1062).
  */
 async function foldRange(
   dir: string,
@@ -5267,11 +5322,6 @@ async function foldRange(
   const merges = await mergesFromBase(dir, base, deps.run);
   if (merges !== 0)
     return `refused: ${merges === null ? "cannot count" : merges} merge commit(s) from origin/${base} — rebase instead: git -C ${name} rebase origin/${base}`;
-  // The tracking ref a push from this checkout (`pr open`) leaves, not `ls-remote`: a pre-approved
-  // command makes no credentialed network call. A branch pushed from elsewhere still can't be overwritten, only push-rejected.
-  const pushed = await git("rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}`);
-  if (pushed.stdout.trim())
-    return `refused: ${branch} is on origin, so folding it needs a force-push: after a conflict that is \`werkmeister pr push\`, otherwise ask the person`;
   const mb = await git("merge-base", "HEAD", `origin/${base}`);
   if (mb.code) return `failed: no merge-base with origin/${base}: ${mb.stderr.trim()}`;
   const onto = mb.stdout.trim();

@@ -1621,7 +1621,7 @@ const SPECS: CommandSpec[] = [
       ],
       [
         "autosquash",
-        "Fold each fixup! commit into its ticket's commit on this workspace's own unpushed, clean branch",
+        "Fold each fixup! commit into its ticket's commit on this workspace's own clean branch",
         ["[repo]"],
         ["json"],
       ],
