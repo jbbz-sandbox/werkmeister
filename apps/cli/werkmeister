@@ -43,6 +43,18 @@ case "$WERKMEISTER_ROOT" in
     ;;
 esac
 
+# --preserve-symlinks makes node keep pnpm link paths, from which lazy externals (dockerode,
+# @aws-sdk/client-sqs) cannot find their own dependencies (SW-1412). Drop it from every verb.
+unset NODE_PRESERVE_SYMLINKS
+if [ -n "${NODE_OPTIONS:-}" ]; then
+    opts=" $NODE_OPTIONS "
+    for flag in --preserve-symlinks-main --preserve-symlinks; do
+        while [[ "$opts" == *" $flag "* ]]; do opts="${opts/ $flag / }"; done
+    done
+    opts="${opts# }"
+    NODE_OPTIONS="${opts% }"
+fi
+
 entry="$WERKMEISTER_ROOT/dist/main.js"
 if [ ! -f "$entry" ]; then
     echo "Error: CLI not built — missing $entry (run 'pnpm install && pnpm run build')." >&2
