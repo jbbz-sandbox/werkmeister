@@ -1,11 +1,12 @@
-"""Read-only backlog health report for a Jira or GitHub project. Prints Markdown.
+"""Backlog health report for a Jira or GitHub project. Prints Markdown; its only write is the last-triage mark
+(Jira: the project property werkmeister.triage, read by every machine; GitHub: a local file).
 
   python3 -I report.py --project KEY --board ID [--epic-steps [EPIC]] [--details] [--verify] [--out FILE] [--notify]
   python3 -I report.py --tracker github --owner ORG --board N --project NAME --components a,b [--out FILE] [--notify]
   python3 -I report.py --project KEY --mark   # record that triage was just done (new = created after this)
   python3 -I report.py --self-test            # check the placement rules on fixtures, no Jira or GitHub
 """
-import argparse, base64, datetime as dt, json, os, re, shutil, subprocess, sys, urllib.parse, urllib.request
+import argparse, base64, datetime as dt, json, os, re, shutil, subprocess, sys, urllib.error, urllib.parse, urllib.request
 import importlib.util as _iu
 _s = _iu.spec_from_file_location("jira_creds", os.path.join(os.path.dirname(os.path.abspath(__file__)), "jira_creds.py"))
 _jc = _iu.module_from_spec(_s); _s.loader.exec_module(_jc)  # by path: the scripts run with -I (SW-994)
@@ -162,6 +163,37 @@ def gh_fields(nodes, components):
         }
     return f
 
+PROP = 'werkmeister.triage'  # SW-1409: a Jira project's last-triage mark is a project property, so every machine reads one mark
+def _local(path):
+    return open(path).read().strip() if os.path.exists(path) else None
+
+def write_mark(put, project, stamp, local):
+    """PUT the mark on the project. Jira can refuse it (setting a project property needs Administer Projects):
+    then keep it in the local file, as before SW-1409, and warn."""
+    try:
+        put(f'/rest/api/3/project/{project}/properties/{PROP}', {'last_triage': stamp})
+        return True
+    except (urllib.error.URLError, OSError) as e:
+        print(f'warning: Jira did not take the last-triage mark ({e}); kept it in {local}', file=sys.stderr)
+        os.makedirs(os.path.dirname(local), exist_ok=True)
+        open(local, 'w').write(stamp)
+        return False
+
+def read_mark(get, put, project, local):
+    """The later of the project property's mark and a local one (a refused write left it there); with no property
+    yet, the local mark is carried over to it once. None when neither exists."""
+    old = _local(local)
+    try:
+        prop = get(f'/rest/api/3/project/{project}/properties/{PROP}')['value']['last_triage']
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            print(f'warning: could not read the last-triage mark from Jira ({e}); using {local}', file=sys.stderr)
+            return old
+        if old and write_mark(put, project, old, local):
+            os.remove(local)
+        return old
+    return max((s for s in (prop, old) if s), key=_jc.jira_time)
+
 if a.self_test:
     def mk(status='To Do', pri='Medium', typ='Task', step=False, rel=()):
         return {'status': {'name': status}, 'priority': {'name': pri}, 'issuetype': {'name': typ},
@@ -216,6 +248,32 @@ if a.self_test:
         assert want in got, f'missing {want!r} in:\n{got}'
     assert no_component(list(gf), gf) == ['o/r#7'], no_component(list(gf), gf)
 
+    # the last-triage mark on a fake Jira project property (SW-1409); a refused PUT keeps it in the local file
+    import tempfile
+    props, url = {}, f'/rest/api/3/project/SW/properties/{PROP}'
+    def fget(p):
+        if p not in props: raise urllib.error.HTTPError(p, 404, 'Not Found', {}, None)
+        return {'value': props[p]}
+    def fput(p, body): props[p] = body
+    def refuse(p, body): raise urllib.error.HTTPError(p, 403, 'Forbidden', {}, None)
+    with tempfile.TemporaryDirectory() as d:
+        local = os.path.join(d, 'triage', 'SW-last-triage')
+        assert read_mark(fget, fput, 'SW', local) is None
+        assert write_mark(fput, 'SW', '2026-12-01T00:00:00+00:00', local) and props[url] == {'last_triage': '2026-12-01T00:00:00+00:00'}
+        assert read_mark(fget, fput, 'SW', local) == '2026-12-01T00:00:00+00:00' and not os.path.exists(local)
+        props.clear()
+        os.makedirs(os.path.dirname(local))
+        open(local, 'w').write('2026-11-20T09:00:00+00:00')
+        assert read_mark(fget, fput, 'SW', local) == '2026-11-20T09:00:00+00:00'  # carried over once, then gone
+        assert props[url] == {'last_triage': '2026-11-20T09:00:00+00:00'} and not os.path.exists(local)
+        assert write_mark(refuse, 'SW', '2026-12-02T00:00:00+00:00', local) is False and _local(local) == '2026-12-02T00:00:00+00:00'
+        props.clear()
+        assert read_mark(fget, refuse, 'SW', local) == '2026-12-02T00:00:00+00:00' and os.path.exists(local)  # refused: stays local
+        props[url] = {'last_triage': '2026-11-20T09:00:00+00:00'}  # an older property doesn't hide a newer refused mark
+        assert read_mark(fget, refuse, 'SW', local) == '2026-12-02T00:00:00+00:00'
+        props[url] = {'last_triage': '2026-12-03T09:00:00+00:00'}
+        assert read_mark(fget, refuse, 'SW', local) == '2026-12-03T09:00:00+00:00'
+
     # code named: Jira wiki, GitHub markdown, ADF, and a ticket with none
     wiki = 'Seeds with {{seedDashboardHome}} from {{apps/cli/src/commands/serve.ts:57}}, again {{seedDashboardHome}}.'
     assert code_named(wiki) == ['seedDashboardHome', 'apps/cli/src/commands/serve.ts:57'], code_named(wiki)
@@ -251,9 +309,21 @@ if not os.environ.get('WERKMEISTER_CONFIG_FILE') and os.path.exists(OLD_MARK) an
     os.makedirs(STATE, exist_ok=True)
     shutil.move(OLD_MARK, MARK)
 now = dt.datetime.now(dt.timezone.utc)
+if a.tracker == 'jira':
+    BASE, EMAIL, TOKEN = _jc.jira_creds()
+    H = {'Authorization': 'Basic ' + base64.b64encode(f"{EMAIL}:{TOKEN}".encode()).decode(), 'Accept': 'application/json'}
+    get = lambda p: json.load(urllib.request.urlopen(urllib.request.Request(BASE + p, headers=H), timeout=30))
+    put = lambda p, body: urllib.request.urlopen(urllib.request.Request(
+        BASE + p, method='PUT', data=json.dumps(body).encode(), headers={**H, 'Content-Type': 'application/json'}), timeout=30).read()
+    mark_get = lambda: read_mark(get, put, a.project, MARK)
+    mark_set = lambda stamp: write_mark(put, a.project, stamp, MARK)
+else:  # GitHub keeps the local file
+    mark_get = lambda: _local(MARK)
+    def mark_set(stamp):
+        os.makedirs(os.path.dirname(MARK), exist_ok=True)
+        open(MARK, 'w').write(stamp)
 if a.mark:
-    os.makedirs(os.path.dirname(MARK), exist_ok=True)
-    open(MARK, 'w').write(now.isoformat())
+    mark_set(now.isoformat())
     sys.exit(f'triage marked done at {now:%Y-%m-%d %H:%M} UTC')
 
 when = _jc.jira_time  # keeps Jira's -0700 offset, on Python 3.9 too
@@ -276,10 +346,6 @@ if a.tracker == 'github':
     f = gh_fields(nodes, {c.strip() for c in a.components.split(',') if c.strip()})  # board order = rank
     ref_re = GH_REF
 else:
-    BASE, EMAIL, TOKEN = _jc.jira_creds()
-    H = {'Authorization': 'Basic ' + base64.b64encode(f"{EMAIL}:{TOKEN}".encode()).decode(), 'Accept': 'application/json'}
-    get = lambda p: json.load(urllib.request.urlopen(urllib.request.Request(BASE + p, headers=H), timeout=30))
-
     # Open issues in board order (board order = rank)
     F = 'summary,status,priority,issuetype,created,updated,statuscategorychangedate,issuelinks,description,parent,components' + (',comment' if a.details else '')
     jql = urllib.parse.quote('statusCategory != Done')
@@ -298,7 +364,8 @@ link = lambda k: f[k].get('url') or f'{BASE}/browse/{k}'
 row = lambda k: f"| [{k}]({link(k)}) | {f[k]['issuetype']['name']} | {f[k]['priority']['name']} | {f[k]['status']['name']} | {comp(k)} | {f[k]['summary'][:80]} |"
 HEAD = '| Key | Type | Priority | Status | Component | Summary |\n|---|---|---|---|---|---|'
 
-since = when(open(MARK).read()) if os.path.exists(MARK) else now - dt.timedelta(days=7)
+stamp = mark_get()
+since = when(stamp) if stamp else now - dt.timedelta(days=7)
 new = [k for k in rank if when(f[k]['created']) > since and f[k]['issuetype']['name'] != 'Epic']
 
 order, unlinked = checks(list(rank), f, a.epic_steps, ref_re)
@@ -353,8 +420,7 @@ if a.out:
 print(md)
 if a.verify:
     if order or unlinked: sys.exit(f'not marked: {len(order)} order problems, {len(unlinked)} unlinked dependencies')
-    os.makedirs(os.path.dirname(MARK), exist_ok=True)
-    open(MARK, 'w').write(now.isoformat())
+    mark_set(now.isoformat())
     print(f'clean; triage marked done at {now:%Y-%m-%d %H:%M} UTC')
 if a.notify:
     n = len(new) + len(order) + len(unlinked) + len(review) + len(stale)
