@@ -553,9 +553,9 @@ open work in priority order. With a board, it is the board's `ready` column in b
 one, the scope's issues not yet started (Jira: `statusCategory = "To Do"` by priority then rank;
 GitHub: each scoped repo's open issues without the project's `in_progress` or `in_review` label,
 oldest first). A workspace's issue moves to In Progress when the workspace is created, so another
-machine's list leaves it out. A GitHub Projects board is the exception: create adds the
-`status: in progress` label but leaves the card in the board's ready column, so move the card by
-hand until werkmeister does. The project is `--project`, else the workspace's, else
+machine's list leaves it out. On a GitHub Projects board, create adds the `status: in progress`
+label but leaves the card in the board's ready column, so the list is that column without the cards
+whose issue has the project's `in_progress` or `in_review` label. The project is `--project`, else the workspace's, else
 the `default: true` one, else the only one. The `next-wave` plugin skill reads its tickets from it.
 The `triage` skill reads the project's `tracker.project` (Jira) or `tracker.org` (GitHub) and `board.id` from
 `projects:`, and needs a board. On GitHub the board's item order is the rank, and priority and work-in-progress status

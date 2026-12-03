@@ -200,9 +200,10 @@ async function ready(args: Record<string, unknown>): Promise<void> {
   } catch (e) {
     fail(`Could not list ready work in ${project.name}: ${(e as Error).message}`);
   }
-  // No board: leave out what the project's statuses place past new, e.g. a GitHub `status: in progress`
-  // label: another workspace holds it, maybe on another machine (SW-1320). A board lists its ready column.
-  if (!project.board) {
+  // Leave out what the project's statuses place past new, e.g. a GitHub `status: in progress` label:
+  // another workspace holds it, maybe on another machine (SW-1320). A GitHub board's card stays in its
+  // ready column after that claim (SW-1323); a Jira claim moves the issue out of the column itself.
+  if (!project.board || project.tracker === "github") {
     // A Jira key with no projects: entry has the machine's statuses.
     const configured = loadProjects().some((p) => p.name === project.name);
     const s = issueStatuses(configured ? { project: project.name } : undefined);

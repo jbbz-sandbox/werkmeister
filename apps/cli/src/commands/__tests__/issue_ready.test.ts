@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 // The projects, the workspace around CWD and the tracker are stubs: no config file, no network.
 const s = vi.hoisted(() => ({
-  projects: [] as Array<{ name: string; board?: { id: string; ready: string } }>,
+  projects: [] as Array<{ name: string; tracker?: string; board?: { id: string; ready: string } }>,
   workspace: null as string | null,
   wsProject: "",
   asked: [] as Array<{ project?: string; board?: unknown }>,
@@ -105,9 +105,22 @@ it("no board: in-progress and in-review issues are left out", async () => {
   ]);
 });
 
-it("a board lists its ready column as given, labels and all", async () => {
-  s.projects = [{ name: "acme", board }];
-  s.ready = [{ ref: "acme/web#2", status: "Ready", labels: ["status: in progress"] }];
+// SW-1323: a claim on GitHub adds the label but leaves the card in the board's ready column.
+it("a GitHub board leaves out a ready card another workspace holds", async () => {
+  s.projects = [{ name: "acme", tracker: "github", board }];
+  s.ready = [
+    { ref: "acme/web#2", status: "Ready", labels: ["status: in progress"] },
+    { ref: "acme/web#3", status: "Ready", labels: ["bug"] },
+  ];
+  await run({ action: "ready", project: "acme", json: true });
+  expect(JSON.parse(String(log.mock.calls[0][0])).map((i: { ref: string }) => i.ref)).toEqual([
+    "acme/web#3",
+  ]);
+});
+
+it("a Jira board lists its ready column as given: a claim moves the issue out of it", async () => {
+  s.projects = [{ name: "acme", tracker: "jira", board }];
+  s.ready = [{ ref: "SW-2", status: "Selected", statusCategory: "indeterminate" }];
   await run({ action: "ready", project: "acme", json: true });
   expect(JSON.parse(String(log.mock.calls[0][0]))).toHaveLength(1);
 });
