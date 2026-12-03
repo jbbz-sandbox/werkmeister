@@ -46,12 +46,12 @@ Scripts sit next to this file: `S="${CLAUDE_PLUGIN_ROOT}/skills/triage"`.
 
    Then propose **groups**: one workspace and one PR for tickets that would otherwise each pay for their own stages and gate run. `/next-wave` only reads groups, so they are made here. Show them as `lead ← members` with the shared file or text, under the order table.
    - Give every open ticket one component from § Components (a Jira component; on GitHub, a label). The report's "No component" section lists the ones without. List the assignments beside the order table.
-   - Group by component: tickets with the same component form one group of up to 15 tickets, unless the project's instructions set another cap. Code-logic bugs included. Leave out stories, tickets for another repo, and tickets that overlap a running workspace (the Code map's Workspace overlap; they wait for the next group). Split a larger set by rank. Tickets that change the same function (the Code map's Same code as) always share a group.
+   - Group by component and work type (SW-1422): tickets with the same component and the same work type (Bug → bugfix; Task and Story → feature, as `/next-wave` maps them: a group runs under its lead's stages) form one group of up to 15 tickets, unless the project's instructions set another cap. Code-logic bugs included. Leave out stories, tickets for another repo, and tickets that overlap a running workspace (the Code map's Workspace overlap; they wait for the next group). Split a larger set by rank. Tickets of one work type that change the same function (the Code map's Same code as) always share a group; a Bug and a Task that do go in their two groups, and `/next-wave` sequences them (its impact overlap).
    - The lead is the group's highest-ranked ticket; the group runs at the lead's rank, so members keep their own rank.
    - Never group a big story, a blocked ticket, a ticket that leaves a design choice to the person, or a ticket the project's instructions keep alone, with anything else.
    - A ticket that renames or moves code across 10 or more files goes in a group of its own, or last in its group: its commit overlaps the other tickets' lines and fails the gate's revert-alone row (SW-1337).
-   - Extend an open group (its lead has a `Grouped PR (triage …)` comment) instead of starting a second one for the same component. A member whose lead is in flight (has a workspace) waits for the next group.
-   - The report's "Open groups" lists each group's current members and flags the ones that closed: leave those out of the new member list. Check the rest against step 1's merged PR titles: a member that shipped gets closed, not left in the group.
+   - Extend an open group (its lead has a `Grouped PR (triage …)` comment) instead of starting a second one for the same component and work type: one component may have two open groups, one per work type. A member whose lead is in flight (has a workspace) waits for the next group.
+   - The report's "Open groups" lists each group's current members and flags the ones that closed: leave those out of the new member list. Check the rest against step 1's merged PR titles: a member that shipped gets closed, not left in the group. It also flags a group whose open members' work types differ from the lead's (`mixed work types`, one made before SW-1422): propose splitting it into one group per work type.
 4. **Wait for approval.** It's a bulk edit.
 5. **Apply.** On Jira, write the approved proposal as one plan file and run `python3 -I $S/apply.py <plan.json>` (its docstring has the format; `--dry-run` prints the writes first). It sends priorities, components, links, group comments, the members' "relates to" links and closes in parallel, drops group members that have closed, skips links that already exist, and then runs `rank.py` with the plan's `order`. A group's entry is the lead's full member list, from the report's "Open groups" plus the new members. Chain step 6 onto it: `python3 -I $S/apply.py plan.json && python3 -I $S/report.py $ARGS --verify`. These are the calls it makes, through the `jira` skill when one has to be made by hand:
    - priorities with `PUT /rest/api/3/issue/KEY`
@@ -71,7 +71,7 @@ Scripts sit next to this file: `S="${CLAUDE_PLUGIN_ROOT}/skills/triage"`.
 
 ## Components
 
-One per ticket: the subsystem its fix lands in. They are the grouping key (step 3).
+One per ticket: the subsystem its fix lands in. With the work type, they are the grouping key (step 3).
 
 The list is the project's own, not this skill's: `repo.components` in the repo's `.werkmeister/services.yaml` (the repo the project's tickets land in), a map of component name to what it covers. `werkmeister registry sync` copies it to `repos.<repo>.components` in `~/.werkmeister/services.yaml`. Read the repo's file, so a list merged today is used today. A component can be `{ description, paths }` instead of a plain description: `paths` are repo-relative prefixes, a directory or a file, and the longest one covering a named file picks its component (step 2).
 
@@ -97,6 +97,7 @@ The list is the project's own, not this skill's: `repo.components` in the repo's
 | Dependency written but not linked | Add a "blocks" link, on GitHub a "blocked by" relationship (the description's "Depends on" was never linked) |
 | In Review for over 7 days | Ask the person: merge, nudge or drop |
 | To Do with no update for 30+ days | Ask the person: keep (and re-place), or close |
+| Open groups: `mixed work types` (`--details`) | Split the group by work type (step 3) |
 
 ## Schedule
 
