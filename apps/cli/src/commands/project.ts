@@ -25,6 +25,8 @@ import {
 } from "werkmeister-core/projects";
 import {
   addProject,
+  completeProject,
+  incompleteProject,
   type ProjectFields,
   projectRaw,
   removeProject,
@@ -77,6 +79,8 @@ async function add(a: Record<string, unknown>): Promise<string | null> {
     success(`Saved the Jira API token for ${site} (project ${name}).`);
     return name;
   }
+  const incomplete = incompleteProject(name);
+  if (incomplete) return complete(name, incomplete, a);
   const repos = (a.repo as string[] | undefined) ?? [];
   const flagged = Boolean(a.jiraSite || a.githubOrg || repos.length);
   const tracker = a.jiraSite
@@ -131,6 +135,49 @@ async function add(a: Record<string, unknown>): Promise<string | null> {
   const p = addProject(name, raw, { token });
   if (a.default) setDefaultProject(name);
   success(`Added project ${name}${p.default || a.default ? " (the default)" : ""}.`);
+  return name;
+}
+
+/**
+ * Fill in a project that is in the config but does not parse (a migrated `main` with no site):
+ * ask only for what is missing, keep the rest (key, board, issue_statuses, default).
+ */
+async function complete(
+  name: string,
+  raw: Record<string, unknown>,
+  a: Record<string, unknown>,
+): Promise<string> {
+  const t = { ...((raw.tracker ?? {}) as Record<string, unknown>) };
+  let token: string | undefined;
+  if (t.id === "jira") {
+    const site =
+      normalizeSite(String(t.site ?? "")) ??
+      normalizeSite((a.jiraSite as string) || (await prompt("Jira site, e.g. acme.atlassian.net")));
+    if (!site)
+      throw new ProjectError(
+        `that is not a Jira site; run: werkmeister project add ${name} --jira-site <acme.atlassian.net>`,
+      );
+    t.site = site;
+    if (!String(t.email ?? "").includes("@"))
+      t.email = (a.email as string) || (await prompt("Jira account email", siteEmail(site) ?? ""));
+    if (t.project === undefined) {
+      const key =
+        (a.key as string) ?? (await prompt("Jira project key, e.g. SW (blank: the whole site)"));
+      if (key) t.project = key;
+    }
+  }
+  const entry = { ...raw, tracker: t };
+  const bad = parse(name, entry);
+  if (typeof bad === "string")
+    throw new ProjectError(
+      `projects.${name}: ${bad}; fix it in config.yaml, or remove it with: werkmeister project remove ${name}`,
+    );
+  if (t.id === "jira" && !siteHasToken(t.site as string)) {
+    token = await prompt(`Jira API token for ${t.site}`, "", { secret: true });
+    await checkToken(name, t.site as string, t.email as string, token);
+  }
+  completeProject(name, entry, { token });
+  success(`Completed project ${name}.`);
   return name;
 }
 

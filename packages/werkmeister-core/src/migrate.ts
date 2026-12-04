@@ -782,7 +782,7 @@ export function projectsStep(checkOnly: boolean): Step & { changed: boolean } {
       (!jiraSite || !jiraEmail || !(hasToken || (renameToken && jiraSite)))
     )
       notes.push(
-        "projects.main has no Jira site, email or token: supply them with `werkmeister project add`",
+        "projects.main has no Jira site, email or token: supply them with `werkmeister project add main`",
       );
     changes.push(
       `${will("created", "create")} project main (${trackerId}${defaultName ? "" : ", default"})`,

@@ -74,15 +74,45 @@ export function addProject(
   const entry: Record<string, unknown> = { ...raw };
   if (!Object.keys(projects).length) entry.default = true;
   else delete entry.default; // moving the default is setDefaultProject's job
+  return writeEntry(cfg, projects, name, entry, opts.token);
+}
+
+/** Validate *entry*, store it as *name* and its token (only when the site has none). */
+function writeEntry(
+  cfg: GlobalConfig,
+  projects: Record<string, any>,
+  name: string,
+  entry: Record<string, unknown>,
+  token: string | undefined,
+): Project {
   const p = parse(name, entry);
   if (typeof p === "string") throw new ProjectError(`projects.${name}: ${p}`);
   // The normalized site, so the token name matches what loadProjects resolves.
   if (p.scope.site) entry.tracker = { ...(entry.tracker as object), site: p.scope.site };
   projects[name] = entry;
   save(cfg);
-  if (opts.token && p.scope.site && !siteHasToken(p.scope.site))
-    writeSecret(jiraTokenName(p.scope.site), opts.token);
+  if (token && p.scope.site && !siteHasToken(p.scope.site))
+    writeSecret(jiraTokenName(p.scope.site), token);
   return p;
+}
+
+/** *name*'s raw entry when it is in `projects:` but does not parse (a migrated `main` with no site); else null. */
+export function incompleteProject(name: string): Record<string, unknown> | null {
+  const raw = (loadForWrite()["projects"] as Record<string, unknown> | undefined)?.[name];
+  return isDict(raw) && typeof parse(name, raw) === "string" ? raw : null;
+}
+
+/** Replace *name*'s entry that does not parse with *entry*, as given (its default kept). */
+export function completeProject(
+  name: string,
+  entry: Record<string, unknown>,
+  opts: { token?: string } = {},
+): Project {
+  const cfg = loadForWrite();
+  const projects = rawProjects(cfg);
+  if (!isDict(projects[name]) || typeof parse(name, projects[name]) !== "string")
+    throw new ProjectError(`project ${name} is not an incomplete project`);
+  return writeEntry(cfg, projects, name, { ...entry }, opts.token);
 }
 
 /** Workspace folder names under workspacesRoot() whose workspace.yml says `project: <name>`. */
