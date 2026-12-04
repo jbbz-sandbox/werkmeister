@@ -1,14 +1,15 @@
 /**
  * GitHub issues, through the `gh` CLI. Issues are per repo, so a ref is
- * `owner/repo#12`; a bare `repo#12` takes `overrides.github_org` as its owner.
+ * `owner/repo#12`; a bare `repo#12` takes the project's `tracker.org`, else the owner of
+ * that repo's clone's origin.
  * GitHub has only open and closed, so a status other than those two becomes a
  * label on the issue, created first since `gh issue edit --add-label` won't (#156).
  * A `status:` label replaces the issue's other `status:` labels, so one is present (SW-27).
  */
 
 import { loadReposConfig } from "../config.js";
-import { loadGithubOrg } from "../global_config.js";
 import { runAsync } from "../proc.js";
+import { registryRepoSlugs, repoSlug } from "../repo_origin.js";
 import { childEnv, ghBin } from "../tool_bins.js";
 import type { AssignResult, Issue, IssueTrackerStrategy, TrackerScope } from "./types.js";
 
@@ -23,27 +24,28 @@ const OPEN = new Set(["open", "reopen", "reopened"]);
 // Fixed, or `--force` would give the status label a random color on every update.
 const STATUS_LABEL_COLOR = "1D76DB";
 
-/** `repo#12` → `<org>/repo#12`; an issue URL → `owner/repo#12`; else unchanged. */
-export function normalizeGithubIssue(ref: string, org = loadGithubOrg()): string {
+/** `repo#12` → `<org>/repo#12`, or the repo's own origin without *org*; an issue URL → `owner/repo#12`; else unchanged. */
+export function normalizeGithubIssue(ref: string, org?: string): string {
   const text = ref.trim();
   const url = /github\.com\/([^/]+\/[^/]+)\/issues\/(\d+)/.exec(text);
   if (url) return `${url[1]}#${url[2]}`;
-  if (/^[^/#]+#\d+$/.test(text)) return org ? `${org}/${text}` : text;
-  return text;
+  const bare = /^([^/#]+)#(\d+)$/.exec(text);
+  if (!bare) return text;
+  const slug = org ? `${org}/${bare[1]}` : repoSlug(bare[1]);
+  return slug ? `${slug}#${bare[2]}` : text;
 }
 
-/** The scope's repos, else `<owner>/<repo>` for every registry repo; `[]` when no GitHub org is configured. */
+/** The scope's repos, else every registry repo: under `scope.org` when set, else its own origin. */
 export function githubIssueRepos(scope: TrackerScope = {}): string[] {
   if (scope.repos?.length) return [...scope.repos].sort();
-  const org = scope.org || loadGithubOrg();
-  if (!org) return [];
+  if (!scope.org) return registryRepoSlugs();
   let repos: string[];
   try {
     repos = Object.keys(loadReposConfig());
   } catch {
     repos = [];
   }
-  return repos.sort().map((r) => `${org}/${r}`);
+  return repos.sort().map((r) => `${scope.org}/${r}`);
 }
 
 function split(ref: string): [string, string] {
@@ -115,7 +117,7 @@ export function githubTracker(scope: TrackerScope = {}): IssueTrackerStrategy {
     refExample: "owner/repo#12",
     refPattern: GITHUB_ISSUE_PATTERN,
     parseRef(text) {
-      const ref = normalizeGithubIssue(text ?? "", org ?? loadGithubOrg());
+      const ref = normalizeGithubIssue(text ?? "", org);
       if (FULL_RE.test(ref)) return ref;
       // Inside longer text (a PR body's `Refs: acme/api#12`, an issue URL): the first full ref.
       const url = /github\.com\/([^/\s]+\/[^/\s]+)\/issues\/(\d+)/.exec(ref);
@@ -161,7 +163,10 @@ export function githubTracker(scope: TrackerScope = {}): IssueTrackerStrategy {
 
     async listReady(board) {
       if (board) {
-        const owner = org || loadGithubOrg();
+        // A board belongs to one owner: the project's tracker.org says which.
+        const owner = org;
+        if (!owner)
+          throw new Error("a GitHub board needs `tracker.org` on its project in config.yaml");
         // ponytail: one page of 200; paginate when a board's ready column holds more.
         let out: string;
         try {

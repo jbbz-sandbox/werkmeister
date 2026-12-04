@@ -8,15 +8,14 @@
  * The wizard asks everything up front, in ten sections:
  *
  *   1. paths        — repos root and workspaces root (`paths:`), plus the
- *                     GitHub locations `overrides.workspace_repo` and
- *                     `overrides.github_org`
+ *                     workspace repo on GitHub (`overrides.workspace_repo`)
  *   2. browser      — which browser `werkmeister feature open` launches (`overrides.browser`)
  *   3. ingress      — base domains + cert directory (`ingress:`)
  *   4. registry     — which repo fragments will generate services.yaml; demo clone; k8s context
  *   5. issues       — the issue tracker (`overrides.issue_tracker`), plus that
  *                     tracker's own setup (e.g. OPTIONAL Jira REST credentials
- *                     for the dashboard fast path, or the registry repos under
- *                     `github_org` for GitHub)
+ *                     for the dashboard fast path; for GitHub, each registry
+ *                     repo's own origin)
  *   6. telepresence — OPTIONAL OSS client, via Homebrew
  *   7. plugins      — OPTIONAL Claude Code plugins (superpowers, ponytail), asked one by one
  *   8. editor       — OPTIONAL `yaml.schemas` entries in VS Code's user settings,
@@ -77,6 +76,7 @@ import {
   FRAGMENT_REL,
   inheritedK8sContext,
 } from "werkmeister-core/registry_sync";
+import { repoSlug } from "werkmeister-core/repo_origin";
 import { getKubeContext } from "werkmeister-core/sdk";
 import { Colors, getSandboxRoot, info, success, warn } from "../lib/config.js";
 import { confirm, prompt, runWizard } from "../lib/wizard.js";
@@ -132,17 +132,17 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
     }
   }
 
-  // Who on GitHub this machine works against: the repo whose worktrees become
-  // each workspace root (defaulting to the running user's own — a team shares
-  // workspace configs by pointing every machine at the same
-  // <org>/sandbox-workspace), and the org owning the service repos.
+  // The repo whose worktrees become each workspace root, defaulting to the running
+  // user's own: a team shares workspace configs by pointing every machine at the
+  // same <org>/sandbox-workspace. Service repos need no owner here: each one's
+  // clone says where it lives.
   //
-  // One gh round-trip, reused for both the defaults and the offered choices.
+  // One gh round-trip, reused for both the default and the offered choices.
   const owners = githubOwners();
   if (!owners.length) {
     warn(
-      "  `gh` could not name your GitHub account, so these are not prefilled — " +
-        "run `gh auth login` and re-run to pick from your orgs, or type them by hand.",
+      "  `gh` could not name your GitHub account, so this is not prefilled — " +
+        "run `gh auth login` and re-run to pick from your orgs, or type it by hand.",
     );
   }
   const withChoices = (spec: PromptSpec, values: string[]): PromptSpec =>
@@ -154,31 +154,22 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
       gc._WORKSPACE_REPO_PROMPT,
       owners.map((o) => `${o}/${WORKSPACE_ROOT_REPO}`),
     ),
-    withChoices(gc._GITHUB_ORG_PROMPT, owners),
   ];
-  const ghDefault = (spec: PromptSpec): string => {
-    if (spec.key === "workspace_repo") {
-      // owners[0] is the personal account — the safe default; sharing with a
-      // team is the deliberate choice of picking an org from the list.
-      return gc.loadWorkspaceRepo(cfg) || (owners[0] ? `${owners[0]}/${WORKSPACE_ROOT_REPO}` : "");
-    }
-    // Read after the repo answer above (runWizard prompts in order), so
-    // answering `acme/sandbox-workspace` pre-fills the org as `acme`.
-    return (
-      (cfg.overrides?.github_org as string) || (resolvedGh.workspace_repo ?? "").split("/")[0] || ""
-    );
-  };
+  // owners[0] is the personal account — the safe default; sharing with a
+  // team is the deliberate choice of picking an org from the list.
+  const ghDefault = (): string =>
+    gc.loadWorkspaceRepo(cfg) || (owners[0] ? `${owners[0]}/${WORKSPACE_ROOT_REPO}` : "");
 
   if (interactive) {
     await runWizard(ghPrompts, resolvedGh, ghDefault, {
       intro:
-        "GitHub locations. The workspace repo hosts the per-workspace configs " +
+        "The workspace repo hosts the per-workspace configs " +
         "at the root of every feature workspace — enter a shared " +
         "<org>/sandbox-workspace to share them with your team, or keep your own.",
     });
   } else {
     for (const spec of ghPrompts) {
-      resolvedGh[spec.key] = ghDefault(spec);
+      resolvedGh[spec.key] = ghDefault();
       info(`  ${spec.key}: ${resolvedGh[spec.key] || "(unset — `gh` named no user)"}`);
     }
   }
@@ -318,14 +309,12 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
   const jira: gc.JiraSettings = { ...gc.loadJira() };
   const jiraConfigured = Boolean(jira.base_url && jira.email && jira.api_token);
   if (resolvedIssues.issue_tracker === "github") {
-    // Issues are per repo; the tracker is every repo the registry knows.
-    const org = resolvedGh.github_org;
-    if (!org) {
-      warn("  No GitHub org set (section 1) — workspaces can only take owner/repo#n issue refs.");
-    } else if (fragments.length) {
-      info(`Tracking GitHub issues in: ${fragments.map((r) => `${org}/${r}`).join(", ")}.`);
+    // Issues are per repo; the tracker is every registry repo, under its own origin.
+    const slugs = fragments.map((r) => repoSlug(r, reposRoot)).filter((x): x is string => !!x);
+    if (slugs.length) {
+      info(`Tracking GitHub issues in: ${slugs.join(", ")}.`);
     } else {
-      info(`Tracking GitHub issues in every registry repo under ${org} (none registered yet).`);
+      info("Tracking GitHub issues in each registry repo's origin (none registered yet).");
     }
   } else if (resolvedIssues.issue_tracker === "jira" && jiraConfigured) {
     info(`Already configured for ${jira.email}.`);
@@ -490,13 +479,15 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
       certs_dir: resolvedIngress.certs_dir,
     },
     overrides: {
-      ...(cfg.overrides ?? {}),
+      // github_org is gone: each repo's origin names its owner.
+      ...Object.fromEntries(
+        Object.entries(cfg.overrides ?? {}).filter(([k]) => k !== "github_org"),
+      ),
       browser: resolvedBrowser.browser,
       issue_tracker: resolvedIssues.issue_tracker,
       // Omitted rather than written empty when unresolvable, so a later run
       // (or `gh auth login`) can still supply them.
       ...(resolvedGh.workspace_repo ? { workspace_repo: resolvedGh.workspace_repo } : {}),
-      ...(resolvedGh.github_org ? { github_org: resolvedGh.github_org } : {}),
     },
     ...(jira.base_url || jira.email || jiraToken ? { jira: jiraBlock } : {}),
   };

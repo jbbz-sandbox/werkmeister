@@ -408,7 +408,7 @@ export function loadIngress(cfg?: GlobalConfig): IngressSettings {
 }
 
 // ---------------------------------------------------------------------------
-// GitHub owners (`overrides.workspace_repo`, `overrides.github_org`)
+// GitHub workspace repo (`overrides.workspace_repo`)
 // ---------------------------------------------------------------------------
 
 /**
@@ -442,23 +442,6 @@ export const _WORKSPACE_REPO_PROMPT: PromptSpec = {
 };
 
 /**
- * The GitHub owner the service repos live under — nothing here is Werkmeister's own.
- *
- * Standards docs name their canonical examples as `<repo>:<path>`; this is what
- * turns those into links. Defaults to whoever owns the workspace repo, which is
- * the same org for a team that configured one. Empty means unknown, and callers
- * must degrade (name the file, link nothing) rather than guess an owner.
- */
-export function loadGithubOrg(cfg?: GlobalConfig): string {
-  const c = cfg ?? load();
-  const explicit = c["overrides"]?.["github_org"];
-  if (typeof explicit === "string" && explicit.trim()) {
-    return explicit.trim();
-  }
-  return loadWorkspaceRepo(c).split("/")[0] ?? "";
-}
-
-/**
  * The Jira project key werkmeister's own issues go to
  * (`overrides.werkmeister_issues_project`, e.g. `SW`), upper-cased; "" when unset
  * or not a key. Only read under `issue_tracker: jira`; unset keeps them on
@@ -469,18 +452,6 @@ export function loadSandboxIssuesProject(cfg?: GlobalConfig): string {
   const key = typeof value === "string" ? value.trim().toUpperCase() : "";
   return /^[A-Z][A-Z0-9]+$/.test(key) ? key : "";
 }
-
-/** GitHub org/user prompt — driven by `werkmeister machine setup`. */
-export const _GITHUB_ORG_PROMPT: PromptSpec = {
-  key: "github_org",
-  label: "GitHub org for service repos",
-  help:
-    "Owner of the repos in your services registry. Used to link the " +
-    "canonical examples that standards docs cite (github.com/<org>/<repo>).",
-  acceptEmpty: false,
-  pattern: "[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$",
-  placeholder: "your-org",
-};
 
 // A DNS domain: dot-separated labels, no scheme, no path, no trailing dot.
 const _DOMAIN =

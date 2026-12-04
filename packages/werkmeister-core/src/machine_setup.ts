@@ -82,6 +82,7 @@ import { JIRA_PLACEHOLDERS } from "./jira-rest.js";
 import { LEGACY_PLUGIN_NAME, PLUGIN_NAME, pluginDriftWarnings } from "./plugin_check.js";
 import { ProcError, run } from "./proc.js";
 import { syncRegistry } from "./registry_sync.js";
+import { originSlug } from "./repo_origin.js";
 import {
   DEFAULT_MODEL_PRICING_YAML,
   DEFAULT_PORTS_YAML,
@@ -101,6 +102,9 @@ import {
   versionLt,
 } from "./telepresence.js";
 import { PLAYWRIGHT_VERSION } from "./test_run.js";
+
+export { originSlug };
+
 import {
   appEntry,
   DAEMON_LABEL,
@@ -312,11 +316,6 @@ export const WORKSPACE_ROOT_REPO = "sandbox-workspace";
 
 export function workspaceRepoUrl(slug: string): string {
   return `https://github.com/${slug}.git`;
-}
-
-/** `owner/repo` from an origin URL (SSH or HTTPS, with or without `.git`), or null. */
-export function originSlug(url: string): string | null {
-  return /[:/]([^/:]+\/[^/]+?)(?:\.git)?\/*$/.exec(url.trim())?.[1] ?? null;
 }
 
 /**

@@ -108,7 +108,7 @@ test("every read-only tool's structuredContent matches its outputSchema after to
         }
       }),
     {
-      config: `paths:\n  workspaces_root: ${root}\noverrides:\n  issue_tracker: github\n  github_org: acme\n`,
+      config: `paths:\n  workspaces_root: ${root}\noverrides:\n  issue_tracker: github\n`,
     },
   );
 });

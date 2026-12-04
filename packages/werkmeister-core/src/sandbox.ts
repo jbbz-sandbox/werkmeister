@@ -107,7 +107,6 @@ import { containerRunning, type ProjectContainer, projectContainers } from "./do
 import { parseEnv } from "./env_file.js";
 import { WorkspaceError } from "./errors.js";
 import { buildFormSchema, type FormBundle } from "./form_schema.js";
-import { loadGithubOrg } from "./global_config.js";
 import { infraHealth, up as infraUp } from "./infra.js";
 import {
   type Issue,
@@ -121,6 +120,7 @@ import {
 } from "./issue_tracker.js";
 import { checkForwardHealth, forwarderNeeded } from "./k8s.js";
 import { loadProjects } from "./projects.js";
+import { registryOwners } from "./repo_origin.js";
 import { type CrashLoop, type ProjectHealth, projectHealth, type Started } from "./resources.js";
 import { labelOf } from "./slots.js";
 import { type InterceptRow, type InterceptsSnapshot, interceptsSnapshot } from "./status.js";
@@ -2574,7 +2574,7 @@ export function reviewStatusOf(v: PrView): ReviewStatus {
 }
 
 /**
- * The open pull requests in your GitHub org that were updated in the last 30
+ * The open pull requests under the registry repos' GitHub owners, updated in the last 30
  * days, as {@link getOpenPrs} returns them: yours, and other people's waiting for
  * approval. Each PR has its `url`, `repo`, `number`, `title`, `author`, `body`,
  * `labels`, `reviewStatus`, `failingChecks`, `outOfDate`, `isDraft`, and the
@@ -2765,19 +2765,19 @@ async function resolveGithubLogin(): Promise<string> {
   return login;
 }
 
-/** Open-PR URLs from one `gh search prs` query (org + open-state are always applied). */
+/** Open-PR URLs from one `gh search prs` query, over the registry repos' owners. */
 async function ghSearchPrUrls(filters: string[]): Promise<string[]> {
-  const owner = loadGithubOrg();
-  // Without --owner, gh searches all of GitHub, so an unknown org must fail rather than guess (SW-120).
-  if (!owner) {
+  const owners = registryOwners();
+  // Without --owner, gh searches all of GitHub, so no known owner must fail rather than guess (SW-120).
+  if (!owners.length) {
     throw new WorkspaceError(
-      "Could not tell which GitHub org to search. Set `overrides.github_org` in the werkmeister config.",
+      "No registry repo has a GitHub origin to search. Clone the service repos under `paths.repos_root` and run `werkmeister registry sync`.",
     );
   }
   const res = await runCapture("gh", [
     "search",
     "prs",
-    `--owner=${owner}`,
+    ...owners.map((o) => `--owner=${o}`),
     "--state=open",
     ...filters,
     "--json",
@@ -2822,16 +2822,16 @@ async function ghPrView(url: string): Promise<ViewResult> {
 // bounded in practice by my-open-PRs + the approval queue — add a cap if either
 // grows large.
 /**
- * Lists the open pull requests in your GitHub org updated in the last 30 days:
+ * Lists the open pull requests under the registry repos' GitHub owners updated in the last 30 days:
  * the ones you wrote, and other people's labelled `ready-for-human-approval`.
  * Each comes with its review state, failing checks and labels. Runs in-process
- * and calls the `gh` CLI: two searches, then one lookup per PR. The org is
- * `overrides.github_org` in the werkmeister config.
+ * and calls the `gh` CLI: two searches, then one lookup per PR. The owners come
+ * from each registry repo's clone's `origin`.
  *
  * @returns The {@link OpenPrsResult}: `me`, `mine` and `others`. A PR whose
  *   details couldn't be read is still listed, titled `(details unavailable)`.
- * @throws {@link WorkspaceError} when `gh` is not signed in, the org isn't set in
- *   the config, or a search fails.
+ * @throws {@link WorkspaceError} when `gh` is not signed in, no registry repo
+ *   has a GitHub origin, or a search fails.
  *
  * @example
  * ```ts

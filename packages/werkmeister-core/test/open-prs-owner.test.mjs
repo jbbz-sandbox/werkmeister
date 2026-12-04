@@ -1,14 +1,15 @@
-// SW-120: the Open PRs tab searches the configured GitHub org, not a hard-coded
-// owner. `gh` is withFakeGh's fake, reached through $WERKMEISTER_GH_BIN (SW-148);
+// SW-120: the Open PRs tab searches the registry repos' owners, read from each clone's
+// origin, never all of GitHub. `gh` is withFakeGh's fake, reached through $WERKMEISTER_GH_BIN (SW-148);
 // nothing reaches GitHub.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { getOpenPrs } from "../dist/sandbox.js";
 import { runCapture } from "../dist/tool_bins.js";
-import { withFakeGh, withSandboxHome } from "./fixtures.mjs";
+import { cloneOrigins, withFakeGh, withSandboxHome } from "./fixtures.mjs";
 
 const callsOf = (bin) =>
   fs
@@ -16,35 +17,51 @@ const callsOf = (bin) =>
     .trim()
     .split("\n");
 
-test("getOpenPrs searches the configured github_org", async () => {
+test("getOpenPrs searches every owner of the registry repos", async () => {
+  const repos = cloneOrigins(fs.mkdtempSync(path.join(os.tmpdir(), "open-prs-")), {
+    web: "acme-corp/web",
+    api: "other-co/api",
+  });
+  try {
+    await withSandboxHome(
+      async () => {
+        await withFakeGh({}, async (bin) => {
+          await getOpenPrs();
+          const calls = callsOf(bin);
+          assert.equal(calls[0], "api user --jq .login");
+          const searches = calls.filter((c) => c.startsWith("search prs"));
+          assert.equal(searches.length, 2);
+          for (const s of searches) {
+            assert.match(s, /--owner=acme-corp --owner=other-co(\s|$)/);
+          }
+        });
+      },
+      {
+        config: `paths:\n  repos_root: ${repos}\n`,
+        services: "services: {}\nrepos:\n  web: {}\n  api: {}\n",
+      },
+    );
+  } finally {
+    fs.rmSync(repos, { recursive: true, force: true });
+  }
+});
+
+test("getOpenPrs refuses to search when no registry repo has a GitHub origin", async () => {
   await withSandboxHome(
     async () => {
       await withFakeGh({}, async (bin) => {
-        await getOpenPrs();
-        const calls = callsOf(bin);
-        assert.equal(calls[0], "api user --jq .login");
-        const searches = calls.filter((c) => c.startsWith("search prs"));
-        assert.equal(searches.length, 2);
-        for (const s of searches) {
-          assert.match(s, /--owner=acme-corp(\s|$)/);
-          assert.doesNotMatch(s, /--owner=sandbox/);
-        }
+        await assert.rejects(getOpenPrs(), /No registry repo has a GitHub origin/);
+        assert.deepEqual(
+          callsOf(bin).filter((c) => c.startsWith("search")),
+          [],
+        );
       });
     },
-    { config: "overrides:\n  github_org: acme-corp\n" },
+    {
+      config: `paths:\n  repos_root: ${path.join(os.tmpdir(), "no-such-repos-root")}\n`,
+      services: "services: {}\nrepos:\n  web: {}\n",
+    },
   );
-});
-
-test("getOpenPrs refuses to search without a known github_org", async () => {
-  await withSandboxHome(async () => {
-    await withFakeGh({}, async (bin) => {
-      await assert.rejects(getOpenPrs(), /overrides\.github_org/);
-      assert.deepEqual(
-        callsOf(bin).filter((c) => c.startsWith("search")),
-        [],
-      );
-    });
-  });
 });
 
 test("runCapture's gh is the fake, which fails closed on a subcommand it doesn't cover", async () => {
