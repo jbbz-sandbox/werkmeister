@@ -65,7 +65,7 @@ Three more numbers matter once agents do the work:
 1. Install Werkmeister and run `werkmeister machine setup` ([Quick Start](quick-start.md)). In Claude Code, the `werkmeister:setup` skill walks through it.
 2. Clone the team's repos under your repos folder. `werkmeister registry` picks up their fragments.
 3. Clone the team's standards repo and point `overrides.standards_dir` at it.
-4. Set `overrides.workspace_repo` to the team's workspace repo, so your record branches land next to everyone else's.
+4. Point `overrides.workspace_repo` at the team's workspace repo, so your record branches land next to everyone else's. `werkmeister machine setup` lists the workspace repos your login and orgs already have, so you can pick it there. When an owner has none, it offers to create a private `werkmeister-workspace` and asks before creating it.
 5. Add your own tracker credentials and the team's project under `projects:` ([Issue trackers](issue-trackers.md)).
 6. Create a first workspace for a small ticket and take it through every stage ([Users guide](users-guide.md)).
 

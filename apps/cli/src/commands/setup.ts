@@ -57,8 +57,9 @@ import {
   checkPrerequisites,
   claudeStandardsDirState,
   claudeUserSettingsPath,
+  defaultWorkspaceRepo,
   editorSchemaState,
-  githubOwners,
+  githubUser,
   OPTIONAL_PLUGINS,
   originMismatch,
   prWatchScheduleState,
@@ -80,6 +81,7 @@ import { getKubeContext } from "werkmeister-core/sdk";
 import { installMethod } from "werkmeister-core/telepresence";
 import { Colors, getSandboxRoot, info, success, warn } from "../lib/config.js";
 import { confirm, prompt, runWizard } from "../lib/wizard.js";
+import { pickWorkspaceRepo } from "../lib/workspace_repo_pick.js";
 import { interactiveAdd } from "./project.js";
 
 function heading(text: string): void {
@@ -141,46 +143,37 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
     }
   }
 
-  // The repo whose worktrees become each workspace root, defaulting to the running
-  // user's own: a team shares workspace configs by pointing every machine at the
-  // same <org>/sandbox-workspace. Service repos need no owner here: each one's
-  // clone says where it lives.
-  //
-  // One gh round-trip, reused for both the default and the offered choices.
-  const owners = githubOwners();
-  if (!owners.length) {
-    warn(
-      "  `gh` could not name your GitHub account, so this is not prefilled — " +
-        "run `gh auth login` and re-run to pick from your orgs, or type it by hand.",
-    );
-  }
-  const withChoices = (spec: PromptSpec, values: string[]): PromptSpec =>
-    values.length ? { ...spec, choicesFn: () => values } : spec;
-
+  // The repo whose worktrees become each workspace root. The question lists the
+  // configured repo first, then the workspace repos the login and its orgs already
+  // have, then a Create entry (confirmed) for an owner with none: a team shares
+  // workspace configs by pointing every machine at the same repo. Service repos
+  // need no owner here: each one's clone says where it lives.
   const resolvedGh: Record<string, string> = {};
-  const ghPrompts = [
-    withChoices(
-      gc._WORKSPACE_REPO_PROMPT,
-      owners.map((o) => `${o}/${WORKSPACE_ROOT_REPO}`),
-    ),
-  ];
-  // owners[0] is the personal account — the safe default; sharing with a
-  // team is the deliberate choice of picking an org from the list.
-  const ghDefault = (): string =>
-    gc.loadWorkspaceRepo(cfg) || (owners[0] ? `${owners[0]}/${WORKSPACE_ROOT_REPO}` : "");
-
+  const currentRepo = gc.loadWorkspaceRepo(cfg);
   if (interactive) {
-    await runWizard(ghPrompts, resolvedGh, ghDefault, {
-      intro:
-        "The workspace repo hosts the per-workspace configs " +
-        "at the root of every feature workspace — enter a shared " +
-        "<org>/sandbox-workspace to share them with your team, or keep your own.",
+    if (!githubUser()) {
+      warn(
+        "  `gh` could not name your GitHub account, so your workspace repos are not listed — " +
+          "run `gh auth login` and re-run to pick from them, or type it by hand.",
+      );
+    }
+    info(
+      "The workspace repo hosts the per-workspace configs at the root of every feature " +
+        "workspace — pick a shared one to share them with your team, or keep your own.",
+    );
+    resolvedGh.workspace_repo = await pickWorkspaceRepo({
+      current: currentRepo,
+      ask: async (spec, def) => {
+        const answer: Record<string, string> = {};
+        await runWizard([spec], answer, () => def);
+        return answer[spec.key] ?? "";
+      },
+      confirm: (q, def) => confirm(`  ${q}`, def),
+      say: warn,
     });
   } else {
-    for (const spec of ghPrompts) {
-      resolvedGh[spec.key] = ghDefault();
-      info(`  ${spec.key}: ${resolvedGh[spec.key] || "(unset — `gh` named no user)"}`);
-    }
+    resolvedGh.workspace_repo = currentRepo || defaultWorkspaceRepo();
+    info(`  workspace_repo: ${resolvedGh.workspace_repo || "(unset — `gh` named no user)"}`);
   }
 
   // SW-205: an existing clone keeps its old origin when workspace_repo changes.
