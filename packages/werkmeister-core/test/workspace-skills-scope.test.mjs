@@ -50,7 +50,10 @@ test("the vendored ponytail skills project into every workspace, with their MIT 
       assert.ok(body, `${name} is projected`);
       assert.match(body, new RegExp(`^---\\nname: ${name}\\n`));
       assert.ok(body.includes("Copyright (c) 2026 DietrichGebert"), `${name} keeps the notice`);
-      assert.ok(body.includes("96608e078b2d5ea607c5c3b8b5a54d1c1fba6846"), `${name} names the commit`);
+      assert.ok(
+        body.includes("96608e078b2d5ea607c5c3b8b5a54d1c1fba6846"),
+        `${name} names the commit`,
+      );
       // A command starts a word; the upstream URL's /ponytail does not.
       assert.doesNotMatch(body, /(^|[\s`(])\/ponytail/m, `${name} names no plugin command`);
     }
