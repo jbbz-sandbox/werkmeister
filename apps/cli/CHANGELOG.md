@@ -1,5 +1,24 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.124.0
+
+### Minor Changes
+
+- e8570a4: `overrides.github_org` is gone, and `machine setup` no longer asks "GitHub org for service repos". Each registry repo's owner now comes from its clone's `origin`, so the repos can belong to different orgs: `open-prs` searches every owner among them, a bare `repo#12` issue ref takes that repo's owner, the GitHub tracker spans each repo under its own owner, and standards' canonical-example links point at each repo's real URL. A GitHub board takes its owner from the project's `tracker.org`. Setup drops an existing `github_org` from `config.yaml` the next time it writes it.
+- 162ac63: Every workspace's tickets now come from a project, and each project has its own tracker. A Jira project carries its own Atlassian Cloud site (https, default port) and email, with one API token per site in `secrets.env` as `JIRA_API_TOKEN_<SITE>`; a GitHub project takes an `org`, `repos`, both or neither. Add, list, remove and default them with the new `werkmeister project` command (`project env <name>` exports a project's Jira login for scripts), and in `machine setup` section 5, which is now "Projects" (`--check` shows one sign-in line per project). The triage and next-wave skills get their Jira credentials through `project env`.
+
+  Existing machines migrate by themselves in `machine setup`, `machine config` and `machine migrate`: the `jira:` site and email move onto the project, the token is renamed, every workspace gets its `project:` stamped, and the old machine tracker becomes a project named `main` when one is needed. A Jira machine that never had a token gets an incomplete `main`; `werkmeister project add main` completes it.
+
+  Removed: `overrides.issue_tracker`, `overrides.issue_statuses` (now `issue_statuses` on a project), the `jira:` block, a bare `JIRA_API_TOKEN` in `secrets.env` and the Atlassian MCP / `claude` CLI fallback. `JIRA_BASE_URL` / `JIRA_EMAIL` / `JIRA_API_TOKEN` in the environment now apply only to the project whose site is `JIRA_BASE_URL`. An issue ref that fits two projects is an error asking for `--project`.
+
+  After upgrading, restart open Claude sessions and the daemon (`werkmeister daemon restart`): a process started before the upgrade doesn't know about per-project trackers.
+
+### Patch Changes
+
+- 3500d22: The ingress block in `/etc/hosts` is now marked `# BEGIN werkmeister ingress` / `# END werkmeister ingress`. An existing `sandbox` block is read as the same block: `machine setup --check` reports it as stale, and the next `machine setup` rewrites it in place with the new markers.
+- 45b3c99: `werkmeister machine setup` now works on Linux. It installs Telepresence by downloading the release for your system and chip to `~/.local/bin`, with no Homebrew or sudo needed. It also installs a systemd user unit (`~/.config/systemd/user/werkmeister-daemon.service`) that keeps the host daemon running: the unit starts the daemon at login, restarts it after a crash and when a new build lands, and `daemon status|install|uninstall|restart` work with it. A Linux machine without a user systemd keeps the `infra connect` start. On an Intel Mac, the manual Telepresence install line now names the right build.
+- 200fd31: Workspaces now carry the two ponytail skills they use, as `w9r-ponytail` and `w9r-ponytail-review` (vendored from DietrichGebert/ponytail v5.3.3, MIT). `w9r-implement` loads `w9r-ponytail`, and the ICM review step runs `w9r-ponytail-review`, so a machine without the ponytail plugin no longer loses the coding rules or falls back to a hand review. `werkmeister machine setup` no longer offers the ponytail plugin, and devcontainers no longer install it. A plugin already installed is left alone. Run `werkmeister skills sync` in an existing workspace to add the new skills.
+
 ## 0.123.1
 
 ### Patch Changes
