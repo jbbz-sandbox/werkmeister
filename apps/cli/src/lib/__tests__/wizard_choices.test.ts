@@ -86,6 +86,27 @@ describe("the Inquirer-backed prompts", () => {
     expect(seen[0].default).toBeUndefined();
   });
 
+  it("a select shows each choice's label and returns its value", async () => {
+    selected = "a/x";
+    const labels = { "a/x": "a/x (current)" };
+    expect(await promptOne({ ...SPEC, labels }, "a/x", ["a/x", "b/x"])).toBe("a/x");
+    expect(seen[0].choices?.map((c) => (c as { name?: string }).name)).toEqual([
+      "a/x (current)",
+      "b/x",
+      "Other (type it)",
+    ]);
+  });
+
+  it("fieldsOf reads choice labels off the form schema", async () => {
+    const { buildFormSchema } = await import("werkmeister-core/form_schema");
+    const [field] = fieldsOf(
+      buildFormSchema({
+        prompts: [{ key: "r", label: "R", choices: ["a/x", "b/x"], choice_labels: { "a/x": "A" } }],
+      }),
+    );
+    expect(field.labels).toEqual({ "a/x": "A", "b/x": "b/x" });
+  });
+
   it("'Other' falls back to typing, and the pattern still guards it", async () => {
     selected = "OTHER";
     typed.push("bogus type", "chore");
