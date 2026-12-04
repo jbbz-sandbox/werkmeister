@@ -93,3 +93,26 @@ export function useSandboxHome(options: SandboxHomeOptions = {}): SandboxHome {
     },
   };
 }
+
+const ROOT_VARS = ["HOME", "WERKMEISTER_WORKSPACES_ROOT", "WERKMEISTER_REPOS_ROOT"] as const;
+let savedRoots: Record<string, string | undefined> | null = null;
+
+/**
+ * Point HOME at *dir* and drop the shell's WERKMEISTER_*_ROOT: a config with no `paths:` then
+ * defaults under *dir*, so `projectsStep` never stamps the person's real workspaces.
+ */
+export function isolateHome(dir: string): void {
+  savedRoots ??= Object.fromEntries(ROOT_VARS.map((k) => [k, process.env[k]]));
+  process.env.HOME = dir;
+  delete process.env.WERKMEISTER_WORKSPACES_ROOT;
+  delete process.env.WERKMEISTER_REPOS_ROOT;
+}
+
+/** Undo {@link isolateHome}. */
+export function restoreHome(): void {
+  for (const [k, v] of Object.entries(savedRoots ?? {})) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  savedRoots = null;
+}

@@ -5,6 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as YAML from "yaml";
+import { isolateHome, restoreHome } from "./helpers/sandbox_home.js";
 
 // Stub the two side-effecting projections so the unit test never touches the
 // real ~/.zshenv or the Desktop config.
@@ -28,8 +29,10 @@ beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cfg-"));
   cfgFile = path.join(tmp, "config.yaml");
   process.env.WERKMEISTER_CONFIG_FILE = cfgFile;
+  isolateHome(tmp);
 });
 afterEach(() => {
+  restoreHome();
   delete process.env.WERKMEISTER_CONFIG_FILE;
   fs.rmSync(tmp, { recursive: true, force: true });
   vi.restoreAllMocks();

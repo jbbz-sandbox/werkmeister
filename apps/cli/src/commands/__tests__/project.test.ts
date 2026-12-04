@@ -178,6 +178,54 @@ it("add of an existing project with a token, or on GitHub, refuses before asking
   expect(myself).toHaveLength(1);
 });
 
+it("add of an incomplete project (a migrated main) asks only what is missing and keeps the rest", async () => {
+  fs.appendFileSync(
+    path.join(home, "config.yaml"),
+    "projects:\n  main:\n    tracker:\n      id: jira\n    issue_statuses:\n      done: Shipped\n    default: true\n",
+  );
+  s.answers = {
+    "Jira site, e.g. acme.atlassian.net": "acme.atlassian.net",
+    "Jira account email": "a@acme.com",
+    [TOKEN]: "good",
+  };
+  await run({ action: "add", name: "main", repo: [] });
+  expect(s.asked).toEqual([
+    "Jira site, e.g. acme.atlassian.net",
+    "Jira account email",
+    "Jira project key, e.g. SW (blank: the whole site)",
+    TOKEN,
+  ]);
+  expect(myself).toHaveLength(1);
+  expect(secrets()).toContain("JIRA_API_TOKEN_ACME_ATLASSIAN_NET=good");
+  out = [];
+  await run({ action: "list", json: true });
+  expect(JSON.parse(out.join("\n"))).toEqual([
+    {
+      name: "main",
+      tracker: "jira",
+      site: "https://acme.atlassian.net",
+      email: "a@acme.com",
+      default: true,
+    },
+  ]);
+  expect(config()).toMatch(/issue_statuses:\n\s+done: Shipped/);
+  // Complete now, with a token: a second add refuses.
+  await expect(run({ action: "add", name: "main", repo: [] })).rejects.toThrow(/already exists/);
+});
+
+it("completing a project keeps its key and asks only for the token when the rest is there", async () => {
+  fs.appendFileSync(
+    path.join(home, "config.yaml"),
+    "projects:\n  main:\n    tracker:\n      id: jira\n      site: acme.atlassian.net\n      project: SW\n",
+  );
+  s.answers = { "Jira account email": "a@acme.com", [TOKEN]: "good" };
+  await run({ action: "add", name: "main", repo: [] });
+  expect(s.asked).toEqual(["Jira account email", TOKEN]);
+  out = [];
+  await run({ action: "list", json: true });
+  expect(JSON.parse(out.join("\n"))[0]).toMatchObject({ name: "main", key: "SW" });
+});
+
 it("the tracker answer is trimmed and lower-cased", async () => {
   s.answers = {
     "Issue tracker: jira or github": " GitHub ",

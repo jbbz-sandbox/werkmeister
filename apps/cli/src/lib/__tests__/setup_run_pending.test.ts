@@ -6,7 +6,7 @@
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as YAML from "yaml";
 
 const said: string[] = [];
@@ -97,6 +97,31 @@ vi.mock("../../commands/project.js", async (orig) => ({
 }));
 
 import { run } from "../../commands/setup.js";
+import { isolateHome, restoreHome } from "./helpers/sandbox_home.js";
+
+// Never the real home: setup runs the real projectsStep, which migrates (and stamps workspaces in)
+// whatever config, secrets and workspaces root it finds. A test may point at its own config on top.
+const realHome = nodeOs.homedir();
+let tmpHome: string;
+beforeEach(() => {
+  tmpHome = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "setup-home-"));
+  const file = nodePath.join(tmpHome, ".werkmeister", "config.yaml");
+  nodeFs.mkdirSync(nodePath.dirname(file));
+  nodeFs.writeFileSync(file, "version: 1\n");
+  process.env.WERKMEISTER_CONFIG_FILE = file;
+  isolateHome(tmpHome);
+});
+afterEach(() => {
+  restoreHome();
+  delete process.env.WERKMEISTER_CONFIG_FILE;
+  nodeFs.rmSync(tmpHome, { recursive: true, force: true });
+});
+
+it("every test runs on a temp home and config, never the real ones", () => {
+  expect(nodeOs.homedir()).not.toBe(realHome);
+  expect(process.env.WERKMEISTER_CONFIG_FILE?.startsWith(tmpHome)).toBe(true);
+  expect(process.env.WERKMEISTER_WORKSPACES_ROOT).toBeUndefined();
+});
 
 it("a pending step warns 'Setup incomplete', never 'Machine is set up', and does not exit 1", async () => {
   const exit = vi.spyOn(process, "exit").mockImplementation((() => {

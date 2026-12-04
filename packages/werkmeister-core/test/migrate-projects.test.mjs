@@ -166,7 +166,7 @@ test("a Jira machine with no jira: block: main is created and stamped, and the d
     assert.equal(step.ok, true);
     assert.deepEqual(cfgOf(home).projects.main, { tracker: { id: "jira" }, default: true });
     assert.equal(wsOf(home, "a").project, "main");
-    assert.match(step.detail, /werkmeister project add/);
+    assert.match(step.detail, /`werkmeister project add main`/);
   }));
 
 test("projects already complete, both tokens equal: only the old keys and the old token go", () =>
