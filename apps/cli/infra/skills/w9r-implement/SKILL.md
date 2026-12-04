@@ -12,8 +12,8 @@ in context before the first generation pass — loading them after code exists i
 1. **Read the "Standards routing" block** in the workspace `AGENTS.md`. It is the
    compiled map of which standards are active for this workspace's services.
 2. **Load the universal coding base FIRST:**
-   - `ponytail` — the decision ladder (does this need to exist? already in the codebase?
-     stdlib first? simplest thing that works). If it isn't installed, say so once and
+   - `w9r-ponytail` — the decision ladder (does this need to exist? already in the codebase?
+     stdlib first? simplest thing that works). If it isn't listed, say so once and
      continue.
    - `w9r-comments-standard` — the universal comment rubric.
    - `w9r-engineering-standard` — the universal architectural constraints (fit,
@@ -85,7 +85,7 @@ Supersede, don't delete: a revisited decision sets the old note's `status: super
 and gets a new note.
 
 If the workspace `AGENTS.md` has no "Standards routing" block (not a werkmeister-initialized
-workspace), load `ponytail` + `w9r-comments-standard` + `w9r-engineering-standard` only.
+workspace), load `w9r-ponytail` + `w9r-comments-standard` + `w9r-engineering-standard` only.
 
 A standards gate may deny your first edit to a governed path with loading instructions;
 follow them and retry — do not treat the denial as an error.

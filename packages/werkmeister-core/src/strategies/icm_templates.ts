@@ -101,7 +101,7 @@ const EXERCISE_WORKAROUND =
   "A filter, workaround or special case the exercise needs before the change passes is a finding: write it into `exercise.md` as a `FAIL` row until the code is fixed, or until the row says why it reflects real use rather than a defect.";
 
 const IMPLEMENT_STEPS = [
-  "Confirm ponytail is active (see `_shared/standards.md`; invoke the skill only if it is not), then read the standards rows above. Restate the rule you are applying beside each edit.",
+  "Invoke the `w9r-ponytail` skill (see `_shared/standards.md`), then read the standards rows above. Restate the rule you are applying beside each edit.",
 ];
 
 // SW-1021: sw-1008's person asked "I don't see the logs from the running tests"; the agent's own `tail -f` never returns.
@@ -230,14 +230,14 @@ const REVIEW_FORMAT =
 
 const reviewStep = (rerun: string, { group, questionTool }: IcmVars) =>
   "Review the diff: for each code worktree you touched, start a fresh subagent and brief it with only the worktree path and " +
-  `"run the \`ponytail:ponytail-review\` skill over this worktree's ${
+  `"run the \`w9r-ponytail-review\` skill over this worktree's ${
     group.length
       ? "commits in `origin/main...HEAD` (the PR's base in place of `main` when it differs), plus any uncommitted changes and untracked files"
       : "uncommitted changes, untracked files included"
   }" — not how you built it, so the review is not anchored on your reasoning. ` +
   // SW-764: sw-753's background review wrote its transcript once and never reported; the session waited 3.5 h.
   "Run that subagent in the foreground when nothing else is pending. When it runs in the background, check its transcript's last-write time; after 10 minutes with no write, stop it and relaunch it once, and tell the person if the relaunch stalls too. " +
-  // SW-1416: ponytail is an optional plugin (SW-643); sw-1402's reviewer got "Unknown skill" and improvised.
+  // SW-1416: sw-1402's reviewer got "Unknown skill" and improvised; a workspace initialised before the skill was vendored still lacks it.
   `Add to the brief: "if that skill is not available to you (an 'Unknown skill' reply), review the same changes by hand instead: read ${
     group.length ? "`git diff origin/main...HEAD`, `git diff HEAD`" : "`git diff HEAD`"
   } and each untracked file, group your findings as **Must fix**, **Should fix** and **Nice to have**, and say at the top of your report which route you took". ` +

@@ -36,7 +36,7 @@ for (const workType of ["feature", "bugfix", "incident", "refactor"]) {
       const reviews = fs
         .readdirSync(path.join(root, "stages"))
         .map((d) => fs.readFileSync(path.join(root, "stages", d, "CONTEXT.md"), "utf8"))
-        .filter((c) => c.includes("`ponytail:ponytail-review`"));
+        .filter((c) => c.includes("`w9r-ponytail-review`"));
       assert.ok(reviews.length > 0, `${workType} has a review stage`);
       for (const c of reviews) assert.ok(c.includes(LINE), workType);
     } finally {

@@ -43,7 +43,7 @@ test("the standards section states the phase chain once, with no inactive list",
   assert.match(out, /\| Phase \| Invoke first \| Loads \|/);
   assert.match(
     out,
-    /universal base \(`ponytail` \+ `w9r-comments-standard` \+ `w9r-engineering-standard`\)/,
+    /universal base \(`w9r-ponytail` \+ `w9r-comments-standard` \+ `w9r-engineering-standard`\)/,
   );
 });
 

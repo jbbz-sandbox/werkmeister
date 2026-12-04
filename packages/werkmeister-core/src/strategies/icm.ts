@@ -65,9 +65,8 @@ import { renderIssueRef } from "./issue_section.js";
 import type { ContextStrategy, InitContext } from "./types.js";
 
 const PONYTAIL_ROW =
-  "| ponytail | optional plugin (SW-643): when installed, its SessionStart hook prints `PONYTAIL MODE ACTIVE` " +
-  "in every session. Invoke the `ponytail` skill only if that line is missing and the skill is listed; " +
-  "without the plugin, make the smallest change that fully solves the task " +
+  "| ponytail | invoke the `w9r-ponytail` skill (vendored into the workspace's skills) before your first code edit; " +
+  "if it is not listed, make the smallest change that fully solves the task " +
   "| any code edit |";
 
 interface Resolved {

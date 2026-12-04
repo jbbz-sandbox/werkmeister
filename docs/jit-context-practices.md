@@ -27,7 +27,7 @@ not after a draft exists.
 
 ## 2. Load only what the phase needs
 
-`w9r-research` explicitly forbids loading `w9r-*-standard` skills and `ponytail`:
+`w9r-research` explicitly forbids loading `w9r-*-standard` skills and `w9r-ponytail`:
 they govern *writing* code, the phase is read-only, and loading them there both
 wastes budget and weakens the phase gate. Symmetrically, `w9r-implement` loads the
 universal base plus **only** the domain standards whose "Loads on" patterns match
