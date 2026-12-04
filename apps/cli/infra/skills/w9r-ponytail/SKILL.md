@@ -12,7 +12,7 @@ license: MIT
 
 <!--
 Vendored from https://github.com/DietrichGebert/ponytail at 96608e078b2d5ea607c5c3b8b5a54d1c1fba6846 (v5.3.3), skills/ponytail/SKILL.md.
-Copyright (c) 2026 DietrichGebert. MIT License: see LICENSE beside this file in the werkmeister repo.
+Copyright (c) 2026 DietrichGebert. MIT License: see LICENSE beside this file.
 Local edits: frontmatter name is w9r-ponytail; slash-command mentions of ponytail and ponytail-review name the w9r- skills.
 -->
 

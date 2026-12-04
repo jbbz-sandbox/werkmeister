@@ -46,7 +46,7 @@ machine-wide install is needed.
 - **Local edits.** Frontmatter `name:` changes to the `w9r-` name. Mentions of `/ponytail` and
   `/ponytail-review` change to the new names. An HTML comment after the frontmatter carries the
   upstream URL, the commit, `Copyright (c) 2026 DietrichGebert`, `MIT License`, and a list of
-  the edits. Only `SKILL.md` is projected into workspaces, so the notice lives there. A `LICENSE`
+  the edits. The projection copies `SKILL.md` and, for these two, the `LICENSE` beside it (final review: MIT wants the permission text in every copy). A `LICENSE`
   copy sits beside each in the repo.
 - **Record.** `docs/third-party.md` gets a row for the vendored files.
   `apps/cli/infra/skills/README.md` records the commit and local edits, as

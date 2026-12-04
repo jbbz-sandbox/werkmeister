@@ -15,8 +15,8 @@
  *   file bundles: SKILL.md plus, for directory-form modules, references/*.md;
  * - the entry skills in infra/skills/ (the seven hand-authored ones, w9r-implement,
  *   w9r-research, w9r-test, w9r-handoff, w9r-review, w9r-pr, w9r-author, plus the
- *   vendored w9r-ponytail and w9r-ponytail-review) are read verbatim as one-file
- *   {"SKILL.md": content} bundles.
+ *   vendored w9r-ponytail and w9r-ponytail-review) are read verbatim as
+ *   {"SKILL.md": content} bundles, plus the LICENSE a vendored one carries.
  *
  * Mid-feature staleness is handled by {@link checkSkills} / {@link syncSkills}
  * below (`werkmeister skills check|sync`). Sessions must start at the workspace root —
@@ -111,6 +111,9 @@ export function renderWorkspaceSkills(
         skills[name] = {
           "SKILL.md": fs.readFileSync(path.join(source, name, "SKILL.md"), "utf8"),
         };
+        // A vendored skill's licence travels with every copy (MIT).
+        const license = path.join(source, name, "LICENSE");
+        if (fs.existsSync(license)) skills[name].LICENSE = fs.readFileSync(license, "utf8");
       } catch {}
     }
   }
