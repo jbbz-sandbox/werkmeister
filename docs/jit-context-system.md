@@ -260,6 +260,8 @@ Rendered on the fly from the standards tree by `packages/werkmeister-core/src/sk
 | `w9r-pr` | finishing | pre-PR gate, then `w9r-review` |
 | `w9r-handoff` | any boundary | writes the structured handoff note |
 | `w9r-author` | authoring | fills graduation scaffolds in the standards tree |
+| `w9r-ponytail` | coding | vendored from ponytail (see `apps/cli/infra/skills/README.md`): the smallest-complete-change coding rules `w9r-implement` loads first |
+| `w9r-ponytail-review` | review | vendored from ponytail: the quality review the ICM review stage runs |
 
 ### 5.3 Workspace `AGENTS.md` — the compiled routing table
 

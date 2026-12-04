@@ -41,3 +41,18 @@ test("an active list keeps only those standards and every entry skill", () => {
     assert.ok(names.includes("w9r-implement"), "entry skills are never filtered");
   });
 });
+
+test("the vendored ponytail skills project into every workspace, with their MIT notice", () => {
+  withTree((dir) => {
+    const skills = renderWorkspaceSkills(dir, null, ["alpha"]);
+    for (const name of ["w9r-ponytail", "w9r-ponytail-review"]) {
+      const body = skills[name]?.["SKILL.md"];
+      assert.ok(body, `${name} is projected`);
+      assert.match(body, new RegExp(`^---\\nname: ${name}\\n`));
+      assert.ok(body.includes("Copyright (c) 2026 DietrichGebert"), `${name} keeps the notice`);
+      assert.ok(body.includes("96608e078b2d5ea607c5c3b8b5a54d1c1fba6846"), `${name} names the commit`);
+      // A command starts a word; the upstream URL's /ponytail does not.
+      assert.doesNotMatch(body, /(^|[\s`(])\/ponytail/m, `${name} names no plugin command`);
+    }
+  });
+});
