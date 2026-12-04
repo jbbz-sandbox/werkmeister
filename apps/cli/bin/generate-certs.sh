@@ -34,8 +34,11 @@ trap 'rc=$?; echo "generate-certs.sh: line $LINENO failed (exit $rc): $BASH_COMM
 
 CERTS_DIR="${WERKMEISTER_CERTS_DIR:-$HOME/.docker/certs}"
 HOSTS_FILE="${WERKMEISTER_HOSTS_FILE:-/etc/hosts}"
-HOSTS_BEGIN="# BEGIN sandbox ingress" # name-check: ignore
-HOSTS_END="# END sandbox ingress" # name-check: ignore
+HOSTS_BEGIN="# BEGIN werkmeister ingress"
+HOSTS_END="# END werkmeister ingress"
+# The block's markers before the rename: read as the block, and rewritten on the next run.
+LEGACY_BEGIN="# BEGIN sandbox ingress" # name-check: ignore
+LEGACY_END="# END sandbox ingress" # name-check: ignore
 DO_TRUST=true
 DO_HOSTS=true
 FORCE=false
@@ -119,7 +122,8 @@ fi
 # without them.
 hosts_scan() {
     [ -f "$HOSTS_FILE" ] || return 0
-    awk -v mode="$1" -v parents="$seen_wildcards" -v b="$HOSTS_BEGIN" -v e="$HOSTS_END" '
+    awk -v mode="$1" -v parents="$seen_wildcards" -v b="$HOSTS_BEGIN" -v e="$HOSTS_END" \
+        -v lb="$LEGACY_BEGIN" -v le="$LEGACY_END" '
         BEGIN { n = split(parents, p, " ") }
         function ingress(h,   i, s) {
             for (i = 1; i <= n; i++) {
@@ -129,8 +133,8 @@ hosts_scan() {
             return 0
         }
         function emit(   i) { if (mode == "names") for (i = 2; i <= NF; i++) print $i }
-        $0 == b { inblock = 1; next }
-        $0 == e { inblock = 0; next }
+        $0 == b || $0 == lb { inblock = 1; next }
+        $0 == e || $0 == le { inblock = 0; next }
         inblock { emit(); next }
         $1 == "127.0.0.1" && NF > 1 {
             owned = 1
@@ -169,6 +173,10 @@ if [ "$CHECK_ONLY" = true ]; then
     fi
     if [ -n "${extra_hosts:-}" ]; then
         echo "stale: $HOSTS_FILE has extra entries ${extra_hosts% }"
+        drift=true
+    fi
+    if [ "$DO_HOSTS" = true ] && [ -f "$HOSTS_FILE" ] && grep -qxF "$LEGACY_BEGIN" "$HOSTS_FILE"; then
+        echo "stale: $HOSTS_FILE marks its ingress block with the old 'sandbox' markers" # name-check: ignore
         drift=true
     fi
     [ "$drift" = true ] && exit 1

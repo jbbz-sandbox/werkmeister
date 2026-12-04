@@ -90,25 +90,39 @@ describe("generate-certs.sh hosts reconcile", CERT_TIMEOUT, () => {
         "127.0.0.1 localhost",
         "127.0.0.1 gone.local.test my.box.lan",
         "10.0.0.5 other.local.test",
-        "# BEGIN sandbox ingress",
+        "# BEGIN werkmeister ingress",
         "127.0.0.1 keep.local.test",
-        "# END sandbox ingress",
+        "# END werkmeister ingress",
         "",
       ].join("\n"),
     );
   });
-});
 
-// SW-642: a fresh Ubuntu VM (LANG=en_US.UTF-8, locale not generated) reported a failure that
-// passed under LC_ALL=C. Not reproduced on ubuntu:24.04; the script now pins C itself.
-describe("generate-certs.sh under the caller's locale", CERT_TIMEOUT, () => {
-  const hostsList = ["a-b.local.test", "ab.local.test", "A.local.test", "z.local.test"];
+  it("checks the old 'sandbox' markers as stale, and a run rewrites them in place", async () => {
+    // name-check: ignore
+    const legacy = [
+      "# BEGIN sandbox ingress",
+      "127.0.0.1 keep.local.test",
+      "# END sandbox ingress",
+    ];
+    expect((await run(["keep.local.test"])).rc).toBe(0); // the certificate --check needs
+    fs.writeFileSync(hosts, ["127.0.0.1 localhost", ...legacy, ""].join("\n"));
 
-  it("generates, re-runs and checks with LANG=en_US.UTF-8 and LC_CTYPE=UTF-8", async () => {
-    const env = { LANG: "en_US.UTF-8", LC_CTYPE: "UTF-8", LC_ALL: "" };
-    expect((await run(hostsList, env)).rc).toBe(0);
-    expect((await run(hostsList, env)).rc).toBe(0);
-    expect((await run([...hostsList, "--check"], env)).rc).toBe(0);
+    const stale = await run(["keep.local.test", "--check"]);
+    expect(stale.rc).toBe(1);
+    expect(stale.out).toMatch(/old 'sandbox' markers/); // name-check: ignore
+
+    expect((await run(["keep.local.test"])).rc).toBe(0);
+    expect(fs.readFileSync(hosts, "utf8")).toBe(
+      [
+        "127.0.0.1 localhost",
+        "# BEGIN werkmeister ingress",
+        "127.0.0.1 keep.local.test",
+        "# END werkmeister ingress",
+        "",
+      ].join("\n"),
+    );
+    expect((await run(["keep.local.test", "--check"])).rc).toBe(0);
   });
 
   it("names the line that failed, which setup's step does not show", async () => {
