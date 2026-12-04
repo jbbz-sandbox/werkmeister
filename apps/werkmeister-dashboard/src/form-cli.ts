@@ -15,7 +15,7 @@
  *
  * Flags:
  *   --prefill <json>      Form values from CLI flags; they win over the issue's.
- *   --issue <ref>         Issue ID/URL (this machine's issue tracker) to pre-fill the form.
+ *   --issue <ref>         Issue ID/URL (the project's issue tracker) to pre-fill the form.
  *   --open                Launch VS Code on the new workspace (default: off).
  *   --timeout <seconds>   How long to wait for the form submit (default: 600).
  *

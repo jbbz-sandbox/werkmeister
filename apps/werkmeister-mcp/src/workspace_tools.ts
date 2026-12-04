@@ -245,7 +245,7 @@ export function registerWorkspaceTools(server: McpServer): void {
           .string()
           .optional()
           .describe(
-            "Issue ID or URL in this machine's issue tracker (see `werkmeister machine setup`). When set, " +
+            "Issue ID or URL in the project's issue tracker (see `werkmeister project list`). When set, " +
               "the issue is fetched and used to pre-fill the form (feature, issue_id, task, " +
               "description, starting_prompt).",
           ),
@@ -426,7 +426,7 @@ export function registerWorkspaceTools(server: McpServer): void {
     {
       title: "Issue → Form Fields",
       description:
-        "Distil an issue from this machine's issue tracker into New Werkmeister Workspace form fields " +
+        "Distil an issue from the project's issue tracker into New Werkmeister Workspace form fields " +
         "(issue_id, feature, task, description, starting_prompt, suggested services) from an issue " +
         "ID or URL. Best-effort; returns just { issue_id } if the lookup fails. Called by the " +
         "form's “Fetch from <tracker>” button.",
@@ -694,7 +694,7 @@ export function registerWorkspaceTools(server: McpServer): void {
     {
       title: "Issue Statuses",
       description:
-        "Fetch the current status name for a batch of issue IDs in this machine's issue tracker " +
+        "Fetch the current status name for a batch of issue IDs in the project's issue tracker " +
         "in one lookup. Best-effort: issues that can't be fetched are omitted from the result.",
       inputSchema: {
         refs: z.array(z.string()).describe("Issue IDs in the configured tracker."),
@@ -849,7 +849,7 @@ export function registerWorkspaceTools(server: McpServer): void {
       title: "Issue Card",
       description:
         "Fetch a compact issue card (ref, title, status, type, assignee, description, url, comments) " +
-        "from this machine's issue tracker for an issue ID or any string containing one. " +
+        "from the project's issue tracker for an issue ID or any string containing one. " +
         "Best-effort: returns `{ ref }` alone if the lookup fails.",
       inputSchema: {
         ref: z.string().describe("An issue ID or URL, or any string containing one."),

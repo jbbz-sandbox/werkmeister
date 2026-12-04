@@ -372,7 +372,7 @@ Create a new workspace under $WERKMEISTER_WORKSPACES_ROOT (git worktrees on a \<
 
 `werkmeister workspace new [feature]`
 
-- `--issue-id <ref>`: Issue ID in this machine's issue tracker (see `werkmeister machine setup`). Its slug is prefixed to the workspace dir name; passed through to init-workspace.
+- `--issue-id <ref>`: Issue ID in the project's issue tracker (see `werkmeister project list`). Its slug is prefixed to the workspace dir name; passed through to init-workspace.
 - `--project <name>`: The project (projects: in ~/.werkmeister/config.yaml) whose tracker holds the issue. Default: the one whose scope holds --issue-id, else the default project.
 - `-s, --services <list>`: Comma-separated services to run locally. Their owning repos are added as worktrees, and the list is passed through to init-workspace.
 - `-r, --repos <list>`: Comma-separated repos to create worktrees for (union with the repos derived from --services). Interactive multi-select if neither --repos nor --services is given.
@@ -465,7 +465,7 @@ Reconcile a workspace from .werkmeister/workspace.yml: create/remove repo worktr
 - `-r, --repos <list>`: Comma-separated repos to keep as git worktrees (union with the repos owning --services). Persisted to workspace.yml; the worktree set is reconciled to match on every run (env: WERKMEISTER_REPOS; config: repos).
 - `--force`: When reconciling, delete repo worktrees dropped from workspace.yml even if they have uncommitted changes, and delete a \<user>/\<workspace> branch an earlier workspace left on origin instead of aborting (default: abort without changes).
 - `--no-build`: Write compose.yml and the context files but skip the image build (`docker compose up --build --no-start`), so no docker call is made.
-- `--issue-id <ref>`: Issue ID in this machine's issue tracker (see `werkmeister machine setup`) (env: WERKMEISTER_ISSUE_ID; config: issue_id).
+- `--issue-id <ref>`: Issue ID in the project's issue tracker (see `werkmeister project list`) (env: WERKMEISTER_ISSUE_ID; config: issue_id).
 - `--project <name>`: The project (projects: in ~/.werkmeister/config.yaml) whose tracker holds the issue (env: WERKMEISTER_PROJECT; config: project).
 - `--labels <list>`: Comma-separated free-form tags for filtering workspaces in the dashboard search (env: WERKMEISTER_LABELS; config: labels).
 - `--group <keys>`: Comma-separated member issue keys of a grouped PR led by issue_id: one PR, one commit per ticket (env: WERKMEISTER_GROUP; config: group).
@@ -660,7 +660,7 @@ Start a follow-up PR file and branch for a worktree whose PRs have merged
 
 #### werkmeister issue
 
-Read, update or file an issue in this machine's issue tracker (see `werkmeister machine setup`)
+Read, update or file an issue in a project's issue tracker (see `werkmeister project list`)
 
 `werkmeister issue [command]`
 

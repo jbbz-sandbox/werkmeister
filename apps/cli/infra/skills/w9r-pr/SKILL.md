@@ -60,7 +60,7 @@ workspace — don't reach for them.
    proceed, and ask the person.
 4. **Open:** run `werkmeister pr open`. It runs the gate (tests, exercise evidence,
    release check), pushes, opens the PR, moves the issue to the review status
-   (`overrides.issue_statuses.in_review`, default `In Review`, or the label `status: in review` on GitHub;
+   (the project's `issue_statuses.in_review`, default `In Review`, or the label `status: in review` on GitHub;
    the full flow is To Do → In Progress at the first stage → In Review here → Done at ship,
    docs/workspace-lifecycle.md § Issue status),
    and records the URL in the PR file. A failed gate check names what to fix.

@@ -141,7 +141,7 @@ const NOUNS: Record<string, { description: string; help?: string; alias?: string
   },
   issue: {
     description:
-      "Read, update or file an issue in this machine's issue tracker (see `werkmeister machine setup`)",
+      "Read, update or file an issue in a project's issue tracker (see `werkmeister project list`)",
     help: issueHelp,
   },
   project: {
@@ -893,7 +893,7 @@ const SPECS: CommandSpec[] = [
         )
         .option(
           "--issue-id <ref>",
-          "Issue ID in this machine's issue tracker (see `werkmeister machine setup`). Its slug is " +
+          "Issue ID in the project's issue tracker (see `werkmeister project list`). Its slug is " +
             "prefixed to the workspace dir name; passed through to init-workspace.",
         )
         .option(
@@ -1268,7 +1268,7 @@ const SPECS: CommandSpec[] = [
         )
         .option(
           "--issue-id <ref>",
-          "Issue ID in this machine's issue tracker (see `werkmeister machine setup`) " +
+          "Issue ID in the project's issue tracker (see `werkmeister project list`) " +
             "(env: WERKMEISTER_ISSUE_ID; config: issue_id).",
         )
         .option(

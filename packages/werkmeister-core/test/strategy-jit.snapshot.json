@@ -519,7 +519,7 @@
     "   proceed, and ask the person.",
     "4. **Open:** run `werkmeister pr open`. It runs the gate (tests, exercise evidence,",
     "   release check), pushes, opens the PR, moves the issue to the review status",
-    "   (`overrides.issue_statuses.in_review`, default `In Review`, or the label `status: in review` on GitHub;",
+    "   (the project's `issue_statuses.in_review`, default `In Review`, or the label `status: in review` on GitHub;",
     "   the full flow is To Do → In Progress at the first stage → In Review here → Done at ship,",
     "   docs/workspace-lifecycle.md § Issue status),",
     "   and records the URL in the PR file. A failed gate check names what to fix.",
@@ -1274,7 +1274,7 @@
     "",
     "## Issues",
     "",
-    "Hit a bug, or need to log a feature or task, in the `werkmeister` tool or a repo's code? If this workspace's changes caused a bug, fix it here; otherwise file an issue (bug | feature | task) where it belongs (the werkmeister repo, or this machine's issue tracker) and report the URL. Rules, labels and templates: [.werkmeister/issues-report.md](.werkmeister/issues-report.md).",
+    "Hit a bug, or need to log a feature or task, in the `werkmeister` tool or a repo's code? If this workspace's changes caused a bug, fix it here; otherwise file an issue (bug | feature | task) where it belongs (the werkmeister repo, or the project's issue tracker) and report the URL. Rules, labels and templates: [.werkmeister/issues-report.md](.werkmeister/issues-report.md).",
     ""
   ],
   "CLAUDE.md": [

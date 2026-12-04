@@ -1,8 +1,7 @@
-"""Where the triage scripts take Jira credentials from (SW-994, SW-945), against a local HTTP stub.
+"""Where the triage scripts take Jira credentials from, against a local HTTP stub.
 
-The CLI's order: JIRA_BASE_URL / JIRA_EMAIL / JIRA_API_TOKEN in the environment, then the token in
-secrets.env and the jira: block of config.yaml (both beside WERKMEISTER_CONFIG_FILE). With none of
-them, each script exits non-zero naming both sources instead of a traceback.
+Only JIRA_BASE_URL / JIRA_EMAIL / JIRA_API_TOKEN in the environment (`eval "$(werkmeister project env <project>)"`).
+With none of them, each script exits non-zero pointing at that command instead of a traceback.
 """
 import base64, http.server, os, pathlib, subprocess, sys, tempfile, threading, unittest
 
@@ -50,34 +49,24 @@ class JiraCreds(unittest.TestCase):
     def auth(self, email, token):
         return 'Basic ' + base64.b64encode(f'{email}:{token}'.encode()).decode()
 
-    def test_no_credentials_names_both_sources(self):
+    def test_no_credentials_points_at_project_env(self):
         for name in SCRIPTS:
             with self.subTest(name):
                 r = self.run_script(name)
                 self.assertNotEqual(r.returncode, 0)
                 self.assertNotIn('Traceback', r.stderr)
-                self.assertIn('JIRA_API_TOKEN', r.stderr)
-                self.assertIn('jira:', r.stderr)
+                self.assertIn('werkmeister project env', r.stderr)
 
-    def test_env_wins_over_the_config_block(self):
+    def test_env_is_the_only_source(self):
         (self.home / '.werkmeister/config.yaml').write_text(
             'jira:\n  base_url: http://127.0.0.1:9\n  email: yaml@x\n  api_token: yaml-tok\n')
+        (self.home / '.werkmeister/secrets.env').write_text('JIRA_API_TOKEN=sec-tok\n')
+        self.assertIn('werkmeister project env', self.run_script('rank.py').stderr)
         for name in ('rank.py', 'report.py'):
             with self.subTest(name):
                 Stub.seen = []
                 self.run_script(name, {'JIRA_BASE_URL': self.url, 'JIRA_EMAIL': 'env@x', 'JIRA_API_TOKEN': 'env-tok'})
                 self.assertEqual(Stub.seen[:1], [self.auth('env@x', 'env-tok')])
-
-    def test_secrets_env_token_beside_a_relocated_config(self):
-        cfg = self.home / 'scratch' / 'config.yaml'
-        cfg.parent.mkdir()
-        cfg.write_text(f'jira:\n  base_url: {self.url}\n  email: yaml@x\n  api_token: stale-tok\n')  # secrets.env wins
-        (cfg.parent / 'secrets.env').write_text('JIRA_API_TOKEN=old-tok\nOTHER=1\nJIRA_API_TOKEN=sec-tok\n')  # last line wins
-        for name in ('rank.py', 'report.py'):
-            with self.subTest(name):
-                Stub.seen = []
-                self.run_script(name, {'WERKMEISTER_CONFIG_FILE': str(cfg)})
-                self.assertEqual(Stub.seen[:1], [self.auth('yaml@x', 'sec-tok')])
 
 
 if __name__ == '__main__':

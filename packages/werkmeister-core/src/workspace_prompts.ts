@@ -358,7 +358,7 @@ export const _WIZARD_PROMPTS: readonly PromptSpec[] = [
     key: "issue_id",
     label: "Issue",
     help:
-      "Issue ID in this machine's issue tracker. The issue is fetched and stored in " +
+      "Issue ID in the project's issue tracker. The issue is fetched and stored in " +
       "the workspace; empty fields are filled from it.",
     defaultFn: (ws) => scrapeIssueId(ws),
   },

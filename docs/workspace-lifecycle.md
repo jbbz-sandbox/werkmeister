@@ -298,7 +298,7 @@ A grouped PR covers several tickets in one workspace and one PR. Give the member
 
 ## Issue status
 
-The workspace's issue moves by itself: In Progress when the workspace is created, so another machine's next wave leaves it out, In Review when the PR opens, Done when it ships, with a short comment at each move. Rename the statuses with `overrides.issue_statuses` in `~/.werkmeister/config.yaml`.
+The workspace's issue moves by itself: In Progress when the workspace is created, so another machine's next wave leaves it out, In Review when the PR opens, Done when it ships, with a short comment at each move. Rename the statuses with the project's `issue_statuses` in `~/.werkmeister/config.yaml`.
 
 <details>
 <summary>How it works</summary>
@@ -324,19 +324,20 @@ The workspace's issue (`issue_id` in `workspace.yml`) moves by itself as the wor
 
 `pr status` runs by hand and in every PR watch pass, so the ship move needs no person.
 
-**Config.** One map in `~/.werkmeister/config.yaml`; each value is a Jira status name, a GitHub label, or `null` to skip that point:
+**Config.** One map on the project in `~/.werkmeister/config.yaml` (`projects.<name>.issue_statuses`); each value is a Jira status name, a GitHub label, or `null` to skip that point:
 
 ```yaml
-overrides:
-  issue_statuses:
-    in_progress: In Progress
-    in_review: In Review
-    merged: null
-    done: Done
-    abandoned: Won't Do
+projects:
+  acme:
+    issue_statuses:
+      in_progress: In Progress
+      in_review: In Review
+      merged: null
+      done: Done
+      abandoned: Won't Do
 ```
 
-A workspace in a project (`project:` in its `workspace.yml`, see [Configuration § Projects](configuration.md#projects)) uses that project's `issue_statuses` instead, with the same keys; a key it leaves out takes its tracker's default, not this map's.
+The workspace's project is the one in `project:` in its `workspace.yml` (see [Configuration § Projects](configuration.md#projects)); a key the map leaves out takes its tracker's default.
 
 A key left out takes its default (table above). The flat keys `issue_progress_status`, `issue_review_status` and `issue_done_status` set `in_progress`, `in_review` and `done` when the map doesn't name them. On GitHub, `closed` / `done` / `completed` closes the issue as completed, `not planned` closes it as not planned, and anything else is a label.
 

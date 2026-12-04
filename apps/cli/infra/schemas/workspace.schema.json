@@ -48,7 +48,7 @@
     },
     "issue_id": {
       "type": "string",
-      "description": "Issue ID in this machine's issue tracker (overrides.issue_tracker, set by `werkmeister machine setup`)."
+      "description": "Issue ID in the project's issue tracker (see `werkmeister project list`)."
     },
     "run_id": {
       "type": "string",
@@ -57,7 +57,7 @@
     "project": {
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
-      "description": "The project (a key of `projects:` in ~/.werkmeister/config.yaml) whose tracker holds issue_id. Absent: the machine's tracker (overrides.issue_tracker)."
+      "description": "The project (a key of `projects:` in ~/.werkmeister/config.yaml) whose tracker holds issue_id. Every workspace records one; migration stamps older workspaces."
     },
     "jira_id": {
       "type": "string",

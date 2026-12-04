@@ -439,7 +439,7 @@ const WORKSPACE_FIELDS = {
   issue_id: z
     .string()
     .optional()
-    .describe("Issue ID or URL in this machine's issue tracker (see `werkmeister machine setup`)."),
+    .describe("Issue ID or URL in the project's issue tracker (see `werkmeister project list`)."),
   work_type: z.string().optional().describe("Work type (drives the workspace phases)."),
   task: z.string().optional().describe("One-line task title."),
   description: z.string().optional().describe("Longer description."),

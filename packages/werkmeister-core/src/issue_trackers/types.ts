@@ -1,6 +1,6 @@
 /**
- * The issue-tracker interface. `werkmeister machine setup` picks one tracker per machine
- * (`overrides.issue_tracker`); every read and write of an issue goes through
+ * The issue-tracker interface. each project in `projects:` names its tracker
+ * (`tracker.id`); every read and write of an issue goes through
  * `issueTracker()` in ../issue_tracker.ts and never names a tracker.
  *
  * Adding a tracker: an id here, a module beside jira.ts / github.ts, and its
@@ -265,7 +265,7 @@ export interface TrackerAuth {
  * ```
  */
 export interface IssueTrackerStrategy {
-  /** The tracker's id, `"jira"` or `"github"`: the value `overrides.issue_tracker` in the config selects it by. */
+  /** The tracker's id, `"jira"` or `"github"`: the `tracker.id` of a project that selects it. */
   readonly id: TrackerId;
   /** The tracker's name in prose and buttons: `Jira`, `GitHub`. */
   readonly label: string;
