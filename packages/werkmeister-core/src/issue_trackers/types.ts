@@ -17,6 +17,9 @@ export type TrackerId = (typeof TRACKER_IDS)[number];
  * owner and optionally its repos. `{}` is the machine's whole tracker, as before projects.
  */
 export interface TrackerScope {
+  /** Jira: the site URL (`https://x.atlassian.net`) and the account email its token goes with. */
+  site?: string;
+  email?: string;
   project?: string;
   org?: string;
   repos?: string[];

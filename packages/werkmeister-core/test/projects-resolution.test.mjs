@@ -18,7 +18,7 @@ projects:
     tracker: { id: github, org: acme }
     issue_statuses: { in_review: "status: review" }
   werkmeister:
-    tracker: { id: jira, project: SW }
+    tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: SW }
 `;
 
 test("refs resolve to the project whose scope holds them, else the machine's tracker", () =>
@@ -91,7 +91,7 @@ test("projectForIssue: the default project takes a ref no scope holds, if its tr
     {
       config: `projects:
   acme: { tracker: { id: github, org: acme } }
-  werkmeister: { tracker: { id: jira, project: SW }, default: true }
+  werkmeister: { tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: SW }, default: true }
 `,
     },
   ));

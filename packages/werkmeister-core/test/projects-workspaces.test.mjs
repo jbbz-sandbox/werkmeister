@@ -25,7 +25,7 @@ const TWO = `${JIRA}projects:
   acme:
     tracker: { id: github, org: acme }
   werkmeister:
-    tracker: { id: jira, project: SW }
+    tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: SW }
 `;
 const GH_ISSUE = {
   title: "T",

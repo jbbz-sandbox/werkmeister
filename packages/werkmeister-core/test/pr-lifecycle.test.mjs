@@ -2598,7 +2598,7 @@ test("openPrs: with no tracker injected, each workspace's project gets the in_re
   const config = `jira: { base_url: https://x.atlassian.net, email: a@b.c, api_token: tok }
 projects:
   acme: { tracker: { id: github, org: acme }, issue_statuses: { in_review: "status: review" } }
-  werkmeister: { tracker: { id: jira, project: SW } }
+  werkmeister: { tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: SW } }
 `;
   const ghIssue = { title: "T", state: "OPEN", labels: [], assignees: [], comments: [] };
   const jiraCalls = [];
