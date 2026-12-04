@@ -14,7 +14,7 @@
  *     this repo serves at `.claude-plugin/marketplace.json`) — carries the
  *     ops skills. An install of its old name (`sandbox-tools@sandbox`) is // name-check: ignore
  *     swapped out once the new one is in;
- *   * the **optional plugins** (user scope: superpowers, ponytail) — each
+ *   * the **optional plugins** (user scope: superpowers) — each
  *     installed only when the wizard asks and the answer is yes, then kept
  *     current. A decline is reported ok rather than as drift;
  *   * the **companion sandbox-workspace checkout** under the repos root —
@@ -292,13 +292,6 @@ export const OPTIONAL_PLUGINS: readonly PluginSpec[] = [
     marketplace: "claude-plugins-official",
     source: "anthropics/claude-plugins-official",
     note: "brainstorming/planning skills; writes plans under docs/superpowers/",
-  },
-  {
-    // A coding-style plugin: opt-in, not required (SW-643). A machine that has it keeps it current.
-    name: "ponytail",
-    marketplace: "ponytail",
-    source: "DietrichGebert/ponytail",
-    note: "smallest-change coding style; the ICM contracts use it when loaded",
   },
 ];
 

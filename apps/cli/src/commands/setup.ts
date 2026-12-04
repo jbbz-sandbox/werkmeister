@@ -15,7 +15,7 @@
  *   5. projects     — lists `projects:` (where workspaces take their issues from)
  *                     and offers `Add a project?` in a loop, the `project add` flow
  *   6. telepresence — OPTIONAL OSS client, via Homebrew on macOS, else a download to ~/.local/bin
- *   7. plugins      — OPTIONAL Claude Code plugins (superpowers, ponytail), asked one by one
+ *   7. plugins      — OPTIONAL Claude Code plugins (superpowers), asked one by one
  *   8. editor       — OPTIONAL `yaml.schemas` entries in VS Code's user settings,
  *                     and the Werkmeister Workspaces extension the package ships
  *   9. standards    — OPTIONAL Claude Code read access to the standards dir
