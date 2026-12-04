@@ -14,7 +14,7 @@
  *   4. registry     — which repo fragments will generate services.yaml; demo clone; k8s context
  *   5. projects     — lists `projects:` (where workspaces take their issues from)
  *                     and offers `Add a project?` in a loop, the `project add` flow
- *   6. telepresence — OPTIONAL OSS client, via Homebrew
+ *   6. telepresence — OPTIONAL OSS client, via Homebrew on macOS, else a download to ~/.local/bin
  *   7. plugins      — OPTIONAL Claude Code plugins (superpowers, ponytail), asked one by one
  *   8. editor       — OPTIONAL `yaml.schemas` entries in VS Code's user settings,
  *                     and the Werkmeister Workspaces extension the package ships
@@ -77,6 +77,7 @@ import {
   inheritedK8sContext,
 } from "werkmeister-core/registry_sync";
 import { getKubeContext } from "werkmeister-core/sdk";
+import { installMethod } from "werkmeister-core/telepresence";
 import { Colors, getSandboxRoot, info, success, warn } from "../lib/config.js";
 import { confirm, prompt, runWizard } from "../lib/wizard.js";
 import { interactiveAdd } from "./project.js";
@@ -327,7 +328,7 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
     "Only `werkmeister infra intercept` needs it — reroutes cluster traffic to a local container.",
   );
   const installTelepresence = await confirm(
-    "  Install/upgrade the OSS client via Homebrew if it's missing or stale?",
+    `  Install/upgrade the OSS client ${installMethod(process.platform) === "brew" ? "via Homebrew" : "by download to ~/.local/bin"} if it's missing or stale?`,
     false,
     interactive,
   );

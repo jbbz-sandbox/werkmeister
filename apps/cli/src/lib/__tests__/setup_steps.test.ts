@@ -52,6 +52,7 @@ import {
   renderServicesLocalYaml,
 } from "werkmeister-core/scaffold";
 import { resolveSecrets } from "werkmeister-core/secrets";
+import { downloadUrl, releaseAsset } from "werkmeister-core/telepresence";
 import { PLAYWRIGHT_VERSION } from "werkmeister-core/test_run";
 import { parse as parseYaml } from "yaml";
 import { type SandboxHome, useSandboxHome } from "./helpers/sandbox_home.js";
@@ -579,6 +580,8 @@ describe("syncTelepresence", () => {
   const CURRENT = { "telepresence version": [0, "OSS Client: v2.30.1"] as [number, string] };
   const STALE = { "telepresence version": [0, "OSS Client: v2.19.0"] as [number, string] };
   const ABSENT = {};
+  // The brew path: pinned to an Apple-silicon Mac so the run is the same on a Linux CI host.
+  const MAC = { platform: "darwin" as const, arch: "arm64" };
 
   it("reports a current client as ok", () => {
     const steps = syncTelepresence(fakeRunner(CURRENT), false);
@@ -600,7 +603,7 @@ describe("syncTelepresence", () => {
 
   it("never installs in check mode, even when asked to", () => {
     const runner = fakeRunner(ABSENT);
-    syncTelepresence(runner, true, { install: true });
+    syncTelepresence(runner, true, { install: true, ...MAC });
     expect(runner.calls.some((c) => c[0] === "brew")).toBe(false);
   });
 
@@ -619,7 +622,7 @@ describe("syncTelepresence", () => {
       return [127, ""];
     }) as Runner;
 
-    const steps = syncTelepresence(runner, false, { install: true });
+    const steps = syncTelepresence(runner, false, { install: true, ...MAC });
     expect(steps[0].ok).toBe(true);
     expect(steps[0].detail).toContain("2.31.0");
   });
@@ -635,14 +638,14 @@ describe("syncTelepresence", () => {
       return [127, ""];
     }) as Runner;
 
-    const steps = syncTelepresence(runner, false, { install: true });
+    const steps = syncTelepresence(runner, false, { install: true, ...MAC });
     expect(steps[0].ok).toBe(false);
     expect(steps[0].detail).toContain("still <");
   });
 
   it("falls back to the direct download when Homebrew is absent", () => {
     const runner = fakeRunner({ "telepresence version": [127, "not found"] });
-    const steps = syncTelepresence(runner, false, { install: true });
+    const steps = syncTelepresence(runner, false, { install: true, ...MAC });
     expect(steps[0].detail).toContain("Homebrew not found");
   });
 
@@ -660,12 +663,108 @@ describe("syncTelepresence", () => {
       return [127, ""];
     }) as Runner;
 
-    const steps = syncTelepresence(runner, false, { install: true });
+    const steps = syncTelepresence(runner, false, { install: true, ...MAC });
     expect(steps[0].ok).toBe(false);
     expect(steps[0].optional).toBe(true);
     // The useful line survives; the progress-spinner noise does not.
     expect(steps[0].detail).toContain("not writable");
     expect(steps[0].detail).not.toContain("✔︎");
+  });
+
+  describe("by platform and arch", () => {
+    let tpHome: string;
+    beforeEach(() => {
+      tpHome = fs.mkdtempSync(path.join(os.tmpdir(), "tp-home-"));
+    });
+    afterEach(() => fs.rmSync(tpHome, { recursive: true, force: true }));
+    const target = () => path.join(tpHome, ".local", "bin", "telepresence");
+
+    /** A Linux host: curl writes the -o file; `telepresence version` answers once *onPath* says so. */
+    function linuxRunner(opts: { curl?: [number, string]; onPath?: boolean } = {}) {
+      let downloaded = false;
+      const calls: string[][] = [];
+      const runner = ((cmd: string[]) => {
+        calls.push(cmd);
+        if (cmd[0] === "telepresence")
+          return downloaded && opts.onPath !== false
+            ? [0, "OSS Client: v2.31.0"]
+            : [127, "not found"];
+        if (cmd[0] === "curl") {
+          const [rc, out] = opts.curl ?? [0, ""];
+          if (rc === 0) {
+            fs.writeFileSync(cmd[cmd.indexOf("-o") + 1], "#!/bin/sh\n");
+            downloaded = true;
+          }
+          return [rc, out];
+        }
+        return [127, "command not found"];
+      }) as Runner;
+      return { runner, calls };
+    }
+    const linux = { install: true, platform: "linux" as const, arch: "x64" };
+
+    it("names the asset for the OS and chip", () => {
+      expect(releaseAsset("linux", "x64")).toBe("telepresence-linux-amd64");
+      expect(releaseAsset("linux", "arm64")).toBe("telepresence-linux-arm64");
+      expect(releaseAsset("darwin", "arm64")).toBe("telepresence-darwin-arm64");
+      expect(releaseAsset("darwin", "x64")).toBe("telepresence-darwin-amd64");
+      expect(releaseAsset("win32", "x64")).toBeNull();
+      expect(releaseAsset("linux", "ia32")).toBeNull();
+    });
+
+    it("on Linux downloads to ~/.local/bin without brew, then verifies", () => {
+      const { runner, calls } = linuxRunner();
+      const steps = syncTelepresence(runner, false, { ...linux, home: tpHome });
+      expect(calls.some((c) => c[0] === "brew")).toBe(false);
+      expect(calls).toContainEqual([
+        "curl",
+        "-fL",
+        downloadUrl("telepresence-linux-amd64"),
+        "-o",
+        target(),
+      ]);
+      expect(fs.statSync(target()).mode & 0o111).not.toBe(0);
+      expect(steps[0].ok).toBe(true);
+      expect(steps[0].detail).toContain("2.31.0");
+      expect(steps[0].detail).toContain("sudo");
+    });
+
+    it("on Linux, when ~/.local/bin is not on PATH, names the export line", () => {
+      const { runner } = linuxRunner({ onPath: false });
+      const steps = syncTelepresence(runner, false, { ...linux, home: tpHome });
+      expect(steps[0].ok).toBe(false);
+      expect(steps[0].optional).toBe(true);
+      expect(steps[0].detail).toContain('export PATH="$HOME/.local/bin:$PATH"');
+    });
+
+    it("a failed download is optional and names the manual command", () => {
+      const { runner } = linuxRunner({ curl: [22, "The requested URL returned error: 404"] });
+      const steps = syncTelepresence(runner, false, { ...linux, home: tpHome });
+      expect(steps[0].ok).toBe(false);
+      expect(steps[0].optional).toBe(true);
+      expect(steps[0].detail).toContain("404");
+      expect(steps[0].detail).toContain("curl -fL");
+    });
+
+    it("an unsupported platform or arch runs no download", () => {
+      const { runner, calls } = linuxRunner();
+      const steps = syncTelepresence(runner, false, { ...linux, arch: "ia32", home: tpHome });
+      expect(calls.some((c) => c[0] === "curl")).toBe(false);
+      expect(steps[0].optional).toBe(true);
+      expect(steps[0].detail).toContain("no Telepresence release for linux/ia32");
+    });
+
+    it("an Intel Mac without brew gets the amd64 hint", () => {
+      const runner = fakeRunner({ "telepresence version": [127, "not found"] });
+      const steps = syncTelepresence(runner, false, {
+        install: true,
+        platform: "darwin",
+        arch: "x64",
+        home: tpHome,
+      });
+      expect(steps[0].detail).toContain("telepresence-darwin-amd64");
+      expect(steps[0].detail).toContain("/usr/local/bin/telepresence");
+    });
   });
 });
 

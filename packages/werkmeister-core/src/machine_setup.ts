@@ -91,10 +91,14 @@ import {
 import { VM_LOAD_IMAGE } from "./scheduler_state.js";
 import {
   BREW_FORMULA,
-  DOWNLOAD_HINT,
-  INSTALL_HINT,
+  downloadHint,
+  downloadUrl,
+  installHint,
+  installMethod,
+  installTarget,
   MIN_VERSION,
   parseVersion,
+  releaseAsset,
   versionLt,
 } from "./telepresence.js";
 import { PLAYWRIGHT_VERSION } from "./test_run.js";
@@ -2057,6 +2061,76 @@ export function syncVscodeExtension(
 }
 
 /**
+ * Linux (or any non-brew platform): download the release asset to ~/.local/bin, no sudo, then
+ * verify the version exactly as the brew path does.
+ */
+function downloadTelepresence(
+  runner: Runner,
+  probe: () => [Step | null, [number, number, number] | null],
+  o: {
+    platform: NodeJS.Platform;
+    arch: string;
+    home: string;
+    stale: boolean;
+    current: string;
+    need: string;
+  },
+): Step[] {
+  const label = "telepresence (optional)";
+  const asset = releaseAsset(o.platform, o.arch);
+  const hint = downloadHint(o.platform, o.arch, o.home);
+  if (!asset) return [{ label, ok: !o.stale, optional: true, detail: `${o.current}; ${hint}` }];
+  const target = installTarget(o.platform, o.home, o.arch);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const [rc, out] = runner(["curl", "-fL", downloadUrl(asset), "-o", target]);
+  if (rc !== 0) {
+    return [
+      {
+        label,
+        ok: false,
+        optional: true,
+        detail: `download of ${asset} failed: ${briefOutput(out)} — install manually with: ${hint}`,
+      },
+    ];
+  }
+  fs.chmodSync(target, 0o755);
+  const [postErr, postVersion] = probe();
+  if (postErr) return [postErr];
+  if (postVersion === null) {
+    return [
+      {
+        label,
+        ok: false,
+        optional: true,
+        detail:
+          `downloaded to ${target}, but telepresence is not on PATH — add ` +
+          `\`export PATH="$HOME/.local/bin:$PATH"\` to your shell profile`,
+      },
+    ];
+  }
+  const have = postVersion.join(".");
+  if (versionLt(postVersion, MIN_VERSION)) {
+    return [
+      {
+        label,
+        ok: false,
+        optional: true,
+        detail: `downloaded ${have}, still < required ${o.need}`,
+      },
+    ];
+  }
+  return [
+    {
+      label,
+      ok: true,
+      detail:
+        `installed OSS client ${have} to ${target}; ` +
+        "`telepresence connect` asks for sudo the first time (its root daemon)",
+    },
+  ];
+}
+
+/**
  * Report — and optionally install via Homebrew — the Telepresence OSS client.
  *
  * Optional prerequisite: only `werkmeister infra intercept` needs it, so absence is
@@ -2068,9 +2142,14 @@ export function syncVscodeExtension(
 export function syncTelepresence(
   runner: Runner,
   checkOnly: boolean,
-  options: { install?: boolean } = {},
+  options: { install?: boolean; platform?: NodeJS.Platform; arch?: string; home?: string } = {},
 ): Step[] {
   const label = "telepresence (optional)";
+  const platform = options.platform ?? process.platform;
+  const arch = options.arch ?? process.arch;
+  const home = options.home ?? os.homedir();
+  const INSTALL_HINT = installHint(platform, arch, home);
+  const DOWNLOAD_HINT = downloadHint(platform, arch, home);
   const need = MIN_VERSION.join(".");
 
   /** Probe the client: [step-or-null, parsed version]. */
@@ -2116,6 +2195,9 @@ export function syncTelepresence(
 
   // Install requested. brew is the happy path; anything else falls back to the
   // documented direct download rather than trying to be clever.
+  if (installMethod(platform) === "download") {
+    return downloadTelepresence(runner, probe, { platform, arch, home, stale, current, need });
+  }
   const [brewRc] = runner(["brew", "--version"]);
   if (brewRc !== 0) {
     return [
