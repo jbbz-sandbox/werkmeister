@@ -179,6 +179,7 @@ export interface WizardField {
   pattern?: string | null;
   choices?: string[] | null;
   groups?: Record<string, string[]> | null; // group heading → its choices
+  labels?: Record<string, string> | null; // choice → what the picker shows (the value is unchanged)
   required?: boolean;
   refinable?: boolean;
   refineInstruction?: string | null;
@@ -204,12 +205,22 @@ export function fieldsOf(bundle: Record<string, any>): WizardField[] {
       pattern: prop.pattern ?? null,
       choices: prop.items?.enum ?? prop.enum ?? null,
       groups: opts.groups ?? null,
+      labels: enumLabels(prop.items?.enum ?? prop.enum, ui["ui:enumNames"]),
       required: required.has(key),
       refinable: Boolean(opts.refinable),
       refineInstruction: opts.refineInstruction ?? null,
       default: Array.isArray(value) ? value.join(",") : String(value ?? ""),
     };
   });
+}
+
+/** choice → label, zipped from the schema's enum and its ui:enumNames; null when either is absent. */
+function enumLabels(
+  choices: string[] | undefined,
+  names: string[] | undefined,
+): Record<string, string> | null {
+  if (!choices || !names) return null;
+  return Object.fromEntries(choices.map((c, i) => [c, names[i] ?? c]));
 }
 
 /**
@@ -269,7 +280,11 @@ async function pickFromChoices(
       const picked = await checkbox({
         message: field.label,
         choices: withGroupHeadings(
-          choices.map((c) => ({ value: c, checked: preselected.has(c) })),
+          choices.map((c) => ({
+            name: field.labels?.[c] ?? c,
+            value: c,
+            checked: preselected.has(c),
+          })),
           field.groups,
         ),
       });
@@ -278,7 +293,7 @@ async function pickFromChoices(
     const picked = await select<string | symbol>({
       message: field.label,
       choices: [
-        ...choices.map((c) => ({ name: c, value: c })),
+        ...choices.map((c) => ({ name: field.labels?.[c] ?? c, value: c })),
         { name: "Other (type it)", value: OTHER },
       ],
       default: choices.includes(defaultValue) ? defaultValue : undefined,

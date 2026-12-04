@@ -60,6 +60,7 @@ import {
   sandboxRoot,
   servicesLocalYamlPath,
   sharedProxySkipReason,
+  sourceInfraRoot,
 } from "./config.js";
 import { daemonUrl } from "./daemon_client.js";
 import {
@@ -366,6 +367,151 @@ export function githubOwners(runner: Runner = defaultRunner): string[] {
           .filter((l) => isLogin(l) && l !== user)
       : [];
   return [user, ...orgs];
+}
+
+/** The line every workspace repo's README carries; how setup tells one from any other repo. */
+export const WORKSPACE_REPO_MARKER = "The workspace-root repo for";
+/** The name setup gives a workspace repo it creates. */
+export const NEW_WORKSPACE_REPO = "werkmeister-workspace";
+
+export interface WorkspaceRepoChoices {
+  /** Slugs, in display order. */
+  choices: string[];
+  /** Slug → what the picker shows. */
+  labels: Record<string, string>;
+  /** The slugs that are Create entries (no such repo yet). */
+  create: string[];
+  /** The preselected slug, "" when none. */
+  default: string;
+}
+
+/** Workspace repos *owner* can see: a name ending in `workspace` and a README with the marker. */
+function ownerWorkspaceRepos(owner: string, runner: Runner): { slug: string; pushed: string }[] {
+  const [rc, out] = runner([
+    "gh",
+    "repo",
+    "list",
+    owner,
+    "--limit",
+    "1000",
+    "--no-archived",
+    "--json",
+    "nameWithOwner,pushedAt",
+  ]);
+  if (rc !== 0) return [];
+  let repos: { nameWithOwner?: string; pushedAt?: string }[];
+  try {
+    repos = JSON.parse(out);
+  } catch {
+    return [];
+  }
+  return repos
+    .filter((r) => typeof r.nameWithOwner === "string" && /workspace$/i.test(r.nameWithOwner))
+    .filter((r) => {
+      const [code, readme] = runner([
+        "gh",
+        "api",
+        `repos/${r.nameWithOwner}/readme`,
+        "-H",
+        "Accept:application/vnd.github.raw",
+      ]);
+      return code === 0 && readme.includes(WORKSPACE_REPO_MARKER);
+    })
+    .map((r) => ({ slug: r.nameWithOwner as string, pushed: (r.pushedAt ?? "").slice(0, 10) }));
+}
+
+/**
+ * What the workspace-repo question offers: the configured repo first, then the
+ * workspace repos the login and its orgs already have, then a Create entry for
+ * each owner with none. Guessed names are never offered: a slug that doesn't
+ * exist only fails at the clone step.
+ */
+export function workspaceRepoChoices(
+  current: string,
+  runner: Runner = defaultRunner,
+): WorkspaceRepoChoices {
+  const choices: string[] = [];
+  const labels: Record<string, string> = {};
+  const create: string[] = [];
+  const lower = (s: string) => s.toLowerCase();
+  if (current) {
+    choices.push(current);
+    labels[current] = `${current} (current)`;
+  }
+  const owners = githubOwners(runner);
+  const covered = new Set(current ? [lower(current.split("/")[0])] : []);
+  for (const owner of owners) {
+    for (const { slug, pushed } of ownerWorkspaceRepos(owner, runner)) {
+      covered.add(lower(owner));
+      if (choices.some((c) => lower(c) === lower(slug))) continue;
+      choices.push(slug);
+      labels[slug] = pushed ? `${slug} (pushed ${pushed})` : slug;
+    }
+  }
+  for (const owner of owners) {
+    if (covered.has(lower(owner))) continue;
+    const slug = `${owner}/${NEW_WORKSPACE_REPO}`;
+    choices.push(slug);
+    create.push(slug);
+    labels[slug] = `Create ${slug} (new, private)`;
+  }
+  return { choices, labels, create, default: choices[0] ?? "" };
+}
+
+/**
+ * Create *slug* as a private GitHub repo whose `main` holds the workspace scaffold
+ * (`infra/templates/workspace-repo`). Stops at the first failing command and names it.
+ */
+export function createWorkspaceRepo(
+  slug: string,
+  runner: Runner = defaultRunner,
+): { ok: boolean; detail: string } {
+  const template = path.join(sourceInfraRoot(), "templates", "workspace-repo");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "werkmeister-workspace-repo-"));
+  try {
+    fs.copyFileSync(path.join(template, "README.md"), path.join(tmp, "README.md"));
+    // Stored without its dot so npm packs it.
+    fs.copyFileSync(path.join(template, "gitignore"), path.join(tmp, ".gitignore"));
+    // Local steps first, so a commit that fails leaves nothing on GitHub. The scaffold
+    // commit is werkmeister's own: no identity, signing or hooks from the machine's
+    // config, which a new machine often lacks. `init -b` needs git 2.28; the push names main.
+    const steps: string[][] = [
+      ["git", "-C", tmp, "init", "-q"],
+      ["git", "-C", tmp, "add", "-A"],
+      [
+        "git",
+        "-C",
+        tmp,
+        "-c",
+        "user.name=werkmeister",
+        "-c",
+        "user.email=werkmeister@users.noreply.github.com",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "commit",
+        "-q",
+        "-m",
+        "chore: workspace-root scaffold (README, gitignore)",
+      ],
+      ["gh", "repo", "create", slug, "--private"],
+      ["git", "-C", tmp, "push", "-q", workspaceRepoUrl(slug), "HEAD:main"],
+    ];
+    for (const cmd of steps) {
+      const [rc, out] = runner(cmd);
+      if (rc !== 0) {
+        const name =
+          cmd[0] === "gh"
+            ? cmd.slice(0, 3).join(" ")
+            : `git ${cmd.find((a) => /^(init|add|commit|push)$/.test(a))}`;
+        return { ok: false, detail: `${name}: ${out.trim()}` };
+      }
+    }
+    return { ok: true, detail: "" };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 /** `<github user>/sandbox-workspace`, or "" when the login can't be resolved. */

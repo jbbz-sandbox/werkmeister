@@ -16,6 +16,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   checkPrerequisites,
+  createWorkspaceRepo,
   DEMO_SERVICES_REPO,
   DEMO_SERVICES_REPO_URL,
   defaultWorkspaceRepo,
@@ -43,6 +44,7 @@ import {
   syncVscodeExtension,
   vscodeExtensionState,
   WORKSPACE_ROOT_REPO,
+  workspaceRepoChoices,
   workspaceRepoProblems,
   workspaceRepoUrl,
 } from "werkmeister-core/machine_setup";
@@ -1631,5 +1633,139 @@ describe("project sign-ins", () => {
   it("no projects, no sign-in lines", async () => {
     const steps = await signIns();
     expect(steps.filter((s) => s.label.startsWith("project "))).toEqual([]);
+  });
+});
+
+describe("workspaceRepoChoices", () => {
+  const MARKED = "# ws\n\nThe workspace-root repo for acme workspaces.\n";
+  const list = (...repos: [string, string][]) =>
+    JSON.stringify(repos.map(([nameWithOwner, pushedAt]) => ({ nameWithOwner, pushedAt })));
+
+  it("lists the current repo first even when gh cannot see it", () => {
+    expect(workspaceRepoChoices("acme/ws", fakeRunner({}))).toEqual({
+      choices: ["acme/ws"],
+      labels: { "acme/ws": "acme/ws (current)" },
+      create: [],
+      default: "acme/ws",
+    });
+  });
+
+  it("offers recognized repos with their push date and a create entry for an owner without one", () => {
+    const runner = fakeRunner({
+      "gh api user/orgs": [0, "acme\n"],
+      "gh api user": [0, "octocat\n"],
+      "gh repo list octocat": [0, "[]"],
+      "gh repo list acme": [
+        0,
+        list(
+          ["acme/ws-workspace", "2026-11-26T10:00:00Z"],
+          ["acme/tools-workspace", "2026-11-01T10:00:00Z"],
+          ["acme/api", "2026-11-02T10:00:00Z"],
+        ),
+      ],
+      "gh api repos/acme/ws-workspace/readme": [0, MARKED],
+      "gh api repos/acme/tools-workspace/readme": [0, "# tools\n"],
+    });
+    expect(workspaceRepoChoices("", runner)).toEqual({
+      choices: ["acme/ws-workspace", "octocat/werkmeister-workspace"],
+      labels: {
+        "acme/ws-workspace": "acme/ws-workspace (pushed 2026-11-26)",
+        "octocat/werkmeister-workspace": "Create octocat/werkmeister-workspace (new, private)",
+      },
+      create: ["octocat/werkmeister-workspace"],
+      default: "acme/ws-workspace",
+    });
+    expect(runner.calls.some((c) => c.join(" ").includes("repos/acme/api/readme"))).toBe(false);
+  });
+
+  it("a configured repo that is also recognized is listed once, as current", () => {
+    const runner = fakeRunner({
+      "gh api user/orgs": [0, ""],
+      "gh api user": [0, "acme\n"],
+      "gh repo list acme": [0, list(["acme/ws-workspace", "2026-11-26T10:00:00Z"])],
+      "gh api repos/acme/ws-workspace/readme": [0, MARKED],
+    });
+    const r = workspaceRepoChoices("acme/ws-workspace", runner);
+    expect(r.choices).toEqual(["acme/ws-workspace"]);
+    expect(r.labels["acme/ws-workspace"]).toBe("acme/ws-workspace (current)");
+    expect(r.create).toEqual([]);
+    expect(r.default).toBe("acme/ws-workspace");
+  });
+
+  it("with nothing configured or found, the default is the login's create entry", () => {
+    const runner = fakeRunner({
+      "gh api user/orgs": [0, "acme\n"],
+      "gh api user": [0, "octocat\n"],
+      "gh repo list": [0, "[]"],
+    });
+    const r = workspaceRepoChoices("", runner);
+    expect(r.create).toEqual(["octocat/werkmeister-workspace", "acme/werkmeister-workspace"]);
+    expect(r.default).toBe("octocat/werkmeister-workspace");
+  });
+});
+
+describe("createWorkspaceRepo", () => {
+  /** A runner that records every call, fails *failOn*'s git verb (or gh create), and snapshots what `add` staged. */
+  function recorder(failOn?: string) {
+    const calls: string[][] = [];
+    const staged: Record<string, string> = {};
+    const runner: Runner = (cmd) => {
+      calls.push(cmd);
+      if (cmd[0] === "git" && cmd.includes("add")) {
+        const dir = cmd[cmd.indexOf("-C") + 1];
+        for (const f of fs.readdirSync(dir).filter((f) => f !== ".git"))
+          staged[f] = fs.readFileSync(path.join(dir, f), "utf8");
+      }
+      return failOn && verb(cmd) === failOn ? [1, `${failOn} refused`] : [0, ""];
+    };
+    return { calls, staged, runner };
+  }
+  const verb = (c: string[]) =>
+    c[0] === "gh"
+      ? c.slice(0, 3).join(" ")
+      : `git ${c.find((a) => ["init", "add", "commit", "push"].includes(a))}`;
+
+  it("commits the scaffold locally, then creates the repo and pushes main", () => {
+    const { calls, staged, runner } = recorder();
+    expect(createWorkspaceRepo("octocat/werkmeister-workspace", runner)).toEqual({
+      ok: true,
+      detail: "",
+    });
+    // Local steps first: a commit that fails leaves nothing on GitHub.
+    expect(calls.map(verb)).toEqual([
+      "git init",
+      "git add",
+      "git commit",
+      "gh repo create",
+      "git push",
+    ]);
+    expect(calls[3]).toContain("--private");
+    // The scaffold commit needs no identity, signing or hooks from the machine's git config.
+    const commit = calls[2].join(" ");
+    for (const flag of ["user.name=", "user.email=", "commit.gpgsign=false", "core.hooksPath="])
+      expect(commit).toContain(flag);
+    // git before 2.28 has no `init -b`; the push names main instead.
+    expect(calls[0]).not.toContain("-b");
+    expect(calls[4]).toContain("https://github.com/octocat/werkmeister-workspace.git");
+    expect(calls[4].at(-1)).toBe("HEAD:main");
+    expect(Object.keys(staged).sort()).toEqual([".gitignore", "README.md"]);
+    expect(staged["README.md"]).toContain("The workspace-root repo for");
+    expect(staged[".gitignore"]).toContain("/.env");
+  });
+
+  it("a failed commit creates nothing on GitHub", () => {
+    const { calls, runner } = recorder("git commit");
+    const r = createWorkspaceRepo("octocat/werkmeister-workspace", runner);
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain("git commit refused");
+    expect(calls.some((c) => c[0] === "gh")).toBe(false);
+  });
+
+  it("a failed create stops before the push and names it", () => {
+    const { calls, runner } = recorder("gh repo create");
+    const r = createWorkspaceRepo("octocat/werkmeister-workspace", runner);
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain("gh repo create refused");
+    expect(calls.some((c) => c.includes("push"))).toBe(false);
   });
 });
