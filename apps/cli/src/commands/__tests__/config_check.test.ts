@@ -103,3 +103,16 @@ it("a projects change still to write fails the check and names --write", async (
   expect(out).toContain("would remove jira:");
   expect(out).toContain("run `werkmeister machine config --write` to converge");
 });
+
+it("a projects step that fails (a main conflict) fails the check, without the --write hint", async () => {
+  vi.mocked(check).mockReturnValue([]);
+  vi.mocked(projectsStep).mockReturnValueOnce({
+    label: "config projects",
+    ok: false,
+    changed: false,
+    detail: "projects.main is not the old jira tracker; rename it, then re-run",
+  });
+  await expect(checkRun()).rejects.toThrow("exit 1");
+  expect(out).toContain("projects.main is not the old jira tracker");
+  expect(out).not.toContain("config --write");
+});

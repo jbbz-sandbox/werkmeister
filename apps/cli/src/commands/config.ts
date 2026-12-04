@@ -98,7 +98,8 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     const problems = gc.check(cfg);
     const projects = projectsStep(true);
     // A note for the person (tokens that differ) shows, but only something --write writes fails the check.
-    if (projects.changed)
+    if (!projects.ok) problems.push(`${projects.label}: ${projects.detail}`);
+    else if (projects.changed)
       problems.push(
         `${projects.label}: ${projects.detail} — run \`werkmeister machine config --write\``,
       );
@@ -131,7 +132,9 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   // The old machine tracker becomes projects before the YAML is rebuilt from cfg.
   const projects = projectsStep(false);
   if (projects.detail !== PROJECTS_UP_TO_DATE) {
-    (projects.ok ? info : warn)(`${projects.label}: ${projects.detail}`);
+    // A failure is a ✗ line, as --check prints it (error() would log to a home that may not be ours yet).
+    if (projects.ok) info(`${projects.label}: ${projects.detail}`);
+    else console.log(`${Colors.RED}✗ ${projects.label}: ${projects.detail}${Colors.RESET}`);
     cfg = gc.load();
   }
 
