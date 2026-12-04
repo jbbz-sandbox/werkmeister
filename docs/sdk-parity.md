@@ -149,8 +149,8 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `budget fits` | | excluded: a scheduler check for next-wave's launcher script, which calls the CLI; it reserves room in the scheduler's files |
 | `daemon` | | excluded: a group; its verbs are the rows below |
 | `daemon status` | `daemonStatus` | |
-| `daemon install` | | excluded: installs this machine's launchd agent, a setup step |
-| `daemon uninstall` | | excluded: removes this machine's launchd agent, a setup step |
+| `daemon install` | | excluded: installs this machine's launchd agent or systemd unit, a setup step |
+| `daemon uninstall` | | excluded: removes this machine's launchd agent or systemd unit, a setup step |
 | `daemon restart` | | excluded: restarts the daemon process the SDK talks to |
 | `metrics rebuild` | | excluded: a one-off backfill of this machine's event log, a setup step |
 | `start-args` | `startArgs` | |

@@ -147,7 +147,8 @@ the pieces that are not obvious from the demo services:
   terminal or through the `intercept` and `connect` tools on `apps/werkmeister-mcp`,
   which run host-side with exactly the authority a host terminal has.
 - **A container can instead hold no daemon at all.** `apps/werkmeister-mcp` is the host daemon
-  (port 3002; kept up by launchd once `werkmeister machine setup` installs it on macOS, else started by
+  (port 3002; kept up by launchd on macOS or a systemd user unit on Linux once `werkmeister machine setup`
+  installs it, else started by
   `werkmeister infra connect`). It exposes every Werkmeister verb over authenticated HTTP, so a container
   needs only `~/repos`, `~/features` and a token: no docker socket, docker
   CLI, kubectl or `werkmeister` binary. It is the only managed web server that binds

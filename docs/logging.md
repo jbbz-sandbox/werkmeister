@@ -11,7 +11,7 @@ werkmeister writes its errors and diagnostics as JSON lines, one object per line
 | Previous machine log | `~/.werkmeister/logs/werkmeister.1.jsonl` | the machine log, moved here when it passes 10 MB; one older file is kept |
 | Close-out record | `logs/werkmeister.jsonl` on the workspace's record branch | `werkmeister workspace close` / `abandon`: the workspace log plus this run's machine-log lines, by time |
 
-The workspace log has no size cap: it ends with the workspace. `~/.werkmeister/mcp-server.log` still exists: launchd writes the daemon's stderr there, which carries its lifecycle notices (listening, restarting after a rebuild, GitHub ingest on or off) and crash traces. The MCP session proxy's notices stay on its stderr, which Claude Code keeps in its MCP log.
+The workspace log has no size cap: it ends with the workspace. `~/.werkmeister/mcp-server.log` still exists: launchd (or the systemd unit on Linux) writes the daemon's stderr there, which carries its lifecycle notices (listening, restarting after a rebuild, GitHub ingest on or off) and crash traces. The MCP session proxy's notices stay on its stderr, which Claude Code keeps in its MCP log.
 
 Every line carries `time`, `level` and `msg`, plus what it is bound to: `app` (`cli`, `mcp` or `daemon`), `pid`, `version`, `commit`, and inside a workspace `workspace`, `run_id`, `ticket`, `stage` and `command`. Errors carry `err` with its `type`, `message` and `stack`. A failed external call carries `bin`, `args`, `code` and `stderrTail`, the last 2 KB of its stderr.
 
@@ -34,7 +34,7 @@ werkmeister --log-level debug pr gate
 | `warn` | failed docker, compose, git and gh calls (many are probes that are expected to fail), and every `[warn]` line the command printed |
 | `info` | slow calls (5 s or more): docker builds, installs, git fetches, Jira requests |
 
-The daemon runs under launchd, whose plist sets no `WERKMEISTER_LOG_LEVEL`, so it logs at `error`.
+The daemon runs under launchd or systemd, whose plist or unit sets no `WERKMEISTER_LOG_LEVEL`, so it logs at `error`.
 
 ## What is redacted
 

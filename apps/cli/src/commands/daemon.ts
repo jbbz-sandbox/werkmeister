@@ -2,7 +2,7 @@
  * werkmeister daemon <status|install|uninstall|restart>
  *
  * The host daemon (SW-184: the MCP server on port 3002), kept up by launchd on
- * macOS. `install` is the same step `machine setup` runs when the person says yes.
+ * macOS and a systemd user unit on Linux. `install` is the same step `machine setup` runs when the person says yes.
  */
 
 import { buildOf, daemonStatus } from "werkmeister-core/daemon_client";
@@ -18,11 +18,11 @@ export async function run(args: Record<string, unknown>): Promise<void> {
       ? [uninstallDaemonAgent()]
       : await syncDaemonAgent(action === "status", action === "install");
   if (action === "status") {
-    // launchd's copy keeps no PID file, so `status` alone calls it not running: ask the port.
+    // The service manager's copy keeps no PID file, so `status` alone calls it not running: ask the port.
     const s = await status(MCP);
     const serving = s.healthy || (await serves(MCP.port));
     const d = serving ? await daemonStatus() : null;
-    // The entry launchd would start, which can differ from what the daemon watches only if the agent is out of sync.
+    // The entry the service manager would start, which can differ from what the daemon watches only if the agent is out of sync.
     const onDisk = buildOf(appEntryPath(MCP));
     const build = d && {
       loaded: d.loaded,

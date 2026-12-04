@@ -105,7 +105,7 @@ export const MCP: WebApp = {
   env: { HOST: "0.0.0.0" },
 };
 
-/** The launchd agent `werkmeister machine setup` installs for {@link MCP} on macOS (SW-184; daemon_agent.ts). */
+/** The launchd agent `werkmeister machine setup` installs for {@link MCP} on macOS (SW-184). */
 export const DAEMON_LABEL = "com.werkmeister.daemon";
 
 export function daemonPlistPath(home = os.homedir()): string {
@@ -115,26 +115,51 @@ export function daemonPlistPath(home = os.homedir()): string {
 /** The systemd user unit `werkmeister machine setup` installs for {@link MCP} on Linux. */
 export const DAEMON_UNIT = "werkmeister-daemon";
 
+/**
+ * Set by the systemd unit so the daemon knows a supervisor restarts it, as launchd's
+ * XPC_SERVICE_NAME tells it on macOS (SW-306's exit to load a new build).
+ */
+export const DAEMON_SUPERVISOR_ENV = "WERKMEISTER_DAEMON_SUPERVISOR";
+
 export function daemonUnitPath(home = os.homedir()): string {
   return path.join(home, ".config", "systemd", "user", `${DAEMON_UNIT}.service`);
 }
 
-/** launchd owns the daemon's process: PID-file starts and stops would fight its KeepAlive. */
-function launchdOwns(app: WebApp): boolean {
-  return app === MCP && process.platform === "darwin" && fs.existsSync(daemonPlistPath());
+/**
+ * The service manager that owns the daemon's process, if any: PID-file starts and stops would
+ * fight launchd's KeepAlive or systemd's Restart.
+ */
+export function daemonOwner(
+  app: WebApp,
+  platform: NodeJS.Platform = process.platform,
+  home: string = os.homedir(),
+): "launchd" | "systemd" | null {
+  if (app !== MCP) return null;
+  if (platform === "darwin" && fs.existsSync(daemonPlistPath(home))) return "launchd";
+  if (platform === "linux" && fs.existsSync(daemonUnitPath(home))) return "systemd";
+  return null;
 }
 
-function kickstart(app: WebApp, restart: boolean): boolean {
-  const target = `gui/${process.getuid?.() ?? 0}/${DAEMON_LABEL}`;
-  const res = run(["launchctl", "kickstart", ...(restart ? ["-k"] : []), target], {
-    capture: true,
-    timeout: 15,
-  });
+/** Start (or, with *restart*, bounce) the daemon through the service manager that owns it. */
+function serviceStart(app: WebApp, owner: "launchd" | "systemd", restart: boolean): boolean {
+  const [cmd, name] =
+    owner === "launchd"
+      ? [
+          [
+            "launchctl",
+            "kickstart",
+            ...(restart ? ["-k"] : []),
+            `gui/${process.getuid?.() ?? 0}/${DAEMON_LABEL}`,
+          ],
+          DAEMON_LABEL,
+        ]
+      : [["systemctl", "--user", restart ? "restart" : "start", DAEMON_UNIT], DAEMON_UNIT];
+  const res = run(cmd, { capture: true, timeout: 15 });
   if (res.status !== 0) {
-    error(`launchctl kickstart ${target} failed: ${(res.stderr || res.stdout).trim()}`);
+    error(`${cmd.join(" ")} failed: ${(res.stderr || res.stdout).trim()}`);
     return false;
   }
-  success(`${app.label} ${restart ? "restarted" : "started"} by launchd (${DAEMON_LABEL})`);
+  success(`${app.label} ${restart ? "restarted" : "started"} by ${owner} (${name})`);
   return true;
 }
 
@@ -451,12 +476,13 @@ export async function start(
     success(`${app.label} is this process (pid ${pid}); leaving it running`);
     return true;
   }
-  if (launchdOwns(app)) {
+  const owner = daemonOwner(app);
+  if (owner) {
     if (!force && (await serves(app.port))) {
-      success(`${app.label} already running under launchd (http://localhost:${app.port}/)`);
+      success(`${app.label} already running under ${owner} (http://localhost:${app.port}/)`);
       return true;
     }
-    return kickstart(app, force);
+    return serviceStart(app, owner, force);
   }
 
   // A live PID is not a working server: bounce one that can't serve rather
@@ -579,8 +605,9 @@ export async function start(
 
 /** Stop one web server (SIGTERM, then SIGKILL). Returns true if it was running. */
 export async function stop(app: WebApp = DASHBOARD): Promise<boolean> {
-  if (launchdOwns(app)) {
-    info(`${app.label} is kept up by launchd (${DAEMON_LABEL}); leaving it running`);
+  const owner = daemonOwner(app);
+  if (owner) {
+    info(`${app.label} is kept up by ${owner}; leaving it running`);
     return false;
   }
   const skip = sharedProxySkipReason();

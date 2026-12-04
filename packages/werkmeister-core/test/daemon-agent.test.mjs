@@ -11,9 +11,8 @@ import { afterEach, beforeEach, test } from "node:test";
 const { daemonPlist, daemonUnit, syncDaemonAgent, uninstallDaemonAgent } = await import(
   "../dist/machine_setup.js"
 );
-const { DAEMON_LABEL, daemonPlistPath, daemonUnitPath, MCP, stop } = await import(
-  "../dist/web_servers.js"
-);
+const { DAEMON_LABEL, DASHBOARD, daemonOwner, daemonPlistPath, daemonUnitPath, MCP, stop } =
+  await import("../dist/web_servers.js");
 
 let home;
 let calls;
@@ -209,7 +208,9 @@ test("the unit keeps the daemon up with the node, entry, PATH, port, bind and lo
     `Environment=HOST=${MCP.env.HOST}`,
     `StandardOutput=append:${log}`,
     `StandardError=append:${log}`,
-    "Restart=on-failure",
+    // The daemon exits 0 to load a new build (SW-306): only `always` brings it back.
+    "Restart=always",
+    "Environment=WERKMEISTER_DAEMON_SUPERVISOR=systemd",
     "WantedBy=default.target",
   ]) {
     assert.ok(unit.includes(want), `unit lacks ${want}`);
@@ -316,6 +317,27 @@ test("once launchd owns the daemon, a PID-file stop leaves it running", {
 }, async () => {
   fs.mkdirSync(path.dirname(daemonPlistPath(home)), { recursive: true });
   fs.writeFileSync(daemonPlistPath(home), "<plist/>");
+  assert.equal(await stop(MCP), false);
+});
+
+test("daemonOwner: the plist on macOS, the unit on Linux, nothing otherwise", () => {
+  assert.equal(daemonOwner(MCP, "linux", home), null);
+  fs.mkdirSync(path.dirname(daemonUnitPath(home)), { recursive: true });
+  fs.writeFileSync(daemonUnitPath(home), "[Unit]\n");
+  assert.equal(daemonOwner(MCP, "linux", home), "systemd");
+  assert.equal(daemonOwner(MCP, "darwin", home), null, "a unit means nothing on macOS");
+  assert.equal(daemonOwner(DASHBOARD, "linux", home), null);
+  fs.mkdirSync(path.dirname(daemonPlistPath(home)), { recursive: true });
+  fs.writeFileSync(daemonPlistPath(home), "<plist/>");
+  assert.equal(daemonOwner(MCP, "darwin", home), "launchd");
+  assert.equal(daemonOwner(MCP, "freebsd", home), null);
+});
+
+test("once systemd owns the daemon, a PID-file stop leaves it running", {
+  skip: process.platform !== "linux",
+}, async () => {
+  fs.mkdirSync(path.dirname(daemonUnitPath(home)), { recursive: true });
+  fs.writeFileSync(daemonUnitPath(home), "[Unit]\n");
   assert.equal(await stop(MCP), false);
 });
 
