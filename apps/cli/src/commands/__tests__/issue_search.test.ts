@@ -33,7 +33,11 @@ vi.mock("node:fs", async (orig) => ({
   ...(await orig<typeof import("node:fs")>()),
   readFileSync: () => "body",
 }));
-vi.mock("werkmeister-core/projects", () => ({ loadProjects: () => s.projects }));
+vi.mock("werkmeister-core/projects", () => ({
+  loadProjects: () => s.projects,
+  isCatchAll: (p: { tracker: string; scope: { project?: string } }) =>
+    p.tracker === "jira" && !p.scope.project,
+}));
 vi.mock("werkmeister-core/gate", () => ({ findWorkspaceRoot: () => null }));
 vi.mock("werkmeister-core/global_config", () => ({ candidateWorkspaceRoots: () => [] }));
 vi.mock("werkmeister-core/workspace_prompts", () => ({ loadConfigFile: () => ({}) }));
@@ -42,7 +46,9 @@ vi.mock("werkmeister-core/issue_status", () => ({
   issuePosition: () => 0,
   issueStatuses: () => ({}),
 }));
-vi.mock("werkmeister-core/issue_tracker", () => {
+vi.mock("werkmeister-core/issue_tracker", async (orig) => {
+  const { ProjectError, resolveProject } =
+    await orig<typeof import("werkmeister-core/issue_tracker")>();
   const stub = (p: Project) => {
     const record = (call: string) =>
       s.asked.push({ project: p.name, tracker: p.tracker, scope: p.scope, call });
@@ -55,6 +61,8 @@ vi.mock("werkmeister-core/issue_tracker", () => {
     };
   };
   return {
+    ProjectError,
+    resolveProject,
     defaultProject: () => s.default,
     issueIdOf: () => "",
     projectOf: () => "",
@@ -79,13 +87,13 @@ const sw = { tracker: "jira", scope: { site: "https://a.atlassian.net", project:
 it("no projects: entry with key SW, --project SW: search runs against SW on the default's site", async () => {
   await run({ action: "search", ref: "record branch push failed", project: "SW" });
   expect(s.errors).toEqual([]);
-  expect(s.asked).toEqual([{ project: "SW", ...sw, call: "search" }]);
+  expect(s.asked).toEqual([{ project: "main", ...sw, call: "search" }]);
 });
 
 it("no projects: entry with key SW, --project SW: ready lists SW on the default's site", async () => {
   await run({ action: "ready", project: "SW" });
   expect(s.errors).toEqual([]);
-  expect(s.asked).toEqual([{ project: "SW", ...sw, call: "ready" }]);
+  expect(s.asked).toEqual([{ project: "main", ...sw, call: "ready" }]);
 });
 
 it("--project names a configured project's Jira key: that project, by name", async () => {
@@ -99,7 +107,7 @@ it("--project KEY that no projects: entry names: that key on the default Jira pr
   await run({ action: "search", ref: "words", project: "OPS" });
   expect(s.asked).toEqual([
     {
-      project: "OPS",
+      project: "main",
       tracker: "jira",
       scope: { site: "https://a.atlassian.net", project: "OPS" },
       call: "search",
@@ -119,9 +127,9 @@ it("search, ready and create land on the same project for one --project", async 
     relates: [],
   });
   expect(s.asked.map(({ call: _, ...where }) => where)).toEqual([
-    { project: "SW", ...sw },
-    { project: "SW", ...sw },
-    { project: "SW", ...sw },
+    { project: "main", ...sw },
+    { project: "main", ...sw },
+    { project: "main", ...sw },
   ]);
 });
 

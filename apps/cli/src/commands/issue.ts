@@ -14,8 +14,9 @@
  *         saves its attachments there (Jira; SW-964).
  * update: move its status and/or add a comment; at least one is required.
  * create: file a new issue and print its URL, then link it "relates to" each
- *         --relates ref (SW-432). Only trackers with an API path (Jira); GitHub
- *         issues are filed with `gh issue create`.
+ *         --relates ref (SW-432). --project is a Jira key, filed on the site of the project
+ *         that holds it (the workspace's own first), or a project's name. Only trackers with
+ *         an API path (Jira); GitHub issues are filed with `gh issue create`.
  * start:  inside a workspace, the first stage or phase began: move its issue to
  *         in progress, forward only (docs/workspace-lifecycle.md § Issue status),
  *         then fast-forward each code worktree with no commits of its own to base.
@@ -23,7 +24,7 @@
  *         naming `--project <name>` or `werkmeister project add`.
  * ready:  a project's open work in priority order: its board's ready column in
  *         board rank, else the scope's open issues (SW-104). The project is
- *         --project (a name, or a Jira key on the default Jira project's site), else the workspace's,
+ *         --project (a name, or a Jira key on the site of the project that holds it), else the workspace's,
  *         else its issue's Jira key (SW-1374), else the default one, else the only one. search picks
  *         its project the same way; a Jira project with no key has no backlog to read.
  * search: the project's open issues matching the words (Jira `text ~`, GitHub search), so a
@@ -53,8 +54,10 @@ import {
   issueTracker,
   type NewIssue,
   type Project,
+  ProjectError,
   projectOf,
   projectTracker,
+  resolveProject,
   savedAttachmentPath,
 } from "werkmeister-core/issue_tracker";
 import { loadProjects } from "werkmeister-core/projects";
@@ -219,25 +222,31 @@ async function ready(args: Record<string, unknown>): Promise<void> {
 const JIRA_KEY = /^[A-Z][A-Z0-9]+$/;
 
 /**
- * SW-1375: a `projects:` name, else the project whose Jira key *name* is, else that key on the default
- * Jira project's site, as `issue create --project <key>` files there: search, ready and create share this lookup.
+ * SW-1375: a `projects:` name, else the Jira project that holds key *name*: the workspace's own project when it
+ * does, else the one resolveProject picks for `<KEY>-1` (a specific scope, else a catch-all, else the default),
+ * with its scope narrowed to the key. Undefined when no Jira project fits; two scopes holding it throw
+ * ProjectError asking for --project <name>. Search, ready and create share this lookup.
  */
 function projectNamed(name: string): Project | undefined {
   const projects = loadProjects();
+  const named = projects.find((p) => p.name === name);
   const key = name.trim().toUpperCase();
-  const named =
-    projects.find((p) => p.name === name) ??
-    projects.find((p) => p.tracker === "jira" && p.scope.project === key);
-  const host = defaultProject();
   // The key goes into JQL, so only a key's shape is taken.
-  if (named || !JIRA_KEY.test(key) || host?.tracker !== "jira") return named;
-  return {
-    name: key,
-    tracker: "jira",
-    scope: { ...host.scope, project: key },
-    issueStatuses: host.issueStatuses,
-    default: false,
-  };
+  if (named || !JIRA_KEY.test(key)) return named;
+  const workspace = findWorkspaceRoot(process.cwd(), candidateWorkspaceRoots());
+  const own = workspace === null ? "" : projectOf(loadConfigFile(workspace, null));
+  let host = projects.find(
+    (p) => p.name === own && p.tracker === "jira" && (!p.scope.project || p.scope.project === key),
+  );
+  if (!host) {
+    try {
+      host = resolveProject({ text: `${key}-1` });
+    } catch (e) {
+      if (!(e instanceof ProjectError) || e.ambiguous) throw e;
+    }
+  }
+  if (host?.tracker !== "jira") return undefined;
+  return host.scope.project === key ? host : { ...host, scope: { ...host.scope, project: key } };
 }
 
 /** --project (a projects: name or a Jira key), else the workspace's project, else the default or only one; fails naming the choices. */
@@ -324,8 +333,16 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   if (args.action === "assign") return assign(args);
   if (args.action === "search") return search(args);
   if (args.action === "create") {
-    // A Jira project's key files through Jira even when the machine's tracker is GitHub (SW-104).
-    const named = projectNamed(String(args.project ?? "").toUpperCase());
+    // --project is a Jira key, or a project's name (its key): it files on the site of the project that holds it (SW-104).
+    const given = String(args.project ?? "").trim();
+    const named = given ? projectNamed(given) : undefined;
+    if (given && !named?.scope.project)
+      fail(
+        named
+          ? `project ${named.name} has no Jira key; pass --project <KEY>.`
+          : `no Jira project holds ${given.toUpperCase()}; add one with werkmeister project add.`,
+      );
+    if (named?.scope.project) args.project = named.scope.project;
     const tracker = named ? projectTracker(named) : issueTracker();
     if (!tracker.createIssue)
       fail(

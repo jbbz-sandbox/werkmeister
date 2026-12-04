@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-// SW-432: `issue create --relates`. The tracker is a stub: no config file, no network.
+// SW-432: `issue create --relates`. The project and its tracker are stubs: no config file, no network.
 const s = vi.hoisted(() => ({
   created: 0,
   links: [] as Array<[string, string]>,
@@ -17,18 +17,27 @@ vi.mock("node:fs", async (orig) => ({
   ...(await orig<typeof import("node:fs")>()),
   readFileSync: () => "body",
 }));
-vi.mock("werkmeister-core/projects", () => ({ loadProjects: () => [] }));
+// One Jira project holds SW: --project SW files through its tracker, the stub below.
+vi.mock("werkmeister-core/projects", () => ({
+  loadProjects: () => [
+    { name: "sw", tracker: "jira", scope: { site: "https://x", project: "SW" }, default: true },
+  ],
+  isCatchAll: () => false,
+}));
 vi.mock("werkmeister-core/gate", () => ({ findWorkspaceRoot: () => null }));
 vi.mock("werkmeister-core/global_config", () => ({ candidateWorkspaceRoots: () => [] }));
 vi.mock("werkmeister-core/workspace_prompts", () => ({ loadConfigFile: () => ({}) }));
 vi.mock("werkmeister-core/issue_status", () => ({ startIssue: async () => "" }));
-vi.mock("werkmeister-core/issue_tracker", () => ({
+vi.mock("werkmeister-core/issue_tracker", async (orig) => ({
+  ...(({ ProjectError, resolveProject }) => ({ ProjectError, resolveProject }))(
+    await orig<typeof import("werkmeister-core/issue_tracker")>(),
+  ),
   defaultProject: () => null,
   issueIdOf: () => "",
   projectOf: () => "",
   trackerById: () => ({}),
   issueBriefing: () => "",
-  issueTracker: () => ({
+  projectTracker: () => ({
     label: "Jira",
     refExample: "PROJ-123",
     // The real Jira pattern is unanchored (jira.ts KEY_RE); the command must not rely on it.

@@ -30,7 +30,11 @@ vi.mock("../../lib/config.js", () => ({
   success: () => {},
   warn: () => {},
 }));
-vi.mock("werkmeister-core/projects", () => ({ loadProjects: () => s.projects }));
+vi.mock("werkmeister-core/projects", () => ({
+  loadProjects: () => s.projects,
+  isCatchAll: (p: { tracker: string; scope: { project?: string } }) =>
+    p.tracker === "jira" && !p.scope.project,
+}));
 vi.mock("werkmeister-core/gate", () => ({ findWorkspaceRoot: () => "/ws" }));
 vi.mock("werkmeister-core/global_config", () => ({ candidateWorkspaceRoots: () => [] }));
 vi.mock("werkmeister-core/workspace_prompts", () => ({ loadConfigFile: () => ({}) }));
@@ -39,7 +43,9 @@ vi.mock("werkmeister-core/issue_status", () => ({
   issuePosition: () => 0,
   issueStatuses: () => ({}),
 }));
-vi.mock("werkmeister-core/issue_tracker", () => {
+vi.mock("werkmeister-core/issue_tracker", async (orig) => {
+  const { ProjectError, resolveProject } =
+    await orig<typeof import("werkmeister-core/issue_tracker")>();
   const stub = (p: Project) => ({
     searchOpen: async () => {
       s.asked.push({ project: p.name, scope: p.scope });
@@ -47,6 +53,8 @@ vi.mock("werkmeister-core/issue_tracker", () => {
     },
   });
   return {
+    ProjectError,
+    resolveProject,
     defaultProject: () => s.default,
     issueIdOf: () => s.issue,
     projectOf: () => s.wsProject,
@@ -78,7 +86,7 @@ it("no project for key SW, no --project: searches the workspace issue's key on t
   await run({ action: "search", ref: "No compose.yml found" });
   expect(s.errors).toEqual([]);
   expect(s.asked).toEqual([
-    { project: "SW", scope: { site: "https://a.atlassian.net", project: "SW" } },
+    { project: "main", scope: { site: "https://a.atlassian.net", project: "SW" } },
   ]);
   expect(log.mock.calls.map((c) => c[0])).toEqual(["SW-9  To Do  x"]);
 });
