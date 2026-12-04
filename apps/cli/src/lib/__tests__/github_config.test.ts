@@ -1,10 +1,8 @@
 /**
- * `overrides.workspace_repo` / `overrides.github_org` — the two GitHub
- * locations `sandbox setup` configures.
+ * `overrides.workspace_repo` — the GitHub repo `machine setup` configures.
  *
- * Neither has a built-in owner any more: the sandbox is run by whichever org
- * installs it, so an unconfigured machine must resolve to nothing rather than
- * to someone else's account.
+ * It has no built-in owner: werkmeister is run by whichever org installs it, so an
+ * unconfigured machine must resolve to nothing rather than to someone else's account.
  */
 
 import * as fs from "node:fs";
@@ -32,21 +30,5 @@ describe("loadWorkspaceRepo", () => {
   it("reads overrides.workspace_repo", () => {
     gc.save({ overrides: { workspace_repo: " acme/sandbox-workspace " } });
     expect(gc.loadWorkspaceRepo()).toBe("acme/sandbox-workspace");
-  });
-});
-
-describe("loadGithubOrg", () => {
-  it("falls back to the workspace repo's owner", () => {
-    gc.save({ overrides: { workspace_repo: "acme/sandbox-workspace" } });
-    expect(gc.loadGithubOrg()).toBe("acme");
-  });
-
-  it("prefers an explicit github_org — the service repos may live elsewhere", () => {
-    gc.save({ overrides: { workspace_repo: "octocat/sandbox-workspace", github_org: "acme" } });
-    expect(gc.loadGithubOrg()).toBe("acme");
-  });
-
-  it("is empty when neither is set, so callers link nothing rather than guess", () => {
-    expect(gc.loadGithubOrg()).toBe("");
   });
 });

@@ -13,6 +13,7 @@
  *
  * Not named `*.test.mjs` on purpose: the suite globs that pattern.
  */
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -327,4 +328,18 @@ export function writeSessions(dir, sessions) {
   fs.mkdirSync(d, { recursive: true });
   for (const [id, rec] of Object.entries(sessions))
     fs.writeFileSync(path.join(d, `${id}.json`), JSON.stringify(rec));
+}
+
+/**
+ * Registry repos as clones under *root* (a `paths.repos_root`), each with a GitHub `origin`
+ * naming its owner: `{ web: "acme/web" }`. werkmeister reads repo owners from there. Returns *root*.
+ */
+export function cloneOrigins(root, slugs) {
+  for (const [name, slug] of Object.entries(slugs)) {
+    const dir = path.join(root, name);
+    fs.mkdirSync(dir, { recursive: true });
+    execFileSync("git", ["init", "-q", dir]);
+    execFileSync("git", ["-C", dir, "remote", "add", "origin", `git@github.com:${slug}.git`]);
+  }
+  return root;
 }

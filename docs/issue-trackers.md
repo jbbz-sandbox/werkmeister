@@ -11,8 +11,8 @@ refs, projects and the `werkmeister issue` commands, see the
 (the default is your current answer, or `jira` on a first run). The answer goes to `overrides.issue_tracker` in
 `~/.werkmeister/config.yaml`. What it asks next depends on that answer:
 
-- **`github`**: nothing more. It uses the GitHub org from section 1 (`overrides.github_org`)
-  and tracks issues in every registry repo under that org. Sign-in comes from `gh`; see
+- **`github`**: nothing more. It tracks issues in every registry repo, each under the owner
+  its clone's `origin` names, so the repos can belong to different orgs. Sign-in comes from `gh`; see
   [GitHub Issues](#github-issues-gh-auth).
 - **`jira`**: it asks "Configure Jira credentials now?" (optional, default no). If you say
   yes, it asks for the Jira base URL, your Atlassian login email and an API token, and
@@ -110,8 +110,8 @@ gh auth login                       # once per machine
 gh auth status --hostname github.com
 ```
 
-An issue ref is `owner/repo#n`, and new issues are filed in the registry repos under
-`overrides.github_org`. `werkmeister infra connect` checks two things, and prints the
+An issue ref is `owner/repo#n`; a bare `repo#n` takes the owner from that repo's clone's
+`origin` (or the project's `tracker.org`). New issues are filed in the registry repos. `werkmeister infra connect` checks two things, and prints the
 fix for each:
 
 | Check | Fails as | Fix |

@@ -7,13 +7,13 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { withFakeGh, withSandboxHome } from "./fixtures.mjs";
+import { cloneOrigins, withFakeGh, withSandboxHome } from "./fixtures.mjs";
 
 const dir = mkdtempSync(path.join(tmpdir(), "issue-tracker-"));
-writeFileSync(
-  path.join(dir, "config.yaml"),
-  "overrides:\n  issue_tracker: github\n  github_org: acme\n",
-);
+// Each registry repo's owner is its clone's origin: no machine-wide org.
+const repos = cloneOrigins(path.join(dir, "repos"), { web: "acme/web", api: "acme/api" });
+const githubConfig = `paths:\n  repos_root: ${repos}\noverrides:\n  issue_tracker: github\n`;
+writeFileSync(path.join(dir, "config.yaml"), githubConfig);
 writeFileSync(path.join(dir, "services.yaml"), "services: {}\nrepos:\n  web: {}\n  api: {}\n");
 process.env.WERKMEISTER_CONFIG_FILE = path.join(dir, "config.yaml");
 process.env.WERKMEISTER_SERVICES_YAML = path.join(dir, "services.yaml");
@@ -22,7 +22,7 @@ const it = await import("../dist/issue_tracker.js");
 const { wizardPrompts } = await import("../dist/workspace_prompts.js");
 const { buildIssuesReportMd } = await import("../dist/issues_report.js");
 
-test("github tracker spans every registry repo under the org", () => {
+test("github tracker spans every registry repo, each under its clone's origin owner", () => {
   assert.equal(it.loadIssueTracker(), "github");
   assert.deepEqual(it.githubIssueRepos(), ["acme/api", "acme/web"]);
 });
@@ -229,7 +229,7 @@ test("github checkAuth: signed in, signed out, no repo access", async () => {
           }),
         );
       },
-      { config: "overrides:\n  issue_tracker: github\n  github_org: acme\n" },
+      { config: githubConfig, services: "services: {}\nrepos:\n  web: {}\n  api: {}\n" },
     );
   } finally {
     if (prevScale === undefined) delete process.env.WERKMEISTER_TIMEOUT_SCALE;

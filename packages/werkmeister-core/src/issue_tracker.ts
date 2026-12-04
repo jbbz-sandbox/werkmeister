@@ -8,7 +8,7 @@
  *                      that key's Jira project.
  *   github           — issues are per repo (`owner/repo#12`), so the tracker
  *                      spans every repo in the services registry (`repos:`),
- *                      owned by `overrides.github_org`.
+ *                      each under its clone's origin owner.
  *
  * A workspace's issue is `issue_id` in workspace.yml and `ISSUE_ID` in its
  * .env. Workspaces made before the rename hold `jira_id` / `github_issue` and

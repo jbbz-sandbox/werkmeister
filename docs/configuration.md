@@ -476,8 +476,8 @@ None of these are required; each turns on only when configured.
 
 `werkmeister machine setup` asks which tracker this machine uses, `jira` (the default) or `github`,
 and stores it as `overrides.issue_tracker` in `~/.werkmeister/config.yaml`. With `github`, a
-workspace's issue ID is `owner/repo#n` and issues are filed in the registry repos under
-`overrides.github_org`.
+workspace's issue ID is `owner/repo#n` and issues are filed in the registry repos, each
+under the owner its clone's `origin` names.
 
 Issues about Werkmeister itself go to GitHub (`jbbz-sandbox/werkmeister`) unless, under
 `jira`, `overrides.werkmeister_issues_project` names a Jira project (e.g. `SW`): the generated

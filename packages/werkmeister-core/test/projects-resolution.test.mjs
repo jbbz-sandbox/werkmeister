@@ -13,7 +13,6 @@ const { wizardPrompts } = await import("../dist/workspace_prompts.js");
 const TWO = `overrides:
   issue_tracker: jira
   issue_statuses: { in_review: Peer Review }
-  github_org: machine-org
 projects:
   acme:
     tracker: { id: github, org: acme }

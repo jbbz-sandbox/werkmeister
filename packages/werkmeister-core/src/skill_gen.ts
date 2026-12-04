@@ -21,8 +21,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { loadGithubOrg, standardsDirPath } from "./global_config.js";
+import { standardsDirPath } from "./global_config.js";
 import { run } from "./proc.js";
+import { repoSlug } from "./repo_origin.js";
 import { globMd, loadStandardsModules, moduleBody, parseFrontmatter } from "./standards.js";
 
 export { validateModuleReferences } from "./standards.js";
@@ -60,7 +61,7 @@ function httpsRemote(url: string): string {
  *
  * Returns null when the tree is not a git checkout (a package, a plain
  * directory) or has no origin. Callers degrade to unlinked text, matching
- * `serviceRepoBase()`: a guessed URL that 404s is worse than no link.
+ * `serviceRepoUrl()`: a guessed URL that 404s is worse than no link.
  */
 export function standardsSource(dir: string = standardsDirPath()): StandardsSource | null {
   const git = (...args: string[]): string => {
@@ -94,12 +95,11 @@ export function standardsUrl(
   return norm === "." ? `${src.base}/${kind}/HEAD` : `${src.base}/${kind}/HEAD/${norm}`;
 }
 
-// Canonical-example pointers name service repos, which belong to whichever org
-// runs this machine (`overrides.github_org`) — not to werkmeister itself. HEAD
-// links resolve to each repo's default branch without pinning one here.
-function serviceRepoBase(): string {
-  const org = loadGithubOrg();
-  return org ? `https://github.com/${org}` : "";
+// Canonical-example pointers name service repos, each under its own owner: the
+// clone's origin says which. HEAD links resolve to the default branch.
+function serviceRepoUrl(repo: string): string {
+  const slug = repoSlug(repo);
+  return slug ? `https://github.com/${slug}` : "";
 }
 
 // {source} is the URL of the module in whatever tree it came from, or its
@@ -281,10 +281,10 @@ function renderReference(filePath: string): string {
     const sep = canonical.indexOf(":");
     const repo = canonical.slice(0, sep);
     const rel = canonical.slice(sep + 1);
-    // No org configured: name the file and stop. A guessed owner would render
-    // a link that 404s, which is worse than no link at all.
-    const base = serviceRepoBase();
-    const link = base ? ` — ${base}/${repo}/blob/HEAD/${rel}` : "";
+    // No GitHub clone of the repo: name the file and stop. A guessed owner would
+    // render a link that 404s, which is worse than no link at all.
+    const base = serviceRepoUrl(repo);
+    const link = base ? ` — ${base}/blob/HEAD/${rel}` : "";
     body += `\n\n---\nFull file: \`${canonical}\`${link}\n`;
   }
   return body + "\n";
