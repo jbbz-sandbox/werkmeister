@@ -11,6 +11,10 @@ vi.mock("werkmeister-core/global_config", () => ({
   loadWorkspaceRepo: vi.fn(() => ""),
 }));
 vi.mock("werkmeister-core/machine_setup", () => ({ workspaceRepoProblems: vi.fn(() => []) }));
+vi.mock("werkmeister-core/migrate", () => ({
+  PROJECTS_UP_TO_DATE: "nothing to migrate",
+  projectsStep: () => ({ label: "config projects", ok: true, detail: "nothing to migrate" }),
+}));
 
 import { check, loadWorkspaceRepo } from "werkmeister-core/global_config";
 import { workspaceRepoProblems } from "werkmeister-core/machine_setup";

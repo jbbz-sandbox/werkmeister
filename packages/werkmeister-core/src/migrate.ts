@@ -32,11 +32,16 @@ import {
   ensureZshrcCompletion,
   envShPath,
   load,
+  loadForWrite,
   patchDesktopConfig,
+  removeSecret,
   renderEnvSh,
+  save,
   secretsPath,
+  secretValue,
   stripBlock,
   writeEnvSh,
+  writeSecret,
   zshenvPath,
   zshrcPath,
 } from "./global_config.js";
@@ -51,6 +56,9 @@ import {
   writeWorkspaceSettings,
 } from "./harness/claude/hooks_gen.js";
 import { HARNESS_IDS } from "./harness/types.js";
+import { issueIdOf, ProjectError, projectTracker, resolveProject } from "./issue_tracker.js";
+import { TRACKER_IDS } from "./issue_trackers/types.js";
+import { isJiraPlaceholder } from "./jira_auth.js";
 import {
   installPrWatchSchedule,
   type PrWatchScheduleOptions,
@@ -58,6 +66,7 @@ import {
   type Step,
 } from "./machine_setup.js";
 import { resolveModel } from "./model_tiers.js";
+import { jiraTokenName, normalizeSite } from "./projects.js";
 import { syncRegistry } from "./registry_sync.js";
 import {
   TEMP_HOME_SCRIPT,
@@ -405,7 +414,11 @@ export async function migrate(opts: MigrateOptions = {}): Promise<Step[]> {
   }
   // A home half-moved is not one to rewrite settings in.
   if (steps.every((s) => s.ok))
-    steps.push(...nounGroupSteps(wsRoot, checkOnly), modelStep(wsRoot, checkOnly));
+    steps.push(
+      ...nounGroupSteps(wsRoot, checkOnly),
+      modelStep(wsRoot, checkOnly),
+      projectsStep(checkOnly),
+    );
   return steps;
 }
 
@@ -588,4 +601,209 @@ function nounGroupSteps(wsRoot: string, checkOnly: boolean): Step[] {
         ]
       : []),
   ];
+}
+
+/** projectsStep's detail when the machine needs nothing. */
+export const PROJECTS_UP_TO_DATE = "nothing to migrate";
+
+// The pre-projects status keys: the map, and its flat aliases (pre-SW-27, SW-24's).
+const STATUS_ALIASES: Record<string, string> = {
+  issue_progress_status: "in_progress",
+  issue_review_status: "in_review",
+  issue_done_status: "done",
+};
+const OLD_OVERRIDES = ["issue_tracker", "issue_statuses", ...Object.keys(STATUS_ALIASES)];
+
+const isDict = (v: unknown): v is Record<string, any> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const text = (v: unknown): string =>
+  typeof v === "string" || typeof v === "number" ? String(v).trim() : "";
+
+/**
+ * The machine-wide issue tracker (`overrides.issue_tracker`, `jira:`, `JIRA_API_TOKEN`,
+ * `overrides.issue_statuses`) becomes per-project config, and every workspace records its
+ * project (design: per-project issue trackers, "Migration", rules 1-5 in order). Never prints
+ * a token; with *checkOnly* it writes nothing.
+ */
+export function projectsStep(checkOnly: boolean): Step {
+  const label = "config projects";
+  let cfg: Record<string, any>;
+  try {
+    cfg = loadForWrite();
+  } catch (e) {
+    return { label, ok: false, detail: (e as Error).message };
+  }
+  const will = (done: string, todo: string) => (checkOnly ? `would ${todo}` : done);
+  const changes: string[] = [];
+  const overrides: Record<string, any> = isDict(cfg.overrides) ? cfg.overrides : {};
+  const jira = isDict(cfg.jira) ? cfg.jira : null;
+  const oldKeys = [
+    ...(jira ? ["jira:"] : []),
+    ...OLD_OVERRIDES.filter((k) => k in overrides).map((k) => `overrides.${k}`),
+  ];
+  const projects: Record<string, any> = isDict(cfg.projects) ? cfg.projects : {};
+  const jiraSite = jira ? normalizeSite(text(jira.base_url)) : null;
+  const jiraEmail = jira ? text(jira.email) : "";
+
+  // 1. Jira projects without site/email take them from jira:; never overwritten.
+  const filled: string[] = [];
+  for (const [name, p] of Object.entries(projects)) {
+    const t = isDict(p) && isDict(p.tracker) ? p.tracker : null;
+    if (t?.id !== "jira") continue;
+    const add = {
+      ...(!text(t.site) && jiraSite ? { site: jiraSite } : {}),
+      ...(!text(t.email) && jiraEmail ? { email: jiraEmail } : {}),
+    };
+    if (!Object.keys(add).length) continue;
+    Object.assign(t, add);
+    filled.push(name);
+  }
+  if (filled.length)
+    changes.push(`${will("filled", "fill")} site/email of ${filled.join(", ")} from jira:`);
+
+  // 2. JIRA_API_TOKEN (or one never moved out of jira:) goes under the site's name.
+  const secretOld = secretValue("JIRA_API_TOKEN");
+  const oldToken = secretOld ?? (text(jira?.api_token) || undefined);
+  const sites = new Set(
+    Object.values(projects)
+      .map((p) =>
+        isDict(p) && isDict(p.tracker) && p.tracker.id === "jira"
+          ? normalizeSite(text(p.tracker.site))
+          : null,
+      )
+      .filter((s): s is string => !!s),
+  );
+  const site = jiraSite ?? (sites.size === 1 ? [...sites][0] : null);
+  const tokenName = site ? jiraTokenName(site) : "";
+  const current = tokenName ? secretValue(tokenName) : undefined;
+  let renameToken = false;
+  let dropOld = false;
+  let keepOldInSecrets = false;
+  if (oldToken && !site) {
+    keepOldInSecrets = !secretOld;
+    changes.push(
+      "kept JIRA_API_TOKEN: no Jira site to file it under; add a project with `werkmeister project add`",
+    );
+  } else if (oldToken && (!current || isJiraPlaceholder(current))) {
+    renameToken = dropOld = true;
+    changes.push(`${will("renamed", "rename")} JIRA_API_TOKEN to ${tokenName}`);
+  } else if (oldToken && current === oldToken) {
+    dropOld = !!secretOld;
+    if (dropOld) changes.push(`${will("removed", "remove")} JIRA_API_TOKEN (same as ${tokenName})`);
+  } else if (oldToken) {
+    keepOldInSecrets = !secretOld; // one only in jira:, which goes below
+    changes.push(
+      `kept JIRA_API_TOKEN: it differs from ${tokenName}; remove the one you don't use from secrets.env`,
+    );
+  }
+
+  // 3. Stamp every workspace without project: with the project holding its ref, else the old tracker.
+  // Only while the old settings are here (or workspaces but no projects: yet): later workspaces are
+  // create's, and a new machine's first project is `project add`'s.
+  const dirs = workspaceDirs(workspacesRoot()).filter((d) => fs.existsSync(path.join(d, DOT_DIR)));
+  const pending = oldKeys.length > 0 || (!isDict(cfg.projects) && dirs.length > 0);
+  const stamps: [string, string][] = [];
+  const ambiguous: string[] = [];
+  const defaultName = Object.entries(projects).find(
+    ([, p]) => isDict(p) && p.default === true,
+  )?.[0];
+  for (const dir of pending ? dirs : []) {
+    let data: unknown;
+    try {
+      data = parseYaml(fs.readFileSync(path.join(dotDir(dir), "workspace.yml"), "utf8"));
+    } catch {
+      continue; // unreadable: init's to repair, not ours to guess
+    }
+    if (!isDict(data) || text(data.project)) continue;
+    const ref = issueIdOf(data);
+    if (!ref) {
+      stamps.push([dir, defaultName ?? "main"]);
+      continue;
+    }
+    try {
+      const p = resolveProject({ text: ref }, cfg);
+      const t = projectTracker(p);
+      const parsed = t.parseRef(ref);
+      // resolveProject falls back to the default; only a project whose scope holds the ref counts.
+      stamps.push([dir, parsed && t.holds(parsed) ? p.name : "main"]);
+    } catch (e) {
+      if (!(e instanceof ProjectError)) throw e;
+      // It throws when nothing fits (the old tracker had it), or when several scopes hold the ref.
+      if (/more than one project/.test(e.message))
+        ambiguous.push(`${path.basename(dir)} (${e.message})`);
+      else stamps.push([dir, "main"]);
+    }
+  }
+
+  // 4. The old machine tracker becomes `main`, when a workspace needs it or there are no projects.
+  const needMain =
+    pending && (stamps.some(([, n]) => n === "main") || !Object.keys(projects).length);
+  if (needMain && "main" in projects)
+    return {
+      label,
+      ok: false,
+      detail: "a project named main already exists; rename it, then re-run",
+    };
+  const trackerId = (TRACKER_IDS as readonly string[]).includes(overrides.issue_tracker)
+    ? overrides.issue_tracker
+    : "jira";
+  let incomplete = false;
+  if (needMain) {
+    const statuses: Record<string, unknown> = isDict(overrides.issue_statuses)
+      ? { ...overrides.issue_statuses }
+      : {};
+    for (const [alias, point] of Object.entries(STATUS_ALIASES))
+      if (alias in overrides && !(point in statuses)) statuses[point] = overrides[alias];
+    const tracker =
+      trackerId === "jira"
+        ? {
+            id: "jira",
+            ...(jiraSite ? { site: jiraSite } : {}),
+            ...(jiraEmail ? { email: jiraEmail } : {}),
+          }
+        : { id: "github" };
+    // Raw, not addProject: an incomplete Jira main is kept, and loadProjects names it until fixed.
+    projects.main = {
+      tracker,
+      ...(Object.keys(statuses).length ? { issue_statuses: statuses } : {}),
+      ...(defaultName ? {} : { default: true }),
+    };
+    cfg.projects = projects;
+    const hasToken = !!current && !isJiraPlaceholder(current);
+    incomplete =
+      trackerId === "jira" && (!jiraSite || !jiraEmail || !(hasToken || (renameToken && jiraSite)));
+    changes.push(
+      `${will("created", "create")} project main (${trackerId}${defaultName ? "" : ", default"})`,
+    );
+  }
+  if (stamps.length)
+    changes.push(
+      `${will("stamped", "stamp")} ${stamps.map(([d, n]) => `${path.basename(d)} → ${n}`).join(", ")}`,
+    );
+
+  // 5. The old settings go; werkmeister_issues_project stays.
+  if (oldKeys.length) {
+    delete cfg.jira;
+    for (const k of OLD_OVERRIDES) delete overrides[k];
+    changes.push(`${will("removed", "remove")} ${oldKeys.join(", ")}`);
+  }
+  if (ambiguous.length)
+    changes.push(
+      `not stamped: ${ambiguous.join("; ")}: set project: in its workspace.yml or pass --project`,
+    );
+  if (incomplete)
+    changes.push(
+      "projects.main has no Jira site, email or token: supply them with `werkmeister project add`",
+    );
+  if (!changes.length) return { label, ok: true, detail: PROJECTS_UP_TO_DATE };
+
+  if (!checkOnly) {
+    // Secrets first: the config write drops a jira: api_token, so its copy must already be safe.
+    if (renameToken && oldToken) writeSecret(tokenName, oldToken);
+    if (keepOldInSecrets && oldToken) writeSecret("JIRA_API_TOKEN", oldToken);
+    if (filled.length || needMain || oldKeys.length) save(cfg);
+    if (dropOld) removeSecret("JIRA_API_TOKEN");
+    for (const [dir, name] of stamps) writeWorkspaceConfig(dir, { project: name });
+  }
+  return { label, ok: true, detail: changes.join("; ") };
 }

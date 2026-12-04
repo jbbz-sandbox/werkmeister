@@ -71,6 +71,7 @@ import {
   WORKSPACE_ROOT_REPO,
   workspaceRepoUrl,
 } from "werkmeister-core/machine_setup";
+import { PROJECTS_UP_TO_DATE, projectsStep } from "werkmeister-core/migrate";
 import {
   discoverFragments,
   FRAGMENT_REL,
@@ -108,6 +109,12 @@ interface Answers {
  * choices like "seed the demo registry" or "install telepresence").
  */
 async function configureMachine(interactive: boolean): Promise<Answers> {
+  // Before the read below: the old machine tracker becomes projects, so the wizard sees the result.
+  const projects = projectsStep(false);
+  if (projects.detail !== PROJECTS_UP_TO_DATE) {
+    const mark = projects.ok ? `${Colors.GREEN}✓${Colors.RESET}` : `${Colors.RED}✗${Colors.RESET}`;
+    console.log(`${mark} ${projects.label}: ${projects.detail}`);
+  }
   // Not load(): fail before the wizard and writeSecret, not at save() once every answer is in.
   const cfg = gc.loadForWrite();
   const currentIngress = gc.loadIngress(cfg);

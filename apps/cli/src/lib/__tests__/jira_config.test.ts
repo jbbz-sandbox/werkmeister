@@ -57,7 +57,7 @@ describe("loadJira", () => {
 });
 
 describe("sandbox config rewrite", () => {
-  it("preserves a hand-pasted jira section", async () => {
+  it("moves a hand-pasted jira section to project main", async () => {
     const repos = path.join(tmp, "repos");
     fs.mkdirSync(repos);
     gc.save({ version: 1, paths: { repos_root: repos }, jira: FILLED });
@@ -65,10 +65,15 @@ describe("sandbox config rewrite", () => {
 
     await runConfig({ repos_root: repos, workspaces_root: repos, show: false, check: false });
 
-    // SW-945: the token moves to secrets.env; readers still see the whole section.
-    const { api_token: _, ...rest } = FILLED;
-    expect(YAML.parse(fs.readFileSync(cfgFile, "utf8")).jira).toEqual(rest);
-    expect(gc.loadJira()).toEqual(FILLED);
+    // Per-project trackers: the site and email go to project main, the token to the site's name.
+    const saved = YAML.parse(fs.readFileSync(cfgFile, "utf8"));
+    expect(saved.jira).toBeUndefined();
+    expect(saved.projects.main.tracker).toEqual({
+      id: "jira",
+      site: "https://example.atlassian.net",
+      email: FILLED.email,
+    });
+    expect(gc.secretValue("JIRA_API_TOKEN_EXAMPLE_ATLASSIAN_NET")).toBe(FILLED.api_token);
   });
 
   it("preserves a hand-written projects section (SW-104)", async () => {

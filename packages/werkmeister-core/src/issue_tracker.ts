@@ -14,6 +14,7 @@
  * `JIRA_ID` / `GITHUB_ISSUE`: those are read, never written.
  */
 
+import type { GlobalConfig } from "./config.js";
 import { WorkspaceError } from "./errors.js";
 import { load } from "./global_config.js";
 import { github, githubTracker } from "./issue_trackers/github.js";
@@ -105,10 +106,10 @@ const ADD = "werkmeister project add";
  * The project a lookup lands in: `project` by name; else the project whose scope holds the
  * ref in `text` (a specific scope beats a catch-all; among catch-alls only, the default);
  * else the `default: true` project; else the only one. Throws {@link ProjectError} when
- * none fits, or when several specific scopes hold the ref.
+ * none fits, or when several specific scopes hold the ref. *cfg* is a config not yet saved (migration).
  */
-export function resolveProject(at: TrackerAt = {}): Project {
-  const projects = loadProjects();
+export function resolveProject(at: TrackerAt = {}, cfg?: GlobalConfig): Project {
+  const projects = loadProjects(cfg);
   if (!projects.length) throw new ProjectError(`this machine has no projects; add one with ${ADD}`);
   const names = projects.map((p) => p.name).join(", ");
   const name = at.project?.trim();
