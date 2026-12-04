@@ -18,7 +18,7 @@ description: "Begin the research/planning phase in a workspace. Use when explori
   you change code and stop there if it still could not check or reads stale. Read relevant `finding` and `attempt` notes in
   `.werkmeister/notes/` (skip `status: superseded`); never redo answered
   questions or failed approaches. Continue if empty.
-- Skip code standards (`w9r-*-standard`, `ponytail`); they govern writing.
+- Skip code standards (`w9r-*-standard`, `w9r-ponytail`); they govern writing.
 - **Establish scope before spawning.** Settle these — ask the user (AskUserQuestion)
   for any the task leaves ambiguous:
   - **In scope vs. out** — which repos/services may be touched.

@@ -187,9 +187,9 @@ export function buildStandardsRoutingSection(
 
   // Named from the tree's own universal set rather than spelled out: an org
   // whose base is not comments+engineering would otherwise read a phase-entry
-  // instruction listing skills its workspace does not have. `ponytail` is a
-  // plugin, not a standard, so it stays literal.
-  const universalSkills = ["`ponytail`", ...universal.map((k) => `\`w9r-${k}-standard\``)].join(
+  // instruction listing skills its workspace does not have. `w9r-ponytail` is a
+  // vendored entry skill, not a standard, so it stays literal.
+  const universalSkills = ["`w9r-ponytail`", ...universal.map((k) => `\`w9r-${k}-standard\``)].join(
     " + ",
   );
 

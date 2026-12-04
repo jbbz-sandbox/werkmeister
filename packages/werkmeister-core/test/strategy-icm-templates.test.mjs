@@ -653,7 +653,7 @@ test("each template renders with no undefined and a route per stage", async () =
         // SW-388: each build stage ends with the review step and lists review.md; spike has none.
         const build = { feature: "03_implement", refactor: "02_implement" }[wt] ?? "03_exercise";
         if (wt !== "spike" && d === build) {
-          assert.match(c, /`ponytail:ponytail-review`/, `${wt}/${d}`);
+          assert.match(c, /`w9r-ponytail-review`/, `${wt}/${d}`);
           // SW-505: the gate reads review.md as a result table; say so where it is named.
           assert.match(
             c,

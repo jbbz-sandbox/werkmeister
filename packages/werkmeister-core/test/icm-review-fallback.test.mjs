@@ -1,4 +1,5 @@
-// SW-1416: the review step names ponytail:ponytail-review, an optional plugin; the brief carries a grouped hand-review fallback.
+// SW-1416: the review step names the vendored w9r-ponytail-review skill; a workspace initialised before it
+// was vendored lacks the skill, so the brief still carries a grouped hand-review fallback.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -40,6 +41,17 @@ test("every review step falls back to a grouped hand review and records the rout
         /`review\.md` names the route the review took: the skill, or the hand review/,
         `${wt}/${name}`,
       );
+      assert.match(steps, /run the `w9r-ponytail-review` skill/, `${wt}/${name}`);
+    }
+  }
+});
+
+test("no stage contract names the ponytail plugin's skills", () => {
+  for (const wt of ["feature", "refactor", "bugfix", "incident", "spike"]) {
+    for (const stage of templateFor(wt)) {
+      const text = stage.contract({ ...vars, group: [] }).process.join("\n");
+      assert.doesNotMatch(text, /ponytail:ponytail/, `${wt}/${stage.name}`);
+      assert.doesNotMatch(text, /`ponytail` skill/, `${wt}/${stage.name}`);
     }
   }
 });

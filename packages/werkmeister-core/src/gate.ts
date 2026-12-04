@@ -42,7 +42,7 @@ const _PRECEDENCE_TEXT =
 
 const _PHASE_ENTRY_TEXT =
   "Standards gate: invoke `w9r-implement` before coding — it loads the universal " +
-  "base (ponytail + comments + engineering) and the workspace notes. Then retry " +
+  "base (w9r-ponytail + comments + engineering) and the workspace notes. Then retry " +
   "this edit.";
 
 // ---------------------------------------------------------------------------
