@@ -51,7 +51,14 @@ import { appInstallationToken, refuseAppToken } from "./github_app.js";
 import { updateNoteStatus } from "./graduate.js";
 import { elapsedText, startHeartbeat } from "./heartbeat.js";
 import { eachIssue, type IssueStatuses, issueStatuses, moveIssue } from "./issue_status.js";
-import { groupOf, issueIdOf, issueRefsOf, issueTracker, projectOf } from "./issue_tracker.js";
+import {
+  groupOf,
+  issueIdOf,
+  issueRefsOf,
+  issueTracker,
+  ProjectError,
+  projectOf,
+} from "./issue_tracker.js";
 import type { IssueTrackerStrategy } from "./issue_trackers/types.js";
 import { checkForwardHealth } from "./k8s.js";
 import {
@@ -415,6 +422,23 @@ function trackingOf(
     tracker: deps.tracker ?? issueTracker(at),
     statuses: deps.statuses ?? issueStatuses(at),
   };
+}
+
+/** *move* with *ref*'s tracker; no project for it is a warning line, so the PR or close-out goes on. */
+async function withTracking(
+  cfg: Record<string, unknown> | null,
+  ref: string,
+  deps: Deps,
+  move: (t: { tracker: IssueTrackerStrategy; statuses: IssueStatuses }) => Promise<string>,
+): Promise<string> {
+  let t: ReturnType<typeof trackingOf>;
+  try {
+    t = trackingOf(cfg, ref, deps);
+  } catch (e) {
+    if (e instanceof ProjectError) return `${ref} not moved: ${e.message}`;
+    throw e;
+  }
+  return move(t);
 }
 
 /** Stop *ws*'s feature containers, keeping slot and volumes (SW-39). */
@@ -3061,13 +3085,14 @@ export async function openPrs(
     const wsCfg = loadConfigFile(ws, null);
     // A follow-up can open after the issue is Done; Done stays, the comment links the fix.
     const followUp = all.some((g) => g !== f && g.dir === f.dir);
-    const moved = await eachIssue(issueRefsOf(wsCfg), (ref) => {
-      const { tracker, statuses } = trackingOf(wsCfg, ref, deps);
-      return moveIssue(tracker, ref, "in_review", statuses, {
-        comment: `${followUp ? "Follow-up PR" : "PR"} opened: ${url}`,
-        ...(followUp ? { alwaysComment: true } : {}),
-      });
-    });
+    const moved = await eachIssue(issueRefsOf(wsCfg), (ref) =>
+      withTracking(wsCfg, ref, deps, ({ tracker, statuses }) =>
+        moveIssue(tracker, ref, "in_review", statuses, {
+          comment: `${followUp ? "Follow-up PR" : "PR"} opened: ${url}`,
+          ...(followUp ? { alwaysComment: true } : {}),
+        }),
+      ),
+    );
     if (moved) lines.push(`  issue ${moved}`);
   }
   if (opened.length) {
@@ -3765,10 +3790,11 @@ async function moveIssueForPrs(
   const files = readPrFiles(ws);
   const state = lifecycleOf(ws).state;
   const move = (point: Parameters<typeof moveIssue>[2], comment: string, back = false) =>
-    eachIssue(refs, (ref) => {
-      const { tracker, statuses } = trackingOf(wsCfg, ref, deps);
-      return moveIssue(tracker, ref, point, statuses, { comment, back });
-    });
+    eachIssue(refs, (ref) =>
+      withTracking(wsCfg, ref, deps, ({ tracker, statuses }) =>
+        moveIssue(tracker, ref, point, statuses, { comment, back }),
+      ),
+    );
   // A multi-repo workspace is done only when every PR has settled.
   if (seen.shipped.length && state === "shipped") {
     const shipped = files.filter((f) => statusOf(f) === "shipped");
@@ -5696,35 +5722,36 @@ async function closeOutLocked(
   let issueLine = "none";
   if (refs.length) {
     const comment = why && !retry && (await abandonComment(ws, why, deps));
-    // moveIssue never throws: a tracker refusal is a warning here, not a stopped close-out.
-    issueLine = await eachIssue(refs, async (ref) => {
-      const { tracker, statuses } = trackingOf(cfg, ref, deps);
-      if (why && !retry && keepOpen) return reopenIssue(tracker, ref, comment || why);
-      if (why && !retry)
-        return moveIssue(tracker, ref, "abandoned", statuses, {
-          comment: comment || why,
-          alwaysComment: true,
-        });
-      if (abandoned) {
-        // A retry: the first run already commented.
-        const current = (await tracker.fetchIssue(ref))?.status ?? "";
-        return `${ref} left ${current || "as is"} (abandoned)`;
-      }
-      if (noPr && life.state !== "closed-out")
-        // alwaysComment: the issue may already be Done (SW-261 was), and the reason still belongs on it.
-        // Not on a retry, which would post it twice.
+    // A tracker refusal or no project for the ref is a warning here, not a stopped close-out.
+    issueLine = await eachIssue(refs, (ref) =>
+      withTracking(cfg, ref, deps, async ({ tracker, statuses }) => {
+        if (why && !retry && keepOpen) return reopenIssue(tracker, ref, comment || why);
+        if (why && !retry)
+          return moveIssue(tracker, ref, "abandoned", statuses, {
+            comment: comment || why,
+            alwaysComment: true,
+          });
+        if (abandoned) {
+          // A retry: the first run already commented.
+          const current = (await tracker.fetchIssue(ref))?.status ?? "";
+          return `${ref} left ${current || "as is"} (abandoned)`;
+        }
+        if (noPr && life.state !== "closed-out")
+          // alwaysComment: the issue may already be Done (SW-261 was), and the reason still belongs on it.
+          // Not on a retry, which would post it twice.
+          return (
+            (await moveIssue(tracker, ref, "done", statuses, {
+              comment: `No PR needed: ${noPr}`,
+              alwaysComment: true,
+            })) || `${ref} left as is (no done status configured)`
+          );
         return (
           (await moveIssue(tracker, ref, "done", statuses, {
-            comment: `No PR needed: ${noPr}`,
-            alwaysComment: true,
+            comment: shippedComment(readPrFiles(ws).filter((f) => statusOf(f) === "shipped")),
           })) || `${ref} left as is (no done status configured)`
         );
-      return (
-        (await moveIssue(tracker, ref, "done", statuses, {
-          comment: shippedComment(readPrFiles(ws).filter((f) => statusOf(f) === "shipped")),
-        })) || `${ref} left as is (no done status configured)`
-      );
-    });
+      }),
+    );
     lines.push(`Issue: ${issueLine}`);
   }
 

@@ -171,7 +171,7 @@ export function defaultProject(): Project | null {
  *   a branch name). Omit it for the default project's tracker.
  * @returns The tracker: parse refs with `parseRef`, build links with `url`,
  *   read issues with `fetchIssue`.
- * @throws {@link ProjectError} when no project fits; display callers use {@link issueTrackerOrNull}.
+ * @throws `ProjectError` (a `WorkspaceError`) when no project fits; display callers use {@link issueTrackerOrNull}.
  *
  * @example
  * ```ts
@@ -186,7 +186,21 @@ export function issueTracker(at?: TrackerAt): IssueTrackerStrategy {
   return projectTracker(resolveProject(at));
 }
 
-/** {@link issueTracker} for display callers: null when no project fits, so they show no link. */
+/**
+ * {@link issueTracker} for display callers: null when no project fits, so they show no link
+ * instead of failing.
+ *
+ * @param at - As for {@link issueTracker}.
+ * @returns The tracker, or null.
+ *
+ * @example
+ * ```ts
+ * import { issueTrackerOrNull } from "werkmeister-core/sdk";
+ *
+ * const url = issueTrackerOrNull({ text: "PROJ-42" })?.url("PROJ-42") ?? null;
+ * console.log(url ?? "no link");
+ * ```
+ */
 export function issueTrackerOrNull(at?: TrackerAt): IssueTrackerStrategy | null {
   const project = projectFor(at);
   return project ? projectTracker(project) : null;
