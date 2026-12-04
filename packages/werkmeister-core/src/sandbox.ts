@@ -3245,11 +3245,12 @@ export async function removeWorkspace(
     );
   } else {
     const collector = collectingReporter();
+    let containersRemoved = true;
     try {
       await withReporter(collector, async () => {
         // The workspace is going away, so its per-feature volumes go with it;
         // plain `werkmeister feature down` keeps them for the next `up`.
-        await down(feature, { removeVolumes: true });
+        ({ containersRemoved } = await down(feature, { removeVolumes: true }));
         // Not part of `down()` — the CLI reloads separately (note 063), and
         // skipping it leaves Caddy routing to containers that no longer exist.
         await reloadProxy();
@@ -3260,6 +3261,14 @@ export async function removeWorkspace(
       const detail = stripAnsi(collector.text().trim());
       parts.push(`(teardown skipped: ${(e as Error).message.split("\n")[0]})`);
       if (detail) parts.push(detail);
+    }
+    // Its containers outlive the folder otherwise and, with restart: on-failure, come back
+    // with the next Docker start; the folder keeps compose.yml so a retry can take them down.
+    if (!containersRemoved) {
+      throw new WorkspaceError(
+        `Workspace '${name}' NOT deleted: \`docker compose down\` failed, so its containers may still be running. ` +
+          `Fix Docker and close it again.\n${stripAnsi(collector.text().trim())}`,
+      );
     }
   }
 
