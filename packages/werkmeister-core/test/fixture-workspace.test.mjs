@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { jiraCreds } from "../dist/jira-rest.js";
+import { jiraCredsFor } from "../dist/jira_auth.js";
 import { up } from "../dist/lifecycle.js";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { readLeases, writeLeases } from "../dist/scheduler_state.js";
@@ -239,7 +239,12 @@ test("caller-exported Jira credentials don't reach a fixture run", async () => {
     JIRA_API_TOKEN: "secret",
   });
   try {
-    await withFixtureWorkspace(async () => assert.equal(await jiraCreds(), null));
+    await withFixtureWorkspace(async () =>
+      assert.equal(
+        jiraCredsFor({ site: "https://real.atlassian.net", email: "me@example.com" }),
+        null,
+      ),
+    );
     assert.equal(process.env.JIRA_API_TOKEN, "secret", "restored after");
   } finally {
     for (const k of ["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN"]) delete process.env[k];

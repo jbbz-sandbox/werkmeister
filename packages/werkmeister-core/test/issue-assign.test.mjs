@@ -16,7 +16,8 @@ const fake = await startFakeJira();
 process.env.JIRA_BASE_URL = fake.url;
 process.env.JIRA_EMAIL = "a@b.c";
 process.env.JIRA_API_TOKEN = "tok";
-const jira = jiraTracker();
+const { normalizeSite } = await import("../dist/projects.js");
+const jira = jiraTracker({ site: normalizeSite(fake.url) }, "test");
 const writes = () => fake.calls.filter((c) => c.startsWith("PUT "));
 
 test("Jira: an unassigned issue is assigned and read back", async () => {

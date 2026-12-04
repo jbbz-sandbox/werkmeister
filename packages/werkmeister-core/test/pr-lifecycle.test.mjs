@@ -2595,8 +2595,7 @@ test("openPrs: refuses a failed gate, opens an approved one and records it", asy
 
 test("openPrs: with no tracker injected, each workspace's project gets the in_review move (SW-104)", async () => {
   for (const k of ["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN"]) delete process.env[k];
-  const config = `jira: { base_url: https://x.atlassian.net, email: a@b.c, api_token: tok }
-projects:
+  const config = `projects:
   acme: { tracker: { id: github, org: acme }, issue_statuses: { in_review: "status: review" } }
   werkmeister: { tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: SW } }
 `;
@@ -2622,8 +2621,9 @@ projects:
   const created = [/^gh pr create/, { stdout: "https://github.com/o/app/pull/9\n" }];
   try {
     await withSandboxHome(
-      () =>
-        withFakeGh({ issue: ghIssue }, async (bin) => {
+      (home) => {
+        fs.writeFileSync(path.join(home, "secrets.env"), "JIRA_API_TOKEN_X_ATLASSIAN_NET=tok\n");
+        return withFakeGh({ issue: ghIssue }, async (bin) => {
           const ghCalls = () =>
             fs
               .readFileSync(path.join(path.dirname(bin), "calls"), "utf8")
@@ -2650,7 +2650,8 @@ projects:
             jiraCalls.join("\n"),
           );
           assert.equal(ghCalls().length, before, "the Jira workspace never calls gh");
-        }),
+        });
+      },
       { config },
     );
   } finally {

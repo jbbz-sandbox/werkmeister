@@ -1,13 +1,10 @@
 /**
- * Direct Jira Cloud REST access via a personal API token — the fast path for
- * data-only Jira reads (status pills, issue cards, refine briefings), replacing
- * multi-second `claude -p` → Atlassian-MCP round-trips with ~200ms HTTP calls.
+ * Direct Jira Cloud REST access via a personal API token: every Jira read and
+ * write (status pills, issue cards, refine briefings, status moves).
  *
- * Credentials come from the `jira:` section of ~/.werkmeister/config.yaml (the
- * machine-global single source of truth), overridable per-process via
- * JIRA_BASE_URL / JIRA_EMAIL / JIRA_API_TOKEN. Every export is best-effort and
- * returns null when credentials are absent or a call fails, so callers degrade
- * to the claude-CLI path: the token is an optimization, not a requirement.
+ * Every export takes the acting project's tracker scope; its credentials are
+ * `jiraCredsFor(scope)` (jira_auth.ts). Exports return null when that site has
+ * no credentials, and the tracker turns that into `missingJiraAuth`.
  *
  * API v2 on purpose: it returns description/comment bodies as plain
  * wiki-markup strings; v3 returns ADF JSON we'd have to walk.
@@ -24,65 +21,12 @@
  *   moves and comments
  * - `POST /rest/api/2/issueLink`: "relates to" links
  */
-import { loadJira } from "./global_config.js";
+import type { TrackerScope } from "./issue_trackers/types.js";
+import { type JiraCreds, jiraCredsFor } from "./jira_auth.js";
 import { currentLogger } from "./logger.js";
 import { noteSlow } from "./metrics.js";
 
-export interface JiraCreds {
-  baseUrl: string;
-  email: string;
-  token: string;
-}
-
-/** Paste-me values from the config template: "not filled in yet". */
-export const JIRA_PLACEHOLDERS = new Set([
-  "PASTE_TOKEN_HERE",
-  "<your-atlassian-login-email>",
-  "https://your-org.atlassian.net",
-]);
-export const isJiraPlaceholder = (v: string): boolean =>
-  JIRA_PLACEHOLDERS.has(v.trim().replace(/\/+$/, ""));
-
-function normalizeCreds(baseUrl: string, email: string, token: string): JiraCreds | null {
-  // Linear trailing-slash strip; `/\/+$/` triggers a backtracking lint.
-  let trimmed = baseUrl.trim();
-  while (trimmed.endsWith("/")) trimmed = trimmed.slice(0, -1);
-  if (
-    !trimmed ||
-    !email ||
-    !token ||
-    isJiraPlaceholder(trimmed) ||
-    isJiraPlaceholder(email) ||
-    isJiraPlaceholder(token)
-  )
-    return null;
-  return { baseUrl: trimmed, email, token };
-}
-
-/**
- * Resolve Jira credentials: process env first (per-process override), then the
- * `jira:` section of config.yaml with its token from secrets.env (`loadJira`).
- * Re-read per call (two small file reads, dwarfed by the network call) so a
- * token paste/renewal takes effect without a server restart.
- */
-export async function jiraCreds(): Promise<JiraCreds | null> {
-  const fromEnv = normalizeCreds(
-    process.env.JIRA_BASE_URL ?? "",
-    process.env.JIRA_EMAIL ?? "",
-    process.env.JIRA_API_TOKEN ?? "",
-  );
-  if (fromEnv) return fromEnv;
-  try {
-    const jira = loadJira();
-    return normalizeCreds(
-      String(jira.base_url ?? ""),
-      String(jira.email ?? ""),
-      String(jira.api_token ?? ""),
-    );
-  } catch {
-    return null;
-  }
-}
+export { isJiraPlaceholder, JIRA_PLACEHOLDERS, type JiraCreds } from "./jira_auth.js";
 
 /** A Jira REST call (path already query-encoded). Throws on HTTP/network failure. */
 async function jiraFetch(
@@ -122,8 +66,8 @@ async function jiraFetch(
 }
 
 /** Who the configured token signs in as; null without usable creds. Throws on HTTP failure. */
-export async function jiraMyself(): Promise<{ who: string } | null> {
-  const creds = await jiraCreds();
+export async function jiraMyself(scope: TrackerScope): Promise<{ who: string } | null> {
+  const creds = jiraCredsFor(scope);
   if (!creds) return null;
   const r = await jiraFetch(creds, "/rest/api/3/myself");
   const j = (await r.json()) as { emailAddress?: string; displayName?: string };
@@ -131,8 +75,10 @@ export async function jiraMyself(): Promise<{ who: string } | null> {
 }
 
 /** The signed-in account's id and name (SW-1304); null without usable creds. Throws on HTTP failure. */
-export async function jiraAccount(): Promise<{ accountId: string; displayName: string } | null> {
-  const creds = await jiraCreds();
+export async function jiraAccount(
+  scope: TrackerScope,
+): Promise<{ accountId: string; displayName: string } | null> {
+  const creds = jiraCredsFor(scope);
   if (!creds) return null;
   const j = (await (await jiraFetch(creds, "/rest/api/3/myself")).json()) as {
     accountId?: string;
@@ -144,8 +90,12 @@ export async function jiraAccount(): Promise<{ accountId: string; displayName: s
 }
 
 /** Set the issue's assignee (204, no body). Null when no credentials are configured; throws when Jira refuses. */
-export async function assignIssueRest(key: string, accountId: string): Promise<true | null> {
-  const creds = await jiraCreds();
+export async function assignIssueRest(
+  scope: TrackerScope,
+  key: string,
+  accountId: string,
+): Promise<true | null> {
+  const creds = jiraCredsFor(scope);
   if (!creds) return null;
   await jiraFetch(
     creds,
@@ -183,8 +133,12 @@ const ISSUE_FIELDS = "summary,description,status,issuetype,assignee,comment,pare
  * Fetch one issue (summary/description/status/type/assignee/comments). Null on any failure,
  * with the reason pushed onto *why* (SW-109: a bare null hid why `pr open` skipped a move).
  */
-export async function fetchIssueRest(key: string, why?: string[]): Promise<JiraRestIssue | null> {
-  const creds = await jiraCreds();
+export async function fetchIssueRest(
+  scope: TrackerScope,
+  key: string,
+  why?: string[],
+): Promise<JiraRestIssue | null> {
+  const creds = jiraCredsFor(scope);
   if (!creds) {
     why?.push("no Jira REST credentials");
     return null;
@@ -204,8 +158,8 @@ export async function fetchIssueRest(key: string, why?: string[]): Promise<JiraR
  * One attachment's bytes. The URL is built on the configured site from the id, never the `content`
  * URL Jira returns, so the token only goes to that host (SW-964). Throws on HTTP/network failure.
  */
-export async function fetchJiraAttachment(id: string): Promise<Uint8Array> {
-  const creds = await jiraCreds();
+export async function fetchJiraAttachment(scope: TrackerScope, id: string): Promise<Uint8Array> {
+  const creds = jiraCredsFor(scope);
   if (!creds) throw new Error("no Jira REST credentials");
   const res = await jiraFetch(
     creds,
@@ -225,13 +179,16 @@ function restFailure(e: unknown): string {
 }
 
 /**
- * Batch status lookup: `{ KEY: statusName }`. Returns null when the REST path
- * is unusable (no creds / request failed) so the caller falls back to claude;
- * a successful search simply omits keys Jira didn't return.
+ * Batch status lookup: `{ KEY: statusName }`. Null when the REST path is
+ * unusable (no creds / request failed); a successful search simply omits keys
+ * Jira didn't return.
  */
-export async function fetchStatusesRest(keys: string[]): Promise<Record<string, string> | null> {
+export async function fetchStatusesRest(
+  scope: TrackerScope,
+  keys: string[],
+): Promise<Record<string, string> | null> {
   if (!keys.length) return {};
-  const creds = await jiraCreds();
+  const creds = jiraCredsFor(scope);
   if (!creds) return null;
   const jql = encodeURIComponent(`key in (${keys.join(",")})`);
   try {
@@ -254,11 +211,12 @@ const READY_PAGE = "fields=summary,status&maxResults=100";
 
 /** The issues a JQL search returns, in its order. Null without creds; throws on HTTP failure. */
 export async function searchIssuesRest(
+  scope: TrackerScope,
   jql: string,
   // SW-1312: `issue search` also reads description, to match the files a PR changed.
   fields = "summary,status",
 ): Promise<JiraRestIssue[] | null> {
-  const creds = await jiraCreds();
+  const creds = jiraCredsFor(scope);
   if (!creds) return null;
   const data = await jiraGet<{ issues?: JiraRestIssue[] }>(
     creds,
@@ -272,10 +230,11 @@ export async function searchIssuesRest(
  * without creds; throws on HTTP failure, or naming the board's columns when it has no `column`.
  */
 export async function boardColumnRest(
+  scope: TrackerScope,
   boardId: string,
   column: string,
 ): Promise<JiraRestIssue[] | null> {
-  const creds = await jiraCreds();
+  const creds = jiraCredsFor(scope);
   if (!creds) return null;
   const board = encodeURIComponent(boardId);
   const { columnConfig } = await jiraGet<{
@@ -303,14 +262,17 @@ export async function boardColumnRest(
  * `fallbackLabel`. Null when no credentials are configured; throws when Jira
  * refuses.
  */
-export async function createIssueRest(fields: {
-  project: string;
-  issueType: string;
-  fallbackLabel: string;
-  summary: string;
-  description: string;
-}): Promise<{ key: string; url: string; issueType: string } | null> {
-  const creds = await jiraCreds();
+export async function createIssueRest(
+  scope: TrackerScope,
+  fields: {
+    project: string;
+    issueType: string;
+    fallbackLabel: string;
+    summary: string;
+    description: string;
+  },
+): Promise<{ key: string; url: string; issueType: string } | null> {
+  const creds = jiraCredsFor(scope);
   if (!creds) return null;
   const project = encodeURIComponent(fields.project);
   const { issueTypes = [] } = await jiraGet<{ issueTypes?: Array<{ name?: string }> }>(
@@ -333,8 +295,12 @@ export async function createIssueRest(fields: {
 }
 
 /** Link `from` "relates to" `to`. Null when no credentials are configured; throws when Jira refuses. */
-export async function linkIssueRest(from: string, to: string): Promise<true | null> {
-  const creds = await jiraCreds();
+export async function linkIssueRest(
+  scope: TrackerScope,
+  from: string,
+  to: string,
+): Promise<true | null> {
+  const creds = jiraCredsFor(scope);
   if (!creds) return null;
   await jiraFetch(creds, "/rest/api/2/issueLink", {
     type: { name: "Relates" },
@@ -347,14 +313,15 @@ export async function linkIssueRest(from: string, to: string): Promise<true | nu
 /**
  * Move an issue to the status named `status` (case-insensitive, matched on the
  * transition's target status, then its own name) and/or add a comment. Null
- * when no credentials are configured, so the caller can fall back; throws when
+ * when no credentials are configured; throws when
  * Jira refuses or no transition reaches `status`.
  */
 export async function updateIssueRest(
+  scope: TrackerScope,
   key: string,
   update: { status?: string; comment?: string },
 ): Promise<true | null> {
-  const creds = await jiraCreds();
+  const creds = jiraCredsFor(scope);
   if (!creds) return null;
   const path = `/rest/api/2/issue/${encodeURIComponent(key)}`;
   if (update.status) {

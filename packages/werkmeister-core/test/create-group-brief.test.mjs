@@ -13,6 +13,8 @@ after(() => jira.close());
 process.env.JIRA_BASE_URL = jira.url;
 process.env.JIRA_EMAIL = "fixture@example.invalid";
 process.env.JIRA_API_TOKEN = "fixture";
+// The fake's site, so the JIRA_* env above applies to it.
+const SW_ON_FAKE = `overrides:\n  issue_tracker: jira\nprojects:\n  sw:\n    tracker: { id: jira, site: "${jira.url}", email: fixture@example.invalid, project: SW }\n`;
 const { collectingReporter, withReporter } = await import("../dist/reporter.js");
 const { prepareCreate } = await import("../dist/sandbox.js");
 const { withSandboxHome } = await import("./fixtures.mjs");
@@ -39,7 +41,7 @@ test("a grouped create writes a criteria subsection per member, lead first, no m
           },
         ),
       ),
-    { config: "overrides:\n  issue_tracker: jira\n" },
+    { config: SW_ON_FAKE },
   );
   // The extractor reads each member and is told the group rules.
   assert.match(prompts[0], /Grouped ticket SW-597/);
@@ -63,7 +65,7 @@ test("with no distill, the starting prompt still carries each member's criteria"
           { cwd: fs.mkdtempSync(path.join(os.tmpdir(), "cwd-")), distill: false },
         ),
       ),
-    { config: "overrides:\n  issue_tracker: jira\n" },
+    { config: SW_ON_FAKE },
   );
   assert.match(resolved.starting_prompt, /^## Acceptance criteria: grouped tickets\n/);
   assert.match(resolved.starting_prompt, /### SW-597 [^\n]*\n- \[ \] Member criterion one\./);

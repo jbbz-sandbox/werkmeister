@@ -13,8 +13,12 @@ import { startIssue } from "../dist/issue_status.js";
 import { resolveIssueCopy } from "../dist/workspace_init.js";
 import { withFakeGh, withSandboxHome } from "./fixtures.mjs";
 
-// Credentials come from the temp config's jira: block, never the developer's shell.
+// Credentials come from the temp home's secrets.env, never the developer's shell.
 for (const k of ["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN"]) delete process.env[k];
+const withToken = (fn) => (home) => {
+  fs.writeFileSync(path.join(home, "secrets.env"), "JIRA_API_TOKEN_X_ATLASSIAN_NET=tok\n");
+  return fn();
+};
 
 const JIRA = `jira:
   base_url: https://x.atlassian.net
@@ -71,7 +75,7 @@ const ghCalls = (bin) => {
 
 test("two projects: each workspace's link and start move go to its own tracker", () =>
   withSandboxHome(
-    () =>
+    withToken(() =>
       withFakeGh({ issue: GH_ISSUE }, async (bin) => {
         const jiraWs = workspace("issue_id: SW-9\nproject: werkmeister\n");
         const ghWs = workspace("issue_id: acme/web#3\nproject: acme\n");
@@ -101,28 +105,29 @@ test("two projects: each workspace's link and start move go to its own tracker",
           for (const ws of [jiraWs, ghWs]) fs.rmSync(ws, { recursive: true, force: true });
         }
       }),
+    ),
     { config: TWO },
   ));
 
-test("a workspace with no project uses the machine's tracker, projects or not", async () => {
+// The machine-wide Jira tracker has no site (per-project trackers): it reaches no Jira and says
+// what to run. Resolving a project for such a workspace comes with the next step.
+test("a workspace with no project: the machine's Jira tracker links nothing and names the fix", async () => {
   for (const config of [TWO, JIRA]) {
     await withSandboxHome(
-      () =>
+      withToken(() =>
         withFakeGh({ issue: GH_ISSUE }, async (bin) => {
           const ws = workspace("issue_id: OTHER-9\n");
           try {
-            assert.equal(
-              (await resolveIssueCopy(ws, "OTHER-9", {})).url,
-              "https://x.atlassian.net/browse/OTHER-9",
-            );
+            assert.equal((await resolveIssueCopy(ws, "OTHER-9", {})).url, null);
             const jira = stubJira();
-            assert.equal(await startIssue(ws), "OTHER-9 → In Progress");
-            assert.ok(jira.includes("POST /rest/api/2/issue/OTHER-9/transitions"));
+            assert.match(await startIssue(ws), /no Jira API token .*werkmeister project add/);
+            assert.deepEqual(jira, []);
             assert.deepEqual(ghCalls(bin), []);
           } finally {
             fs.rmSync(ws, { recursive: true, force: true });
           }
         }),
+      ),
       { config },
     );
   }

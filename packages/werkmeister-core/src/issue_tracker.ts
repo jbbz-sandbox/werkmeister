@@ -41,7 +41,7 @@ export {
   githubIssueRepos,
   normalizeGithubIssue,
 } from "./issue_trackers/github.js";
-export { jiraSitePhrase, jiraSiteRef, savedAttachmentPath } from "./issue_trackers/jira.js";
+export { savedAttachmentPath } from "./issue_trackers/jira.js";
 export type {
   AssignResult,
   Issue,
@@ -70,11 +70,11 @@ export function loadIssueTracker(cfg?: Record<string, any>): TrackerId {
   return (TRACKER_IDS as readonly string[]).includes(id) ? (id as TrackerId) : "jira";
 }
 
-const FACTORIES = { jira: jiraTracker, github: githubTracker } as const;
-
 /** A project's tracker, bound to its scope. */
 export function projectTracker(project: Project): IssueTrackerStrategy {
-  return FACTORIES[project.tracker](project.scope);
+  return project.tracker === "jira"
+    ? jiraTracker(project.scope, project.name)
+    : githubTracker(project.scope);
 }
 
 /**

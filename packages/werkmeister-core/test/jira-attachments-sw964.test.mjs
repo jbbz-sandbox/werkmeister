@@ -13,6 +13,8 @@ after(() => jira.close());
 process.env.JIRA_BASE_URL = jira.url;
 process.env.JIRA_EMAIL = "fixture@example.invalid";
 process.env.JIRA_API_TOKEN = "fixture";
+const { normalizeSite } = await import("../dist/projects.js");
+const SCOPE = { site: normalizeSite(jira.url) };
 const { jiraTracker } = await import("../dist/issue_trackers/jira.js");
 
 const realFetch = globalThis.fetch;
@@ -25,7 +27,7 @@ globalThis.fetch = (url, init) => {
 test("three runs into one folder: every file stays inside it, nothing leaves the fake host", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw964-"));
   try {
-    const tracker = jiraTracker();
+    const tracker = jiraTracker(SCOPE, "test");
     const runs = [];
     for (let run = 0; run < 3; run++) {
       const issue = await tracker.fetchIssue("SW-964");

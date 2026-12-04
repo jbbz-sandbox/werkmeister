@@ -8,8 +8,9 @@ import { test } from "node:test";
 process.env.JIRA_BASE_URL = "https://x.atlassian.net";
 process.env.JIRA_EMAIL = "a@b.c";
 process.env.JIRA_API_TOKEN = "tok";
+const SCOPE = { site: "https://x.atlassian.net" };
 const { createIssueRest, linkIssueRest } = await import("../dist/jira-rest.js");
-const { trackerById } = await import("../dist/issue_tracker.js");
+const { jiraTracker } = await import("../dist/issue_trackers/jira.js");
 
 function stubFetch(types, createStatus = 201) {
   const calls = [];
@@ -28,7 +29,7 @@ const NEW = { project: "SW", fallbackLabel: "bug", summary: "t", description: "d
 
 test("the mapped type is used when the project has it", async () => {
   const calls = stubFetch(["Bug", "Task"]);
-  assert.deepEqual(await createIssueRest({ ...NEW, issueType: "Bug" }), {
+  assert.deepEqual(await createIssueRest(SCOPE, { ...NEW, issueType: "Bug" }), {
     key: "SW-13",
     url: "https://x.atlassian.net/browse/SW-13",
     issueType: "Bug",
@@ -49,7 +50,7 @@ test("the mapped type is used when the project has it", async () => {
 
 test("a type the project lacks becomes a Task labelled with the guide's type", async () => {
   const calls = stubFetch(["Epic", "Subtask", "Task", "Story"]);
-  assert.equal((await createIssueRest({ ...NEW, issueType: "Bug" })).issueType, "Task");
+  assert.equal((await createIssueRest(SCOPE, { ...NEW, issueType: "Bug" })).issueType, "Task");
   assert.deepEqual(calls[1].body.fields.issuetype, { name: "Task" });
   assert.deepEqual(calls[1].body.fields.labels, ["bug"]);
 });
@@ -57,14 +58,14 @@ test("a type the project lacks becomes a Task labelled with the guide's type", a
 test("a refusal carries Jira's reason", async () => {
   stubFetch(["Task"], 400);
   await assert.rejects(
-    createIssueRest({ ...NEW, issueType: "Task" }),
+    createIssueRest(SCOPE, { ...NEW, issueType: "Task" }),
     /HTTP 400: \{"errors":\{"summary":"required"\}\}/,
   );
 });
 
 test("the jira tracker maps feature to Story and returns the issue's URL", async () => {
   const calls = stubFetch(["Story", "Task"]);
-  const issue = await trackerById("jira").createIssue({
+  const issue = await jiraTracker(SCOPE, "test").createIssue({
     project: "SW",
     type: "feature",
     title: "Add X",
@@ -93,7 +94,7 @@ function stubLinks(status = 201) {
 
 test("linkIssueRest posts one Relates link, new issue inward", async () => {
   const calls = stubLinks();
-  assert.equal(await linkIssueRest("SW-13", "SW-292"), true);
+  assert.equal(await linkIssueRest(SCOPE, "SW-13", "SW-292"), true);
   assert.deepEqual(calls, [
     {
       url: "https://x.atlassian.net/rest/api/2/issueLink",
@@ -109,12 +110,15 @@ test("linkIssueRest posts one Relates link, new issue inward", async () => {
 
 test("a refused link carries Jira's reason", async () => {
   stubLinks(404);
-  await assert.rejects(linkIssueRest("SW-13", "SW-9999"), /HTTP 404: .*Issue Does Not Exist/);
+  await assert.rejects(
+    linkIssueRest(SCOPE, "SW-13", "SW-9999"),
+    /HTTP 404: .*Issue Does Not Exist/,
+  );
 });
 
 test("the jira tracker links the issue to the key", async () => {
   const calls = stubLinks();
-  await trackerById("jira").linkIssue("SW-13", "SW-292");
+  await jiraTracker(SCOPE, "test").linkIssue("SW-13", "SW-292");
   assert.deepEqual(
     calls.map((c) => c.body.outwardIssue.key),
     ["SW-292"],

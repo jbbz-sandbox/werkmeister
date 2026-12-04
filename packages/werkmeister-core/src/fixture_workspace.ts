@@ -223,8 +223,9 @@ const githubProject = (repos: string[]) =>
   `projects:\n  ${FIXTURE_PROJECT}:\n    tracker:\n      id: github\n      org: o\n      repos: [${repos.map((r) => `o/${r}`).join(", ")}]\n`;
 
 // With the fake Jira on, an `SW-N` key needs a project in scope, or projectForIssue refuses it before Jira (SW-1328).
-const JIRA_PROJECT =
-  "  sw:\n    tracker:\n      id: jira\n      site: https://fixture.atlassian.net\n      email: fixture@example.com\n      project: SW\n";
+// Its site is the fake's, so the JIRA_* env below applies to it (jiraCredsFor).
+const jiraProject = (site: string) =>
+  `  sw:\n    tracker:\n      id: jira\n      site: ${site}\n      email: fixture@example.invalid\n      project: SW\n`;
 
 // What the fake gh's `issue view` answers for every ref: open, no status label yet.
 const FIXTURE_ISSUE = {
@@ -370,7 +371,7 @@ overrides:
   services_yaml: ${root}/services.yaml
   ports_yaml: ${root}/ports.yaml
   workspace_repo: o/ws
-${githubProject(repos.map((r) => r.name))}${opts.jira ? JIRA_PROJECT : ""}${opts.config ? YAML.stringify(opts.config) : ""}`,
+${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) : ""}${opts.config ? YAML.stringify(opts.config) : ""}`,
   );
 
   const workspace = path.join(root, "ws", FIXTURE_FEATURE);
@@ -593,8 +594,8 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? JIRA_PROJECT : ""}${opts
       // dockerode honours DOCKER_HOST before any context, so no engine call reaches the host (SW-164).
       // A fixed short path: one under a deep temp root passes macOS's 104-byte socket limit and crashes with EINVAL.
       DOCKER_HOST: opts.engine ?? "unix:///nonexistent/werkmeister-fixture-docker.sock",
-      // jiraCreds() reads these before config; blank, the fixture config's missing `jira:` wins, so
-      // only the fake Jira (`jira`) is ever reached.
+      // jiraCredsFor() takes these for the project on the fake's site; the per-site token in
+      // secrets.env would lose the fake's port and http, so the env override is the fixture's way in.
       JIRA_BASE_URL: opts.jira ?? "",
       JIRA_EMAIL: opts.jira ? "fixture@example.invalid" : "",
       JIRA_API_TOKEN: opts.jira ? "fixture" : "",
@@ -604,8 +605,8 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? JIRA_PROJECT : ""}${opts
       KUBECONFIG: "",
       GH_TOKEN: "",
       GITHUB_TOKEN: "",
-      // Blank, claude and codex are the failing stubs, so the Jira fallback to `claude -p` never
-      // reaches the real tracker; a caller's workspace config would aim init at a real issue (SW-911).
+      // Blank, claude and codex are the failing stubs, so no `claude -p` reaches a real service;
+      // a caller's workspace config would aim init at a real issue (SW-911).
       CLAUDE_BIN: opts.claudeBin ?? "",
       CODEX_BIN: opts.codexBin ?? "",
       OPENCODE_BIN: "",

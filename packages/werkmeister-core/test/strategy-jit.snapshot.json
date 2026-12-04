@@ -1010,7 +1010,7 @@
     "| Issue is about | File at | Command |",
     "|---|---|---|",
     "| the `werkmeister` tool: CLI, MCP tools, plugin skills, generated files (`.werkmeister/`, `compose.yml`, `.env`, `AGENTS.md`, `CLAUDE.md`, context files), containers, ports, Caddy routing, workspace init/teardown | https://github.com/jbbz-sandbox/werkmeister/issues | `gh issue create -R jbbz-sandbox/werkmeister --label <label>` |",
-    "| app code in a worktree | Jira — ask the person which project | `werkmeister issue create --project <KEY> --type <type> --title \"<title>\" --body-file <file> [--relates <issue>]`; if it fails for want of a Jira API token, the Atlassian MCP tools if connected, otherwise hand the person the title, type and body to file |",
+    "| app code in a worktree | Jira — ask the person which project | `werkmeister issue create --project <KEY> --type <type> --title \"<title>\" --body-file <file> [--relates <issue>]`; if it fails for want of a Jira API token, hand the person the title, type and body to file |",
     "",
     "## How",
     "",
