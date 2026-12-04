@@ -223,7 +223,7 @@ const JIRA_KEY = /^[A-Z][A-Z0-9]+$/;
 
 /**
  * SW-1375: a `projects:` name, else the Jira project that holds key *name*: the workspace's own project when it
- * does, else the one resolveProject picks for `<KEY>-1` (a specific scope, else a catch-all, else the default),
+ * names the key, or is a catch-all and no project names it; else the one resolveProject picks for `<KEY>-1` (a specific scope, else a catch-all, else the default),
  * with its scope narrowed to the key. Undefined when no Jira project fits; two scopes holding it throw
  * ProjectError asking for --project <name>. Search, ready and create share this lookup.
  */
@@ -235,8 +235,13 @@ function projectNamed(name: string): Project | undefined {
   if (named || !JIRA_KEY.test(key)) return named;
   const workspace = findWorkspaceRoot(process.cwd(), candidateWorkspaceRoots());
   const own = workspace === null ? "" : projectOf(loadConfigFile(workspace, null));
+  // The workspace's own project first, but its catch-all never beats a project that names the key.
+  const specific = projects.some((p) => p.tracker === "jira" && p.scope.project === key);
   let host = projects.find(
-    (p) => p.name === own && p.tracker === "jira" && (!p.scope.project || p.scope.project === key),
+    (p) =>
+      p.name === own &&
+      p.tracker === "jira" &&
+      (p.scope.project === key || (!p.scope.project && !specific)),
   );
   if (!host) {
     try {

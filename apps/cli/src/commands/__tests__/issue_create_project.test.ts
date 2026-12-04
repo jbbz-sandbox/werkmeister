@@ -68,6 +68,14 @@ it("in a workspace whose catch-all project holds the key, files on that project'
   expect(s.filed).toEqual([{ project: "client", site: "https://b.atlassian.net", key: "CL" }]);
 });
 
+// Re-review: the workspace's catch-all must not beat a project that names the key (werkmeister issues filed from a client workspace).
+it("in a catch-all workspace, a key another project names files on that project's site", async () => {
+  config(SW_DEFAULT + CLIENT);
+  Object.assign(s, { ws: "/ws", wsProject: "client" });
+  await create("SW");
+  expect(s.filed).toEqual([{ project: "werkmeister", site: "https://a.atlassian.net", key: "SW" }]);
+});
+
 it("outside a workspace, a catch-all on a second site beats the default for a key no project names", async () => {
   config(SW_DEFAULT + CLIENT);
   await create("CL");
