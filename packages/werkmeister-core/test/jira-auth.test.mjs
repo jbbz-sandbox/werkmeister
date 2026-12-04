@@ -58,8 +58,15 @@ test("no token: null, and the tracker fails naming the project, site and the fix
   assert.equal(jiraCredsFor({}), null);
   assert.match(missingJiraAuth("jory", JORY.site), /jory/);
   const tracker = jiraTracker(JORY, "jory");
+  // A read is display-safe: null, with the reason on `why`; a write throws.
+  const why = [];
+  assert.equal(await tracker.fetchIssue("SW-1", why), null);
+  assert.match(
+    why.join("; "),
+    /no Jira API token for https:\/\/jory\.atlassian\.net.*: werkmeister project add jory$/,
+  );
   await assert.rejects(
-    tracker.fetchIssue("SW-1"),
+    tracker.updateIssue("SW-1", { comment: "x" }),
     /no Jira API token for https:\/\/jory\.atlassian\.net.*: werkmeister project add jory$/,
   );
   assert.deepEqual(await tracker.checkAuth(), {
@@ -80,4 +87,37 @@ test("a project on the fake Jira's site fetches an issue over REST", async (t) =
   const issue = await jiraTracker(scope, "fake").fetchIssue("SW-2");
   assert.equal(issue.ref, "SW-2");
   assert.ok(fake.calls.includes("GET /rest/api/2/issue/SW-2"));
+});
+
+test("a placeholder env token falls through to the site's own token", (t) => {
+  t.after(clearEnv);
+  t.after(() => fs.rmSync(secrets, { force: true }));
+  fs.writeFileSync(secrets, "JIRA_API_TOKEN_JORY_ATLASSIAN_NET=jory-tok\n");
+  process.env.JIRA_BASE_URL = JORY.site;
+  process.env.JIRA_EMAIL = "env@x.dev";
+  process.env.JIRA_API_TOKEN = "PASTE_TOKEN_HERE";
+  assert.deepEqual(jiraCredsFor(JORY), {
+    baseUrl: JORY.site,
+    email: JORY.email,
+    token: "jory-tok",
+  });
+});
+
+test("display callers degrade on a Jira project with no token", async (t) => {
+  clearEnv();
+  const cfg = process.env.WERKMEISTER_CONFIG_FILE;
+  t.after(() => fs.rmSync(cfg, { force: true }));
+  fs.writeFileSync(
+    cfg,
+    "projects:\n  acme:\n    tracker: { id: jira, site: acme.atlassian.net, email: me@acme.dev, project: AC }\n    default: true\n",
+  );
+  const { fetchIssueCard, buildIssueFormRequest } = await import("../dist/sandbox.js");
+  assert.deepEqual(await fetchIssueCard("AC-1"), {
+    ref: "AC-1",
+    url: "https://acme.atlassian.net/browse/AC-1",
+  });
+  assert.deepEqual(await buildIssueFormRequest("AC-1"), {
+    base: { issue_id: "AC-1" },
+    prompt: null,
+  });
 });
