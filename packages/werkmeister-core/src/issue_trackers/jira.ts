@@ -1,6 +1,7 @@
 /**
  * Jira, over REST with the project's site credentials (jira_auth.ts, docs/issue-trackers.md).
- * A project whose site has no token fails with `missingJiraAuth`: there is no MCP fallback.
+ * A project whose site has no token fails with `missingJiraAuth` (a read returns null with it on
+ * `why`, for display callers): there is no MCP fallback.
  */
 
 import * as fs from "node:fs";
@@ -239,8 +240,12 @@ export function jiraTracker(scope: TrackerScope, projectName: string): IssueTrac
     holds: (ref) => !key || ref.toUpperCase().startsWith(`${key}-`),
     url: (ref) => jiraBrowseUrl(ref, scope),
 
+    // A read: no token is a null with the reason on `why`, so display callers show nothing (commands report it).
     async fetchIssue(ref, why, opts) {
-      needCreds();
+      if (!jiraCredsFor(scope)) {
+        why?.push(missingJiraAuth(projectName, scope.site));
+        return null;
+      }
       const rest = await fetchIssueRest(scope, ref, why);
       if (!rest) return null;
       const issue = fromRest(rest, scope);
