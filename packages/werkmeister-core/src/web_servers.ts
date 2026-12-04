@@ -112,6 +112,13 @@ export function daemonPlistPath(home = os.homedir()): string {
   return path.join(home, "Library", "LaunchAgents", `${DAEMON_LABEL}.plist`);
 }
 
+/** The systemd user unit `werkmeister machine setup` installs for {@link MCP} on Linux. */
+export const DAEMON_UNIT = "werkmeister-daemon";
+
+export function daemonUnitPath(home = os.homedir()): string {
+  return path.join(home, ".config", "systemd", "user", `${DAEMON_UNIT}.service`);
+}
+
 /** launchd owns the daemon's process: PID-file starts and stops would fight its KeepAlive. */
 function launchdOwns(app: WebApp): boolean {
   return app === MCP && process.platform === "darwin" && fs.existsSync(daemonPlistPath());
