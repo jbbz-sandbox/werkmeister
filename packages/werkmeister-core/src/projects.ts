@@ -83,7 +83,7 @@ export function werkmeisterIssuesScope(cfg?: GlobalConfig): TrackerScope | null 
 }
 
 /** One project, or why it is invalid. */
-function parse(name: string, raw: unknown): Project | string {
+export function parse(name: string, raw: unknown): Project | string {
   if (!NAME_RE.test(name)) return "name must be lowercase letters, digits and single hyphens";
   if (!isDict(raw)) return "must be a map";
   const t = isDict(raw.tracker) ? raw.tracker : {};
