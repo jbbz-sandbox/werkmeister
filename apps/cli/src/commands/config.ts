@@ -26,6 +26,7 @@ import type { PromptSpec } from "werkmeister-core/global_config";
 import * as gc from "werkmeister-core/global_config";
 import { currentLogger } from "werkmeister-core/logger";
 import { workspaceRepoProblems } from "werkmeister-core/machine_setup";
+import { PROJECTS_UP_TO_DATE, projectsStep } from "werkmeister-core/migrate";
 import { modelTiers } from "werkmeister-core/model_tiers";
 import { Colors, getSandboxRoot, info, success, warn } from "../lib/config.js";
 import { runWizard } from "../lib/wizard.js";
@@ -91,10 +92,15 @@ function show(cfg: ReturnType<typeof gc.load>): void {
 }
 
 export async function run(args: Record<string, unknown>): Promise<void> {
-  const cfg = gc.load();
+  let cfg = gc.load();
 
   if (args.check) {
     const problems = gc.check(cfg);
+    const projects = projectsStep(true);
+    if (projects.detail !== PROJECTS_UP_TO_DATE)
+      problems.push(
+        `${projects.label}: ${projects.detail} — run \`werkmeister machine config --write\``,
+      );
     const repo = gc.loadWorkspaceRepo(cfg);
     if (repo) problems.push(...workspaceRepoProblems(getReposRoot(), repo));
     if (problems.length) {
@@ -118,6 +124,13 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   if (args.show || !(args.write || args.repos_root || args.workspaces_root)) {
     show(cfg);
     return;
+  }
+
+  // The old machine tracker becomes projects before the YAML is rebuilt from cfg.
+  const projects = projectsStep(false);
+  if (projects.detail !== PROJECTS_UP_TO_DATE) {
+    (projects.ok ? info : warn)(`${projects.label}: ${projects.detail}`);
+    cfg = gc.load();
   }
 
   // Collect values: CLI flags first, then wizard/defaults for the rest.

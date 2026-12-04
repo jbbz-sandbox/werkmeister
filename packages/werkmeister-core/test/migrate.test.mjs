@@ -68,6 +68,8 @@ beforeEach(() => {
     "# mine, kept\n" +
       `paths:\n  repos_root: ${home}/repos\n  workspaces_root: ${features}\n  sandbox_root: /opt/w9r\n` +
       "overrides:\n  model_pricing_yaml: ~/.sandbox/model-pricing.yaml\n  sandbox_issues_project: SW\n" +
+      // Already on projects: the projects step (migrate-projects.test.mjs) has nothing to rewrite here.
+      "projects:\n  p:\n    tracker: { id: github }\n    default: true\n" +
       `ingress:\n  certs_dir: ${home}/.sandbox/certs\n`,
   );
   write(path.join(legacy, "env.sh"), "# old\n");

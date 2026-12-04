@@ -69,7 +69,7 @@ describe("config command", () => {
   it("preserves the sections it never prompts for", async () => {
     // Regression: `sandbox config` rebuilds the YAML from scratch, so any
     // section it doesn't know about gets dropped. `ingress:` (owned by
-    // `sandbox setup`) and `jira:` (hand-pasted) must both survive a run.
+    // `sandbox setup`) must survive a run; `jira:` is migrated to a project.
     const repos = path.join(tmp, "repos");
     const ws = path.join(tmp, "ws");
     fs.mkdirSync(repos);
@@ -87,9 +87,14 @@ describe("config command", () => {
     const saved = YAML.parse(fs.readFileSync(cfgFile, "utf8"));
     expect(saved.ingress.local_domain).toBe("keep.me.test");
     expect(saved.ingress.certs_dir).toBe("/custom/certs");
-    // SW-945: kept, in secrets.env rather than config.yaml.
-    expect(saved.jira.api_token).toBeUndefined();
-    expect(gc.loadJira().api_token).toBe("tok");
+    // Per-project trackers: jira: became project main, its token the site's in secrets.env.
+    expect(saved.jira).toBeUndefined();
+    expect(saved.projects.main.tracker).toEqual({
+      id: "jira",
+      site: "https://x.atlassian.net",
+      email: "a@b.c",
+    });
+    expect(gc.secretValue("JIRA_API_TOKEN_X_ATLASSIAN_NET")).toBe("tok");
     expect(saved.overrides.services_yaml).toBe("/custom/services.yaml");
   });
 
