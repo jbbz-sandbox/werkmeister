@@ -7,6 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
+import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { getOpenPrs } from "../dist/sandbox.js";
 import { runCapture } from "../dist/tool_bins.js";
 import { cloneOrigins, withFakeGh, withSandboxHome } from "./fixtures.mjs";
@@ -46,11 +47,14 @@ test("getOpenPrs searches every owner of the registry repos", async () => {
   }
 });
 
-test("getOpenPrs refuses to search when no registry repo has a GitHub origin", async () => {
+test("getOpenPrs lists no PRs, says why once, and searches nothing when no registry repo has a GitHub origin", async () => {
   await withSandboxHome(
     async () => {
       await withFakeGh({}, async (bin) => {
-        await assert.rejects(getOpenPrs(), /No registry repo has a GitHub origin/);
+        const reporter = collectingReporter();
+        const r = await withReporter(reporter, () => getOpenPrs());
+        assert.deepEqual({ mine: r.mine, others: r.others }, { mine: [], others: [] });
+        assert.equal(reporter.text().match(/No registry repo has a GitHub origin/g)?.length, 1);
         assert.deepEqual(
           callsOf(bin).filter((c) => c.startsWith("search")),
           [],

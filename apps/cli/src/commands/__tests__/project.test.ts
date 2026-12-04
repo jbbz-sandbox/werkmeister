@@ -6,13 +6,16 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 // `werkmeister project`: real config.yaml and secrets.env in a temp home; prompts and Jira's /myself stubbed.
 const s = vi.hoisted(() => ({ asked: [] as string[], answers: {} as Record<string, string> }));
 vi.mock("../../lib/wizard.js", () => ({
-  prompt: async (label: string, dflt = "") => {
+  prompt: async (label: string, dflt = "", opts: { secret?: boolean } = {}) => {
     s.asked.push(label);
+    // A token is never echoed: every token question must be a secret prompt.
+    if (/token/i.test(label) && !opts.secret) throw new Error(`${label}: not a secret prompt`);
     return s.answers[label] ?? dflt;
   },
   confirm: async (_label: string, fallback: boolean) => fallback,
 }));
 const { run } = await import("../project.js");
+const { collectingReporter, withReporter } = await import("werkmeister-core/reporter");
 
 let home: string;
 let out: string[];
@@ -141,4 +144,59 @@ it("remove refuses while a workspace uses the project and lists it", async () =>
   out = [];
   await run({ action: "list", json: true });
   expect(JSON.parse(out.join("\n"))).toEqual([]);
+});
+
+const TOKEN = "Jira API token for https://acme.atlassian.net";
+const config = () => fs.readFileSync(path.join(home, "config.yaml"), "utf8");
+
+it("add of an existing Jira project whose site has no token asks for the token only, and saves only it", async () => {
+  s.answers = { [TOKEN]: "good" };
+  await jira("acme", "AC");
+  fs.writeFileSync(path.join(home, "secrets.env"), "");
+  const before = config();
+  s.asked = [];
+  s.answers = { [TOKEN]: "bad" };
+  await expect(run({ action: "add", name: "acme", repo: [] })).rejects.toThrow(
+    /401.*werkmeister project add acme$/s,
+  );
+  expect(secrets()).toBe("");
+  s.answers = { [TOKEN]: "good" };
+  await run({ action: "add", name: "acme", repo: [] });
+  expect(s.asked).toEqual([TOKEN, TOKEN]);
+  expect(secrets()).toContain("JIRA_API_TOKEN_ACME_ATLASSIAN_NET=good");
+  expect(config()).toBe(before);
+});
+
+it("add of an existing project with a token, or on GitHub, refuses before asking anything", async () => {
+  s.answers = { [TOKEN]: "good" };
+  await jira("acme", "AC");
+  await run({ action: "add", name: "web", githubOrg: "acme", repo: [] });
+  s.asked = [];
+  for (const name of ["acme", "web"])
+    await expect(run({ action: "add", name, repo: [] })).rejects.toThrow(/already exists/);
+  expect(s.asked).toEqual([]);
+  expect(myself).toHaveLength(1);
+});
+
+it("the tracker answer is trimmed and lower-cased", async () => {
+  s.answers = {
+    "Issue tracker: jira or github": " GitHub ",
+    "GitHub org (blank: none)": "acme",
+  };
+  await run({ action: "add", name: "web", repo: [] });
+  out = [];
+  await run({ action: "list", json: true });
+  expect(JSON.parse(out.join("\n"))[0]).toMatchObject({
+    name: "web",
+    tracker: "github",
+    org: "acme",
+  });
+});
+
+it("removing the default project warns that none is now, naming the command", async () => {
+  await run({ action: "add", name: "api", githubOrg: "acme", repo: [] });
+  await run({ action: "add", name: "web", githubOrg: "acme", repo: [] });
+  const reporter = collectingReporter();
+  await withReporter(reporter, () => run({ action: "remove", name: "api" }));
+  expect(reporter.text()).toMatch(/No project is the default now.*werkmeister project default web/);
 });
