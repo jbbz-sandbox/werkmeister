@@ -1,0 +1,32 @@
+.TH WERKMEISTER-PROJECT 1 "" "werkmeister" "Werkmeister Manual"
+.SH NAME
+werkmeister\-project \- The projects in config.yaml: each names an issue tracker (Jira site or GitHub), its scope and board
+.SH SYNOPSIS
+\fBwerkmeister project\fR [command]
+.SH DESCRIPTION
+.PP
+Manages the projects under \fBprojects:\fR in \fB~/.werkmeister/config.yaml\fR. Each project names an issue tracker: a Jira site (with an account email and, optionally, one project key) or GitHub (an org and/or repos), plus an optional board. Every workspace records its project.
+.IP \(bu 3
+\fBlist\fR shows each project's tracker, site or org, key or repos, board, and which is the default; \fB\-\-json\fR prints \fB[{ name, tracker, site?, email?, key?, org?, repos?, board?, default }]\fR.
+.IP \(bu 3
+\fBadd\fR asks for whatever its flags leave out; with no \fB\-\-jira\-site\fR, \fB\-\-github\-org\fR or \fB\-\-repo\fR it walks through the whole flow. A Jira site with no API token yet asks for one (hidden), signs in with it (\fBGET /rest/api/3/myself\fR) and saves nothing if Jira refuses; the token goes to \fBsecrets.env\fR as \fBJIRA_API_TOKEN_<SITE>\fR. A site that already has a token offers its email and skips the token question. The first project becomes the default; \fB\-\-default\fR moves it.
+.IP \(bu 3
+\fBremove\fR refuses while a workspace records the project, and names those workspaces. A site's token stays in \fBsecrets.env\fR.
+.IP \(bu 3
+\fBdefault\fR makes a project the default.
+.IP \(bu 3
+\fBenv\fR prints \fBexport\fR lines for a Jira project's \fBJIRA_BASE_URL\fR, \fBJIRA_EMAIL\fR and \fBJIRA_API_TOKEN\fR, single\-quoted, for scripts and \fBcurl\fR; it fails for a GitHub project.
+.SH EXAMPLES
+.PP
+.nf
+.RS 4
+werkmeister project add
+werkmeister project add acme \-\-jira\-site acme.atlassian.net \-\-email me@acme.com \-\-key AC
+werkmeister project add web \-\-github\-org acme \-\-repo acme/web \-\-board\-id 7 \-\-ready Ready \-\-default
+werkmeister project list \-\-json
+eval "$(werkmeister project env acme)"
+werkmeister project remove web
+.RE
+.fi
+.SH SEE ALSO
+\fBwerkmeister\fR(1)

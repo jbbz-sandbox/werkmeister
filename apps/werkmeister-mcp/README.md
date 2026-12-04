@@ -119,7 +119,7 @@ server. Until that is widened, use:
 
 <!-- generated:mcp-tools -->
 
-60 tools (5 UI-only).
+64 tools (5 UI-only).
 
 | Tool | What it does |
 | --- | --- |
@@ -178,6 +178,10 @@ server. Until that is widened, use:
 | `k8s-forwards-status` | k8s Forwards Health |
 | `kube-context` | Current Kube Context |
 | `kube-switch` | Switch Kube Context |
+| `project-list` | Projects |
+| `project-add` | Add Project |
+| `project-remove` | Remove Project |
+| `project-default` | Set Default Project |
 | `claude-transcript` | Claude Code Session Transcript |
 | `relay-check` | Relay Check |
 | `claude-send` | Send to Claude Code Session |

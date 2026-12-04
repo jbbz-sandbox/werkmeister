@@ -52,6 +52,10 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `k8s-forwards-status` | `getK8sForwardsHealth` | |
 | `kube-context` | `getKubeContext` | |
 | `kube-switch` | `switchKubeContext` | |
+| `project-list` | | excluded: machine config (`projects:` in config.yaml), not in the SDK; reachable through `callTool` |
+| `project-add` | | excluded: machine config (`projects:` in config.yaml), not in the SDK; reachable through `callTool` |
+| `project-remove` | | excluded: machine config (`projects:` in config.yaml), not in the SDK; reachable through `callTool` |
+| `project-default` | | excluded: machine config (`projects:` in config.yaml), not in the SDK; reachable through `callTool` |
 | `clean` | `planClean`, `runClean` | |
 | `stats` | `runCollection`, `containerStats` | |
 | `optimize` | `optimizeReport` | |
@@ -112,6 +116,12 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `issue ready` | `issueTracker` | its `listReady` |
 | `issue search` | `issueTracker` | its `searchOpen` |
 | `issue assign` | `issueTracker` | its `assignIssue` |
+| `project` | | excluded: a group; its verbs are the rows below |
+| `project list` | | excluded: machine config (`projects:` in config.yaml), like `machine config` |
+| `project add` | | excluded: machine config (`projects:` in config.yaml), like `machine config` |
+| `project remove` | | excluded: machine config (`projects:` in config.yaml), like `machine config` |
+| `project default` | | excluded: machine config (`projects:` in config.yaml), like `machine config` |
+| `project env` | | excluded: prints shell exports for a person's scripts |
 | `infra intercept` | `startIntercept`, `leaveIntercept` | |
 | `infra connect` | `infraUp`, `infraHealth`, `connectK8s` | |
 | `infra proxy-reload` | `reloadProxy` | |

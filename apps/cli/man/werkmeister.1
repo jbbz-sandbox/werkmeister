@@ -123,6 +123,24 @@ List a project's open issues that match the words, to comment on or relate one b
 .TP
 \fBissue assign\fR <refs...>
 Assign issues to you; one held by someone else is reported and left alone
+.TP
+\fBproject\fR [command]
+The projects in config.yaml: each names an issue tracker (Jira site or GitHub), its scope and board
+.TP
+\fBproject list\fR
+List the projects: tracker, site or org, key or repos, board, default
+.TP
+\fBproject add\fR [name]
+Add a project, asking for what the flags leave out; a Jira site's token is asked once and checked before saving
+.TP
+\fBproject remove\fR <name>
+Remove a project; refused while a workspace uses it
+.TP
+\fBproject default\fR <name>
+Make a project the default
+.TP
+\fBproject env\fR <name>
+Print a Jira project's JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN as exports
 .SS Services and infra
 .TP
 \fBinfra intercept\fR [feature]
@@ -261,6 +279,12 @@ Restart the daemon, through launchd when launchd owns it
 \fBwerkmeister\-issue\-ready\fR(1),
 \fBwerkmeister\-issue\-search\fR(1),
 \fBwerkmeister\-issue\-assign\fR(1),
+\fBwerkmeister\-project\fR(1),
+\fBwerkmeister\-project\-list\fR(1),
+\fBwerkmeister\-project\-add\fR(1),
+\fBwerkmeister\-project\-remove\fR(1),
+\fBwerkmeister\-project\-default\fR(1),
+\fBwerkmeister\-project\-env\fR(1),
 \fBwerkmeister\-infra\-intercept\fR(1),
 \fBwerkmeister\-infra\-connect\fR(1),
 \fBwerkmeister\-infra\-proxy\-reload\fR(1),

@@ -77,7 +77,7 @@ UI-only tools render an interface in an MCP App client and return little to a sc
 
 <!-- generated:sdk-call-tools -->
 
-60 tools.
+64 tools.
 
 | Tool | What it does | Arguments |
 | --- | --- | --- |
@@ -125,6 +125,10 @@ UI-only tools render an interface in an MCP App client and return little to a sc
 | `k8s-forwards-status` | k8s Forwards Health | none |
 | `kube-context` | Current Kube Context | none |
 | `kube-switch` | Switch Kube Context | `env?: "dev" \| "stage" \| "prod"` |
+| `project-list` | Projects | none |
+| `project-add` | Add Project | `name: string`, `jiraSite?: string`, `email?: string`, `key?: string`, `githubOrg?: string`, `repos?: string[]`, `boardId?: string`, `ready?: string`, `default?: boolean` |
+| `project-remove` | Remove Project | `name: string` |
+| `project-default` | Set Default Project | `name: string` |
 | `claude-transcript` | Claude Code Session Transcript | `workspace?: string`, `limit?: integer`, `sessionId?: string` |
 | `relay-check` | Relay Check | `workspace?: string`, `sentAt: string`, `text: string` |
 | `claude-send` | Send to Claude Code Session | `workspace?: string`, `message: string`, `sessionId?: string` |

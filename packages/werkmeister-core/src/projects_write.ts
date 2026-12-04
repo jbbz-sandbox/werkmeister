@@ -23,6 +23,35 @@ export function siteHasToken(site: string): boolean {
   return !!v && !isJiraPlaceholder(v);
 }
 
+/** What `project add` (CLI and MCP) takes: a Jira site, or else GitHub; a board only with --board-id or --ready. */
+export interface ProjectFields {
+  jiraSite?: string;
+  email?: string;
+  key?: string;
+  githubOrg?: string;
+  repos?: string[];
+  boardId?: string;
+  ready?: string;
+}
+
+/** The config.yaml entry for *f*; `addProject` validates it. */
+export function projectRaw(f: ProjectFields): Record<string, unknown> {
+  const tracker = f.jiraSite
+    ? { id: "jira", site: f.jiraSite, email: f.email, ...(f.key ? { project: f.key } : {}) }
+    : {
+        id: "github",
+        ...(f.githubOrg ? { org: f.githubOrg } : {}),
+        ...(f.repos?.length ? { repos: f.repos } : {}),
+      };
+  return { tracker, ...(f.boardId || f.ready ? { board: { id: f.boardId, ready: f.ready } } : {}) };
+}
+
+/** The email of a project already on *site*, to offer for the next one there. */
+export function siteEmail(site: string): string | undefined {
+  const norm = normalizeSite(site);
+  return loadProjects().find((p) => p.scope.site === norm)?.scope.email;
+}
+
 /** The `projects:` map of *cfg*, created when absent, for a write. */
 function rawProjects(cfg: GlobalConfig): Record<string, any> {
   if (cfg["projects"] == null) cfg["projects"] = {};
