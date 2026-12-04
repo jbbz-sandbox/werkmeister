@@ -10,6 +10,7 @@
 
 import * as fs from "node:fs";
 import * as net from "node:net";
+import * as os from "node:os";
 import * as path from "node:path";
 
 import { workspaceForFeature } from "./compose.js";
@@ -32,20 +33,52 @@ export const MIN_VERSION: [number, number, number] = [2, 30, 0];
  * it stops at 2.19.x, below MIN_VERSION and too old for ambient mode — which is
  * why an earlier iteration of this module concluded brew was unusable and
  * hardcoded the direct download below. Setup still verifies the installed
- * version after brew runs and falls back to DOWNLOAD_HINT if the formula
+ * version after brew runs and falls back to {@link downloadHint} if the formula
  * somehow yields something older.
  */
 export const BREW_FORMULA = "telepresenceio/telepresence/telepresence-oss";
 
-/** Fallback when brew is unavailable or its formula is too old. */
-export const DOWNLOAD_HINT =
-  "curl -fL https://github.com/telepresenceio/telepresence/releases/latest/download/" +
-  "telepresence-darwin-arm64 -o /opt/homebrew/bin/telepresence " +
-  "&& chmod +x /opt/homebrew/bin/telepresence";
+/** The release asset for this platform and arch, or null when upstream ships none. */
+export function releaseAsset(platform: NodeJS.Platform, arch: string): string | null {
+  const cpu = arch === "x64" ? "amd64" : arch === "arm64" ? "arm64" : null;
+  if (!cpu || (platform !== "darwin" && platform !== "linux")) return null;
+  return `telepresence-${platform}-${cpu}`;
+}
 
-export const INSTALL_HINT =
-  `Install Telepresence OSS >= ${MIN_VERSION.join(".")} with ` +
-  `\`brew install ${BREW_FORMULA}\`, or by direct release download: ${DOWNLOAD_HINT}`;
+export function downloadUrl(asset: string): string {
+  return `https://github.com/telepresenceio/telepresence/releases/latest/download/${asset}`;
+}
+
+/** Where a direct download goes: brew's bin on macOS, ~/.local/bin (no sudo) elsewhere. */
+export function installTarget(
+  platform: NodeJS.Platform,
+  home: string,
+  arch: string = process.arch,
+): string {
+  if (platform === "darwin")
+    return arch === "arm64" ? "/opt/homebrew/bin/telepresence" : "/usr/local/bin/telepresence";
+  return path.join(home, ".local", "bin", "telepresence");
+}
+
+/** The manual download command for this machine. */
+export function downloadHint(platform: NodeJS.Platform, arch: string, home: string): string {
+  const asset = releaseAsset(platform, arch);
+  if (!asset) return `no Telepresence release for ${platform}/${arch}`;
+  const target = installTarget(platform, home, arch);
+  return `curl -fL ${downloadUrl(asset)} -o ${target} && chmod +x ${target}`;
+}
+
+export function installMethod(platform: NodeJS.Platform): "brew" | "download" {
+  return platform === "darwin" ? "brew" : "download";
+}
+
+export function installHint(platform: NodeJS.Platform, arch: string, home: string): string {
+  const need = `Install Telepresence OSS >= ${MIN_VERSION.join(".")}`;
+  const download = downloadHint(platform, arch, home);
+  return installMethod(platform) === "brew"
+    ? `${need} with \`brew install ${BREW_FORMULA}\`, or by direct release download: ${download}`
+    : `${need} by direct release download: ${download}`;
+}
 
 export type Runner = (cmd: string[]) => [number, string];
 
@@ -188,18 +221,18 @@ export async function versionError(
   runner: AsyncRunner = (cmd) => runAsyncRunner(cmd),
 ): Promise<string | null> {
   if (which("telepresence") === null) {
-    return `telepresence not found on PATH. ${INSTALL_HINT}`;
+    return `telepresence not found on PATH. ${installHint(process.platform, process.arch, os.homedir())}`;
   }
   const [rc, out] = await runner(["telepresence", "version"]);
   const version = parseVersion(out);
   if (rc !== 0 || version === null) {
     const first = out ? out.split("\n")[0] : "no output";
-    return `could not determine telepresence version (${first}). ${INSTALL_HINT}`;
+    return `could not determine telepresence version (${first}). ${installHint(process.platform, process.arch, os.homedir())}`;
   }
   if (versionLt(version, MIN_VERSION)) {
     const have = version.join(".");
     const need = MIN_VERSION.join(".");
-    return `telepresence ${have} is too old (need >= ${need}). ${INSTALL_HINT}`;
+    return `telepresence ${have} is too old (need >= ${need}). ${installHint(process.platform, process.arch, os.homedir())}`;
   }
   return null;
 }
