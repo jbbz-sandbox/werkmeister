@@ -9,7 +9,7 @@ Manages the projects under \fBprojects:\fR in \fB~/.werkmeister/config.yaml\fR. 
 .IP \(bu 3
 \fBlist\fR shows each project's tracker, site or org, key or repos, board, and which is the default; \fB\-\-json\fR prints \fB[{ name, tracker, site?, email?, key?, org?, repos?, board?, default }]\fR.
 .IP \(bu 3
-\fBadd\fR asks for whatever its flags leave out; with no \fB\-\-jira\-site\fR, \fB\-\-github\-org\fR or \fB\-\-repo\fR it walks through the whole flow. A Jira site with no API token yet asks for one (hidden), signs in with it (\fBGET /rest/api/3/myself\fR) and saves nothing if Jira refuses; the token goes to \fBsecrets.env\fR as \fBJIRA_API_TOKEN_<SITE>\fR. A site that already has a token offers its email and skips the token question. The first project becomes the default; \fB\-\-default\fR moves it.
+\fBadd\fR asks for whatever its flags leave out; with no \fB\-\-jira\-site\fR, \fB\-\-github\-org\fR or \fB\-\-repo\fR it walks through the whole flow. A Jira site with no API token yet asks for one (hidden), signs in with it (\fBGET /rest/api/3/myself\fR) and saves nothing if Jira refuses; the token goes to \fBsecrets.env\fR as \fBJIRA_API_TOKEN_<SITE>\fR. A site that already has a token offers its email and skips the token question. The first project becomes the default; \fB\-\-default\fR moves it. \fBadd <name>\fR of an existing Jira project whose site has no token asks for the token only, checks it the same way and changes nothing in config.yaml; any other existing name is refused.
 .IP \(bu 3
 \fBremove\fR refuses while a workspace records the project, and names those workspaces. A site's token stays in \fBsecrets.env\fR.
 .IP \(bu 3

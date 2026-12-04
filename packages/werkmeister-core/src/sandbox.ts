@@ -2767,15 +2767,8 @@ async function resolveGithubLogin(): Promise<string> {
   return login;
 }
 
-/** Open-PR URLs from one `gh search prs` query, over the registry repos' owners. */
-async function ghSearchPrUrls(filters: string[]): Promise<string[]> {
-  const owners = registryOwners();
-  // Without --owner, gh searches all of GitHub, so no known owner must fail rather than guess (SW-120).
-  if (!owners.length) {
-    throw new WorkspaceError(
-      "No registry repo has a GitHub origin to search. Clone the service repos under `paths.repos_root` and run `werkmeister registry sync`.",
-    );
-  }
+/** Open-PR URLs from one `gh search prs` query, over *owners* (never empty: getOpenPrs checks). */
+async function ghSearchPrUrls(owners: string[], filters: string[]): Promise<string[]> {
   const res = await runCapture("gh", [
     "search",
     "prs",
@@ -2832,8 +2825,9 @@ async function ghPrView(url: string): Promise<ViewResult> {
  *
  * @returns The {@link OpenPrsResult}: `me`, `mine` and `others`. A PR whose
  *   details couldn't be read is still listed, titled `(details unavailable)`.
- * @throws {@link WorkspaceError} when `gh` is not signed in, no registry repo
- *   has a GitHub origin, or a search fails.
+ * With no registry repo that has a GitHub origin it lists nothing and says so (`info`).
+ *
+ * @throws {@link WorkspaceError} when `gh` is not signed in, or a search fails.
  *
  * @example
  * ```ts
@@ -2845,9 +2839,17 @@ async function ghPrView(url: string): Promise<ViewResult> {
  */
 export async function getOpenPrs(): Promise<OpenPrsResult> {
   const me = await resolveGithubLogin();
+  const owners = registryOwners();
+  // Without --owner, gh searches all of GitHub, so no known owner searches nothing (SW-120).
+  if (!owners.length) {
+    info(
+      "No registry repo has a GitHub origin, so there are no PRs to list. Clone the service repos under `paths.repos_root` and run `werkmeister registry sync`.",
+    );
+    return { me, mine: [], others: [] };
+  }
   const [mineUrls, labelUrls] = await Promise.all([
-    ghSearchPrUrls(["--author=@me"]),
-    ghSearchPrUrls([`--label=${APPROVAL_LABEL}`]),
+    ghSearchPrUrls(owners, ["--author=@me"]),
+    ghSearchPrUrls(owners, [`--label=${APPROVAL_LABEL}`]),
   ]);
   const [mineViews, labelViews] = await Promise.all([
     Promise.all(mineUrls.map(ghPrView)),

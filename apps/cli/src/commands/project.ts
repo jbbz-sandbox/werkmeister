@@ -12,10 +12,17 @@
  * GET /rest/api/3/myself, and only then saved, to secrets.env.
  */
 
+import { writeSecret } from "werkmeister-core/global_config";
 import { ProjectError } from "werkmeister-core/issue_tracker";
 import { jiraCredsFor, missingJiraAuth } from "werkmeister-core/jira_auth";
 import { jiraMyselfAs } from "werkmeister-core/jira-rest";
-import { loadProjects, normalizeSite, parse, projectRow } from "werkmeister-core/projects";
+import {
+  jiraTokenName,
+  loadProjects,
+  normalizeSite,
+  parse,
+  projectRow,
+} from "werkmeister-core/projects";
 import {
   addProject,
   type ProjectFields,
@@ -37,17 +44,46 @@ function find(name: string) {
 /** POSIX single quotes: nothing inside expands; an embedded ' closes, escapes and reopens. */
 const shellQuote = (v: string) => `'${v.replace(/'/g, `'\\''`)}'`;
 
+/** Sign in to *site* with *token*; throws, naming the command, when there is none or Jira refuses it. */
+async function checkToken(name: string, site: string, email: string, token: string | undefined) {
+  if (!token)
+    throw new ProjectError(
+      `no token given, nothing saved; create one at https://id.atlassian.com/manage-profile/security/api-tokens and run: werkmeister project add ${name}`,
+    );
+  try {
+    await jiraMyselfAs({ baseUrl: site, email, token });
+  } catch (e) {
+    throw new ProjectError(
+      `Jira refused ${email} on ${site} (${(e as Error).message}), nothing saved; check the token and run: werkmeister project add ${name}`,
+    );
+  }
+}
+
 /** Add a project from *a*'s flags, asking for the rest. Its name, or null when no name is given. */
 async function add(a: Record<string, unknown>): Promise<string | null> {
   const name = (a.name as string) || (await prompt("Project name, e.g. acme (blank to cancel)"));
   if (!name) return null;
+  const existing = loadProjects().find((p) => p.name === name);
+  if (existing) {
+    // An existing Jira project whose site lost (or never had) its token: store the token, nothing else.
+    const site = existing.scope.site;
+    if (!site || siteHasToken(site))
+      throw new ProjectError(
+        `project ${name} already exists; see it with: werkmeister project list`,
+      );
+    const token = await prompt(`Jira API token for ${site}`, "", { secret: true });
+    await checkToken(name, site, existing.scope.email as string, token);
+    writeSecret(jiraTokenName(site), token);
+    success(`Saved the Jira API token for ${site} (project ${name}).`);
+    return name;
+  }
   const repos = (a.repo as string[] | undefined) ?? [];
   const flagged = Boolean(a.jiraSite || a.githubOrg || repos.length);
   const tracker = a.jiraSite
     ? "jira"
     : flagged
       ? "github"
-      : await prompt("Issue tracker: jira or github", "jira");
+      : (await prompt("Issue tracker: jira or github", "jira")).trim().toLowerCase();
   const f: ProjectFields = { boardId: a.boardId as string, ready: a.ready as string };
   let token: string | undefined;
   if (tracker === "jira") {
@@ -90,19 +126,8 @@ async function add(a: Record<string, unknown>): Promise<string | null> {
   const bad = parse(name, raw);
   if (typeof bad === "string")
     throw new ProjectError(`projects.${name}: ${bad}; run: werkmeister project add ${name}`);
-  if (tracker === "jira" && !siteHasToken(f.jiraSite as string)) {
-    if (!token)
-      throw new ProjectError(
-        `no token given, nothing saved; create one at https://id.atlassian.com/manage-profile/security/api-tokens and run: werkmeister project add ${name}`,
-      );
-    try {
-      await jiraMyselfAs({ baseUrl: f.jiraSite as string, email: f.email as string, token });
-    } catch (e) {
-      throw new ProjectError(
-        `Jira refused ${f.email} on ${f.jiraSite} (${(e as Error).message}), nothing saved; check the token and run: werkmeister project add ${name}`,
-      );
-    }
-  }
+  if (tracker === "jira" && !siteHasToken(f.jiraSite as string))
+    await checkToken(name, f.jiraSite as string, f.email as string, token);
   const p = addProject(name, raw, { token });
   if (a.default) setDefaultProject(name);
   success(`Added project ${name}${p.default || a.default ? " (the default)" : ""}.`);
