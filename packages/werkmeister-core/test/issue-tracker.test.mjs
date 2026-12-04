@@ -116,6 +116,21 @@ test("the issues guide routes app-code issues to the registry repos", () => {
   assert.match(md, /gh issue list -R <owner>\/<repo>/);
 });
 
+// The Jira filing-guide row a JIT workspace gets (strategy-jit's snapshot has no Jira project): the issue's
+// key and its project's site, filed with `issue create --project <KEY>`, which files on that project's site.
+test("the issues guide routes a Jira workspace's app-code issues to its key, on its project's site", () => {
+  const client = { name: "client", tracker: "jira", scope: { site: "https://b.atlassian.net" } };
+  const md = buildIssuesReportMd("ws", "CL-12", it.projectTracker(client));
+  assert.match(
+    md,
+    /^\| app code in a worktree \| Jira, project `CL` \(https:\/\/b\.atlassian\.net\) \| `werkmeister issue create --project CL --type <type> --title "<title>" --body-file <file> \[--relates <issue>\]`; pass `--relates CL-12` for a follow-up from this run; .* \|$/m,
+  );
+  assert.match(
+    md,
+    /JQL `project = CL AND text ~ "<keywords>"`, then JQL `project = CL AND text ~ "ws"`/,
+  );
+});
+
 // SW-898: an existing problem fixed here gets an open ticket first, cited in the commit and the PR.
 test("the issues guide asks for a ticket before fixing an existing problem here", () => {
   const md = buildIssuesReportMd("ws", "", it.trackerById("jira"));
