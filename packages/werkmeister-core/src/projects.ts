@@ -82,6 +82,14 @@ export function werkmeisterIssuesScope(cfg?: GlobalConfig): TrackerScope | null 
   return p ? { ...p.scope, project: key } : null;
 }
 
+/** A project's tracker and scope in one line: `jira SW @ acme.atlassian.net`, `github acme owner/repo`. */
+export function projectScope(p: Project): string {
+  const { site, project: key, org, repos } = p.scope;
+  const where =
+    p.tracker === "jira" ? [key, site && `@ ${new URL(site).host}`] : [org, repos?.join(",")];
+  return [p.tracker, ...where].filter(Boolean).join(" ");
+}
+
 /** A project as `werkmeister project list --json` and the `project-list` tool show it. */
 export function projectRow(p: Project) {
   const { site, email, project: key, org, repos } = p.scope;
