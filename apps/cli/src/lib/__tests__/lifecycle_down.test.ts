@@ -49,7 +49,7 @@ describe("lifecycle.down", () => {
     expect(lines.some((l) => l.startsWith("[warn] Containers for 'demo' may still exist"))).toBe(
       true,
     );
-    expect(result).toEqual({ feature: "demo", slot: 3 });
+    expect(result).toEqual({ feature: "demo", slot: 3, containersRemoved: false });
   });
 
   it("releases idle telepresence after leaving, and a failure there doesn't block teardown", async () => {
