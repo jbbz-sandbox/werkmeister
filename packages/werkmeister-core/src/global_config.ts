@@ -332,36 +332,6 @@ export function candidateWorkspaceRoots(): string[] {
   return [...new Set([...roots, path.join(os.homedir(), "workspace")])];
 }
 
-/** Jira REST credentials: `base_url` and `email` from the YAML, `api_token` from secrets.env. */
-export interface JiraSettings {
-  base_url?: string;
-  email?: string;
-  api_token?: string;
-  /**
-   * Site id for the Atlassian MCP / api.atlassian.com gateway, which addresses
-   * sites by id rather than hostname. Not used by the Basic-auth REST path in
-   * `werkmeister-core/jira-rest`, so it stays optional.
-   */
-  cloud_id?: string;
-}
-
-/**
- * Return the `jira:` sub-dict (or `{}`) — the optional Jira REST fast path — with
- * `api_token` from secrets.env's `JIRA_API_TOKEN` (SW-945); a token still in an
- * un-migrated config.yaml is the fallback.
- *
- * Deliberately absent from `_ENV_MAP`: env.sh is sourced from ~/.zshenv, so
- * projecting `api_token` there would export a live credential into every shell
- * and every child process.
- */
-export function loadJira(): JiraSettings {
-  const jira = load()["jira"];
-  const settings: JiraSettings = isDict(jira) ? { ...jira } : {};
-  const token = secretValue("JIRA_API_TOKEN");
-  if (token) settings.api_token = token;
-  return settings;
-}
-
 // ---------------------------------------------------------------------------
 // Ingress (public hostnames Caddy terminates)
 // ---------------------------------------------------------------------------

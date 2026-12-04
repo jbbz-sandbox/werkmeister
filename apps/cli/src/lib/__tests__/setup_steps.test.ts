@@ -937,7 +937,6 @@ describe("checkPrerequisites (SW-637)", () => {
       reposRoot: home.dir,
       runner: fakeRunner({}),
       hostnames: [],
-      jira: null,
       pathDirs: {},
     });
     expect(row(steps, "claude CLI")).toMatchObject({ ok: false, optional: true });
@@ -1036,7 +1035,6 @@ describe("workspace repo", () => {
       runner,
       workspaceRepo: "acme/sandbox-workspace",
       hostnames: [],
-      jira: null,
       pathDirs: {},
     });
     expect(steps.find((s) => s.label === label)?.ok).toBe(true);
@@ -1059,7 +1057,6 @@ describe("workspace repo", () => {
       runner,
       workspaceRepo: "jbbz-sandbox/sandbox-workspace",
       hostnames: [],
-      jira: null,
       pathDirs: {},
     });
     const step = steps.find((s) => s.label === label) as (typeof steps)[number];
@@ -1076,7 +1073,6 @@ describe("workspace repo", () => {
       runner: fakeRunner({ "git -C": [0, "git@github.com:jbbz-sandbox/sandbox-workspace.git\n"] }),
       workspaceRepo: "jbbz-sandbox/sandbox-workspace",
       hostnames: [],
-      jira: null,
       pathDirs: {},
     });
     expect(steps.find((s) => s.label === label)?.ok).toBe(true);
@@ -1088,7 +1084,6 @@ describe("workspace repo", () => {
       reposRoot: home.dir,
       runner: fakeRunner({}), // no gh, and the temp config names no repo
       hostnames: [],
-      jira: null,
       pathDirs: {},
     });
     const step = steps.find((s) => s.label === label) as (typeof steps)[number];
@@ -1161,7 +1156,6 @@ describe("demo-services clone gating and registry ordering", () => {
       reposRoot: home.dir,
       runner: fakeRunner({}),
       hostnames: [],
-      jira: null,
       pathDirs: {},
       demo,
     });
@@ -1209,7 +1203,6 @@ describe("demo-services clone gating and registry ordering", () => {
       reposRoot: home.dir,
       runner: fakeRunner({ "git clone": [0, ""], claude: [0, ""] }),
       hostnames: [],
-      jira: null,
       pathDirs: {},
       demo: false,
       registry: { legacyDir: null, k8sContext: "kind-dev" },
@@ -1435,7 +1428,6 @@ describe("workspaceRepoProblems (SW-1365)", () => {
       runner: fakeRunner({ "gh repo view": [1, "Could not resolve to a Repository"] }),
       workspaceRepo: "jbbz-sandbox/sandbox-workspaces",
       hostnames: [],
-      jira: null,
       pathDirs: {},
     });
     const bad = steps.filter((s) => s.label === `repo ${WORKSPACE_ROOT_REPO}` && !s.ok);
@@ -1452,5 +1444,49 @@ describe("workspaceRepoProblems (SW-1365)", () => {
       "gh repo view": [4, "To get started with GitHub CLI, please run: gh auth login"],
     });
     expect(workspaceRepoProblems(home.dir, slug, loggedOut)).toEqual([]);
+  });
+});
+
+describe("project sign-ins", () => {
+  const row = (steps: Step[], label: string) => steps.find((s) => s.label === label) as Step;
+  const signIns = () =>
+    runSetup({
+      checkOnly: true,
+      reposRoot: home.dir,
+      runner: fakeRunner({}),
+      hostnames: [],
+      pathDirs: {},
+      // No network: the stub answers for each project's tracker.
+      projectAuth: async (p) =>
+        p.name === "acme"
+          ? { ok: true, who: "Jory", fix: "" }
+          : { ok: false, reason: "not signed in", fix: "gh auth login" },
+    });
+
+  it("--check shows one sign-in line per project; an invalid one names project add", async () => {
+    home.writeConfig({
+      projects: {
+        acme: {
+          tracker: { id: "jira", site: "jory.atlassian.net", email: "j@jory.dev", project: "SW" },
+          default: true,
+        },
+        tools: { tracker: { id: "github", repos: ["acme/api"] } },
+        main: { tracker: { id: "jira" } },
+      },
+    });
+    const steps = await signIns();
+    expect(row(steps, "project acme")).toMatchObject({ ok: true });
+    expect(row(steps, "project acme").detail).toContain("jira SW @ jory.atlassian.net");
+    expect(row(steps, "project acme").detail).toContain("Jory");
+    expect(row(steps, "project tools")).toMatchObject({ ok: false, optional: true });
+    expect(row(steps, "project tools").detail).toContain("gh auth login");
+    expect(row(steps, "project main")).toMatchObject({ ok: false, optional: true });
+    expect(row(steps, "project main").detail).toContain("werkmeister project add main");
+    expect(steps.some((s) => s.label.startsWith("jira token"))).toBe(false);
+  });
+
+  it("no projects, no sign-in lines", async () => {
+    const steps = await signIns();
+    expect(steps.filter((s) => s.label.startsWith("project "))).toEqual([]);
   });
 });

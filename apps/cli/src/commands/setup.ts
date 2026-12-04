@@ -12,10 +12,8 @@
  *   2. browser      — which browser `werkmeister feature open` launches (`overrides.browser`)
  *   3. ingress      — base domains + cert directory (`ingress:`)
  *   4. registry     — which repo fragments will generate services.yaml; demo clone; k8s context
- *   5. issues       — the issue tracker (`overrides.issue_tracker`), plus that
- *                     tracker's own setup (e.g. OPTIONAL Jira REST credentials
- *                     for the dashboard fast path; for GitHub, each registry
- *                     repo's own origin)
+ *   5. projects     — lists `projects:` (where workspaces take their issues from)
+ *                     and offers `Add a project?` in a loop, the `project add` flow
  *   6. telepresence — OPTIONAL OSS client, via Homebrew
  *   7. plugins      — OPTIONAL Claude Code plugins (superpowers, ponytail), asked one by one
  *   8. editor       — OPTIONAL `yaml.schemas` entries in VS Code's user settings,
@@ -31,8 +29,8 @@
  * routed hostname, and the four optional prerequisites above.
  *
  * Every step is idempotent, so re-running after adding a service or changing a
- * domain converges just what changed. Nothing is written before the last
- * question is answered — Ctrl-C at any prompt leaves the machine untouched.
+ * domain converges just what changed. Nothing else is written before the last
+ * question is answered: only a project added in section 5 is saved as it is added.
  *
  *   werkmeister machine setup            # interactive wizard
  *   werkmeister machine setup --check    # report only; no prompts, no writes, nonzero on drift
@@ -54,7 +52,7 @@ import { expandUser, sharedProxySkipReason } from "werkmeister-core/config";
 import { ingressHostnames } from "werkmeister-core/feature_routing";
 import type { PromptSpec } from "werkmeister-core/global_config";
 import * as gc from "werkmeister-core/global_config";
-import { loadIssueTracker, TRACKER_IDS, trackerById } from "werkmeister-core/issue_tracker";
+import { ProjectError } from "werkmeister-core/issue_tracker";
 import {
   checkPrerequisites,
   claudeStandardsDirState,
@@ -72,15 +70,16 @@ import {
   workspaceRepoUrl,
 } from "werkmeister-core/machine_setup";
 import { PROJECTS_UP_TO_DATE, projectsStep } from "werkmeister-core/migrate";
+import { loadProjects, projectScope } from "werkmeister-core/projects";
 import {
   discoverFragments,
   FRAGMENT_REL,
   inheritedK8sContext,
 } from "werkmeister-core/registry_sync";
-import { repoSlug } from "werkmeister-core/repo_origin";
 import { getKubeContext } from "werkmeister-core/sdk";
 import { Colors, getSandboxRoot, info, success, warn } from "../lib/config.js";
 import { confirm, prompt, runWizard } from "../lib/wizard.js";
+import { interactiveAdd } from "./project.js";
 
 function heading(text: string): void {
   console.log(`\n${Colors.BOLD}${text}${Colors.RESET}`);
@@ -284,62 +283,32 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
     );
   }
 
-  // --- 5. issue tracker (prompted here so all writes happen together) -----
-  heading("5. Issue tracker");
-  const resolvedIssues: Record<string, string> = {};
-  const trackerDefault = () => loadIssueTracker(cfg);
-  if (interactive) {
-    await runWizard(
-      [
-        {
-          key: "issue_tracker",
-          label: "Issue tracker",
-          help:
-            "Where workspace issues come from and where agents file existing bugs. " +
-            TRACKER_IDS.map(
-              (id) => `${id}: ${trackerById(id).label} (e.g. ${trackerById(id).refExample})`,
-            ).join("; ") +
-            ".",
-          acceptEmpty: false,
-          pattern: `(${TRACKER_IDS.join("|")})`,
-          choicesFn: () => [...TRACKER_IDS],
-        },
-      ],
-      resolvedIssues,
-      trackerDefault,
-    );
-  } else {
-    resolvedIssues.issue_tracker = trackerDefault();
-    info(`  issue_tracker: ${resolvedIssues.issue_tracker}`);
-  }
-
-  const jira: gc.JiraSettings = { ...gc.loadJira() };
-  const jiraConfigured = Boolean(jira.base_url && jira.email && jira.api_token);
-  if (resolvedIssues.issue_tracker === "github") {
-    // Issues are per repo; the tracker is every registry repo, under its own origin.
-    const slugs = fragments.map((r) => repoSlug(r, reposRoot)).filter((x): x is string => !!x);
-    if (slugs.length) {
-      info(`Tracking GitHub issues in: ${slugs.join(", ")}.`);
-    } else {
-      info("Tracking GitHub issues in each registry repo's origin (none registered yet).");
+  // --- 5. projects --------------------------------------------------------
+  // Unlike the rest, an added project is saved at once (`project add` checks its token live).
+  heading("5. Projects");
+  const listProjects = (): number => {
+    const projects = loadProjects();
+    for (const p of projects)
+      info(`  ${p.name}  ${projectScope(p)}${p.default ? "  default" : ""}`);
+    return projects.length;
+  };
+  let projectCount = listProjects();
+  if (!projectCount) info("Workspaces take their issues from a project; add at least one.");
+  let added = false;
+  while (interactive && (await confirm("  Add a project?", projectCount === 0, interactive))) {
+    try {
+      if (!(await interactiveAdd())) break;
+      added = true;
+    } catch (e) {
+      if (!(e instanceof ProjectError)) throw e;
+      warn(e.message);
     }
-  } else if (resolvedIssues.issue_tracker === "jira" && jiraConfigured) {
-    info(`Already configured for ${jira.email}.`);
-  } else if (resolvedIssues.issue_tracker === "jira") {
-    info(
-      "A Jira API token lets the dashboard read tickets directly instead of " +
-        "shelling out to the claude CLI. Entirely optional — skip to leave it out.",
-    );
-    if (await confirm("  Configure Jira credentials now?", false, interactive)) {
-      jira.base_url = await prompt(
-        "Jira base URL",
-        jira.base_url ?? "https://your-org.atlassian.net",
-      );
-      jira.email = await prompt("Atlassian login email", jira.email ?? "");
-      info(`  Create a token at ${"https://id.atlassian.com/manage-profile/security/api-tokens"}`);
-      jira.api_token = await prompt("API token", jira.api_token ?? "", { secret: true });
-    }
+    projectCount = listProjects();
   }
+  // The write below starts from cfg: take the projects just added, not the ones read before.
+  if (added) cfg.projects = gc.load().projects;
+  if (!projectCount)
+    warn("no projects yet: workspaces need one; add it with `werkmeister project add`.");
 
   // --- 6. telepresence (optional) -----------------------------------------
   heading("6. Telepresence (optional)");
@@ -469,7 +438,6 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
   // --- write ---------------------------------------------------------------
   // Every section the wizard never asks about (projects, budget, models…) is carried across
   // as is: dropping one would be a silent data loss (SW-852).
-  const { api_token: jiraToken, ...jiraBlock } = jira;
   const newCfg: Record<string, any> = {
     ...cfg,
     version: 1,
@@ -491,16 +459,12 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
         Object.entries(cfg.overrides ?? {}).filter(([k]) => k !== "github_org"),
       ),
       browser: resolvedBrowser.browser,
-      issue_tracker: resolvedIssues.issue_tracker,
       // Omitted rather than written empty when unresolvable, so a later run
       // (or `gh auth login`) can still supply them.
       ...(resolvedGh.workspace_repo ? { workspace_repo: resolvedGh.workspace_repo } : {}),
     },
-    ...(jira.base_url || jira.email || jiraToken ? { jira: jiraBlock } : {}),
   };
 
-  // SW-945: the token lives in secrets.env; one typed here replaces a rotated one there.
-  if (jiraToken?.trim()) gc.writeSecret("JIRA_API_TOKEN", jiraToken);
   const saved = gc.save(newCfg);
   const envSh = gc.writeEnvSh(newCfg);
   // SW-866: a WERKMEISTER_CONFIG_FILE or fixture home is a scratch run; the person's shell files aren't its own.
@@ -571,7 +535,7 @@ function resolveHostnames(): string[] {
  * Print the report; return the number of REQUIRED failures.
  *
  * Three states, because two are not enough: a not-ok optional step (no
- * Telepresence, an unreachable companion repo, a stale Jira token) is a warning
+ * Telepresence, an unreachable companion repo, a project not signed in) is a warning
  * that leaves the machine perfectly usable, and must not make setup exit 1.
  */
 function report(steps: Step[]): number {

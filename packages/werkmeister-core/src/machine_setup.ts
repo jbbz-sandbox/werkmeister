@@ -22,11 +22,9 @@
  *     (plain-directory fallback with a warning when it is missing). Which repo
  *     that is comes from `overrides.workspace_repo`, defaulting to the
  *     authenticated GitHub user's own `<user>/sandbox-workspace`;
- *   * the **Jira API token** in the `jira:` section of ~/.werkmeister/config.yaml
- *     (OPTIONAL) — the werkmeister-dashboard server's fast path for Jira reads;
- *     absent means it falls back to the claude CLI, so a missing/unfilled token
- *     is reported ok with guidance, and only a filled-but-rejected token fails
- *     the step;
+ *   * each **project's sign-in** (`projects:` in ~/.werkmeister/config.yaml) —
+ *     checked with its tracker's `checkAuth`, as `werkmeister infra connect` does;
+ *     a failed sign-in or an incomplete project warns, naming the fix;
  *   * the **Telepresence OSS client** (OPTIONAL) — installed via Homebrew on
  *     request, since only `werkmeister infra intercept` needs it;
  *   * the **Werkmeister Workspaces VS Code extension** (OPTIONAL) — installed on
@@ -65,12 +63,9 @@ import {
 } from "./config.js";
 import { daemonUrl } from "./daemon_client.js";
 import {
-  configPath,
   type IngressSettings,
-  type JiraSettings,
   load,
   loadIngress,
-  loadJira,
   loadPaths as loadPathsSection,
   loadWorkspaceRepo,
   modelPricingYamlPath,
@@ -78,9 +73,10 @@ import {
   secretsPath,
   standardsDirPath,
 } from "./global_config.js";
-import { JIRA_PLACEHOLDERS } from "./jira-rest.js";
+import { projectTracker, type TrackerAuth } from "./issue_tracker.js";
 import { LEGACY_PLUGIN_NAME, PLUGIN_NAME, pluginDriftWarnings } from "./plugin_check.js";
 import { ProcError, run } from "./proc.js";
+import { loadProjects, type Project, projectProblems, projectScope } from "./projects.js";
 import { syncRegistry } from "./registry_sync.js";
 import { originSlug } from "./repo_origin.js";
 import {
@@ -153,7 +149,7 @@ export interface PluginSpec {
   note?: string;
 }
 
-// `optional` exists because Telepresence, Jira and the companion workspace checkout are
+// `optional` exists because Telepresence, a project sign-in and the companion workspace checkout are
 // all things you can simply not have: a broken Homebrew or a typo'd token is not a
 // reason to call machine setup a failure, so `werkmeister machine setup` still exits 0.
 /**
@@ -1107,105 +1103,47 @@ export function syncIngressCerts(
   return [{ label, ok: true, detail }];
 }
 
-// --- Jira API token (optional fast path; `jira:` in ~/.werkmeister/config.yaml) --
+// --- Project sign-ins (one per project under `projects:`) ----------------------
 
-export const JIRA_TOKEN_URL = "https://id.atlassian.com/manage-profile/security/api-tokens";
-
-/** The `jira:` keys the REST fast path needs, and the paste-me placeholders. */
-const JIRA_REQUIRED_KEYS = ["base_url", "email", "api_token"] as const;
-
-/** Copy-pasteable config.yaml stanza for the report; the token goes in secrets.env (SW-945). */
-export const JIRA_CONFIG_SNIPPET =
-  "jira:\n" +
-  "  base_url: https://your-org.atlassian.net\n" +
-  "  email: <your-atlassian-login-email>";
-
-// A token verifier: the config's jira settings in, [ok, detail] out. Injected in
-// tests; the default hits GET /rest/api/2/myself with Basic auth. Async because
-// Node has no sync HTTP client.
-export type JiraVerifier = (jira: JiraSettings) => Promise<[boolean, string]> | [boolean, string];
-
-async function defaultJiraVerifier(jira: JiraSettings): Promise<[boolean, string]> {
-  let baseUrl = (jira.base_url ?? "").trim();
-  while (baseUrl.endsWith("/")) baseUrl = baseUrl.slice(0, -1);
-  const auth = Buffer.from(`${jira.email}:${jira.api_token}`).toString("base64");
-  try {
-    const resp = await fetch(`${baseUrl}/rest/api/2/myself`, {
-      headers: { Authorization: `Basic ${auth}` },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!resp.ok) {
-      return [false, `HTTP ${resp.status}`];
-    }
-    const who = ((await resp.json()) as Record<string, any>)["displayName"] || jira.email;
-    return [true, `authenticated as ${who}`];
-  } catch (e) {
-    // network down, bad URL, timeout — all one story
-    return [false, String(e instanceof Error ? e.message : e)];
-  }
-}
+/** A project's sign-in check; tests inject one, the default asks the project's own tracker. */
+export type ProjectAuth = (p: Project) => Promise<TrackerAuth>;
 
 /**
- * Report the optional Jira REST credentials: `jira:` in the global config, the token in secrets.env.
- *
- * Absent or unfilled is ok-with-guidance (the fast path is an optimization —
- * everything falls back to the claude CLI). Fix mode live-verifies a filled
- * token; only a rejected token is a failure. Nothing to converge — the token is
- * hand-pasted — so this step never writes.
+ * One step per project: signed in, or why not and the command that fixes it. A project the
+ * config can't read (a migrated `main` with no Jira site) names `werkmeister project add`.
+ * Optional: a project nobody signed in to yet breaks its own issues, not the machine.
  */
-export async function syncJiraToken(
-  jira: JiraSettings,
-  checkOnly: boolean,
-  verifier?: JiraVerifier | null,
+export async function syncProjectSignIns(
+  auth: ProjectAuth = (p) => projectTracker(p).checkAuth(),
 ): Promise<Step[]> {
-  const label = "jira token (optional)";
-  const where = configPath();
-  const secrets = secretsPath();
-  const name = (k: string) => (k === "api_token" ? "JIRA_API_TOKEN" : `jira.${k}`);
-
-  const unfilled = JIRA_REQUIRED_KEYS.filter((k) => {
-    const value = (jira[k] ?? "").trim();
-    return !value || JIRA_PLACEHOLDERS.has(value);
-  });
-  if (unfilled.length) {
-    const keys = unfilled.map(name).join(", ");
-    return [
-      {
-        label,
-        ok: true,
-        detail:
-          `not configured (${keys}) — create a token at ${JIRA_TOKEN_URL}, ` +
-          `then add JIRA_API_TOKEN=<token> to ${secrets} and this to ${where}:\n${JIRA_CONFIG_SNIPPET}`,
-      },
-    ];
+  const steps: Step[] = [];
+  for (const problem of projectProblems()) {
+    const m = /^projects\.([^:]+): (.*)$/.exec(problem);
+    if (m)
+      steps.push({
+        label: `project ${m[1]}`,
+        ok: false,
+        optional: true,
+        detail: `${m[2]} — run \`werkmeister project add ${m[1]}\``,
+      });
   }
-
-  if (checkOnly) {
-    return [
-      {
-        label,
-        ok: true,
-        detail: `configured for ${jira.email} (run \`werkmeister machine setup\` to live-verify)`,
-      },
-    ];
+  for (const p of loadProjects()) {
+    const a = await auth(p).catch(
+      (e): TrackerAuth => ({ ok: false, reason: (e as Error).message, fix: "" }),
+    );
+    const label = `project ${p.name}`;
+    steps.push(
+      a.ok
+        ? { label, ok: true, detail: `${projectScope(p)}: signed in${a.who ? ` as ${a.who}` : ""}` }
+        : {
+            label,
+            ok: false,
+            optional: true,
+            detail: `${projectScope(p)}: ${a.reason}${a.fix ? ` — run \`${a.fix}\`` : ""}`,
+          },
+    );
   }
-
-  const [ok, detail] = await (verifier ?? defaultJiraVerifier)(jira);
-  if (ok) {
-    return [{ label, ok: true, detail }];
-  }
-  // Optional: the dashboard falls back to the claude CLI for Jira reads, so a
-  // rejected token degrades one fast path — it does not break the machine.
-  return [
-    {
-      label,
-      ok: false,
-      optional: true,
-      detail:
-        `token rejected (${detail}) — renew at ${JIRA_TOKEN_URL} and update ` +
-        `JIRA_API_TOKEN in ${secrets}. Reads fall back to the claude CLI meanwhile.`,
-    },
-  ];
+  return steps;
 }
 
 /** Schema file in `<cli>/infra/schemas/` → the globs it validates, new dot-dir name first. */
@@ -2338,8 +2276,8 @@ export interface RunSetupOptions {
   repoPluginDir?: string | null;
   runner?: Runner | null;
   interactiveRunner?: InteractiveRunner | null;
-  jira?: JiraSettings | null;
-  jiraVerifier?: JiraVerifier | null;
+  /** Each project's sign-in check; defaults to its tracker's `checkAuth`. */
+  projectAuth?: ProjectAuth;
   /** Directories to create; defaults to the config's `paths:` section. */
   pathDirs?: { repos_root?: string; workspaces_root?: string };
   /** Registry seeding (k8s context for services.local.yaml, migration source). */
@@ -2492,7 +2430,6 @@ export async function runSetup(options: RunSetupOptions = {}): Promise<Step[]> {
     options.claudePluginsDir ?? path.join(os.homedir(), ".claude", "plugins");
   const repoPluginDir = options.repoPluginDir ?? path.join(sandboxRoot(), "plugins", PLUGIN_NAME);
   const runner = options.runner ?? defaultRunner;
-  const jira = options.jira ?? loadJira();
 
   const steps: Step[] = [];
   // Directories first: the workspace-repo clone below needs reposRoot to exist.
@@ -2594,7 +2531,7 @@ export async function runSetup(options: RunSetupOptions = {}): Promise<Step[]> {
       options.interactiveRunner,
     ),
   );
-  steps.push(...(await syncJiraToken(jira, checkOnly, options.jiraVerifier)));
+  steps.push(...(await syncProjectSignIns(options.projectAuth)));
   steps.push(...syncTelepresence(runner, checkOnly, { install: options.installTelepresence }));
   steps.push(...syncVmLoadImage(runner, checkOnly));
   steps.push(...syncPlaywright(runner, checkOnly, options.interactiveRunner));

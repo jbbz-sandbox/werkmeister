@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
-import { check, loadJira, save } from "../dist/global_config.js";
+import { check, save } from "../dist/global_config.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jira-token-"));
 const file = path.join(dir, "config.yaml");
@@ -29,19 +29,6 @@ test("save moves jira.api_token out of config.yaml into secrets.env (0600)", (t)
   assert.equal(fs.statSync(secrets).mode & 0o777, 0o600);
 });
 
-test("loadJira takes the token from secrets.env first, config.yaml as the fallback", (t) => {
-  t.after(() => fs.rmSync(secrets, { force: true }));
-  // Fallback: an un-migrated config.yaml still works.
-  fs.writeFileSync(file, BLOCK);
-  assert.equal(loadJira().api_token, "legacy-tok");
-  // secrets.env wins over a stale config.yaml value.
-  fs.writeFileSync(secrets, "JIRA_API_TOKEN=rotated-tok\n");
-  assert.equal(loadJira().api_token, "rotated-tok");
-  // Moved: no token in config.yaml at all.
-  fs.writeFileSync(file, "jira:\n  base_url: https://x.atlassian.net\n  email: a@b.c\n");
-  assert.equal(loadJira().api_token, "rotated-tok");
-});
-
 test("save keeps a token already in secrets.env over a stale config.yaml one", (t) => {
   t.after(() => fs.rmSync(secrets, { force: true }));
   fs.writeFileSync(secrets, "JIRA_API_TOKEN=renewed-tok\n");
@@ -50,7 +37,7 @@ test("save keeps a token already in secrets.env over a stale config.yaml one", (
   assert.doesNotMatch(fs.readFileSync(file, "utf8"), /tok/);
 });
 
-test("a token typed into machine setup replaces the one in secrets.env, other lines kept", async (t) => {
+test("writeSecret replaces the one in secrets.env, other lines kept", async (t) => {
   t.after(() => fs.rmSync(secrets, { force: true }));
   const { writeSecret } = await import("../dist/global_config.js");
   fs.writeFileSync(secrets, "OTHER=keep\nJIRA_API_TOKEN=old-tok\n");
@@ -61,10 +48,9 @@ test("a token typed into machine setup replaces the one in secrets.env, other li
 
 test("a token pasted on a second line wins, as loadSecrets reads it; writeSecret leaves one line", async (t) => {
   t.after(() => fs.rmSync(secrets, { force: true }));
-  const { writeSecret } = await import("../dist/global_config.js");
-  fs.writeFileSync(file, "jira:\n  base_url: https://x.atlassian.net\n  email: a@b.c\n");
+  const { secretValue, writeSecret } = await import("../dist/global_config.js");
   fs.writeFileSync(secrets, "JIRA_API_TOKEN=old-tok\nOTHER=keep\nJIRA_API_TOKEN=pasted-tok\n");
-  assert.equal(loadJira().api_token, "pasted-tok");
+  assert.equal(secretValue("JIRA_API_TOKEN"), "pasted-tok");
   writeSecret("JIRA_API_TOKEN", "new-tok");
   assert.equal(fs.readFileSync(secrets, "utf8"), "OTHER=keep\nJIRA_API_TOKEN=new-tok\n");
 });

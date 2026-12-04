@@ -1,4 +1,4 @@
-/** Jira creds in the global config: `jira:` section + the `sandbox setup` report. */
+/** A legacy `jira:` section in the global config: `machine config` moves it to project main. */
 
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -14,11 +14,6 @@ vi.mock("werkmeister-core/global_config", async (importOriginal) => {
 });
 
 import * as gc from "werkmeister-core/global_config";
-import {
-  JIRA_CONFIG_SNIPPET,
-  type JiraVerifier,
-  syncJiraToken,
-} from "werkmeister-core/machine_setup";
 import { run as runConfig } from "../../commands/config.js";
 
 const FILLED = {
@@ -41,14 +36,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("loadJira", () => {
-  it("reads the jira section; missing file or section → {}", () => {
-    expect(gc.loadJira()).toEqual({});
-
-    gc.save({ version: 1, paths: {}, jira: FILLED });
-    expect(gc.loadJira()).toEqual(FILLED);
-  });
-
+describe("save", () => {
   it("save() keeps config.yaml owner-only", () => {
     fs.writeFileSync(cfgFile, "version: 1\n"); // pre-existing 0644 file
     gc.save({ version: 1, jira: FILLED });
@@ -86,57 +74,5 @@ describe("sandbox config rewrite", () => {
     await runConfig({ repos_root: repos, workspaces_root: repos, show: false, check: false });
 
     expect(YAML.parse(fs.readFileSync(cfgFile, "utf8")).projects).toEqual(projects);
-  });
-});
-
-describe("syncJiraToken", () => {
-  const stepFor = async (jira: Parameters<typeof syncJiraToken>[0], verifier?: JiraVerifier) =>
-    (await syncJiraToken(jira, false, verifier))[0];
-
-  it("absent or placeholder values are ok-with-guidance, never a failure", async () => {
-    const empty = await stepFor({});
-    expect(empty.ok).toBe(true);
-    expect(empty.detail).toContain("jira.base_url");
-    expect(empty.detail).toContain("JIRA_API_TOKEN");
-
-    const placeholder = await stepFor({ ...FILLED, api_token: "PASTE_TOKEN_HERE" });
-    expect(placeholder.ok).toBe(true);
-    expect(placeholder.detail).toContain("JIRA_API_TOKEN");
-  });
-
-  it("the unedited setup snippet counts as not configured", async () => {
-    const snippet = YAML.parse(JIRA_CONFIG_SNIPPET).jira;
-    const verified = () => [true, "verified"] as [boolean, string]; // never hit the network
-    const step = await stepFor(
-      { ...snippet, email: "dev@example.com", api_token: "real-token" },
-      verified,
-    );
-    expect(step.ok).toBe(true);
-    expect(step.detail).toContain("jira.base_url");
-  });
-
-  it("filled creds reach the verifier with the yaml keys", async () => {
-    let seen: unknown = null;
-    const step = await stepFor(FILLED, (jira: unknown) => {
-      seen = jira;
-      return [true, "authenticated as Dev"] as [boolean, string];
-    });
-    expect(seen).toEqual(FILLED);
-    expect(step).toMatchObject({ ok: true, detail: "authenticated as Dev" });
-  });
-
-  it("a rejected token is the only failure mode", async () => {
-    const step = await stepFor(FILLED, () => [false, "HTTP 401"] as [boolean, string]);
-    expect(step.ok).toBe(false);
-    expect(step.detail).toContain("HTTP 401");
-    expect(step.detail).toContain(path.join(tmp, "secrets.env"));
-  });
-
-  it("check-only skips the network and names the account", async () => {
-    const verifier = vi.fn();
-    const steps = await syncJiraToken(FILLED, true, verifier);
-    expect(verifier).not.toHaveBeenCalled();
-    expect(steps[0]).toMatchObject({ ok: true });
-    expect(steps[0].detail).toContain(FILLED.email);
   });
 });

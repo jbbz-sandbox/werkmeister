@@ -16,14 +16,12 @@
 
 import type { GlobalConfig } from "./config.js";
 import { WorkspaceError } from "./errors.js";
-import { load } from "./global_config.js";
 import { github, githubTracker } from "./issue_trackers/github.js";
 import { jira, jiraTracker } from "./issue_trackers/jira.js";
 import {
   type Issue,
   type IssueAttachment,
   type IssueTrackerStrategy,
-  TRACKER_IDS,
   type TrackerId,
 } from "./issue_trackers/types.js";
 import { isCatchAll, loadProjects, type Project } from "./projects.js";
@@ -57,12 +55,6 @@ const REGISTRY: Record<TrackerId, IssueTrackerStrategy> = { jira, github };
 
 export function trackerById(id: TrackerId): IssueTrackerStrategy {
   return REGISTRY[id];
-}
-
-/** `overrides.issue_tracker` (setup still reads it); anything unrecognised reads as jira. Not used to resolve. */
-export function loadIssueTracker(cfg?: Record<string, any>): TrackerId {
-  const id = (cfg ?? load())["overrides"]?.["issue_tracker"];
-  return (TRACKER_IDS as readonly string[]).includes(id) ? (id as TrackerId) : "jira";
 }
 
 /** No project fits a lookup: a command that acts on an issue stops here; display callers show nothing. */

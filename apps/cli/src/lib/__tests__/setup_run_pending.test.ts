@@ -3,7 +3,11 @@
  * must not claim success. runSetup, the reporter and the config writers are stubbed: nothing
  * touches the machine (SW-354: unstubbed, `run` wrote the host's ~/.werkmeister from the gate container).
  */
+import * as nodeFs from "node:fs";
+import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
 import { expect, it, vi } from "vitest";
+import * as YAML from "yaml";
 
 const said: string[] = [];
 const saved: Record<string, unknown>[] = [];
@@ -13,17 +17,22 @@ vi.mock("werkmeister-core/reporter", async (orig) => ({
   warn: (m: string) => said.push(`[warn] ${m}`),
   info: (m: string) => said.push(`[info] ${m}`),
 }));
-vi.mock("werkmeister-core/global_config", async (orig) => ({
-  ...(await orig<object>()),
-  save: (cfg: Record<string, unknown>) => {
-    saved.push(cfg);
-    return "";
-  },
-  writeEnvSh: () => "",
-  ensureZshenvSources: () => false,
-  ensureZshrcCompletion: () => false,
-  patchDesktopConfig: () => false,
-}));
+vi.mock("werkmeister-core/global_config", async (orig) => {
+  const real = await orig<typeof import("werkmeister-core/global_config")>();
+  return {
+    ...real,
+    save: (cfg: Record<string, unknown>) => {
+      saved.push(cfg);
+      // A temp config is written for real, so the migration's save reaches setup's own read.
+      if (process.env.WERKMEISTER_CONFIG_FILE) real.save(cfg);
+      return "";
+    },
+    writeEnvSh: () => "",
+    ensureZshenvSources: () => false,
+    ensureZshrcCompletion: () => false,
+    patchDesktopConfig: () => false,
+  };
+});
 // SW-637: null passes the prerequisites; a runner runs the real check against it.
 let prereqRunner: ((cmd: string[]) => [number, string]) | null = null;
 vi.mock("werkmeister-core/machine_setup", async (orig) => {
@@ -47,6 +56,43 @@ vi.mock("../wizard.js", async (orig) => ({
   confirm: async (q: string, dflt: boolean) => {
     asked.push(q);
     return dflt;
+  },
+  // Interactive runs take every default, so no prompt reads the terminal.
+  runWizard: async (
+    specs: { key: string }[],
+    out: Record<string, string>,
+    dflt: (s: { key: string }) => string,
+  ) => {
+    for (const s of specs) out[s.key] = dflt(s);
+  },
+  prompt: async (_label: string, dflt = "") => dflt,
+}));
+// A failed migration leaves the old settings for the next run.
+let migrationFails = false;
+vi.mock("werkmeister-core/migrate", async (orig) => {
+  const real = await orig<typeof import("werkmeister-core/migrate")>();
+  return {
+    ...real,
+    projectsStep: (checkOnly: boolean) =>
+      migrationFails
+        ? { label: "config projects", ok: false, changed: false, detail: "stub failure" }
+        : real.projectsStep(checkOnly),
+  };
+});
+// Section 5's add: writes a GitHub project straight into the config, as `project add` would.
+let adds = 0;
+vi.mock("../../commands/project.js", async (orig) => ({
+  ...(await orig<object>()),
+  interactiveAdd: async () => {
+    adds++;
+    const file = process.env.WERKMEISTER_CONFIG_FILE as string;
+    const cfg = YAML.parse(nodeFs.readFileSync(file, "utf8")) ?? {};
+    cfg.projects = {
+      ...cfg.projects,
+      added: { tracker: { id: "github", org: "acme" }, default: true },
+    };
+    nodeFs.writeFileSync(file, YAML.stringify(cfg));
+    return "added";
   },
 }));
 
@@ -168,5 +214,111 @@ it("offers the demo apps only with a kube context", async () => {
     await run({ yes: true });
     expect(asked.some((q) => q.includes("demo apps"))).toBe(ctx !== null);
     expect(said.join("\n").includes("Skipping the demo apps")).toBe(ctx === null);
+  }
+});
+
+/** A temp config.yaml (and an empty workspaces root, so migration stamps nothing real) for one run. */
+async function runWith(
+  cfg: Record<string, unknown>,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "setup-cfg-"));
+  const file = nodePath.join(dir, "config.yaml");
+  nodeFs.mkdirSync(nodePath.join(dir, "ws"));
+  nodeFs.writeFileSync(
+    file,
+    YAML.stringify({
+      paths: { repos_root: dir, workspaces_root: nodePath.join(dir, "ws") },
+      ...cfg,
+    }),
+  );
+  vi.stubEnv("WERKMEISTER_CONFIG_FILE", file);
+  vi.spyOn(process, "exit").mockImplementation((() => {
+    throw new Error("exit");
+  }) as never);
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  saved.length = 0;
+  said.length = 0;
+  asked.length = 0;
+  try {
+    await run(args);
+  } finally {
+    vi.unstubAllEnvs();
+    nodeFs.rmSync(dir, { recursive: true, force: true });
+  }
+  return saved.at(-1) ?? {};
+}
+
+const JIRA_SW = {
+  tracker: { id: "jira", site: "jory.atlassian.net", email: "j@jory.dev", project: "SW" },
+  default: true,
+};
+
+it("--yes with no projects warns that workspaces need one", async () => {
+  await runWith({}, { yes: true });
+  expect(said.join("\n")).toMatch(/\[warn\].*no projects.*werkmeister project add/);
+  expect(asked.filter((q) => q.includes("Add a project?"))).toEqual([]);
+});
+
+it("section 5 lists each project, its tracker and the default", async () => {
+  await runWith(
+    { projects: { acme: JIRA_SW, tools: { tracker: { id: "github", repos: ["acme/api"] } } } },
+    { yes: true },
+  );
+  const out = said.join("\n");
+  expect(out).toContain("acme  jira SW @ jory.atlassian.net  default");
+  expect(out).toContain("tools  github acme/api");
+  expect(out).not.toMatch(/no projects/);
+});
+
+it("writes no jira: and no overrides.issue_tracker once the projects step has run", async () => {
+  const written = await runWith(
+    {
+      projects: { acme: JIRA_SW },
+      overrides: { issue_tracker: "jira", issue_statuses: { done: "Shipped" }, browser: "chrome" },
+      jira: { base_url: "https://jory.atlassian.net", email: "j@jory.dev" },
+    },
+    { yes: true },
+  );
+  expect(written.jira).toBeUndefined();
+  const overrides = written.overrides as Record<string, unknown>;
+  expect(overrides.issue_tracker).toBeUndefined();
+  expect(overrides.issue_statuses).toBeUndefined();
+  expect(overrides.browser).toBe("chrome");
+  expect(Object.keys(written.projects as object)).toEqual(["acme"]);
+});
+
+it("keeps the old settings when the projects step failed, so a re-run can still migrate them", async () => {
+  migrationFails = true;
+  try {
+    const jira = { base_url: "https://jory.atlassian.net", email: "j@jory.dev" };
+    const written = await runWith(
+      { overrides: { issue_tracker: "github", issue_done_status: "Shipped" }, jira },
+      { yes: true },
+    );
+    expect(written.jira).toEqual(jira);
+    expect(written.overrides).toMatchObject({
+      issue_tracker: "github",
+      issue_done_status: "Shipped",
+    });
+  } finally {
+    migrationFails = false;
+  }
+});
+
+it("interactive: offers Add a project? until declined, yes by default only with none", async () => {
+  const tty = process.stdin.isTTY;
+  process.stdin.isTTY = true;
+  adds = 0;
+  try {
+    const written = await runWith({}, {});
+    // Yes with no projects (one is added), then no.
+    expect(asked.filter((q) => q.includes("Add a project?"))).toHaveLength(2);
+    expect(adds).toBe(1);
+    // The project added during the wizard survives its final write.
+    expect(Object.keys(written.projects as object)).toEqual(["added"]);
+    expect(said.join("\n")).toContain("added  github acme  default");
+  } finally {
+    process.stdin.isTTY = tty;
   }
 });
