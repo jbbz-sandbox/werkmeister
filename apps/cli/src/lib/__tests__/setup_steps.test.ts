@@ -494,8 +494,12 @@ describe("syncPlugin with the plugin loaded from a checkout (SW-237)", () => {
   });
 });
 
-// SW-643: ponytail is opt-in like superpowers, so a machine without it passes --check.
-describe.each(["superpowers", "ponytail"])("syncOptionalPlugin %s", (name) => {
+// Workspaces carry the ponytail skills themselves (w9r-ponytail), so setup offers only superpowers.
+it("offers superpowers as the only optional plugin", () => {
+  expect(OPTIONAL_PLUGINS.map((p) => p.name)).toEqual(["superpowers"]);
+});
+
+describe.each(["superpowers"])("syncOptionalPlugin %s", (name) => {
   it("is not a required plugin", () => {
     expect(REQUIRED_PLUGINS.some((p) => p.name === name)).toBe(false);
   });
