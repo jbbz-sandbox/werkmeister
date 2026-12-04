@@ -251,3 +251,80 @@ test("a jira: api_token that differs from the site's token is kept as JIRA_API_T
     assert.equal(secretsOf(home), `${SITE_TOKEN}=new\nJIRA_API_TOKEN=in-yaml\n`);
     assert.equal(cfgOf(home).jira, undefined);
   }));
+
+test("an existing main (from an earlier run) is stamped to and left as it is; old keys still go", () =>
+  withSandboxHome((home) => {
+    const main = "projects:\n  main:\n    tracker: { id: jira }\n    default: true\n";
+    seed(home, {
+      config: `overrides:\n  issue_tracker: jira\n${main}`,
+      workspaces: { a: "issue_id: AB-1\n" },
+    });
+    const step = projectsStep(false);
+    assert.equal(step.ok, true, step.detail);
+    assert.equal(wsOf(home, "a").project, "main");
+    assert.deepEqual(cfgOf(home).projects, YAML.parse(main).projects);
+    assert.deepEqual(cfgOf(home).overrides, {});
+  }));
+
+test("an existing main on another tracker is refused, and nothing is written", () =>
+  withSandboxHome((home) => {
+    seed(home, {
+      config:
+        "overrides:\n  issue_tracker: jira\nprojects:\n  main:\n    tracker: { id: github }\n",
+      workspaces: { a: "issue_id: AB-1\n" },
+    });
+    const before = snapshot(home);
+    const step = projectsStep(false);
+    assert.equal(step.ok, false);
+    assert.match(step.detail, /main/);
+    assert.deepEqual(snapshot(home), before);
+  }));
+
+test("notes for the person (differing tokens) are not changes: changed is false and they repeat", () =>
+  withSandboxHome((home) => {
+    seed(home, {
+      config: `projects:\n  werkmeister:\n    tracker: { id: jira, site: "${SITE}", email: jay@example.com, project: SW }\n    default: true\n`,
+      secrets: `JIRA_API_TOKEN=old\n${SITE_TOKEN}=new\n`,
+    });
+    const step = projectsStep(true);
+    assert.equal(step.changed, false);
+    assert.match(step.detail, /kept JIRA_API_TOKEN/);
+    assert.equal(projectsStep(false).changed, false);
+  }));
+
+test("a stamp that fails is named (ok:false), the old keys stay, and the next run retries it", () =>
+  withSandboxHome((home) => {
+    seed(home, {
+      config: "overrides:\n  issue_tracker: github\n",
+      workspaces: { bad: "issue_id: acme/web#1\n", good: "issue_id: acme/web#2\n" },
+    });
+    const dot = path.join(home, "ws", "bad", ".werkmeister");
+    fs.chmodSync(path.join(dot, "workspace.yml"), 0o400);
+    fs.chmodSync(dot, 0o500);
+    let step;
+    try {
+      step = projectsStep(false);
+    } finally {
+      fs.chmodSync(dot, 0o700);
+      fs.chmodSync(path.join(dot, "workspace.yml"), 0o600);
+    }
+    assert.equal(step.ok, false);
+    assert.match(step.detail, /bad/);
+    assert.equal(cfgOf(home).overrides.issue_tracker, "github");
+    assert.equal(cfgOf(home).projects.main.tracker.id, "github");
+    assert.equal(wsOf(home, "good").project, "main");
+    const retry = projectsStep(false);
+    assert.equal(retry.ok, true, retry.detail);
+    assert.equal(wsOf(home, "bad").project, "main");
+    assert.equal(cfgOf(home).overrides.issue_tracker, undefined);
+  }));
+
+test("an unreadable workspace.yml is named in the detail", () =>
+  withSandboxHome((home) => {
+    seed(home, {
+      config: "overrides:\n  issue_tracker: github\n",
+      workspaces: { broken: "issue_id: [\n" },
+    });
+    const step = projectsStep(false);
+    assert.match(step.detail, /broken/);
+  }));

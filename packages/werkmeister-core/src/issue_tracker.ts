@@ -67,7 +67,11 @@ export function loadIssueTracker(cfg?: Record<string, any>): TrackerId {
 
 /** No project fits a lookup: a command that acts on an issue stops here; display callers show nothing. */
 export class ProjectError extends WorkspaceError {
-  constructor(message: string) {
+  /** @param ambiguous - True when two or more scopes hold the ref (not `code`: that keeps the WORKSPACE error print). */
+  constructor(
+    message: string,
+    readonly ambiguous = false,
+  ) {
     super(message);
     this.name = "ProjectError";
   }
@@ -136,6 +140,7 @@ export function resolveProject(at: TrackerAt = {}, cfg?: GlobalConfig): Project 
     const ref = projectTracker(pool[0]).parseRef(text);
     throw new ProjectError(
       `${ref} is in the scope of more than one project (${pool.map((p) => p.name).join(", ")}); pick one with --project <name>`,
+      true,
     );
   }
   const fallback = projects.find((p) => p.default) ?? (projects.length === 1 ? projects[0] : null);

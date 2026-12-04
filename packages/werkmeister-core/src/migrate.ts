@@ -625,16 +625,18 @@ const text = (v: unknown): string =>
  * project (design: per-project issue trackers, "Migration", rules 1-5 in order). Never prints
  * a token; with *checkOnly* it writes nothing.
  */
-export function projectsStep(checkOnly: boolean): Step {
+export function projectsStep(checkOnly: boolean): Step & { changed: boolean } {
   const label = "config projects";
   let cfg: Record<string, any>;
   try {
     cfg = loadForWrite();
   } catch (e) {
-    return { label, ok: false, detail: (e as Error).message };
+    return { label, ok: false, changed: false, detail: (e as Error).message };
   }
   const will = (done: string, todo: string) => (checkOnly ? `would ${todo}` : done);
   const changes: string[] = [];
+  // For the person to act on: shown on every run, but nothing a write here would clear.
+  const notes: string[] = [];
   const overrides: Record<string, any> = isDict(cfg.overrides) ? cfg.overrides : {};
   const jira = isDict(cfg.jira) ? cfg.jira : null;
   const oldKeys = [
@@ -681,7 +683,7 @@ export function projectsStep(checkOnly: boolean): Step {
   let keepOldInSecrets = false;
   if (oldToken && !site) {
     keepOldInSecrets = !secretOld;
-    changes.push(
+    notes.push(
       "kept JIRA_API_TOKEN: no Jira site to file it under; add a project with `werkmeister project add`",
     );
   } else if (oldToken && (!current || isJiraPlaceholder(current))) {
@@ -692,7 +694,7 @@ export function projectsStep(checkOnly: boolean): Step {
     if (dropOld) changes.push(`${will("removed", "remove")} JIRA_API_TOKEN (same as ${tokenName})`);
   } else if (oldToken) {
     keepOldInSecrets = !secretOld; // one only in jira:, which goes below
-    changes.push(
+    notes.push(
       `kept JIRA_API_TOKEN: it differs from ${tokenName}; remove the one you don't use from secrets.env`,
     );
   }
@@ -703,16 +705,17 @@ export function projectsStep(checkOnly: boolean): Step {
   const dirs = workspaceDirs(workspacesRoot()).filter((d) => fs.existsSync(path.join(d, DOT_DIR)));
   const pending = oldKeys.length > 0 || (!isDict(cfg.projects) && dirs.length > 0);
   const stamps: [string, string][] = [];
-  const ambiguous: string[] = [];
   const defaultName = Object.entries(projects).find(
     ([, p]) => isDict(p) && p.default === true,
   )?.[0];
   for (const dir of pending ? dirs : []) {
+    const ws = path.basename(dir);
     let data: unknown;
     try {
       data = parseYaml(fs.readFileSync(path.join(dotDir(dir), "workspace.yml"), "utf8"));
-    } catch {
-      continue; // unreadable: init's to repair, not ours to guess
+    } catch (e) {
+      notes.push(`not stamped: ${ws}: its workspace.yml does not read (${(e as Error).message})`);
+      continue;
     }
     if (!isDict(data) || text(data.project)) continue;
     const ref = issueIdOf(data);
@@ -728,27 +731,31 @@ export function projectsStep(checkOnly: boolean): Step {
       stamps.push([dir, parsed && t.holds(parsed) ? p.name : "main"]);
     } catch (e) {
       if (!(e instanceof ProjectError)) throw e;
-      // It throws when nothing fits (the old tracker had it), or when several scopes hold the ref.
-      if (/more than one project/.test(e.message))
-        ambiguous.push(`${path.basename(dir)} (${e.message})`);
-      else stamps.push([dir, "main"]);
+      if (e.ambiguous)
+        notes.push(
+          `not stamped: ${ws} (${e.message}): set project: in its workspace.yml or pass --project`,
+        );
+      else stamps.push([dir, "main"]); // nothing fits: the old machine tracker had it
     }
   }
 
   // 4. The old machine tracker becomes `main`, when a workspace needs it or there are no projects.
-  const needMain =
-    pending && (stamps.some(([, n]) => n === "main") || !Object.keys(projects).length);
-  if (needMain && "main" in projects)
-    return {
-      label,
-      ok: false,
-      detail: "a project named main already exists; rename it, then re-run",
-    };
+  // A main already there (an earlier run that stopped part-way) is used as it is.
   const trackerId = (TRACKER_IDS as readonly string[]).includes(overrides.issue_tracker)
     ? overrides.issue_tracker
     : "jira";
-  let incomplete = false;
-  if (needMain) {
+  const needMain =
+    pending && (stamps.some(([, n]) => n === "main") || !Object.keys(projects).length);
+  const haveMain = isDict(projects.main);
+  if (needMain && "main" in projects && projects.main?.tracker?.id !== trackerId)
+    return {
+      label,
+      ok: false,
+      changed: false,
+      detail: `projects.main is not the old ${trackerId} tracker; rename it, then re-run`,
+    };
+  const createMain = needMain && !haveMain;
+  if (createMain) {
     const statuses: Record<string, unknown> = isDict(overrides.issue_statuses)
       ? { ...overrides.issue_statuses }
       : {};
@@ -770,8 +777,13 @@ export function projectsStep(checkOnly: boolean): Step {
     };
     cfg.projects = projects;
     const hasToken = !!current && !isJiraPlaceholder(current);
-    incomplete =
-      trackerId === "jira" && (!jiraSite || !jiraEmail || !(hasToken || (renameToken && jiraSite)));
+    if (
+      trackerId === "jira" &&
+      (!jiraSite || !jiraEmail || !(hasToken || (renameToken && jiraSite)))
+    )
+      notes.push(
+        "projects.main has no Jira site, email or token: supply them with `werkmeister project add`",
+      );
     changes.push(
       `${will("created", "create")} project main (${trackerId}${defaultName ? "" : ", default"})`,
     );
@@ -780,30 +792,39 @@ export function projectsStep(checkOnly: boolean): Step {
     changes.push(
       `${will("stamped", "stamp")} ${stamps.map(([d, n]) => `${path.basename(d)} → ${n}`).join(", ")}`,
     );
+  // 5. The old settings go (werkmeister_issues_project stays), last: they are what marks the run unfinished.
+  if (oldKeys.length) changes.push(`${will("removed", "remove")} ${oldKeys.join(", ")}`);
+  const changed = changes.length > 0;
+  const detail = (extra: string[] = []) =>
+    [...extra, ...changes, ...notes].join("; ") || PROJECTS_UP_TO_DATE;
+  if (checkOnly || !changed) return { label, ok: true, changed, detail: detail() };
 
-  // 5. The old settings go; werkmeister_issues_project stays.
+  // Secrets first: a jira: api_token leaves config.yaml at the first save.
+  if (renameToken && oldToken) writeSecret(tokenName, oldToken);
+  if (keepOldInSecrets && oldToken) writeSecret("JIRA_API_TOKEN", oldToken);
+  if (jira) delete jira.api_token; // its value is in secrets.env now, under one name or the other
+  if (filled.length || createMain) save(cfg);
+  const failed: string[] = [];
+  for (const [dir, name] of stamps) {
+    try {
+      writeWorkspaceConfig(dir, { project: name });
+    } catch (e) {
+      failed.push(`${path.basename(dir)}: ${(e as Error).message}`);
+    }
+  }
+  // A stamp that failed keeps the old keys, so the next run retries it.
+  if (failed.length)
+    return {
+      label,
+      ok: false,
+      changed,
+      detail: detail([`could not stamp ${failed.join(", ")}; fix and re-run (old settings kept)`]),
+    };
   if (oldKeys.length) {
     delete cfg.jira;
     for (const k of OLD_OVERRIDES) delete overrides[k];
-    changes.push(`${will("removed", "remove")} ${oldKeys.join(", ")}`);
+    save(cfg);
   }
-  if (ambiguous.length)
-    changes.push(
-      `not stamped: ${ambiguous.join("; ")}: set project: in its workspace.yml or pass --project`,
-    );
-  if (incomplete)
-    changes.push(
-      "projects.main has no Jira site, email or token: supply them with `werkmeister project add`",
-    );
-  if (!changes.length) return { label, ok: true, detail: PROJECTS_UP_TO_DATE };
-
-  if (!checkOnly) {
-    // Secrets first: the config write drops a jira: api_token, so its copy must already be safe.
-    if (renameToken && oldToken) writeSecret(tokenName, oldToken);
-    if (keepOldInSecrets && oldToken) writeSecret("JIRA_API_TOKEN", oldToken);
-    if (filled.length || needMain || oldKeys.length) save(cfg);
-    if (dropOld) removeSecret("JIRA_API_TOKEN");
-    for (const [dir, name] of stamps) writeWorkspaceConfig(dir, { project: name });
-  }
-  return { label, ok: true, detail: changes.join("; ") };
+  if (dropOld) removeSecret("JIRA_API_TOKEN");
+  return { label, ok: true, changed, detail: detail() };
 }
