@@ -10,7 +10,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const cfgFile = path.join(mkdtempSync(path.join(tmpdir(), "open-prs-")), "config.yaml");
-writeFileSync(cfgFile, "jira:\n  base_url: https://example.atlassian.net/\n");
+writeFileSync(
+  cfgFile,
+  "projects:\n  proj:\n    tracker: { id: jira, site: https://example.atlassian.net, email: a@example.com, project: PROJ }\n    default: true\n",
+);
 process.env.WERKMEISTER_CONFIG_FILE = cfgFile;
 
 const pkgRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -78,7 +81,7 @@ assert.equal(pr.reviewStatus, "CHANGES_REQUESTED", "reviewDecision CHANGES_REQUE
 assert.equal(pr.outOfDate, true, "mergeStateStatus BEHIND");
 assert.equal(pr.failingChecks, 1, "one failing check");
 assert.equal(pr.hasApprovalLabel, true, "approval label present");
-// The default tracker (no overrides.issue_tracker) is jira; its URLs need jira.base_url.
+// The ref resolves through the project that holds PROJ; its URLs come from that project's site.
 assert.equal(pr.issueId, "PROJ-999", "issue id parsed from title");
 assert.equal(
   pr.issueUrl,
@@ -86,7 +89,7 @@ assert.equal(
   "issue url from the tracker config",
 );
 writeFileSync(cfgFile, "paths: {}\n");
-assert.equal(prFromView(view, "me").issueUrl, null, "no tracker url config → no link");
+assert.equal(prFromView(view, "me").issueUrl, null, "no project holds the ref → no link");
 assert.deepEqual(pr.labels, ["ready-for-human-approval", "bug"], "label names");
 
 const clean = prFromView(
