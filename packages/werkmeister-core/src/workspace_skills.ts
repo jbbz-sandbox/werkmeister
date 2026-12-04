@@ -13,9 +13,10 @@
  * - the five w9r-*-standard skills render on the fly from docs/standards/*.md
  *   (werkmeister-core/skill_gen — no committed generated copies anywhere anymore) as
  *   file bundles: SKILL.md plus, for directory-form modules, references/*.md;
- * - the seven hand-authored entry skills (w9r-implement, w9r-research, w9r-test,
- *   w9r-handoff, w9r-review, w9r-pr, w9r-author) are read verbatim from
- *   infra/skills/ as one-file {"SKILL.md": content} bundles.
+ * - the entry skills in infra/skills/ (the seven hand-authored ones, w9r-implement,
+ *   w9r-research, w9r-test, w9r-handoff, w9r-review, w9r-pr, w9r-author, plus the
+ *   vendored w9r-ponytail and w9r-ponytail-review) are read verbatim as one-file
+ *   {"SKILL.md": content} bundles.
  *
  * Mid-feature staleness is handled by {@link checkSkills} / {@link syncSkills}
  * below (`werkmeister skills check|sync`). Sessions must start at the workspace root —

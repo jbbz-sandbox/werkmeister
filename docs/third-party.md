@@ -254,11 +254,12 @@ Transitive dev-only licences outside the usual set: Artistic-2.0 (vsce's `istext
 
 ## Vendored content
 
-Third-party files copied into the repo and shipped in the npm package under `infra/**`. Each folder carries its licence text; `apps/cli/infra/archetype-skills/README.md` records the upstream commit and local edits.
+Third-party files copied into the repo and shipped in the npm package under `infra/**`. Each folder carries its licence text; `apps/cli/infra/archetype-skills/README.md` and `apps/cli/infra/skills/README.md` record the upstream commit and local edits.
 
 | Content | Upstream | Licence | Where |
 |---|---|---|---|
 | vercel-react-best-practices skill | vercel-labs/agent-skills `skills/react-best-practices` | MIT (Vercel) | `apps/cli/infra/archetype-skills/vercel-react-best-practices/`, copied into workspaces whose archetype lists it |
+| ponytail and ponytail-review skills | DietrichGebert/ponytail `skills/ponytail`, `skills/ponytail-review` | MIT (DietrichGebert) | `apps/cli/infra/skills/w9r-ponytail/`, `apps/cli/infra/skills/w9r-ponytail-review/`, copied into every workspace |
 
 ## Required host software
 
