@@ -668,7 +668,7 @@ Reads or updates one issue in this machine's tracker (`werkmeister machine setup
 
 - `view` prints the issue's briefing, its Jira attachments listed by name, size and type; `--json` prints it as JSON. `--attachments <dir>` also saves each attachment into `<dir>` (created if missing) under its own file name, prefixed with its id when that name is taken; it fails on GitHub, whose files are links in the body.
 - `update` moves its status and/or adds a comment; at least one is required.
-- `create` files a new issue and prints its URL. `--relates <key>` (repeatable) then links it "relates to" each key and prints each link; every key's format is checked (exactly one key per value, no comma lists; not that it exists) before the issue is filed. Only trackers with an API path (Jira); file GitHub issues with `gh issue create`.
+- `create` files a new issue and prints its URL. `--project` takes a Jira key, filed on the site of the project that holds it (the workspace's own project first; a specific key beats a project with no key, which beats the default), or a project's name, which files under its key. A key two projects hold is an error naming them: pass `--project <name>`. `--relates <key>` (repeatable) then links it "relates to" each key and prints each link; every key's format is checked (exactly one key per value, no comma lists; not that it exists) before the issue is filed. Only trackers with an API path (Jira); file GitHub issues with `gh issue create`.
 - `start` moves the workspace's issue to in progress, forward only, then fetches each code worktree's base: a branch with no commits of its own is fast-forwarded, any other gets an `N commits behind <base>` line. It exits 0 when the tracker refuses or a fetch fails, so a stage never fails on it. `start <ref>` starts that issue instead; `start <ref> --attach` first records it as the workspace's issue in `.werkmeister/workspace.yml`, without rerunning `workspace init` or touching `stages/`. With no ref and no workspace issue it warns. In an autonomous workspace only the bare `start` is pre-approved.
 - `ready` lists a project's open work in priority order: its board's ready column, else the open issues.
 - `search <terms...>` lists a project's open issues whose text matches the words (Jira `text ~`, GitHub's issue search), so a post-mortem finds an open ticket for the same change and comments on it or files with `--relates` to it, instead of filing a parallel one.
@@ -765,7 +765,7 @@ Manages the projects under `projects:` in `~/.werkmeister/config.yaml`. Each pro
 - `add` asks for whatever its flags leave out; with no `--jira-site`, `--github-org` or `--repo` it walks through the whole flow. A Jira site with no API token yet asks for one (hidden), signs in with it (`GET /rest/api/3/myself`) and saves nothing if Jira refuses; the token goes to `secrets.env` as `JIRA_API_TOKEN_<SITE>`. A site that already has a token offers its email and skips the token question. The first project becomes the default; `--default` moves it. `add <name>` of an existing Jira project whose site has no token asks for the token only, checks it the same way and changes nothing in config.yaml; any other existing name is refused.
 - `remove` refuses while a workspace records the project, and names those workspaces. A site's token stays in `secrets.env`.
 - `default` makes a project the default.
-- `env` prints `export` lines for a Jira project's `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN`, single-quoted, for scripts and `curl`; it fails for a GitHub project.
+- `env` prints `export` lines for a Jira project's `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN`, single-quoted, for scripts and `curl`; it fails for a GitHub project. It prints the token: use it only inside `eval "$(…)"`, and never run it bare in an agent session, where the token would land in the transcript.
 
 **Examples**
 
@@ -815,7 +815,7 @@ Make a project the default
 
 #### werkmeister project env
 
-Print a Jira project's JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN as exports
+Print a Jira project's JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN as exports; only inside eval "$(…)", never bare in an agent session
 
 `werkmeister project env <name>`
 

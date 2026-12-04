@@ -15,7 +15,7 @@ Manages the projects under \fBprojects:\fR in \fB~/.werkmeister/config.yaml\fR. 
 .IP \(bu 3
 \fBdefault\fR makes a project the default.
 .IP \(bu 3
-\fBenv\fR prints \fBexport\fR lines for a Jira project's \fBJIRA_BASE_URL\fR, \fBJIRA_EMAIL\fR and \fBJIRA_API_TOKEN\fR, single\-quoted, for scripts and \fBcurl\fR; it fails for a GitHub project.
+\fBenv\fR prints \fBexport\fR lines for a Jira project's \fBJIRA_BASE_URL\fR, \fBJIRA_EMAIL\fR and \fBJIRA_API_TOKEN\fR, single\-quoted, for scripts and \fBcurl\fR; it fails for a GitHub project. It prints the token: use it only inside \fBeval "$(…)"\fR, and never run it bare in an agent session, where the token would land in the transcript.
 .SH EXAMPLES
 .PP
 .nf

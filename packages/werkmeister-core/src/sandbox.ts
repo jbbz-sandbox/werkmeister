@@ -117,6 +117,7 @@ import {
   projectFor,
   projectForIssue,
   projectOf,
+  projectTracker,
   trackerById,
 } from "./issue_tracker.js";
 import { checkForwardHealth, forwarderNeeded } from "./k8s.js";
@@ -339,6 +340,7 @@ function compactFormData(formData?: Record<string, unknown>): Record<string, unk
  * so we don't retry a known-empty ticket on every refine click.
  */
 const BRIEFING_TTL_MS = 15 * 60 * 1000;
+const briefingKey = (project: string, ref: string) => `briefing:${project}:${ref}`;
 
 /**
  * Build the background-context block for {@link refinePrompt}: the user's
@@ -372,16 +374,17 @@ async function buildRefineContext(formData?: Record<string, unknown>): Promise<s
   // user typed the issue_id into the form by hand). Best-effort: a failed/empty
   // fetch just leaves the bare issue_id in the form block above.
   const formIssue = typeof formData?.issue_id === "string" ? formData.issue_id : "";
-  const tracker = issueTrackerOrNull({
+  const project = projectFor({
     project: typeof formData?.project === "string" ? formData.project : "",
     text: formIssue,
   });
+  const tracker = project && projectTracker(project);
   const ref = tracker?.parseRef(formIssue);
-  if (tracker && ref) {
+  if (project && tracker && ref) {
     // stale-while-revalidate: reuse the cached briefing (incl. a cached `null`
     // "fetched-but-empty"); only fetch on a cold miss. Persisted across
-    // processes so form-open and later refine clicks share it.
-    const briefing = await withCache(`briefing:${ref}`, BRIEFING_TTL_MS, async () => {
+    // processes so form-open and later refine clicks share it; keyed by project, as a key may be on two sites.
+    const briefing = await withCache(briefingKey(project.name, ref), BRIEFING_TTL_MS, async () => {
       const issue = await tracker.fetchIssue(ref, undefined, { withParent: true });
       return issue ? issueBriefing(issue) : null;
     });
@@ -615,9 +618,10 @@ export async function buildIssueFormRequest(text: string): Promise<{
   /** The extraction prompt to run, or null when `text` names no issue or the fetch failed. */
   prompt: string | null;
 }> {
-  const tracker = issueTrackerOrNull({ text });
+  const project = projectFor({ text });
+  const tracker = project && projectTracker(project);
   const ref = tracker?.parseRef(text);
-  if (!tracker || !ref) return { base: {}, prompt: null };
+  if (!project || !tracker || !ref) return { base: {}, prompt: null };
   const base: Record<string, unknown> = { issue_id: ref };
 
   const issue = await tracker.fetchIssue(ref, undefined, { withParent: true });
@@ -625,7 +629,7 @@ export async function buildIssueFormRequest(text: string): Promise<{
   // Cache the briefing up front so refine reuses it even if the distillation
   // fails, and pre-fill `task` from the title as a floor.
   const briefing = issueBriefing(issue);
-  await cacheSet(`briefing:${ref}`, briefing);
+  await cacheSet(briefingKey(project.name, ref), briefing);
   if (issue.title) base.task = issue.title;
 
   return { base, prompt: await issueExtractPrompt(tracker.label, ref, briefing) };
@@ -2916,11 +2920,13 @@ const CARD_TTL_MS = 5 * 60 * 1000;
  * ```
  */
 export async function fetchIssueCard(text: string): Promise<Issue> {
-  const tracker = issueTrackerOrNull({ text });
+  const project = projectFor({ text });
+  const tracker = project && projectTracker(project);
   const ref = tracker?.parseRef(text);
-  if (!tracker || !ref) return { ref: "" };
+  if (!project || !tracker || !ref) return { ref: "" };
   const card = await withCache<Issue>(
-    `issue-card:${ref}`,
+    // By project: the same key on two Jira sites is two issues.
+    `issue-card:${project.name}:${ref}`,
     CARD_TTL_MS,
     async () => (await tracker.fetchIssue(ref)) ?? undefined,
   );

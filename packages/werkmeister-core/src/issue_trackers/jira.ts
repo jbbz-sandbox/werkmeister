@@ -384,5 +384,5 @@ export function jiraTracker(scope: TrackerScope, projectName: string): IssueTrac
   };
 }
 
-// No site: for its label, example and ref parsing only (trackerById); every call fails with missingJiraAuth.
-export const jira = jiraTracker({}, "(machine tracker)");
+// No project: trackerById's, for a label, a ref example and ref parsing only, never a call.
+export const jira = jiraTracker({}, "(no project)");

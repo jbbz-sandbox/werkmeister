@@ -1119,13 +1119,17 @@ export async function syncProjectSignIns(
   const steps: Step[] = [];
   for (const problem of projectProblems()) {
     const m = /^projects\.([^:]+): (.*)$/.exec(problem);
-    if (m)
-      steps.push({
-        label: `project ${m[1]}`,
-        ok: false,
-        optional: true,
-        detail: `${m[2]} — run \`werkmeister project add ${m[1]}\``,
-      });
+    const fix = m
+      ? `werkmeister project add ${m[1]}`
+      : /default: true/.test(problem)
+        ? "werkmeister project default <name>"
+        : "werkmeister machine config --check";
+    steps.push({
+      label: m ? `project ${m[1]}` : "projects",
+      ok: false,
+      optional: true,
+      detail: `${m ? m[2] : problem} — run \`${fix}\``,
+    });
   }
   for (const p of loadProjects()) {
     const a = await auth(p).catch(

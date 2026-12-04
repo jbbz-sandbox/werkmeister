@@ -140,7 +140,7 @@ Remove a project; refused while a workspace uses it
 Make a project the default
 .TP
 \fBproject env\fR <name>
-Print a Jira project's JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN as exports
+Print a Jira project's JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN as exports; only inside eval "$(…)", never bare in an agent session
 .SS Services and infra
 .TP
 \fBinfra intercept\fR [feature]

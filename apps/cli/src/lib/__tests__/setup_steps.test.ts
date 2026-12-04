@@ -1485,6 +1485,19 @@ describe("project sign-ins", () => {
     expect(steps.some((s) => s.label.startsWith("jira token"))).toBe(false);
   });
 
+  it("--check reports two default projects, naming the command that fixes it", async () => {
+    home.writeConfig({
+      projects: {
+        api: { tracker: { id: "github", org: "acme" }, default: true },
+        web: { tracker: { id: "github", org: "acme" }, default: true },
+      },
+    });
+    const step = row(await signIns(), "projects");
+    expect(step).toMatchObject({ ok: false, optional: true });
+    expect(step.detail).toMatch(/only one project may set default: true \(api, web\)/);
+    expect(step.detail).toContain("werkmeister project default <name>");
+  });
+
   it("no projects, no sign-in lines", async () => {
     const steps = await signIns();
     expect(steps.filter((s) => s.label.startsWith("project "))).toEqual([]);
