@@ -1,0 +1,20 @@
+## Description
+
+Manages the projects under `projects:` in `~/.werkmeister/config.yaml`. Each project names an issue tracker: a Jira site (with an account email and, optionally, one project key) or GitHub (an org and/or repos), plus an optional board. Every workspace records its project.
+
+- `list` shows each project's tracker, site or org, key or repos, board, and which is the default; `--json` prints `[{ name, tracker, site?, email?, key?, org?, repos?, board?, default }]`.
+- `add` asks for whatever its flags leave out; with no `--jira-site`, `--github-org` or `--repo` it walks through the whole flow. A Jira site with no API token yet asks for one (hidden), signs in with it (`GET /rest/api/3/myself`) and saves nothing if Jira refuses; the token goes to `secrets.env` as `JIRA_API_TOKEN_<SITE>`. A site that already has a token offers its email and skips the token question. The first project becomes the default; `--default` moves it.
+- `remove` refuses while a workspace records the project, and names those workspaces. A site's token stays in `secrets.env`.
+- `default` makes a project the default.
+- `env` prints `export` lines for a Jira project's `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN`, single-quoted, for scripts and `curl`; it fails for a GitHub project.
+
+## Examples
+
+```bash
+werkmeister project add
+werkmeister project add acme --jira-site acme.atlassian.net --email me@acme.com --key AC
+werkmeister project add web --github-org acme --repo acme/web --board-id 7 --ready Ready --default
+werkmeister project list --json
+eval "$(werkmeister project env acme)"
+werkmeister project remove web
+```

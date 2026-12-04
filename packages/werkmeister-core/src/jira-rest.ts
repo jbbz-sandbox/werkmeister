@@ -68,7 +68,11 @@ async function jiraFetch(
 /** Who the configured token signs in as; null without usable creds. Throws on HTTP failure. */
 export async function jiraMyself(scope: TrackerScope): Promise<{ who: string } | null> {
   const creds = jiraCredsFor(scope);
-  if (!creds) return null;
+  return creds && jiraMyselfAs(creds);
+}
+
+/** Who *creds* sign in as: `project add` checks a token this way before saving it. Throws on HTTP failure. */
+export async function jiraMyselfAs(creds: JiraCreds): Promise<{ who: string }> {
   const r = await jiraFetch(creds, "/rest/api/3/myself");
   const j = (await r.json()) as { emailAddress?: string; displayName?: string };
   return { who: j.emailAddress ?? j.displayName ?? creds.email };

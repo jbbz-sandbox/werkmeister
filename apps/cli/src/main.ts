@@ -69,6 +69,7 @@ import openHelp from "./commands/open.help.md";
 import optimizeHelp from "./commands/optimize.help.md";
 import pauseHelp from "./commands/pause.help.md";
 import prHelp from "./commands/pr.help.md";
+import projectHelp from "./commands/project.help.md";
 import proxyReloadHelp from "./commands/proxy-reload.help.md";
 import registryHelp from "./commands/registry.help.md";
 import removeHelp from "./commands/remove.help.md";
@@ -142,6 +143,11 @@ const NOUNS: Record<string, { description: string; help?: string; alias?: string
     description:
       "Read, update or file an issue in this machine's issue tracker (see `werkmeister machine setup`)",
     help: issueHelp,
+  },
+  project: {
+    description:
+      "The projects in config.yaml: each names an issue tracker (Jira site or GitHub), its scope and board",
+    help: projectHelp,
   },
   workflow: { description: "ICM workflow templates: export a workspace's stages as one" },
   infra: { description: "Shared infrastructure: Caddy, k8s port-forwards and Telepresence" },
@@ -1809,6 +1815,58 @@ const SPECS: CommandSpec[] = [
         relates: o.relates ?? [],
         attach: Boolean(o.attach),
         attachments: o.attachments ?? null,
+      }),
+    }),
+  ),
+  ...(
+    [
+      ["list", "List the projects: tracker, site or org, key or repos, board, default"],
+      [
+        "add",
+        "Add a project, asking for what the flags leave out; a Jira site's token is asked once and checked before saving",
+      ],
+      ["remove", "Remove a project; refused while a workspace uses it"],
+      ["default", "Make a project the default"],
+      ["env", "Print a Jira project's JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN as exports"],
+    ] as const
+  ).map(
+    ([action, description]): CommandSpec => ({
+      name: `project ${action}`,
+      group: "PRs and issues:",
+      help: "",
+      load: () => import("./commands/project.js"),
+      configure: (cmd) => {
+        cmd.description(description);
+        if (action === "list") cmd.option("--json", "Print JSON");
+        else if (action === "add")
+          cmd
+            .argument("[name]", "The project's name: lowercase letters, digits and hyphens")
+            .option("--jira-site <site>", "Jira: the site, e.g. acme.atlassian.net")
+            .option("--email <email>", "Jira: the account email the API token belongs to")
+            .option("--key <KEY>", "Jira: the project key (leave out for the whole site)")
+            .option("--github-org <org>", "GitHub: the org (owner) whose issues it holds")
+            .option(
+              "--repo <owner/repo>",
+              "GitHub: a repo whose issues it holds (repeatable)",
+              (v: string, prev: string[] = []) => [...prev, v],
+            )
+            .option("--board-id <id>", "The board to read ready work from")
+            .option("--ready <column>", "The board column that means ready to start")
+            .option("--default", "Make it the default project");
+        else cmd.argument("<name>", "The project's name");
+      },
+      namespace: ([name], o) => ({
+        action,
+        name: name ?? null,
+        json: Boolean(o.json),
+        jiraSite: o.jiraSite,
+        email: o.email,
+        key: o.key,
+        githubOrg: o.githubOrg,
+        repo: o.repo ?? [],
+        boardId: o.boardId,
+        ready: o.ready,
+        default: Boolean(o.default),
       }),
     }),
   ),

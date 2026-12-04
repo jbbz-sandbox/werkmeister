@@ -1,0 +1,33 @@
+.TH WERKMEISTER-PROJECT-ADD 1 "" "werkmeister" "Werkmeister Manual"
+.SH NAME
+werkmeister\-project\-add \- Add a project, asking for what the flags leave out; a Jira site's token is asked once and checked before saving
+.SH SYNOPSIS
+\fBwerkmeister project add\fR [name]
+.SH OPTIONS
+.TP
+\fB\-\-jira\-site <site>\fR
+Jira: the site, e.g. acme.atlassian.net
+.TP
+\fB\-\-email <email>\fR
+Jira: the account email the API token belongs to
+.TP
+\fB\-\-key <KEY>\fR
+Jira: the project key (leave out for the whole site)
+.TP
+\fB\-\-github\-org <org>\fR
+GitHub: the org (owner) whose issues it holds
+.TP
+\fB\-\-repo <owner/repo>\fR
+GitHub: a repo whose issues it holds (repeatable)
+.TP
+\fB\-\-board\-id <id>\fR
+The board to read ready work from
+.TP
+\fB\-\-ready <column>\fR
+The board column that means ready to start
+.TP
+\fB\-\-default\fR
+Make it the default project
+.PP
+.SH SEE ALSO
+\fBwerkmeister\fR(1)

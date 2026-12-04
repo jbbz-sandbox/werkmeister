@@ -135,3 +135,36 @@ test("intercepts without a telepresence binary is not an error and matches its s
     { config: `paths:\n  workspaces_root: ${root}\n` },
   );
 });
+
+test("project-add, project-default and project-remove match their schemas; a Jira site needs the CLI's token", async () => {
+  const root = path.join(tmp, "ws-projects");
+  fs.mkdirSync(root, { recursive: true });
+  await withSandboxHome(
+    async () => {
+      const client = await connect();
+      await client.listTools(); // the SDK validates a result only after tools/list
+      const call = (name, args) => client.callTool({ name, arguments: args });
+      const jira = await call("project-add", {
+        name: "acme",
+        jiraSite: "acme.atlassian.net",
+        email: "a@acme.com",
+      });
+      assert.ok(jira.isError);
+      assert.match(jira.content[0].text, /werkmeister project add acme --jira-site/);
+      for (const [name, args] of [
+        ["project-add", { name: "web", githubOrg: "acme", repos: ["acme/web"] }],
+        ["project-add", { name: "api", githubOrg: "acme", default: true }],
+        ["project-default", { name: "web" }],
+        ["project-remove", { name: "api" }],
+      ]) {
+        const r = await call(name, args);
+        assert.ok(!r.isError, `${name}: ${JSON.stringify(r.content)}`);
+      }
+      const { structuredContent } = await call("project-list", {});
+      assert.deepEqual(structuredContent.projects, [
+        { name: "web", tracker: "github", org: "acme", repos: ["acme/web"], default: true },
+      ]);
+    },
+    { config: `paths:\n  workspaces_root: ${root}\n` },
+  );
+});

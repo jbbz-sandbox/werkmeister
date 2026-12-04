@@ -82,6 +82,23 @@ export function werkmeisterIssuesScope(cfg?: GlobalConfig): TrackerScope | null 
   return p ? { ...p.scope, project: key } : null;
 }
 
+/** A project as `werkmeister project list --json` and the `project-list` tool show it. */
+export function projectRow(p: Project) {
+  const { site, email, project: key, org, repos } = p.scope;
+  // Absent keys, not undefined ones: MCP's structuredContent is not JSON-serialized in-process.
+  return {
+    name: p.name,
+    tracker: p.tracker,
+    ...(site ? { site } : {}),
+    ...(email ? { email } : {}),
+    ...(key ? { key } : {}),
+    ...(org ? { org } : {}),
+    ...(repos ? { repos } : {}),
+    ...(p.board ? { board: p.board } : {}),
+    default: p.default,
+  };
+}
+
 /** One project, or why it is invalid. */
 export function parse(name: string, raw: unknown): Project | string {
   if (!NAME_RE.test(name)) return "name must be lowercase letters, digits and single hyphens";

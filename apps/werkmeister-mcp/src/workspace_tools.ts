@@ -50,6 +50,16 @@ import {
 } from "werkmeister-core";
 import { sandboxRoot } from "werkmeister-core/config";
 import { SandboxError } from "werkmeister-core/errors";
+import { ProjectError } from "werkmeister-core/issue_tracker";
+import { loadProjects, normalizeSite, projectRow } from "werkmeister-core/projects";
+import {
+  addProject,
+  projectRaw,
+  removeProject,
+  setDefaultProject,
+  siteEmail,
+  siteHasToken,
+} from "werkmeister-core/projects_write";
 import { collectingReporter, withReporter } from "werkmeister-core/reporter";
 import { interceptsSnapshot, statusSnapshot } from "werkmeister-core/status";
 import { DASHBOARD, start as startWebApp } from "werkmeister-core/web_servers";
@@ -1314,6 +1324,132 @@ export function registerWorkspaceTools(server: McpServer): void {
           ],
           structuredContent: result as unknown as Record<string, unknown>,
         };
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  // --- Tools: the projects in config.yaml (`werkmeister project`) -------------
+  const projectRowSchema = z.object({
+    name: z.string(),
+    tracker: z.enum(["jira", "github"]),
+    site: z.string().optional(),
+    email: z.string().optional(),
+    key: z.string().optional(),
+    org: z.string().optional(),
+    repos: z.array(z.string()).optional(),
+    board: z.object({ id: z.string(), ready: z.string() }).optional(),
+    default: z.boolean(),
+  });
+  const projectsResult = (text: string): CallToolResult => {
+    const projects = loadProjects().map(projectRow);
+    return { content: [{ type: "text", text }], structuredContent: { projects } };
+  };
+  const projectsOutput = z.object({ projects: z.array(projectRowSchema) });
+  const PROJECT_NAME = {
+    name: z.string().describe("The project's name, as `project-list` shows it."),
+  };
+
+  server.registerTool(
+    "project-list",
+    {
+      title: "Projects",
+      description:
+        "List the projects in ~/.werkmeister/config.yaml: each one's issue tracker (a Jira site, " +
+        "email and key, or a GitHub org and repos), board, and which is the default.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+      outputSchema: projectsOutput,
+    },
+    async (): Promise<CallToolResult> => {
+      try {
+        const n = loadProjects().length;
+        return projectsResult(n ? `${n} project(s).` : "No projects; add one with project-add.");
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "project-add",
+    {
+      title: "Add Project",
+      description:
+        "Add a project: a Jira site (jiraSite, email, optional key) or GitHub (githubOrg and/or " +
+        "repos), with an optional board. Takes no token: a Jira site without one is refused, since " +
+        "only the CLI asks for and checks a token (`werkmeister project add`). The first project " +
+        "becomes the default; `default` moves it.",
+      inputSchema: {
+        ...PROJECT_NAME,
+        jiraSite: z.string().optional().describe("Jira: the site, e.g. acme.atlassian.net."),
+        email: z
+          .string()
+          .optional()
+          .describe("Jira: the account email; defaults to the site's other projects'."),
+        key: z.string().optional().describe("Jira: the project key; leave out for the whole site."),
+        githubOrg: z.string().optional().describe("GitHub: the org whose issues it holds."),
+        repos: z.array(z.string()).optional().describe("GitHub: owner/repo names."),
+        boardId: z.string().optional().describe("The board to read ready work from."),
+        ready: z.string().optional().describe("The board column that means ready to start."),
+        default: z.boolean().optional().describe("Make it the default project."),
+      },
+      annotations: { readOnlyHint: false },
+      outputSchema: projectsOutput,
+    },
+    async (args): Promise<CallToolResult> => {
+      try {
+        const site = args.jiraSite && normalizeSite(args.jiraSite);
+        if (site && !siteHasToken(site))
+          throw new ProjectError(
+            `${site} has no Jira API token; the CLI asks for one and checks it: werkmeister project add ${args.name} --jira-site ${site}`,
+          );
+        const email = args.email ?? (site ? siteEmail(site) : undefined);
+        addProject(args.name, projectRaw({ ...args, email }));
+        if (args.default) setDefaultProject(args.name);
+        return projectsResult(`Added project ${args.name}.`);
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "project-remove",
+    {
+      title: "Remove Project",
+      description:
+        "Remove a project from config.yaml. Refused while a workspace records it (the error names " +
+        "them). A Jira site's token stays in secrets.env.",
+      inputSchema: PROJECT_NAME,
+      annotations: { readOnlyHint: false, destructiveHint: true },
+      outputSchema: projectsOutput,
+    },
+    async (args): Promise<CallToolResult> => {
+      try {
+        const reporter = collectingReporter();
+        await withReporter(reporter, async () => removeProject(args.name));
+        return projectsResult(`Removed project ${args.name}.\n${reporter.text()}`.trim());
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "project-default",
+    {
+      title: "Set Default Project",
+      description: "Make a project the default: the one a workspace with no other fit uses.",
+      inputSchema: PROJECT_NAME,
+      annotations: { readOnlyHint: false },
+      outputSchema: projectsOutput,
+    },
+    async (args): Promise<CallToolResult> => {
+      try {
+        setDefaultProject(args.name);
+        return projectsResult(`${args.name} is the default project.`);
       } catch (e) {
         return fail(e);
       }
