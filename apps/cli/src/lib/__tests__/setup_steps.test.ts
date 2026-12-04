@@ -1705,53 +1705,67 @@ describe("workspaceRepoChoices", () => {
 });
 
 describe("createWorkspaceRepo", () => {
-  it("creates, commits the scaffold and pushes main", () => {
+  /** A runner that records every call, fails *failOn*'s git verb (or gh create), and snapshots what `add` staged. */
+  function recorder(failOn?: string) {
     const calls: string[][] = [];
-    let staged: Record<string, string> = {};
+    const staged: Record<string, string> = {};
     const runner: Runner = (cmd) => {
       calls.push(cmd);
-      if (cmd[0] === "git" && cmd[3] === "add") {
-        const dir = cmd[2];
-        staged = Object.fromEntries(
-          fs
-            .readdirSync(dir)
-            .filter((f) => f !== ".git")
-            .map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")]),
-        );
+      if (cmd[0] === "git" && cmd.includes("add")) {
+        const dir = cmd[cmd.indexOf("-C") + 1];
+        for (const f of fs.readdirSync(dir).filter((f) => f !== ".git"))
+          staged[f] = fs.readFileSync(path.join(dir, f), "utf8");
       }
-      return [0, ""];
+      return failOn && verb(cmd) === failOn ? [1, `${failOn} refused`] : [0, ""];
     };
+    return { calls, staged, runner };
+  }
+  const verb = (c: string[]) =>
+    c[0] === "gh"
+      ? c.slice(0, 3).join(" ")
+      : `git ${c.find((a) => ["init", "add", "commit", "push"].includes(a))}`;
+
+  it("commits the scaffold locally, then creates the repo and pushes main", () => {
+    const { calls, staged, runner } = recorder();
     expect(createWorkspaceRepo("octocat/werkmeister-workspace", runner)).toEqual({
       ok: true,
       detail: "",
     });
-    expect(
-      calls.map((c) =>
-        c
-          .filter((a) => !a.startsWith("/"))
-          .slice(0, 4)
-          .join(" "),
-      ),
-    ).toEqual([
-      "gh repo create octocat/werkmeister-workspace",
-      "git -C init -q",
-      "git -C add -A",
-      "git -C commit -q",
-      "git -C push -q",
+    // Local steps first: a commit that fails leaves nothing on GitHub.
+    expect(calls.map(verb)).toEqual([
+      "git init",
+      "git add",
+      "git commit",
+      "gh repo create",
+      "git push",
     ]);
-    expect(calls[0]).toContain("--private");
-    expect(calls.at(-1)).toContain("https://github.com/octocat/werkmeister-workspace.git");
-    expect(calls.at(-1)?.at(-1)).toBe("main");
+    expect(calls[3]).toContain("--private");
+    // The scaffold commit needs no identity, signing or hooks from the machine's git config.
+    const commit = calls[2].join(" ");
+    for (const flag of ["user.name=", "user.email=", "commit.gpgsign=false", "core.hooksPath="])
+      expect(commit).toContain(flag);
+    // git before 2.28 has no `init -b`; the push names main instead.
+    expect(calls[0]).not.toContain("-b");
+    expect(calls[4]).toContain("https://github.com/octocat/werkmeister-workspace.git");
+    expect(calls[4].at(-1)).toBe("HEAD:main");
     expect(Object.keys(staged).sort()).toEqual([".gitignore", "README.md"]);
     expect(staged["README.md"]).toContain("The workspace-root repo for");
     expect(staged[".gitignore"]).toContain("/.env");
   });
 
-  it("stops at the first failure and names it", () => {
-    const runner = fakeRunner({ "gh repo create": [1, "name already exists"] });
+  it("a failed commit creates nothing on GitHub", () => {
+    const { calls, runner } = recorder("git commit");
     const r = createWorkspaceRepo("octocat/werkmeister-workspace", runner);
     expect(r.ok).toBe(false);
-    expect(r.detail).toContain("name already exists");
-    expect(runner.calls.some((c) => c[0] === "git")).toBe(false);
+    expect(r.detail).toContain("git commit refused");
+    expect(calls.some((c) => c[0] === "gh")).toBe(false);
+  });
+
+  it("a failed create stops before the push and names it", () => {
+    const { calls, runner } = recorder("gh repo create");
+    const r = createWorkspaceRepo("octocat/werkmeister-workspace", runner);
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain("gh repo create refused");
+    expect(calls.some((c) => c.includes("push"))).toBe(false);
   });
 });

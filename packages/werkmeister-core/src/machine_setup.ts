@@ -472,31 +472,40 @@ export function createWorkspaceRepo(
     fs.copyFileSync(path.join(template, "README.md"), path.join(tmp, "README.md"));
     // Stored without its dot so npm packs it.
     fs.copyFileSync(path.join(template, "gitignore"), path.join(tmp, ".gitignore"));
+    // Local steps first, so a commit that fails leaves nothing on GitHub. The scaffold
+    // commit is werkmeister's own: no identity, signing or hooks from the machine's
+    // config, which a new machine often lacks. `init -b` needs git 2.28; the push names main.
     const steps: string[][] = [
-      ["gh", "repo", "create", slug, "--private"],
-      ["git", "-C", tmp, "init", "-q", "-b", "main"],
+      ["git", "-C", tmp, "init", "-q"],
       ["git", "-C", tmp, "add", "-A"],
       [
         "git",
         "-C",
         tmp,
+        "-c",
+        "user.name=werkmeister",
+        "-c",
+        "user.email=werkmeister@users.noreply.github.com",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "core.hooksPath=/dev/null",
         "commit",
         "-q",
         "-m",
         "chore: workspace-root scaffold (README, gitignore)",
       ],
-      ["git", "-C", tmp, "push", "-q", workspaceRepoUrl(slug), "main"],
+      ["gh", "repo", "create", slug, "--private"],
+      ["git", "-C", tmp, "push", "-q", workspaceRepoUrl(slug), "HEAD:main"],
     ];
     for (const cmd of steps) {
       const [rc, out] = runner(cmd);
       if (rc !== 0) {
-        return {
-          ok: false,
-          detail: `${cmd
-            .filter((a) => a !== "-C" && a !== tmp)
-            .slice(0, 3)
-            .join(" ")}: ${out.trim()}`,
-        };
+        const name =
+          cmd[0] === "gh"
+            ? cmd.slice(0, 3).join(" ")
+            : `git ${cmd.find((a) => /^(init|add|commit|push)$/.test(a))}`;
+        return { ok: false, detail: `${name}: ${out.trim()}` };
       }
     }
     return { ok: true, detail: "" };
