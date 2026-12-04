@@ -46,6 +46,28 @@ const isDict = (v: unknown): v is Record<string, unknown> =>
 const str = (v: unknown): string =>
   typeof v === "string" || typeof v === "number" ? String(v).trim() : "";
 
+/** `https://<lower-host>` for a bare host or URL, no path or trailing slash; null when there is no host. */
+export function normalizeSite(raw: string): string | null {
+  const s = raw.trim();
+  try {
+    const host = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`).hostname;
+    return host.includes(".") ? `https://${host}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The credentials-file name of a site's API token: `JIRA_API_TOKEN_<HOST, non-alphanumerics as _>`. */
+export function jiraTokenName(site: string): string {
+  const host = new URL(site).hostname;
+  return `JIRA_API_TOKEN_${host.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
+}
+
+/** A project that claims everything on its tracker: Jira with no key, GitHub with neither org nor repos. */
+export function isCatchAll(p: Project): boolean {
+  return p.tracker === "jira" ? !p.scope.project : !p.scope.org && !p.scope.repos;
+}
+
 /** One project, or why it is invalid. */
 function parse(name: string, raw: unknown): Project | string {
   if (!NAME_RE.test(name)) return "name must be lowercase letters, digits and single hyphens";
@@ -56,13 +78,20 @@ function parse(name: string, raw: unknown): Project | string {
     return `tracker.id must be one of ${TRACKER_IDS.join(", ")}`;
   const scope: TrackerScope = {};
   if (id === "jira") {
-    const key = str(t.project).toUpperCase();
-    if (!JIRA_KEY_RE.test(key)) return "tracker.project must be a Jira project key (e.g. SW)";
-    scope.project = key;
+    const site = normalizeSite(str(t.site));
+    if (!site) return "tracker.site must be the Jira site URL";
+    const email = str(t.email);
+    if (!email.includes("@")) return "tracker.email must be the Jira account email";
+    scope.site = site;
+    scope.email = email;
+    if (t.project !== undefined) {
+      const key = str(t.project).toUpperCase();
+      if (!JIRA_KEY_RE.test(key)) return "tracker.project must be a Jira project key (e.g. SW)";
+      scope.project = key;
+    }
   } else {
     const org = str(t.org);
-    if (!org) return "tracker.org must name the GitHub owner";
-    scope.org = org;
+    if (org) scope.org = org;
     if (t.repos !== undefined) {
       const repos = Array.isArray(t.repos) ? t.repos.map(str) : [];
       if (!repos.length || !repos.every((r) => REPO_RE.test(r)))
@@ -75,6 +104,7 @@ function parse(name: string, raw: unknown): Project | string {
     const b = isDict(raw.board) ? raw.board : {};
     // No default column: which one means "ready" is the person's call (SW-104 Q3).
     if (!str(b.id) || !str(b.ready)) return "board needs both id and ready";
+    if (id === "github" && !scope.org) return "board needs tracker.org";
     board = { id: str(b.id), ready: str(b.ready) };
   }
   if (raw.issue_statuses !== undefined && !isDict(raw.issue_statuses))

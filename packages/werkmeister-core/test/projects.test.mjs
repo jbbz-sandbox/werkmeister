@@ -13,7 +13,7 @@ test("the documented example loads, sorted by name, keys upper-cased", () => {
   const c = cfg(`
 projects:
   werkmeister:
-    tracker: { id: jira, project: sw }
+    tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: sw }
     board: { id: 42, ready: Selected for Development }
     issue_statuses: { in_review: In Review }
     default: true
@@ -32,7 +32,7 @@ projects:
     {
       name: "werkmeister",
       tracker: "jira",
-      scope: { project: "SW" },
+      scope: { site: "https://x.atlassian.net", email: "a@b.c", project: "SW" },
       board: { id: "42", ready: "Selected for Development" },
       issueStatuses: { in_review: "In Review" },
       default: true,
@@ -48,20 +48,20 @@ test("no projects: is no projects and no problems", () => {
 test("each fault is named; only the valid project loads", () => {
   const c = cfg(`
 projects:
-  Bad_Name: { tracker: { id: jira, project: SW } }
+  Bad_Name: { tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: SW } }
   unknown: { tracker: { id: linear } }
-  nokey: { tracker: { id: jira } }
-  noorg: { tracker: { id: github } }
+  nokey: { tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: "1" } }
+  noorg: { tracker: { id: github }, board: { id: 1, ready: R } }
   badrepos: { tracker: { id: github, org: o, repos: [web] } }
-  noready: { tracker: { id: jira, project: SW }, board: { id: 1 } }
-  ok: { tracker: { id: jira, project: SW }, default: true }
+  noready: { tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: SW }, board: { id: 1 } }
+  ok: { tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: SW }, default: true }
   ok2: { tracker: { id: github, org: o }, default: true }
 `);
   assert.deepEqual(projectProblems(c), [
     "projects.Bad_Name: name must be lowercase letters, digits and single hyphens",
     "projects.badrepos: tracker.repos must be a list of owner/repo",
     "projects.nokey: tracker.project must be a Jira project key (e.g. SW)",
-    "projects.noorg: tracker.org must name the GitHub owner",
+    "projects.noorg: board needs tracker.org",
     "projects.noready: board needs both id and ready",
     "projects.unknown: tracker.id must be one of jira, github",
     "projects: only one project may set default: true (ok, ok2)",

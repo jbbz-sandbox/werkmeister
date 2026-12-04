@@ -223,7 +223,8 @@ const githubProject = (repos: string[]) =>
   `projects:\n  ${FIXTURE_PROJECT}:\n    tracker:\n      id: github\n      org: o\n      repos: [${repos.map((r) => `o/${r}`).join(", ")}]\n`;
 
 // With the fake Jira on, an `SW-N` key needs a project in scope, or projectForIssue refuses it before Jira (SW-1328).
-const JIRA_PROJECT = "  sw:\n    tracker:\n      id: jira\n      project: SW\n";
+const JIRA_PROJECT =
+  "  sw:\n    tracker:\n      id: jira\n      site: https://fixture.atlassian.net\n      email: fixture@example.com\n      project: SW\n";
 
 // What the fake gh's `issue view` answers for every ref: open, no status label yet.
 const FIXTURE_ISSUE = {
