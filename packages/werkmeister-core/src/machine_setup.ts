@@ -108,7 +108,9 @@ export { originSlug };
 import {
   appEntry,
   DAEMON_LABEL,
+  DAEMON_UNIT,
   daemonPlistPath,
+  daemonUnitPath,
   MCP,
   stop as stopWebServer,
 } from "./web_servers.js";
@@ -1807,7 +1809,9 @@ export interface DaemonAgentOptions {
 function resolveDaemonAgent(opts: DaemonAgentOptions) {
   return {
     darwin: (opts.platform ?? process.platform) === "darwin",
+    linux: (opts.platform ?? process.platform) === "linux",
     plist: daemonPlistPath(opts.home ?? os.homedir()),
+    unit: daemonUnitPath(opts.home ?? os.homedir()),
     node: opts.node ?? process.execPath,
     entry: opts.entry === undefined ? appEntry(MCP) : opts.entry,
     pathEnv: opts.pathEnv ?? process.env.PATH ?? "",
@@ -1857,6 +1861,32 @@ export function daemonPlist(opts: DaemonAgentOptions = {}): string | null {
 `;
 }
 
+/** The systemd user unit: the same process, environment and log as {@link daemonPlist}. */
+export function daemonUnit(opts: DaemonAgentOptions = {}): string | null {
+  const r = resolveDaemonAgent(opts);
+  if (!r.entry) return null;
+  // systemd splits ExecStart on spaces; quote any argument that has one.
+  const q = (a: string) => (/[\s"\\]/.test(a) ? `"${a.replace(/(["\\])/g, "\\$1")}"` : a);
+  const env = (k: string, v: string) => `Environment=${q(`${k}=${v}`)}`;
+  return `[Unit]
+Description=werkmeister daemon (MCP server on port ${r.port})
+
+[Service]
+ExecStart=${q(r.node)} ${q(r.entry.entry)}
+WorkingDirectory=${q(r.entry.dir)}
+${env("PATH", r.pathEnv)}
+${env("PORT", String(r.port))}
+${env("HOST", MCP.env?.["HOST"] ?? "127.0.0.1")}
+StandardOutput=append:${r.logFile}
+StandardError=append:${r.logFile}
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+`;
+}
+
 /** Any HTTP reply at *url*: the daemon, or whatever holds its port. */
 async function anythingAnswers(url: string): Promise<boolean> {
   try {
@@ -1883,18 +1913,26 @@ export async function syncDaemonAgent(
   const url = opts.port === undefined ? daemonUrl() : `http://127.0.0.1:${opts.port}`;
   const answers = () => (opts.serving ?? anythingAnswers)(url);
   const notRunning = `nothing answers at ${url}: the daemon is not running`;
+  // SW-1054: a temp HOME or fixture run never reaches the login user's systemd, not even to probe it.
+  const unitSkip = r.linux && install && !checkOnly ? sharedProxySkipReason() : null;
+  if (unitSkip) return [{ label, ok: true, detail: `skipped (${unitSkip})` }];
+  if (r.linux && r.runner(["systemctl", "--user", "show-environment"])[0] === 0) {
+    return syncDaemonUnit(checkOnly, install, opts, r, url, answers);
+  }
   if (!r.darwin) {
+    // Linux without a user systemd (WSL with systemd off, a container) keeps the PID-file start.
+    const where = r.linux ? "no user systemd" : "not on macOS";
     if (checkOnly && !(await answers())) {
       return [
         {
           label,
           ok: false,
           optional: true,
-          detail: `not on macOS and ${notRunning} — run \`werkmeister infra connect\``,
+          detail: `${where} and ${notRunning} — run \`werkmeister infra connect\``,
         },
       ];
     }
-    return [{ label, ok: true, detail: "not on macOS: `werkmeister infra connect` starts it" }];
+    return [{ label, ok: true, detail: `${where}: \`werkmeister infra connect\` starts it` }];
   }
   const plist = daemonPlist(opts);
   if (plist === null) {
@@ -1931,12 +1969,84 @@ export async function syncDaemonAgent(
   ];
 }
 
+/** {@link syncDaemonAgent} on Linux with a user systemd: the unit plays launchd's part. */
+async function syncDaemonUnit(
+  checkOnly: boolean,
+  install: boolean,
+  opts: DaemonAgentOptions,
+  r: ReturnType<typeof resolveDaemonAgent>,
+  url: string,
+  answers: () => Promise<boolean>,
+): Promise<Step[]> {
+  const label = "werkmeister daemon";
+  const unit = daemonUnit(opts);
+  if (unit === null) {
+    return [{ label, ok: false, detail: `${MCP.label} not built or bundled; run the build first` }];
+  }
+  const existing = fs.existsSync(r.unit) ? fs.readFileSync(r.unit, "utf8") : null;
+  if (checkOnly || !install) {
+    const state = existing === null ? "not installed" : existing === unit ? "installed" : "stale";
+    const down =
+      checkOnly && existing === unit && !(await answers())
+        ? `, but nothing answers at ${url}: the daemon is not running — see ${r.logFile}, or run \`werkmeister daemon restart\``
+        : "";
+    return [
+      {
+        label,
+        ok: existing === unit && !down,
+        optional: true,
+        detail: `systemd unit ${r.unit}: ${state}${down}${existing === unit ? "" : " — run `werkmeister machine setup`"}`,
+      },
+    ];
+  }
+  const ctl = (...args: string[]) => r.runner(["systemctl", "--user", ...args]);
+  let steps: string[][];
+  if (existing === unit) {
+    if (ctl("is-active", DAEMON_UNIT)[0] === 0) {
+      return [
+        { label, ok: true, detail: `up to date: systemd unit ${r.unit}, logs → ${r.logFile}` },
+      ];
+    }
+    steps = [["enable", "--now", DAEMON_UNIT]];
+  } else {
+    // The PID-file server `connect` started holds the port; the unit's copy replaces it.
+    if (existing === null) await (opts.stopPidServer ?? (() => stopWebServer(MCP)))();
+    fs.mkdirSync(path.dirname(r.unit), { recursive: true });
+    fs.writeFileSync(r.unit, unit);
+    steps =
+      existing === null
+        ? [["daemon-reload"], ["enable", "--now", DAEMON_UNIT]]
+        : [["daemon-reload"], ["enable", DAEMON_UNIT], ["restart", DAEMON_UNIT]];
+  }
+  for (const args of steps) {
+    const [rc, out] = ctl(...args);
+    if (rc !== 0) {
+      return [
+        {
+          label,
+          ok: false,
+          optional: true,
+          detail: `systemctl --user ${args.join(" ")} failed: ${briefOutput(out)}; ${r.unit} is written, re-run to retry`,
+        },
+      ];
+    }
+  }
+  return [{ label, ok: true, detail: `installed: systemd unit ${r.unit}, logs → ${r.logFile}` }];
+}
+
 /** `werkmeister daemon uninstall`: hand the daemon back to `connect`'s PID-file start (SW-186). */
 export function uninstallDaemonAgent(opts: DaemonAgentOptions = {}): Step {
   const label = "werkmeister daemon";
   const skip = sharedProxySkipReason();
   if (skip) return { label, ok: true, detail: `skipped (${skip})` };
   const r = resolveDaemonAgent(opts);
+  if (r.linux) {
+    if (!fs.existsSync(r.unit)) return { label, ok: true, detail: "no systemd unit installed" };
+    r.runner(["systemctl", "--user", "disable", "--now", DAEMON_UNIT]);
+    fs.rmSync(r.unit, { force: true });
+    r.runner(["systemctl", "--user", "daemon-reload"]);
+    return { label, ok: true, detail: `removed systemd unit ${r.unit}` };
+  }
   if (!fs.existsSync(r.plist)) return { label, ok: true, detail: "no launchd agent installed" };
   r.runner(["launchctl", "bootout", `gui/${r.uid}/${DAEMON_LABEL}`]);
   fs.rmSync(r.plist, { force: true });
