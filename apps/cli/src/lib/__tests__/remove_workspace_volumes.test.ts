@@ -14,7 +14,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ root: "" }));
 
 vi.mock("werkmeister-core/lifecycle", () => ({
-  down: vi.fn(async (feature: string) => ({ feature, slot: 1 })),
+  down: vi.fn(async (feature: string) => ({ feature, slot: 1, containersRemoved: true })),
   reloadProxy: vi.fn(),
   restart: vi.fn(),
   stop: vi.fn(),
