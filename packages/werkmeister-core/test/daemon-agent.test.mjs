@@ -211,6 +211,9 @@ test("the unit keeps the daemon up with the node, entry, PATH, port, bind and lo
     // The daemon exits 0 to load a new build (SW-306): only `always` brings it back.
     "Restart=always",
     "Environment=WERKMEISTER_DAEMON_SUPERVISOR=systemd",
+    // launchd's KeepAlive never gives up; systemd's default start limit would after 5 quick exits.
+    "StartLimitIntervalSec=0",
+    "RestartSec=5",
     "WantedBy=default.target",
   ]) {
     assert.ok(unit.includes(want), `unit lacks ${want}`);

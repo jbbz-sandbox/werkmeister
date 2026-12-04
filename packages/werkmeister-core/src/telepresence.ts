@@ -65,7 +65,9 @@ export function downloadHint(platform: NodeJS.Platform, arch: string, home: stri
   const asset = releaseAsset(platform, arch);
   if (!asset) return `no Telepresence release for ${platform}/${arch}`;
   const target = installTarget(platform, home, arch);
-  return `curl -fL ${downloadUrl(asset)} -o ${target} && chmod +x ${target}`;
+  // Download beside the target and move it in: a running client can't be overwritten in place.
+  const tmp = `${target}.download`;
+  return `curl -fL ${downloadUrl(asset)} -o ${tmp} && chmod +x ${tmp} && mv ${tmp} ${target}`;
 }
 
 export function installMethod(platform: NodeJS.Platform): "brew" | "download" {

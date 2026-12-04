@@ -1871,6 +1871,8 @@ export function daemonUnit(opts: DaemonAgentOptions = {}): string | null {
   const env = (k: string, v: string) => `Environment=${q(`${k}=${v}`)}`;
   return `[Unit]
 Description=werkmeister daemon (MCP server on port ${r.port})
+# launchd's KeepAlive never gives up; systemd's default start limit would after 5 quick exits.
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=${q(r.node)} ${q(r.entry.entry)}
@@ -1883,7 +1885,7 @@ StandardOutput=append:${r.logFile}
 StandardError=append:${r.logFile}
 # The daemon exits 0 to load a new build (SW-306): only \`always\` brings it back.
 Restart=always
-RestartSec=2
+RestartSec=5
 
 [Install]
 WantedBy=default.target
@@ -2195,8 +2197,12 @@ function downloadTelepresence(
   if (!asset) return [{ label, ok: !o.stale, optional: true, detail: `${o.current}; ${hint}` }];
   const target = installTarget(o.platform, o.home, o.arch);
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  const [rc, out] = runner(["curl", "-fL", downloadUrl(asset), "-o", target]);
+  // Download beside the target, then rename over it: a broken transfer never truncates a working
+  // client, and a rename succeeds while the old binary runs (an open -o would fail with ETXTBSY).
+  const partial = `${target}.download`;
+  const [rc, out] = runner(["curl", "-fL", downloadUrl(asset), "-o", partial]);
   if (rc !== 0) {
+    fs.rmSync(partial, { force: true });
     return [
       {
         label,
@@ -2206,22 +2212,37 @@ function downloadTelepresence(
       },
     ];
   }
-  fs.chmodSync(target, 0o755);
-  const [postErr, postVersion] = probe();
-  if (postErr) return [postErr];
+  fs.chmodSync(partial, 0o755);
+  fs.renameSync(partial, target);
+  // Ask the download itself: a bare `telepresence` may be an older copy earlier on PATH.
+  const [vrc, vout] = runner([target, "version"]);
+  const postVersion = vrc === 0 ? parseVersion(vout) : null;
   if (postVersion === null) {
     return [
       {
         label,
         ok: false,
         optional: true,
-        detail:
-          `downloaded to ${target}, but telepresence is not on PATH — add ` +
-          `\`export PATH="$HOME/.local/bin:$PATH"\` to your shell profile`,
+        detail: `downloaded to ${target}, but it does not run: ${briefOutput(vout)}`,
       },
     ];
   }
   const have = postVersion.join(".");
+  const [, onPath] = probe();
+  if (onPath === null || versionLt(onPath, postVersion)) {
+    const found =
+      onPath === null ? "not on PATH" : `shadowed by an older ${onPath.join(".")} earlier on PATH`;
+    return [
+      {
+        label,
+        ok: false,
+        optional: true,
+        detail:
+          `downloaded ${have} to ${target}, but it is ${found} — put ` +
+          `\`export PATH="$HOME/.local/bin:$PATH"\` in your shell profile`,
+      },
+    ];
+  }
   if (versionLt(postVersion, MIN_VERSION)) {
     return [
       {

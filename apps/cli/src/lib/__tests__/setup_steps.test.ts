@@ -679,22 +679,28 @@ describe("syncTelepresence", () => {
     afterEach(() => fs.rmSync(tpHome, { recursive: true, force: true }));
     const target = () => path.join(tpHome, ".local", "bin", "telepresence");
 
-    /** A Linux host: curl writes the -o file; `telepresence version` answers once *onPath* says so. */
-    function linuxRunner(opts: { curl?: [number, string]; onPath?: boolean } = {}) {
+    /**
+     * A Linux host: curl writes the -o file; the downloaded binary answers by its path once it is
+     * in place, and a bare `telepresence` answers as *onPath* says (the download, or an older copy).
+     */
+    function linuxRunner(opts: { curl?: [number, string]; onPath?: boolean | "older" } = {}) {
       let downloaded = false;
       const calls: string[][] = [];
       const runner = ((cmd: string[]) => {
         calls.push(cmd);
-        if (cmd[0] === "telepresence")
+        if (cmd[0] === target())
+          return fs.existsSync(target()) ? [0, "OSS Client: v2.31.0"] : [127, "not found"];
+        if (cmd[0] === "telepresence") {
+          if (opts.onPath === "older") return [0, "OSS Client: v2.19.0"];
           return downloaded && opts.onPath !== false
             ? [0, "OSS Client: v2.31.0"]
             : [127, "not found"];
+        }
         if (cmd[0] === "curl") {
           const [rc, out] = opts.curl ?? [0, ""];
-          if (rc === 0) {
-            fs.writeFileSync(cmd[cmd.indexOf("-o") + 1], "#!/bin/sh\n");
-            downloaded = true;
-          }
+          // Like real curl: -o truncates its file first, and a broken transfer leaves it partial.
+          fs.writeFileSync(cmd[cmd.indexOf("-o") + 1], rc === 0 ? "#!/bin/sh\n" : "");
+          if (rc === 0) downloaded = true;
           return [rc, out];
         }
         return [127, "command not found"];
@@ -721,8 +727,9 @@ describe("syncTelepresence", () => {
         "-fL",
         downloadUrl("telepresence-linux-amd64"),
         "-o",
-        target(),
+        `${target()}.download`,
       ]);
+      expect(fs.existsSync(`${target()}.download`)).toBe(false);
       expect(fs.statSync(target()).mode & 0o111).not.toBe(0);
       expect(steps[0].ok).toBe(true);
       expect(steps[0].detail).toContain("2.31.0");
@@ -735,6 +742,26 @@ describe("syncTelepresence", () => {
       expect(steps[0].ok).toBe(false);
       expect(steps[0].optional).toBe(true);
       expect(steps[0].detail).toContain('export PATH="$HOME/.local/bin:$PATH"');
+    });
+
+    it("a failed download leaves an existing client as it was, with no partial file", () => {
+      fs.mkdirSync(path.dirname(target()), { recursive: true });
+      fs.writeFileSync(target(), "old client", { mode: 0o755 });
+      const { runner } = linuxRunner({ curl: [18, "transfer closed with bytes remaining"] });
+      syncTelepresence(runner, false, { ...linux, home: tpHome });
+      expect(fs.readFileSync(target(), "utf8")).toBe("old client");
+      expect(fs.existsSync(`${target()}.download`)).toBe(false);
+    });
+
+    it("an older client earlier on PATH is named, not taken for the download's version", () => {
+      const { runner } = linuxRunner({ onPath: "older" });
+      const steps = syncTelepresence(runner, false, { ...linux, home: tpHome });
+      expect(steps[0].ok).toBe(false);
+      expect(steps[0].optional).toBe(true);
+      expect(steps[0].detail).toContain("2.31.0");
+      expect(steps[0].detail).toContain("2.19.0");
+      expect(steps[0].detail).toContain('export PATH="$HOME/.local/bin:$PATH"');
+      expect(steps[0].detail).not.toContain("still <");
     });
 
     it("a failed download is optional and names the manual command", () => {
