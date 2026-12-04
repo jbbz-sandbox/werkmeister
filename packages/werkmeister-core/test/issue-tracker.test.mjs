@@ -1,6 +1,6 @@
-// `overrides.issue_tracker: github` swaps the workspace's ticket prompt, its
-// CLAUDE.md link, and where the issues guide sends app-code issues: the GitHub
-// issues of every repo in the services registry.
+// A GitHub project with no org or repos (a catch-all) swaps the workspace's ticket
+// prompt, its CLAUDE.md link, and where the issues guide sends app-code issues: the
+// GitHub issues of every repo in the services registry.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,7 +12,8 @@ import { cloneOrigins, withFakeGh, withSandboxHome } from "./fixtures.mjs";
 const dir = mkdtempSync(path.join(tmpdir(), "issue-tracker-"));
 // Each registry repo's owner is its clone's origin: no machine-wide org.
 const repos = cloneOrigins(path.join(dir, "repos"), { web: "acme/web", api: "acme/api" });
-const githubConfig = `paths:\n  repos_root: ${repos}\noverrides:\n  issue_tracker: github\n`;
+const GH = "projects:\n  gh: { tracker: { id: github } }\n";
+const githubConfig = `paths:\n  repos_root: ${repos}\n${GH}`;
 writeFileSync(path.join(dir, "config.yaml"), githubConfig);
 writeFileSync(path.join(dir, "services.yaml"), "services: {}\nrepos:\n  web: {}\n  api: {}\n");
 process.env.WERKMEISTER_CONFIG_FILE = path.join(dir, "config.yaml");
@@ -23,7 +24,7 @@ const { wizardPrompts } = await import("../dist/workspace_prompts.js");
 const { buildIssuesReportMd } = await import("../dist/issues_report.js");
 
 test("github tracker spans every registry repo, each under its clone's origin owner", () => {
-  assert.equal(it.loadIssueTracker(), "github");
+  assert.equal(it.resolveProject().tracker, "github");
   assert.deepEqual(it.githubIssueRepos(), ["acme/api", "acme/web"]);
 });
 
@@ -70,12 +71,11 @@ test("issueRefsOf: the issue, then each group member once; none without an issue
 });
 
 // The label stays "Issue" on every tracker (docs/ui-spec.md); the example names the format.
-test("the wizard's issue prompt takes the tracker's example and pattern", () => {
+test("the wizard's issue prompt takes the project's tracker's example", () => {
   const p = wizardPrompts();
   assert.equal(p[0].key, "issue_id");
   assert.equal(p[0].label, "Issue");
   assert.equal(p[0].placeholder, it.issueTracker().refExample);
-  assert.equal(p[0].pattern, it.GITHUB_ISSUE_PATTERN);
   assert.ok(!p.some((x) => x.key === "jira_id" || x.key === "github_issue"));
 });
 
@@ -167,14 +167,14 @@ test("the search step also searches by the workspace's name, on both trackers", 
   assert.match(jira, /Werkmeister issues: .*--search "<keywords>".*--search "sw-9-x"/);
 });
 
-test("werkmeister_issues_project sends werkmeister issues to that Jira project", async () => {
+test("werkmeister_issues_project sends werkmeister issues to that Jira project, on its project's site", async () => {
   await withSandboxHome(
     async () => {
       const sw = { name: "sw", tracker: "jira", scope: { site: "https://x.atlassian.net" } };
       const md = buildIssuesReportMd("ws", "PROJ-1", it.projectTracker(sw));
       assert.match(
         md,
-        /^\| the `werkmeister` tool: .* \| Jira, project `SW` \(https:\/\/x\.atlassian\.net\) \| `werkmeister issue create --project SW --type <type> --title "<title>" --body-file <file> \[--relates <issue>\]`; pass `--relates PROJ-1` for a follow-up from this run; .* \|$/m,
+        /^\| the `werkmeister` tool: .* \| Jira, project `SW` \(https:\/\/w\.atlassian\.net\) \| `werkmeister issue create --project SW --type <type> --title "<title>" --body-file <file> \[--relates <issue>\]`; pass `--relates PROJ-1` for a follow-up from this run; .* \|$/m,
       );
       assert.match(
         md,
@@ -191,7 +191,7 @@ test("werkmeister_issues_project sends werkmeister issues to that Jira project",
       );
     },
     {
-      config: "overrides:\n  issue_tracker: jira\n  werkmeister_issues_project: sw\n",
+      config: `overrides:\n  werkmeister_issues_project: sw\nprojects:\n  main: { tracker: { id: jira, site: w.atlassian.net, email: a@b.c }, default: true }\n`,
     },
   );
 });
@@ -215,7 +215,7 @@ test("github checkAuth: signed in, signed out, no repo access", async () => {
           }),
         );
       },
-      { config: "overrides:\n  issue_tracker: github\n" },
+      { config: GH },
     );
     await withSandboxHome(
       async () => {

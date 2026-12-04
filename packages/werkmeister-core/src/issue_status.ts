@@ -9,13 +9,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { load } from "./global_config.js";
 import {
   issueRefsOf,
   issueTracker,
-  loadIssueTracker,
-  projectFor,
   projectOf,
+  resolveProject,
   type TrackerAt,
 } from "./issue_tracker.js";
 import type { Issue, IssueTrackerStrategy, TrackerId } from "./issue_trackers/types.js";
@@ -83,13 +81,6 @@ const DEFAULTS: Record<TrackerId, IssueStatuses> = {
   },
 };
 
-// The flat keys (pre-SW-27, plus SW-24's); honoured when `issue_statuses` doesn't name the point.
-const ALIASES: Partial<Record<IssuePoint, string>> = {
-  in_progress: "issue_progress_status",
-  in_review: "issue_review_status",
-  done: "issue_done_status",
-};
-
 const RANK: Record<IssuePoint, number> = {
   in_progress: 1,
   in_review: 2,
@@ -101,27 +92,21 @@ const RANK: Record<IssuePoint, number> = {
 const blankToNull = (v: unknown): string | null =>
   v === null || v === undefined || String(v).trim() === "" ? null : String(v).trim();
 
-/** `overrides.issue_statuses.<point>` (null skips), else its alias, else the tracker's default. */
+/** A project's `issue_statuses` map (`<point>: name`, null skips) over the tracker's defaults. */
 export function resolveIssueStatuses(
-  overrides: Record<string, unknown>,
+  map: Record<string, unknown>,
   tracker: TrackerId,
 ): IssueStatuses {
-  const map = (overrides["issue_statuses"] ?? {}) as Record<string, unknown>;
   const out = { ...DEFAULTS[tracker] };
-  for (const point of ISSUE_POINTS) {
-    const alias = ALIASES[point];
+  for (const point of ISSUE_POINTS)
     if (Object.hasOwn(map, point)) out[point] = blankToNull(map[point]);
-    else if (alias && overrides[alias] !== undefined) out[point] = blankToNull(overrides[alias]);
-  }
   return out;
 }
 
-/** The statuses for `at`: its project's map over its tracker's defaults, else today's overrides. */
+/** The statuses of the project `at` resolves to; throws ProjectError when none fits. */
 export function issueStatuses(at?: TrackerAt): IssueStatuses {
-  const project = at ? projectFor(at) : null;
-  return project
-    ? resolveIssueStatuses({ issue_statuses: project.issueStatuses }, project.tracker)
-    : resolveIssueStatuses(load()["overrides"] ?? {}, loadIssueTracker());
+  const project = resolveProject(at);
+  return resolveIssueStatuses(project.issueStatuses, project.tracker);
 }
 
 /** 0 new, 1 in progress, 2 in review, 3 merged, 4 done: from the category, then the names. */

@@ -66,7 +66,7 @@ import {
   writeIssueCopy,
 } from "./issue_snapshot.js";
 import { claimIssue } from "./issue_status.js";
-import { issueTracker, projectForIssue } from "./issue_tracker.js";
+import { issueTracker, issueTrackerOrNull, projectForIssue } from "./issue_tracker.js";
 import { liveSessions } from "./lifecycle.js";
 import {
   defaultWorkspaceRepo,
@@ -842,7 +842,7 @@ async function initWorkspaceUntimed(
   // 2b. The issue copy (.werkmeister/issue.md): handed over at creation, refreshed on request, else read back.
   const project = inputs["project"] ?? "";
   const issueId = inputs["issue_id"]
-    ? (issueTracker({ project, text: inputs["issue_id"] }).parseRef(inputs["issue_id"]) ??
+    ? (issueTrackerOrNull({ project, text: inputs["issue_id"] })?.parseRef(inputs["issue_id"]) ??
       inputs["issue_id"])
     : "";
   let issue: IssueRef | null;
@@ -1200,13 +1200,13 @@ export async function provisionWorkspace(
     fail((e as Error).message);
   }
   // The wizard ran after resolveInputs, so normalize its answer here too.
-  const tracker = issueTracker({ project: resolved.project, text: resolved.issue_id });
-  if (resolved.issue_id) {
-    resolved.issue_id = tracker.parseRef(resolved.issue_id) ?? resolved.issue_id;
-  }
+  const tracker = resolved.issue_id
+    ? issueTracker({ project: resolved.project, text: resolved.issue_id })
+    : null;
+  if (tracker) resolved.issue_id = tracker.parseRef(resolved.issue_id) ?? resolved.issue_id;
   const workspaceName = buildWorkspaceName(
     feature,
-    resolved.issue_id ? tracker.slug(resolved.issue_id) : null,
+    tracker ? tracker.slug(resolved.issue_id) : null,
   );
   if (!_SLUG_RE.test(workspaceName)) {
     fail(

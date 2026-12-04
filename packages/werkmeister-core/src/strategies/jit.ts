@@ -20,7 +20,7 @@ import { noteDecisions, reconcileGraduating } from "../graduate.js";
 import { buildClaudeMd, buildStandardsRoutingSection } from "../harness/claude/claude_md.js";
 import { writeWorkspaceHooks, writeWorkspaceSettings } from "../harness/claude/hooks_gen.js";
 import { harnessLayoutFor, writeHarnessHooks } from "../harness/layout.js";
-import { issueIdOfMeta, issueTracker } from "../issue_tracker.js";
+import { issueIdOfMeta, issueTrackerOrNull } from "../issue_tracker.js";
 import { buildIssuesReportMd } from "../issues_report.js";
 import {
   buildContext,
@@ -263,7 +263,7 @@ function init(ctx: InitContext): void {
     buildIssuesReportMd(
       workspaceName,
       issueIdOfMeta(meta),
-      issueTracker({ project: inputs["project"], text: issueIdOfMeta(meta) }),
+      issueTrackerOrNull({ project: inputs["project"], text: issueIdOfMeta(meta) }),
       layout.questionTool,
     ),
   );

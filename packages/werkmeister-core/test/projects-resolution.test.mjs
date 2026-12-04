@@ -1,17 +1,19 @@
-// SW-104: a lookup lands in the named project, else the project whose scope holds
-// the text's ref, else the machine's tracker; status names follow the project.
-// The create prompts gain a project choice only when projects exist.
+// SW-104: a lookup lands in the recorded or named project, else the project whose scope
+// holds the text's ref (specific beats catch-all), else the default, else the only one.
+// There is no machine-wide tracker: when none fits, it is a ProjectError.
 
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
-import { withSandboxHome } from "./fixtures.mjs";
+import { cloneOrigins, withSandboxHome } from "./fixtures.mjs";
 
 const it = await import("../dist/issue_tracker.js");
 const { issueStatuses } = await import("../dist/issue_status.js");
 const { wizardPrompts } = await import("../dist/workspace_prompts.js");
 
 const TWO = `overrides:
-  issue_tracker: jira
   issue_statuses: { in_review: Peer Review }
 projects:
   acme:
@@ -21,45 +23,103 @@ projects:
     tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: SW }
 `;
 
-test("refs resolve to the project whose scope holds them, else the machine's tracker", () =>
+test("refs resolve to the project whose scope holds them; outside every scope, an error", () =>
   withSandboxHome(
     () => {
-      assert.equal(it.projectFor({ text: "SW-104" })?.name, "werkmeister");
+      assert.equal(it.resolveProject({ text: "SW-104" }).name, "werkmeister");
       assert.equal(it.issueTracker({ text: "SW-104" }).id, "jira");
-      assert.equal(it.projectFor({ text: "Refs: acme/web#3" })?.name, "acme");
+      assert.equal(it.resolveProject({ text: "Refs: acme/web#3" }).name, "acme");
       assert.equal(it.issueTracker({ text: "acme/web#3" }).id, "github");
-      // Outside every scope: the machine's tracker (jira), no project.
-      assert.equal(it.projectFor({ text: "OTHER-1" }), null);
-      assert.equal(it.issueTracker({ text: "OTHER-1" }).id, "jira");
+      // Two projects, no default: a ref outside both scopes fits none.
+      assert.throws(() => it.issueTracker({ text: "OTHER-1" }), it.ProjectError);
+      assert.equal(it.issueTrackerOrNull({ text: "OTHER-1" }), null);
       assert.equal(it.projectFor({ text: "other/web#3" }), null);
       // A named project wins over the text; its org completes a bare repo#n.
       assert.equal(it.issueTracker({ project: "acme" }).parseRef("web#3"), "acme/web#3");
-      assert.equal(it.issueTracker().parseRef("web#3"), null);
       assert.equal(
         it.issueTracker({ project: "acme", text: "SW-1" }).url("acme/web#3"),
         "https://github.com/acme/web/issues/3",
       );
-      // A project that isn't configured falls back to the machine's tracker.
-      assert.equal(it.issueTracker({ project: "gone" }).id, "jira");
       assert.equal(it.projectOf({ project: " acme " }), "acme");
       assert.equal(it.projectOf(null), "");
     },
     { config: TWO },
   ));
 
-test("statuses: a project's map over its tracker's defaults; no project keeps the overrides", () =>
+test("a project named but not configured is an error naming project add", () =>
+  withSandboxHome(
+    () => {
+      assert.throws(
+        () => it.issueTracker({ project: "gone", text: "SW-1" }),
+        /project "gone" is not in projects:.*werkmeister project add$/,
+      );
+      assert.equal(it.issueTrackerOrNull({ project: "gone" }), null);
+    },
+    { config: TWO },
+  ));
+
+test("a specific scope beats a catch-all; a catch-all takes what no key holds", () =>
+  withSandboxHome(
+    () => {
+      assert.equal(it.resolveProject({ text: "AC-3" }).name, "acme");
+      assert.equal(it.resolveProject({ text: "ZZ-1" }).name, "main");
+      assert.equal(it.resolveProject().name, "main");
+    },
+    {
+      config: `projects:
+  acme: { tracker: { id: jira, site: a.atlassian.net, email: a@b.c, project: AC } }
+  main: { tracker: { id: jira, site: a.atlassian.net, email: a@b.c }, default: true }
+`,
+    },
+  ));
+
+test("the same key on two sites is ambiguous: --project picks", () =>
+  withSandboxHome(
+    () => {
+      assert.throws(() => it.resolveProject({ text: "SW-1" }), /SW-1.*(sw-a|sw-b).*--project/);
+      assert.equal(it.resolveProject({ project: "sw-b", text: "SW-1" }).name, "sw-b");
+    },
+    {
+      config: `projects:
+  sw-a: { tracker: { id: jira, site: a.atlassian.net, email: a@b.c, project: SW }, default: true }
+  sw-b: { tracker: { id: jira, site: b.atlassian.net, email: a@b.c, project: SW } }
+`,
+    },
+  ));
+
+test("no projects: commands fail naming project add; display gets null", () =>
+  withSandboxHome(
+    () => {
+      assert.throws(() => it.issueTracker({ text: "X-1" }), /werkmeister project add$/);
+      assert.throws(() => it.issueTracker(), it.ProjectError);
+      assert.equal(it.issueTrackerOrNull({ text: "X-1" }), null);
+      assert.equal(it.issueLink({ ISSUE_ID: "X-1" })?.[1], null);
+      assert.equal(it.projectForIssue(""), null);
+      assert.throws(() => it.projectForIssue("X-1"), /werkmeister project add$/);
+      assert.throws(() => it.projectForIssue("", "acme"), /werkmeister project add$/);
+    },
+    { config: "overrides:\n  issue_tracker: github\n" },
+  ));
+
+test("statuses come only from the project, never overrides.issue_statuses", () =>
   withSandboxHome(
     () => {
       const acme = issueStatuses({ project: "acme" });
       assert.equal(acme.in_review, "status: review");
       assert.equal(acme.in_progress, "status: in progress");
       assert.equal(acme.done, "closed");
-      const sw = issueStatuses({ text: "SW-9" });
-      assert.equal(sw.in_review, "In Review", "not the machine's Peer Review");
-      assert.equal(issueStatuses({ text: "OTHER-1" }).in_review, "Peer Review");
-      assert.equal(issueStatuses().in_review, "Peer Review");
+      assert.equal(issueStatuses({ text: "SW-9" }).in_review, "In Review");
     },
     { config: TWO },
+  ).then(() =>
+    withSandboxHome(() => assert.equal(issueStatuses({ text: "X-1" }).in_review, "In Review"), {
+      config: `overrides:
+  issue_statuses: { in_review: Peer Review }
+  issue_review_status: Peer Review
+projects:
+  main: { tracker: { id: jira, site: a.atlassian.net, email: a@b.c } }
+`,
+    }),
   ));
 
 test("projectForIssue: named, else scope, else default; refuses what doesn't fit", () =>
@@ -69,15 +129,12 @@ test("projectForIssue: named, else scope, else default; refuses what doesn't fit
       assert.equal(it.projectForIssue("acme/web#3")?.name, "acme");
       assert.equal(it.projectForIssue("", "acme")?.name, "acme");
       assert.equal(it.projectForIssue(""), null);
-      assert.throws(
-        () => it.projectForIssue("OTHER-1"),
-        /OTHER-1 isn't in any project's scope; pass --project \(one of: acme, werkmeister\)/,
-      );
+      assert.throws(() => it.projectForIssue("OTHER-1"), /OTHER-1.*acme, werkmeister/);
       assert.throws(
         () => it.projectForIssue("SW-9", "acme"),
         /SW-9 isn't a GitHub issue in project acme \(e\.g\. owner\/repo#12\)/,
       );
-      assert.throws(() => it.projectForIssue("SW-9", "gone"), /no project "gone"/);
+      assert.throws(() => it.projectForIssue("SW-9", "gone"), /project "gone" is not in projects:/);
     },
     { config: TWO },
   ));
@@ -96,16 +153,48 @@ test("projectForIssue: the default project takes a ref no scope holds, if its tr
     },
   ));
 
-test("no projects: no project, the machine's tracker, and --project is refused", () =>
+test("werkmeisterIssuesScope: the project with that key, else the default Jira project", () =>
   withSandboxHome(
-    () => {
-      assert.equal(it.projectFor({ text: "SW-9" }), null);
-      assert.equal(it.issueTracker({ project: "acme", text: "o/r#1" }).id, "github");
-      assert.equal(it.projectForIssue("o/r#1"), null);
-      assert.throws(() => it.projectForIssue("o/r#1", "acme"), /no projects: in its config/);
+    () =>
+      assert.deepEqual(it.werkmeisterIssuesScope(), {
+        site: "https://b.atlassian.net",
+        email: "b@b.c",
+        project: "SW",
+      }),
+    {
+      config: `overrides: { werkmeister_issues_project: sw }
+projects:
+  main: { tracker: { id: jira, site: a.atlassian.net, email: a@b.c }, default: true }
+  sw: { tracker: { id: jira, site: b.atlassian.net, email: b@b.c, project: SW } }
+`,
     },
-    { config: "overrides:\n  issue_tracker: github\n" },
+  ).then(() =>
+    withSandboxHome(
+      () =>
+        assert.deepEqual(it.werkmeisterIssuesScope(), {
+          site: "https://a.atlassian.net",
+          email: "a@b.c",
+          project: "SW",
+        }),
+      {
+        config: `overrides: { werkmeister_issues_project: SW }
+projects:
+  main: { tracker: { id: jira, site: a.atlassian.net, email: a@b.c }, default: true }
+`,
+      },
+    ),
   ));
+
+test("githubIssueRepos: an org with no repos is the registry repos that org owns", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "org-repos-"));
+  const root = cloneOrigins(path.join(dir, "repos"), { web: "acme/web", api: "other-co/api" });
+  const services = path.join(dir, "services.yaml");
+  writeFileSync(services, "services: {}\nrepos:\n  web: {}\n  api: {}\n");
+  return withSandboxHome(
+    () => assert.deepEqual(it.githubIssueRepos({ org: "acme" }), ["acme/web"]),
+    { config: `paths:\n  repos_root: ${root}\noverrides:\n  services_yaml: ${services}\n` },
+  );
+});
 
 test("prompts: a project choice after the issue only when projects exist", async () => {
   await withSandboxHome(
@@ -126,10 +215,11 @@ test("prompts: a project choice after the issue only when projects exist", async
     () => {
       const prompts = wizardPrompts();
       assert.ok(!prompts.some((p) => p.key === "project"));
-      const issue = prompts.find((p) => p.key === "issue_id");
-      assert.equal(issue.placeholder, "owner/repo#12");
-      assert.equal(issue.pattern, it.GITHUB_ISSUE_PATTERN);
+      assert.match(
+        prompts.find((p) => p.key === "issue_id").placeholder,
+        /PROJ-123.*owner\/repo#12/,
+      );
     },
-    { config: "overrides:\n  issue_tracker: github\n" },
+    { config: "" },
   );
 });

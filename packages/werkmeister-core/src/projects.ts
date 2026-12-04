@@ -68,6 +68,20 @@ export function isCatchAll(p: Project): boolean {
   return p.tracker === "jira" ? !p.scope.project : !p.scope.org && !p.scope.repos;
 }
 
+/**
+ * Where werkmeister's own issues go under Jira: `overrides.werkmeister_issues_project` (a key, e.g. `SW`)
+ * on the site and login of the project with that key, else of the default Jira project. Null when
+ * unset, not a key, or no project fits: they then go to GitHub (issues_report.ts).
+ */
+export function werkmeisterIssuesScope(cfg?: GlobalConfig): TrackerScope | null {
+  const c = cfg ?? load();
+  const key = str(c["overrides"]?.["werkmeister_issues_project"]).toUpperCase();
+  if (!JIRA_KEY_RE.test(key)) return null;
+  const jira = loadProjects(c).filter((p) => p.tracker === "jira");
+  const p = jira.find((j) => j.scope.project === key) ?? jira.find((j) => j.default);
+  return p ? { ...p.scope, project: key } : null;
+}
+
 /** One project, or why it is invalid. */
 function parse(name: string, raw: unknown): Project | string {
   if (!NAME_RE.test(name)) return "name must be lowercase letters, digits and single hyphens";

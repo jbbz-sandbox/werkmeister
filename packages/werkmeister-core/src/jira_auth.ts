@@ -63,5 +63,5 @@ export function jiraCredsFor(scope: TrackerScope): JiraCreds | null {
 
 /** The one failure for a Jira project with no usable token. */
 export function missingJiraAuth(projectName: string, site: string | undefined): string {
-  return `project ${projectName}: no Jira API token for ${site ?? "(no site)"}; run \`werkmeister project add ${projectName}\` to store it`;
+  return `project ${projectName}: no Jira API token for ${site ?? "(no site)"}; store one with: werkmeister project add ${projectName}`;
 }

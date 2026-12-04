@@ -16,7 +16,6 @@ import { connectK8s, infraHealth, up as infraUp } from "werkmeister-core/infra";
 import {
   ghBin,
   type IssueTrackerStrategy,
-  issueTracker,
   projectTracker,
   type TrackerAuth,
 } from "werkmeister-core/issue_tracker";
@@ -33,14 +32,11 @@ export function trackerLine(label: string, auth: TrackerAuth): string {
     : `  ${Colors.YELLOW}issue tracker · ${label} · ${auth.reason} — run: ${auth.fix}${Colors.RESET}`;
 }
 
-/** Report sign-in for the machine's tracker and each project's (SW-104); on a TTY, offer GitHub's own login. Never fails connect. */
+/** Report sign-in for each project's tracker (SW-104); on a TTY, offer GitHub's own login. Never fails connect. */
 export async function checkTracker(): Promise<void> {
   let checks: [IssueTrackerStrategy, string][] = [];
   try {
-    checks = [
-      [issueTracker(), ""],
-      ...loadProjects().map((p): [IssueTrackerStrategy, string] => [projectTracker(p), p.name]),
-    ];
+    checks = loadProjects().map((p): [IssueTrackerStrategy, string] => [projectTracker(p), p.name]);
   } catch (e) {
     currentLogger().error({ err: e }, "connect: issue tracker check failed");
     console.log(
@@ -48,11 +44,15 @@ export async function checkTracker(): Promise<void> {
     );
     return;
   }
+  if (!checks.length)
+    console.log(
+      `  ${Colors.YELLOW}issue tracker · no projects — run: werkmeister project add${Colors.RESET}`,
+    );
   for (const [tracker, project] of checks) await checkOne(tracker, project);
 }
 
 async function checkOne(tracker: IssueTrackerStrategy, project: string): Promise<void> {
-  const label = project ? `${tracker.label} (${project})` : tracker.label;
+  const label = `${tracker.label} (${project})`;
   try {
     let auth = await tracker.checkAuth();
     if (!auth.ok && tracker.id === "github" && process.stdin.isTTY) {

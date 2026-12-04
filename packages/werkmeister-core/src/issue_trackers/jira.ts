@@ -5,8 +5,6 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-
-import { loadSandboxIssuesProject } from "../global_config.js";
 import { jiraCredsFor, missingJiraAuth } from "../jira_auth.js";
 import {
   assignIssueRest,
@@ -22,6 +20,7 @@ import {
   searchIssuesRest,
   updateIssueRest,
 } from "../jira-rest.js";
+import { werkmeisterIssuesScope } from "../projects.js";
 import type {
   AssignResult,
   Issue,
@@ -226,6 +225,8 @@ export function jiraTracker(scope: TrackerScope, projectName: string): IssueTrac
     throw new Error(missingJiraAuth(projectName, scope.site));
   };
   const needCreds = () => jiraCredsFor(scope) ?? fail();
+  const noKey = () =>
+    `project ${projectName} has no Jira key (tracker.project), so it has no backlog to read; pass --project <name>`;
   return {
     id: "jira",
     label: "Jira",
@@ -265,8 +266,10 @@ export function jiraTracker(scope: TrackerScope, projectName: string): IssueTrac
 
     filingGuide(issueId, workspace = "<workspace>") {
       const project = /^([A-Z][A-Z0-9]+)-\d+$/.exec(issueId)?.[1] ?? key;
-      const sandboxProject = loadSandboxIssuesProject();
-      const site = scope.site ? ` (${scope.site})` : "";
+      const own = werkmeisterIssuesScope();
+      const sandboxProject = own?.project;
+      const at = (s?: string) => (s ? ` (${s})` : "");
+      const site = at(scope.site);
       const command = (key?: string) =>
         `\`werkmeister issue create --project ${key ?? "<KEY>"} --type <type> --title "<title>" --body-file <file> [--relates <issue>]\`; ` +
         (issueId ? `pass \`--relates ${issueId}\` for a follow-up from this run; ` : "") +
@@ -281,7 +284,7 @@ export function jiraTracker(scope: TrackerScope, projectName: string): IssueTrac
         row: `| app code in a worktree | ${where} | ${command(project)} |`,
         werkmeister: sandboxProject
           ? {
-              where: `Jira, project \`${sandboxProject}\`${site}`,
+              where: `Jira, project \`${sandboxProject}\`${at(own?.site)}`,
               command: command(sandboxProject),
             }
           : undefined,
@@ -336,7 +339,7 @@ export function jiraTracker(scope: TrackerScope, projectName: string): IssueTrac
     },
 
     async listReady(board) {
-      if (!board && !key) throw new Error("no Jira project in scope");
+      if (!board && !key) throw new Error(noKey());
       const issues = board
         ? await boardColumnRest(scope, board.id, board.ready)
         : await searchIssuesRest(
@@ -348,7 +351,7 @@ export function jiraTracker(scope: TrackerScope, projectName: string): IssueTrac
     },
 
     async searchOpen(terms) {
-      if (!key) throw new Error("no Jira project in scope");
+      if (!key) throw new Error(noKey());
       const quoted = terms.replace(/["\\]/g, "\\$&");
       const issues = await searchIssuesRest(
         scope,
@@ -376,5 +379,5 @@ export function jiraTracker(scope: TrackerScope, projectName: string): IssueTrac
   };
 }
 
-// The machine-wide tracker has no site, so every call fails with missingJiraAuth; projects replace it.
+// No site: for its label, example and ref parsing only (trackerById); every call fails with missingJiraAuth.
 export const jira = jiraTracker({}, "(machine tracker)");

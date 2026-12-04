@@ -1,13 +1,26 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-// SW-1374: in a workspace whose issue is SW-<n>, on a machine with no `projects:`, `issue search <words>`
-// with no --project searches SW. The projects, the workspace and the tracker are stubs: no config file, no network.
-type Project = { name: string; tracker: string; scope: { project?: string } };
+// SW-1374: in a workspace whose issue is SW-<n>, with no `projects:` entry for key SW, `issue search <words>`
+// with no --project searches SW on the default Jira project's site. The projects, the workspace and the
+// tracker are stubs: no config file, no network.
+type Project = {
+  name: string;
+  tracker: string;
+  scope: { project?: string; site?: string };
+  issueStatuses?: Record<string, unknown>;
+  default?: boolean;
+};
+const MAIN: Project = {
+  name: "main",
+  tracker: "jira",
+  scope: { site: "https://a.atlassian.net" },
+  issueStatuses: {},
+  default: true,
+};
 const s = vi.hoisted(() => ({
   projects: [] as Project[],
   issue: "SW-1338",
   wsProject: "",
-  machine: "jira",
   default: null as Project | null,
   asked: [] as Array<{ project: string; scope: unknown }>,
   errors: [] as string[],
@@ -38,7 +51,6 @@ vi.mock("werkmeister-core/issue_tracker", () => {
     issueIdOf: () => s.issue,
     projectOf: () => s.wsProject,
     issueBriefing: () => "",
-    issueTracker: () => ({ id: s.machine, ...stub({ name: "", tracker: s.machine, scope: {} }) }),
     trackerById: () => ({}),
     projectTracker: stub,
   };
@@ -48,11 +60,10 @@ const { run } = await import("../issue.js");
 let log: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   Object.assign(s, {
-    projects: [],
+    projects: [MAIN],
     issue: "SW-1338",
     wsProject: "",
-    machine: "jira",
-    default: null,
+    default: MAIN,
     asked: [],
     errors: [],
   });
@@ -63,10 +74,12 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-it("no projects:, no --project: searches the workspace issue's Jira project and lists the matches", async () => {
+it("no project for key SW, no --project: searches the workspace issue's key on the default's site", async () => {
   await run({ action: "search", ref: "No compose.yml found" });
   expect(s.errors).toEqual([]);
-  expect(s.asked).toEqual([{ project: "SW", scope: { project: "SW" } }]);
+  expect(s.asked).toEqual([
+    { project: "SW", scope: { site: "https://a.atlassian.net", project: "SW" } },
+  ]);
   expect(log.mock.calls.map((c) => c[0])).toEqual(["SW-9  To Do  x"]);
 });
 
@@ -79,15 +92,15 @@ it("the workspace's project: still wins over its issue's key", async () => {
 });
 
 it("an issue ref that is not a Jira key gives no project", async () => {
+  Object.assign(s, { projects: [], default: null });
   s.issue = "acme/web#12";
   await expect(run({ action: "search", ref: "words" })).rejects.toThrow("exit 1");
   expect(s.asked).toEqual([]);
 });
 
-// Review: a Jira-shaped issue on a GitHub machine names no project, so the default one is used, as before.
+// Review: a Jira-shaped issue with no default Jira project names no project, so the default one is used, as before.
 it("an issue key that names no project leaves the default project in place", async () => {
   const acme = { name: "acme", tracker: "github", scope: {} };
-  s.machine = "github";
   s.projects = [acme];
   s.default = acme;
   s.issue = "OPS-4";

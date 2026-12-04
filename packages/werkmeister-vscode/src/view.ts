@@ -21,8 +21,7 @@ import {
 } from "werkmeister-core";
 import { workspacesRoot } from "werkmeister-core/config";
 import { callTool, DaemonUnavailable } from "werkmeister-core/daemon_client";
-import { loadJira } from "werkmeister-core/global_config";
-import { loadProjects } from "werkmeister-core/projects";
+import { projectFor } from "werkmeister-core/issue_tracker";
 import type { WorkspaceResources } from "werkmeister-core/resources";
 import type { InterceptsSnapshot } from "werkmeister-core/status";
 import type { PrInput, StatusStrip } from "werkmeister-ui";
@@ -278,10 +277,11 @@ function terminalCwd(t: vscode.Terminal | undefined): string | undefined {
   return typeof cwd === "string" ? cwd : cwd?.fsPath;
 }
 
-/** The default Jira project's board (`projects:` in ~/.werkmeister/config.yaml), or null. File reads only. */
+/** The resolved (default, else only) project's Jira board on its site, or null. File reads only. */
 export function currentBoardUrl(): string | null {
   try {
-    return boardUrl(loadJira().base_url, loadProjects());
+    const p = projectFor();
+    return p ? boardUrl(p.scope.site, [p]) : null;
   } catch {
     return null;
   }

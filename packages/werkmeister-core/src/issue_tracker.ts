@@ -1,27 +1,20 @@
 /**
- * The issue-tracker registry: which tracker this machine files work and bugs
- * against — `overrides.issue_tracker` in ~/.werkmeister/config.yaml, set by
- * `werkmeister machine setup` — and the one door every issue read and write goes through.
- * Callers ask `issueTracker()` and never name a tracker.
+ * The one door every issue read and write goes through. Each issue tracker
+ * belongs to a project (`projects:` in ~/.werkmeister/config.yaml, projects.ts):
+ * callers ask `issueTracker()` with the workspace's project or an issue ref, and
+ * never name a tracker. There is no machine-wide tracker (design: per-project
+ * issue trackers).
  *
- *   jira   (default) — refs are issue keys (`PROJ-12`); bugs are filed in
- *                      that key's Jira project.
- *   github           — issues are per repo (`owner/repo#12`), so the tracker
- *                      spans every repo in the services registry (`repos:`),
- *                      each under its clone's origin owner.
+ *   jira   — refs are issue keys (`PROJ-12`), on the project's site.
+ *   github — issues are per repo (`owner/repo#12`), so the tracker spans the
+ *            project's repos, else the services registry's (`repos:`) under its org.
  *
  * A workspace's issue is `issue_id` in workspace.yml and `ISSUE_ID` in its
  * .env. Workspaces made before the rename hold `jira_id` / `github_issue` and
  * `JIRA_ID` / `GITHUB_ISSUE`: those are read, never written.
- *
- * Lives in `overrides:` so `werkmeister machine config`, which rebuilds the YAML and keeps
- * overrides verbatim, cannot drop it.
- *
- * Projects (SW-104, projects.ts) narrow this per workspace: a workspace's
- * `project:` picks its tracker and scope, and text with no project is matched
- * to the project whose scope holds its ref. Without either, the machine's tracker.
  */
 
+import { WorkspaceError } from "./errors.js";
 import { load } from "./global_config.js";
 import { github, githubTracker } from "./issue_trackers/github.js";
 import { jira, jiraTracker } from "./issue_trackers/jira.js";
@@ -32,8 +25,7 @@ import {
   TRACKER_IDS,
   type TrackerId,
 } from "./issue_trackers/types.js";
-import { loadProjects, type Project } from "./projects.js";
-import { warn } from "./reporter.js";
+import { isCatchAll, loadProjects, type Project } from "./projects.js";
 
 export {
   GITHUB_ISSUE_PATTERN,
@@ -57,17 +49,27 @@ export type {
 } from "./issue_trackers/types.js";
 export { TRACKER_IDS } from "./issue_trackers/types.js";
 export type { Board, Project } from "./projects.js";
+export { werkmeisterIssuesScope } from "./projects.js";
 
+// Scope-less trackers, for a label, an example or a ref's shape; never to resolve a project.
 const REGISTRY: Record<TrackerId, IssueTrackerStrategy> = { jira, github };
 
 export function trackerById(id: TrackerId): IssueTrackerStrategy {
   return REGISTRY[id];
 }
 
-/** The configured tracker's id; anything unrecognised reads as jira. */
+/** `overrides.issue_tracker` (setup still reads it); anything unrecognised reads as jira. Not used to resolve. */
 export function loadIssueTracker(cfg?: Record<string, any>): TrackerId {
   const id = (cfg ?? load())["overrides"]?.["issue_tracker"];
   return (TRACKER_IDS as readonly string[]).includes(id) ? (id as TrackerId) : "jira";
+}
+
+/** No project fits a lookup: a command that acts on an issue stops here; display callers show nothing. */
+export class ProjectError extends WorkspaceError {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProjectError";
+  }
 }
 
 /** A project's tracker, bound to its scope. */
@@ -78,8 +80,8 @@ export function projectTracker(project: Project): IssueTrackerStrategy {
 }
 
 /**
- * Tells {@link issueTracker} which tracker to pick: by project name, or by an
- * issue ref found in some text. Leave both out for the machine's default tracker.
+ * Tells {@link issueTracker} which project's tracker to pick: by project name, or by an
+ * issue ref found in some text. Leave both out for the default project.
  *
  * @example
  * ```ts
@@ -91,38 +93,65 @@ export function projectTracker(project: Project): IssueTrackerStrategy {
  * ```
  */
 export interface TrackerAt {
-  /** A project name from the config's `projects:`. A name not found there prints a warning once and is ignored. */
+  /** A project name from the config's `projects:` (a workspace's `project:`). A name not found there is an error. */
   project?: string;
-  /** Any text with an issue ref in it (an issue key, branch name, URL); used when `project` is absent or not found. */
+  /** Any text with an issue ref in it (an issue key, branch name, URL); used when `project` is absent. */
   text?: string;
 }
 
-const missingWarned = new Set<string>();
+const ADD = "werkmeister project add";
 
 /**
- * The project a lookup lands in: `project` by name; else the first project (by
- * name) whose tracker finds a ref in `text` that its scope holds; else null.
+ * The project a lookup lands in: `project` by name; else the project whose scope holds the
+ * ref in `text` (a specific scope beats a catch-all; among catch-alls only, the default);
+ * else the `default: true` project; else the only one. Throws {@link ProjectError} when
+ * none fits, or when several specific scopes hold the ref.
  */
-export function projectFor(at: TrackerAt = {}): Project | null {
+export function resolveProject(at: TrackerAt = {}): Project {
   const projects = loadProjects();
-  if (!projects.length) return null;
+  if (!projects.length) throw new ProjectError(`this machine has no projects; add one with ${ADD}`);
+  const names = projects.map((p) => p.name).join(", ");
   const name = at.project?.trim();
   if (name) {
     const named = projects.find((p) => p.name === name);
     if (named) return named;
-    if (!missingWarned.has(name)) {
-      missingWarned.add(name);
-      warn(`project "${name}" is not in projects: of the config — using the machine's tracker`);
-    }
-    return null;
+    throw new ProjectError(
+      `project "${name}" is not in projects: of the config (${names}); add it with ${ADD}`,
+    );
   }
-  if (!at.text) return null;
-  for (const p of projects) {
-    const tracker = projectTracker(p);
-    const ref = tracker.parseRef(at.text);
-    if (ref && tracker.holds(ref)) return p;
+  const text = at.text ?? "";
+  const holding = text
+    ? projects.filter((p) => {
+        const t = projectTracker(p);
+        const ref = t.parseRef(text);
+        return !!ref && t.holds(ref);
+      })
+    : [];
+  const specific = holding.filter((p) => !isCatchAll(p));
+  const pool = specific.length ? specific : holding;
+  const pick = pool.length === 1 ? pool[0] : specific.length ? null : pool.find((p) => p.default);
+  if (pick) return pick;
+  if (pool.length) {
+    const ref = projectTracker(pool[0]).parseRef(text);
+    throw new ProjectError(
+      `${ref} is in the scope of more than one project (${pool.map((p) => p.name).join(", ")}); pick one with --project <name>`,
+    );
   }
-  return null;
+  const fallback = projects.find((p) => p.default) ?? (projects.length === 1 ? projects[0] : null);
+  if (fallback) return fallback;
+  throw new ProjectError(
+    `${text ? `"${text}" is in no project's scope` : "no project is the default"} (projects: ${names}); pass --project <name>`,
+  );
+}
+
+/** {@link resolveProject}, or null when no project fits. */
+export function projectFor(at: TrackerAt = {}): Project | null {
+  try {
+    return resolveProject(at);
+  } catch (e) {
+    if (e instanceof ProjectError) return null;
+    throw e;
+  }
 }
 
 /** The one project marked `default: true`; null when none, or more than one. */
@@ -131,20 +160,18 @@ export function defaultProject(): Project | null {
   return marked.length === 1 ? marked[0] : null;
 }
 
-// Project resolution is `projectFor`.
 /**
- * Returns the issue tracker (Jira, GitHub, ...) for a lookup. It picks the
- * project named by `at.project`, else the first configured project whose tracker
- * finds an issue ref in `at.text` that its scope holds; with neither, it falls
- * back to the machine's tracker (`overrides.issue_tracker` in the config).
- * Runs in-process and only reads the config; the tracker's own methods make the
- * network calls.
+ * Returns the issue tracker (Jira, GitHub, ...) of the project a lookup lands in:
+ * the project named by `at.project`, else the one whose scope holds the issue ref in
+ * `at.text`, else the default project, else the only one. Runs in-process and only
+ * reads the config; the tracker's own methods make the network calls.
  *
  * @param at - Where the lookup happens. `project` is a project name from the
  *   config's `projects:`; `text` is any text holding an issue ref (a key, a URL,
- *   a branch name). Omit it for the machine's tracker.
+ *   a branch name). Omit it for the default project's tracker.
  * @returns The tracker: parse refs with `parseRef`, build links with `url`,
  *   read issues with `fetchIssue`.
+ * @throws {@link ProjectError} when no project fits; display callers use {@link issueTrackerOrNull}.
  *
  * @example
  * ```ts
@@ -156,33 +183,28 @@ export function defaultProject(): Project | null {
  * ```
  */
 export function issueTracker(at?: TrackerAt): IssueTrackerStrategy {
-  const project = at ? projectFor(at) : null;
-  return project ? projectTracker(project) : REGISTRY[loadIssueTracker()];
+  return projectTracker(resolveProject(at));
+}
+
+/** {@link issueTracker} for display callers: null when no project fits, so they show no link. */
+export function issueTrackerOrNull(at?: TrackerAt): IssueTrackerStrategy | null {
+  const project = projectFor(at);
+  return project ? projectTracker(project) : null;
 }
 
 /**
  * A new workspace's project (SW-104): `named`, else the one whose scope holds
- * `issueId`, else the `default: true` one. Null on a machine with no projects,
- * or with no issue and no name. Throws when none fits, or when the project's
- * tracker can't read the ref. Scope only picks the project: a named or default
- * one may hold refs outside it.
+ * `issueId`, else the default (or only) one. Null with no issue and no name.
+ * Throws {@link ProjectError} when none fits, or when the project's tracker can't
+ * read the ref. Scope only picks the project: a named or default one may hold
+ * refs outside it.
  */
 export function projectForIssue(issueId: string, named = ""): Project | null {
-  const projects = loadProjects();
-  if (!projects.length) {
-    if (named) throw new Error(`--project ${named}: this machine has no projects: in its config`);
-    return null;
-  }
-  const names = projects.map((p) => p.name).join(", ");
-  const chosen = named ? projects.find((p) => p.name === named) : undefined;
-  if (named && !chosen) throw new Error(`no project "${named}" (projects: ${names})`);
-  if (!issueId) return chosen ?? null;
-  const project = chosen ?? projectFor({ text: issueId }) ?? defaultProject();
-  if (!project)
-    throw new Error(`${issueId} isn't in any project's scope; pass --project (one of: ${names})`);
+  if (!issueId && !named) return null;
+  const project = resolveProject({ project: named, text: issueId });
   const tracker = projectTracker(project);
-  if (!tracker.parseRef(issueId))
-    throw new Error(
+  if (issueId && !tracker.parseRef(issueId))
+    throw new ProjectError(
       `${issueId} isn't a ${tracker.label} issue in project ${project.name} (e.g. ${tracker.refExample})`,
     );
   return project;
@@ -219,10 +241,11 @@ export function issueIdOfMeta(meta: Record<string, string>): string {
   return str(meta["ISSUE_ID"]) || str(meta["JIRA_ID"]) || str(meta["GITHUB_ISSUE"]);
 }
 
-/** `[ref, url]` for a workspace's issue from its .env metadata, or null. */
+/** `[ref, url]` for a workspace's issue from its .env metadata, or null; no url when no project fits. */
 export function issueLink(meta: Record<string, string>): [string, string | null] | null {
   const ref = issueIdOfMeta(meta);
-  return ref ? [ref, issueTracker().url(ref)] : null;
+  if (!ref) return null;
+  return [ref, issueTrackerOrNull({ project: meta["PROJECT"], text: ref })?.url(ref) ?? null];
 }
 
 const MAX_DESCRIPTION = 4000;

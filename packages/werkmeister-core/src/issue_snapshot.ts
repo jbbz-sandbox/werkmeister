@@ -12,6 +12,7 @@ import {
   type IssueComment,
   type IssueTrackerStrategy,
   issueTracker,
+  issueTrackerOrNull,
   type TrackerId,
 } from "./issue_tracker.js";
 import type { IssueRef } from "./strategies/types.js";
@@ -225,7 +226,7 @@ export function readIssueRef(root: string, issueId: string, project = ""): Issue
   if (!issueId) return null;
   return {
     ref: issueId,
-    url: issueTracker({ project, text: issueId }).url(issueId),
+    url: issueTrackerOrNull({ project, text: issueId })?.url(issueId) ?? null,
     title: "",
     fetchedAt: null,
   };

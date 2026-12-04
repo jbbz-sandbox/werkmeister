@@ -113,6 +113,7 @@ import {
   issueBriefing,
   issueIdOf,
   issueTracker,
+  issueTrackerOrNull,
   projectFor,
   projectForIssue,
   projectOf,
@@ -371,12 +372,12 @@ async function buildRefineContext(formData?: Record<string, unknown>): Promise<s
   // user typed the issue_id into the form by hand). Best-effort: a failed/empty
   // fetch just leaves the bare issue_id in the form block above.
   const formIssue = typeof formData?.issue_id === "string" ? formData.issue_id : "";
-  const tracker = issueTracker({
+  const tracker = issueTrackerOrNull({
     project: typeof formData?.project === "string" ? formData.project : "",
     text: formIssue,
   });
-  const ref = tracker.parseRef(formIssue);
-  if (ref) {
+  const ref = tracker?.parseRef(formIssue);
+  if (tracker && ref) {
     // stale-while-revalidate: reuse the cached briefing (incl. a cached `null`
     // "fetched-but-empty"); only fetch on a cold miss. Persisted across
     // processes so form-open and later refine clicks share it.
@@ -614,9 +615,9 @@ export async function buildIssueFormRequest(text: string): Promise<{
   /** The extraction prompt to run, or null when `text` names no issue or the fetch failed. */
   prompt: string | null;
 }> {
-  const tracker = issueTracker({ text });
-  const ref = tracker.parseRef(text);
-  if (!ref) return { base: {}, prompt: null };
+  const tracker = issueTrackerOrNull({ text });
+  const ref = tracker?.parseRef(text);
+  if (!tracker || !ref) return { base: {}, prompt: null };
   const base: Record<string, unknown> = { issue_id: ref };
 
   const issue = await tracker.fetchIssue(ref, undefined, { withParent: true });
@@ -810,20 +811,20 @@ export async function getIssueStatuses(
 ): Promise<Record<string, string>> {
   const valid = [
     ...new Set(
-      refs.map((r) => issueTracker({ text: r }).parseRef(r)).filter((r): r is string => !!r),
+      refs.map((r) => issueTrackerOrNull({ text: r })?.parseRef(r)).filter((r): r is string => !!r),
     ),
   ].sort((a, b) => a.localeCompare(b));
   if (!valid.length) return {};
   const fetchStatuses = async (batch: string[]): Promise<Record<string, string>> => {
-    // Each project's refs go to its own tracker in one batch (SW-104); "" is the machine's.
+    // Each project's refs go to its own tracker in one batch (SW-104); a ref with no project shows no status.
     const groups = new Map<string, string[]>();
     for (const r of batch) {
-      const name = projectFor({ text: r })?.name ?? "";
-      groups.set(name, [...(groups.get(name) ?? []), r]);
+      const name = projectFor({ text: r })?.name;
+      if (name) groups.set(name, [...(groups.get(name) ?? []), r]);
     }
     const out: Record<string, string> = {};
     for (const [name, group] of groups) {
-      const tracker = issueTracker(name ? { project: name } : undefined);
+      const tracker = issueTracker({ project: name });
       for (const [r, issue] of Object.entries(await tracker.fetchIssues(group)))
         if (issue.status) out[r] = issue.status;
     }
@@ -1074,7 +1075,9 @@ export async function listWorkspaces(): Promise<{
         // vscode://file + an absolute path (already leading-slash) → single slash.
         vscodeUri: `vscode://file${p.split(path.sep).map(encodeURIComponent).join("/")}`,
         issueId,
-        issueUrl: issueId ? issueTracker({ project, text: issueId }).url(issueId) : null,
+        issueUrl: issueId
+          ? (issueTrackerOrNull({ project, text: issueId })?.url(issueId) ?? null)
+          : null,
         labels,
         model,
         task,
@@ -1086,10 +1089,9 @@ export async function listWorkspaces(): Promise<{
   return { root, workspaces };
 }
 
-/** The form's "Fetch from <tracker>" label: the one tracker the projects (or the machine) use, else a generic word. */
+/** The form's "Fetch from <tracker>" label: the one tracker the projects use, else a generic word. */
 function formTrackerLabel(): string {
   const ids = [...new Set(loadProjects().map((p) => p.tracker))];
-  if (!ids.length) return issueTracker().label;
   return ids.length === 1 ? trackerById(ids[0]).label : "tracker";
 }
 
@@ -2713,8 +2715,8 @@ export function prFromView(v: ViewResult, _meLogin: string): OpenPr {
   const title = v.title ?? "";
   const body = v.body ?? "";
   const prText = `${title} ${body} ${v.headRefName ?? ""}`;
-  const tracker = issueTracker({ text: prText });
-  const issueId = tracker.parseRef(prText);
+  const tracker = issueTrackerOrNull({ text: prText });
+  const issueId = tracker?.parseRef(prText) ?? null;
   return {
     url: v.url,
     repo,
@@ -2728,7 +2730,7 @@ export function prFromView(v: ViewResult, _meLogin: string): OpenPr {
     outOfDate: v.mergeStateStatus === "BEHIND",
     hasApprovalLabel: labels.includes(APPROVAL_LABEL),
     issueId,
-    issueUrl: issueId ? tracker.url(issueId) : null,
+    issueUrl: issueId ? (tracker?.url(issueId) ?? null) : null,
     isDraft: v.isDraft ?? false,
   };
 }
@@ -2900,7 +2902,7 @@ const CARD_TTL_MS = 5 * 60 * 1000;
  * @param text - An issue key or URL, or any text that contains one (a PR title,
  *   a branch name).
  * @returns The {@link Issue}. When the issue can't be fetched you get only `ref`
- *   and, when it can be built, `url`; when `text` names no issue, `ref` is `""`.
+ *   and, when it can be built, `url`; when `text` names no issue, or no project holds it, `ref` is `""`.
  *   A failed fetch doesn't throw.
  *
  * @example
@@ -2912,9 +2914,9 @@ const CARD_TTL_MS = 5 * 60 * 1000;
  * ```
  */
 export async function fetchIssueCard(text: string): Promise<Issue> {
-  const tracker = issueTracker({ text });
-  const ref = tracker.parseRef(text);
-  if (!ref) return { ref: "" };
+  const tracker = issueTrackerOrNull({ text });
+  const ref = tracker?.parseRef(text);
+  if (!tracker || !ref) return { ref: "" };
   const card = await withCache<Issue>(
     `issue-card:${ref}`,
     CARD_TTL_MS,

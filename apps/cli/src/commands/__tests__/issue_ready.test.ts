@@ -36,7 +36,6 @@ vi.mock("werkmeister-core/issue_tracker", () => ({
   projectOf: () => s.wsProject,
   trackerById: () => ({}),
   issueBriefing: () => "",
-  issueTracker: () => ({ id: "github" }),
   projectTracker: (p: { name: string }) => ({
     listReady: async (board?: unknown) => {
       s.asked.push({ project: p.name, board });
@@ -77,7 +76,7 @@ it("--json prints the project's ready list, read from its board", async () => {
 it("no projects: exit 1 naming where to add one", async () => {
   await expect(run({ action: "ready", json: true })).rejects.toThrow("exit 1");
   expect(s.errors.join("\n")).toMatch(
-    /no project: add one under projects: in ~\/\.werkmeister\/config\.yaml/,
+    /this machine has no projects; add one with werkmeister project add$/,
   );
 });
 
@@ -128,5 +127,7 @@ it("a Jira board lists its ready column as given: a claim moves the issue out of
 it("several projects and none picked: exit 1 listing them", async () => {
   s.projects = [{ name: "acme" }, { name: "werkmeister" }];
   await expect(run({ action: "ready" })).rejects.toThrow("exit 1");
-  expect(s.errors.join("\n")).toMatch(/pass --project \(one of: acme, werkmeister\)/);
+  expect(s.errors.join("\n")).toMatch(
+    /no default project \(one of: acme, werkmeister\); pass --project <name>$/,
+  );
 });

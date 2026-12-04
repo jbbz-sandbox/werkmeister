@@ -7,7 +7,6 @@
  * A `status:` label replaces the issue's other `status:` labels, so one is present (SW-27).
  */
 
-import { loadReposConfig } from "../config.js";
 import { runAsync } from "../proc.js";
 import { registryRepoSlugs, repoSlug } from "../repo_origin.js";
 import { childEnv, ghBin } from "../tool_bins.js";
@@ -35,17 +34,11 @@ export function normalizeGithubIssue(ref: string, org?: string): string {
   return slug ? `${slug}#${bare[2]}` : text;
 }
 
-/** The scope's repos, else every registry repo: under `scope.org` when set, else its own origin. */
+/** The scope's repos, else the registry repos (by their clones' origins) that `scope.org` owns, else all of them. */
 export function githubIssueRepos(scope: TrackerScope = {}): string[] {
   if (scope.repos?.length) return [...scope.repos].sort();
-  if (!scope.org) return registryRepoSlugs();
-  let repos: string[];
-  try {
-    repos = Object.keys(loadReposConfig());
-  } catch {
-    repos = [];
-  }
-  return repos.sort().map((r) => `${scope.org}/${r}`);
+  const owner = scope.org?.toLowerCase();
+  return registryRepoSlugs().filter((s) => !owner || s.toLowerCase().startsWith(`${owner}/`));
 }
 
 function split(ref: string): [string, string] {

@@ -29,7 +29,13 @@ import { readEnvFile } from "./env_file.js";
 import type { PromptEntry, PromptSpecJson } from "./form_schema.js";
 import type { PromptSpec } from "./global_config.js";
 import { HARNESS_IDS } from "./harness/types.js";
-import { defaultProject, issueIdOf, issueTracker, trackerById } from "./issue_tracker.js";
+import {
+  defaultProject,
+  issueIdOf,
+  issueTrackerOrNull,
+  TRACKER_IDS,
+  trackerById,
+} from "./issue_tracker.js";
 import { resolveModel } from "./model_tiers.js";
 import { ProcError, run as procRun } from "./proc.js";
 import { loadProjects } from "./projects.js";
@@ -217,14 +223,15 @@ export function resolveInputs(
   const passed = args["services"];
   if (!resolved.services && passed !== null && passed !== undefined && !String(passed).trim())
     resolved.services = "";
-  // A function, so a run with neither field never hits projectFor's unknown-project warning.
-  const tracker = () => issueTracker({ project: resolved.project, text: resolved.issue_id ?? "" });
+  // Spelling only: no project leaves the refs as typed; create then fails naming the fix.
+  const tracker = () =>
+    issueTrackerOrNull({ project: resolved.project, text: resolved.issue_id ?? "" });
   if (resolved.issue_id)
-    resolved.issue_id = tracker().parseRef(resolved.issue_id) ?? resolved.issue_id;
+    resolved.issue_id = tracker()?.parseRef(resolved.issue_id) ?? resolved.issue_id;
   // SW-468: members as the tracker spells them, minus the lead, so no contract lists it as its own member.
   if (resolved.group) {
     const t = tracker();
-    const members = [...new Set(resolved.group.split(",").map((k) => t.parseRef(k) ?? k))].filter(
+    const members = [...new Set(resolved.group.split(",").map((k) => t?.parseRef(k) ?? k))].filter(
       (k) => k !== resolved.issue_id,
     );
     // Empty, not deleted: init then writes `group: []` over a lead-only list instead of keeping it.
@@ -272,7 +279,7 @@ function scrapeIssueId(workspaceRoot: string): string {
       continue;
     }
     const branch = result.stdout.trim();
-    const ref = issueTracker({ text: branch }).parseRef(branch);
+    const ref = issueTrackerOrNull({ text: branch })?.parseRef(branch);
     if (ref) {
       return ref;
     }
@@ -582,31 +589,19 @@ export function promptEntry(
 }
 
 /**
- * `_WIZARD_PROMPTS` with the issue prompt's example and validation for the configured tracker.
- * With projects, the project prompt joins and the issue prompt takes any text: which
- * tracker validates it isn't known until the project is (SW-104).
+ * `_WIZARD_PROMPTS` with the issue prompt's examples: the projects' trackers', else every tracker's.
+ * The issue prompt takes any text: which tracker validates it isn't known until the project
+ * is (SW-104). With no projects there is no project prompt.
  */
 export function wizardPrompts(): PromptSpec[] {
   const projects = loadProjects();
-  if (projects.length) {
-    const examples = [...new Set(projects.map((p) => trackerById(p.tracker).refExample))];
-    return _WIZARD_PROMPTS.map((spec) =>
-      spec.key === "issue_id" ? { ...spec, placeholder: examples.join(" or ") } : spec,
-    );
-  }
-  const tracker = issueTracker();
+  // No projects: no project to pick, and an issue fails at create naming `werkmeister project add`.
+  const ids = projects.length ? projects.map((p) => p.tracker) : TRACKER_IDS;
+  const examples = [...new Set(ids.map((id) => trackerById(id).refExample))];
   return _WIZARD_PROMPTS.flatMap((spec) =>
-    spec.key === "project"
+    spec.key === "project" && !projects.length
       ? []
-      : spec.key === "issue_id"
-        ? [
-            {
-              ...spec,
-              placeholder: tracker.refExample,
-              ...(tracker.refPattern ? { pattern: tracker.refPattern } : {}),
-            },
-          ]
-        : [spec],
+      : [spec.key === "issue_id" ? { ...spec, placeholder: examples.join(" or ") } : spec],
   );
 }
 

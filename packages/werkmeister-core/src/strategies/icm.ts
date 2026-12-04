@@ -22,7 +22,7 @@ import {
   writeWorkspaceSettings,
 } from "../harness/claude/hooks_gen.js";
 import { harnessLayoutFor, writeHarnessHooks } from "../harness/layout.js";
-import { issueIdOfMeta, issueTracker } from "../issue_tracker.js";
+import { issueIdOfMeta, issueTrackerOrNull } from "../issue_tracker.js";
 import { buildIssuesReportMd } from "../issues_report.js";
 import { buildPrRulesMd, CHAT_APPROVAL } from "../pr_rules.js";
 import { info, success, warn } from "../reporter.js";
@@ -479,7 +479,7 @@ function render(ctx: InitContext): Record<string, string> {
     "_shared/issues-report.md": buildIssuesReportMd(
       ctx.workspaceName,
       issueIdOfMeta(ctx.meta),
-      issueTracker({ project: ctx.inputs["project"], text: issueIdOfMeta(ctx.meta) }),
+      issueTrackerOrNull({ project: ctx.inputs["project"], text: issueIdOfMeta(ctx.meta) }),
       base.questionTool,
     ),
   };

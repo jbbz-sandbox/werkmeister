@@ -56,14 +56,13 @@ try {
       return head.match(/"entrypoint":"([^"]+)"/)?.[1] ?? null
     } catch { return null } finally { if (fd !== null) closeSync(fd) }
   }
-  const tracker = core.issueTracker()
   const details = async w => {
     let cfg = {}
     try { cfg = yaml.parse(readFileSync(join(w.path, '.werkmeister', 'workspace.yml'), 'utf8')) ?? {} } catch { /* not initialised */ }
     let newest = null
     try { newest = (await core.listSessions(w.name))[0] ?? null } catch { /* no sessions */ }
     const sessionOrigin = newest ? originOf(w.path, newest.sessionId) : null
-    return { ...w, issueUrl: w.issueId ? tracker.url(w.issueId) : null, task: str(cfg.task), description: str(cfg.description), workType: str(cfg.work_type), feature: str(cfg.feature), stage: await core.icmStage(w.path), lifecycle: lifecycleOf(w.path), sessionTitle: newest?.title ?? null, sessionOrigin }
+    return { ...w, task: str(cfg.task), description: str(cfg.description), workType: str(cfg.work_type), feature: str(cfg.feature), stage: await core.icmStage(w.path), lifecycle: lifecycleOf(w.path), sessionTitle: newest?.title ?? null, sessionOrigin }
   }
   const interceptArgs = async args => ({
     feature: args.feature,
@@ -106,11 +105,11 @@ try {
       execFileSync('open', [args.url])
       return { url: args.url }
     },
-    'form-schema': async () => ({ bundle: await core.getFormSchema(), trackerLabel: tracker.label }),
+    'form-schema': async () => { const bundle = await core.getFormSchema(); return { bundle, trackerLabel: bundle.uiSchema?.issue_id?.['ui:options']?.trackerLabel ?? 'tracker' } },
     'issue-form-request': () => core.buildIssueFormRequest(args.ref),
     'issue-form-apply': () => core.applyIssueFormAnswer(args.base, args.answer),
     // open: false: the pane opens a Desktop session in the new folder instead of VS Code.
-    'tracker-auth': () => tracker.checkAuth(),
+    'tracker-auth': () => core.issueTracker().checkAuth(),
     // The pane distils on the session's own model (fetchIssue) before Create and sends distill: false.
     'create-workspace': () => core.createWorkspace(args.formData, { open: false, distill: args.distill }),
     'refine-request': () => core.buildRefinePrompt(args.text, args.instruction, args.formData),
