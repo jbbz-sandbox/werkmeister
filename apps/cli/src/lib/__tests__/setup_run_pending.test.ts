@@ -296,6 +296,14 @@ it("section 5 lists each project, its tracker and the default", async () => {
   expect(out).not.toMatch(/no projects/);
 });
 
+// The incomplete main migration leaves is a project too: listed with the command that finishes it, and counted.
+it("section 5 lists an incomplete project with the command that finishes it", async () => {
+  await runWith({ projects: { main: { tracker: { id: "jira" }, default: true } } }, { yes: true });
+  const out = said.join("\n");
+  expect(out).toContain("main  incomplete — run `werkmeister project add main`");
+  expect(out).not.toMatch(/no projects/);
+});
+
 it("writes no jira: and no overrides.issue_tracker once the projects step has run", async () => {
   const written = await runWith(
     {

@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import YAML from "yaml";
 
 // `werkmeister project`: real config.yaml and secrets.env in a temp home; prompts and Jira's /myself stubbed.
 const s = vi.hoisted(() => ({ asked: [] as string[], answers: {} as Record<string, string> }));
@@ -246,5 +247,25 @@ it("removing the default project warns that none is now, naming the command", as
   await run({ action: "add", name: "web", githubOrg: "acme", repo: [] });
   const reporter = collectingReporter();
   await withReporter(reporter, () => run({ action: "remove", name: "api" }));
+  expect(reporter.text()).toMatch(/No project is the default now.*werkmeister project default web/);
+});
+
+// The incomplete main migration leaves is reachable without editing YAML: remove it, or make another the default.
+it("remove and default work on an incomplete project (a migrated main)", async () => {
+  fs.appendFileSync(
+    path.join(home, "config.yaml"),
+    "projects:\n  main:\n    tracker:\n      id: jira\n    default: true\n  web:\n    tracker: { id: github, org: acme }\n",
+  );
+  const defaults = () =>
+    Object.entries(YAML.parse(config()).projects)
+      .filter(([, p]) => (p as { default?: boolean }).default)
+      .map(([n]) => n);
+  await run({ action: "default", name: "web" });
+  expect(defaults()).toEqual(["web"]);
+  await run({ action: "default", name: "main" });
+  expect(defaults()).toEqual(["main"]);
+  const reporter = collectingReporter();
+  await withReporter(reporter, () => run({ action: "remove", name: "main" }));
+  expect(config()).not.toMatch(/main:/);
   expect(reporter.text()).toMatch(/No project is the default now.*werkmeister project default web/);
 });
