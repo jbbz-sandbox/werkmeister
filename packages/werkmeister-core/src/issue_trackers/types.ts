@@ -14,7 +14,8 @@ export type TrackerId = (typeof TRACKER_IDS)[number];
 
 /**
  * A project's slice of its tracker (SW-104): a Jira project key, or a GitHub
- * owner and optionally its repos. `{}` is the machine's whole tracker, as before projects.
+ * owner and optionally its repos. A Jira scope always has a site; with no key, or a GitHub
+ * scope with no org or repos, it is a catch-all (projects.ts `isCatchAll`).
  */
 export interface TrackerScope {
   /** Jira: the site URL (`https://x.atlassian.net`) and the account email its token goes with. */

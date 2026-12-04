@@ -87,6 +87,8 @@ function heading(text: string): void {
 
 /** What the wizard collected, handed to `runSetup` as options. */
 interface Answers {
+  /** False when the projects migration failed: its ✗ line is printed, and setup exits 1 at the end. */
+  projectsOk: boolean;
   workspaceRepo: string;
   repointWorkspaceOrigin: boolean;
   demo: boolean;
@@ -510,6 +512,7 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
   }
 
   return {
+    projectsOk: projects.ok,
     workspaceRepo: resolvedGh.workspace_repo,
     repointWorkspaceOrigin,
     demo,
@@ -627,6 +630,12 @@ export async function run(args: Record<string, unknown>): Promise<void> {
 
   if (failed) {
     warn(`${failed} required prerequisite(s) could not be converged (✗ above).`);
+    process.exit(1);
+  }
+  if (!answers.projectsOk) {
+    warn(
+      "The projects migration failed (✗ near the top); the old settings are kept — fix it and re-run `werkmeister machine setup`.",
+    );
     process.exit(1);
   }
 

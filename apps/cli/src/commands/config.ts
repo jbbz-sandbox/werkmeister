@@ -208,4 +208,6 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     );
   }
   info("Open a new shell (or `source ~/.zshenv`) for the exports to take effect.");
+  // The ✗ line above names it; the old settings are kept, and a script must see the failure.
+  if (!projects.ok) process.exit(1);
 }

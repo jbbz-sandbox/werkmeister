@@ -1827,7 +1827,10 @@ const SPECS: CommandSpec[] = [
       ],
       ["remove", "Remove a project; refused while a workspace uses it"],
       ["default", "Make a project the default"],
-      ["env", "Print a Jira project's JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN as exports"],
+      [
+        "env",
+        'Print a Jira project\'s JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN as exports; only inside eval "$(…)", never bare in an agent session',
+      ],
     ] as const
   ).map(
     ([action, description]): CommandSpec => ({

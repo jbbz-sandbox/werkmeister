@@ -91,6 +91,31 @@ test("the same key on two sites is ambiguous: --project picks", () =>
     },
   ));
 
+// Two `default: true` is a config problem (projectProblems): no default at all, in resolveProject and defaultProject alike.
+test("two default projects: neither is the default, and the error names the problem", () =>
+  withSandboxHome(
+    () => {
+      assert.equal(it.defaultProject(), null);
+      assert.throws(
+        () => it.resolveProject(),
+        /only one project may set default: true \(acme, werkmeister\)/,
+      );
+      assert.equal(it.projectFor(), null);
+      // A ref a scope holds still resolves.
+      assert.equal(it.resolveProject({ text: "SW-1" }).name, "werkmeister");
+    },
+    {
+      config: `projects:
+  acme:
+    tracker: { id: jira, site: "https://a.atlassian.net", email: a@b.c }
+    default: true
+  werkmeister:
+    tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: SW }
+    default: true
+`,
+    },
+  ));
+
 test("no projects: commands fail naming project add; display gets null", () =>
   withSandboxHome(
     () => {

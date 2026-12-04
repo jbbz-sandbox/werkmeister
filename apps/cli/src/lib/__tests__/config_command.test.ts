@@ -14,6 +14,19 @@ vi.mock("werkmeister-core/global_config", async (importOriginal) => {
   return { ...actual, ensureZshenvSources: () => false, patchDesktopConfig: () => false };
 });
 
+// A failed projects step on demand; otherwise the real one.
+const m = vi.hoisted(() => ({ projectsFail: false }));
+vi.mock("werkmeister-core/migrate", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("werkmeister-core/migrate")>();
+  return {
+    ...actual,
+    projectsStep: (checkOnly: boolean) =>
+      m.projectsFail
+        ? { label: "config projects", ok: false, changed: true, detail: "stub failure" }
+        : actual.projectsStep(checkOnly),
+  };
+});
+
 import * as gc from "werkmeister-core/global_config";
 import { run } from "../../commands/config.js";
 import { getSandboxRoot } from "../config.js";
@@ -58,6 +71,26 @@ describe("config command", () => {
     expect(fs.existsSync(envSh)).toBe(true);
     // tmp paths only contain shlex-safe chars, so they render unquoted.
     expect(fs.readFileSync(envSh, "utf8")).toContain(`export WERKMEISTER_REPOS_ROOT=${repos}`);
+  });
+
+  it("--write still writes after a failed projects step, prints its ✗ line, then exits 1", async () => {
+    const repos = path.join(tmp, "repos");
+    const ws = path.join(tmp, "ws");
+    fs.mkdirSync(repos);
+    fs.mkdirSync(ws);
+    const out: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((l: string) => out.push(l));
+    vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw new Error(`exit:${code}`);
+    }) as never);
+    m.projectsFail = true;
+    try {
+      await expect(run(args({ repos_root: repos, workspaces_root: ws }))).rejects.toThrow("exit:1");
+    } finally {
+      m.projectsFail = false;
+    }
+    expect(out.join("\n")).toMatch(/✗ config projects: stub failure/);
+    expect(YAML.parse(fs.readFileSync(cfgFile, "utf8")).paths.repos_root).toBe(repos);
   });
 
   it("check exit codes: no config → drift → exit(1)", async () => {

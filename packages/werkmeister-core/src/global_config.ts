@@ -530,6 +530,8 @@ export const INGEST_SECRET_KEYS = {
 /** Per config.yaml block, each credential key → its secrets.env name (SW-759, SW-945). */
 const SECRET_KEYS: Record<string, Record<string, string>> = {
   github_ingest: INGEST_SECRET_KEYS,
+  // Kept for configs not yet migrated: any save() moves a plaintext token out of config.yaml and --check flags
+  // one; projectsStep then renames JIRA_API_TOKEN to the site's name (migrate.ts reads either place).
   jira: { api_token: "JIRA_API_TOKEN" },
 };
 

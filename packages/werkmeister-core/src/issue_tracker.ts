@@ -18,11 +18,11 @@ import type { GlobalConfig } from "./config.js";
 import { WorkspaceError } from "./errors.js";
 import { github, githubTracker } from "./issue_trackers/github.js";
 import { jira, jiraTracker } from "./issue_trackers/jira.js";
-import {
-  type Issue,
-  type IssueAttachment,
-  type IssueTrackerStrategy,
-  type TrackerId,
+import type {
+  Issue,
+  IssueAttachment,
+  IssueTrackerStrategy,
+  TrackerId,
 } from "./issue_trackers/types.js";
 import { isCatchAll, loadProjects, type Project } from "./projects.js";
 
@@ -124,9 +124,12 @@ export function resolveProject(at: TrackerAt = {}, cfg?: GlobalConfig): Project 
         return !!ref && t.holds(ref);
       })
     : [];
+  // Two `default: true` is a config problem (projectProblems): then no project is the default, as in defaultProject.
+  const defaults = projects.filter((p) => p.default);
+  const def = defaults.length === 1 ? defaults[0] : undefined;
   const specific = holding.filter((p) => !isCatchAll(p));
   const pool = specific.length ? specific : holding;
-  const pick = pool.length === 1 ? pool[0] : specific.length ? null : pool.find((p) => p.default);
+  const pick = pool.length === 1 ? pool[0] : specific.length ? null : pool.find((p) => p === def);
   if (pick) return pick;
   if (pool.length) {
     const ref = projectTracker(pool[0]).parseRef(text);
@@ -135,11 +138,15 @@ export function resolveProject(at: TrackerAt = {}, cfg?: GlobalConfig): Project 
       true,
     );
   }
-  const fallback = projects.find((p) => p.default) ?? (projects.length === 1 ? projects[0] : null);
+  const fallback = def ?? (projects.length === 1 ? projects[0] : null);
   if (fallback) return fallback;
-  throw new ProjectError(
-    `${text ? `"${text}" is in no project's scope` : "no project is the default"} (projects: ${names}); pass --project <name>`,
-  );
+  const why = [
+    text && `"${text}" is in no project's scope`,
+    defaults.length > 1
+      ? `only one project may set default: true (${defaults.map((p) => p.name).join(", ")})`
+      : !text && "no project is the default",
+  ].filter(Boolean);
+  throw new ProjectError(`${why.join("; ")} (projects: ${names}); pass --project <name>`);
 }
 
 /** {@link resolveProject}, or null when no project fits. */

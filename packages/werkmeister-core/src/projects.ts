@@ -3,11 +3,12 @@
  * strategies — a tracker with its scope, an optional board, and status names —
  * so one machine can work on a Jira-tracked product and a GitHub-tracked one.
  * A workspace picks one with `project:` in workspace.yml; issue_tracker.ts
- * resolves through it. No `projects:` is today's single machine-wide tracker.
+ * resolves through it. There is no machine-wide tracker: with no `projects:`, no
+ * workspace has a tracker until `werkmeister project add` adds one.
  *
  *   projects:
  *     werkmeister:
- *       tracker: { id: jira, project: SW }
+ *       tracker: { id: jira, site: acme.atlassian.net, email: me@acme.dev, project: SW }
  *       board: { id: 42, ready: Selected for Development }
  *       issue_statuses: { in_review: In Review }
  *       default: true

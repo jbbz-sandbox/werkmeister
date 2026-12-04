@@ -121,3 +121,20 @@ test("display callers degrade on a Jira project with no token", async (t) => {
     prompt: null,
   });
 });
+
+// Persisted display caches name the project: the same key on another site is another issue.
+test("issue cards and briefings are cached per project, not per ref alone", async (t) => {
+  clearEnv();
+  const cfg = process.env.WERKMEISTER_CONFIG_FILE;
+  t.after(() => fs.rmSync(cfg, { force: true }));
+  fs.writeFileSync(
+    cfg,
+    "projects:\n  acme:\n    tracker: { id: jira, site: acme.atlassian.net, email: me@acme.dev, project: AC }\n",
+  );
+  const { cacheSet } = await import("../dist/cache.js");
+  const { fetchIssueCard } = await import("../dist/sandbox.js");
+  await cacheSet("issue-card:AC-7", { ref: "AC-7", title: "another site's AC-7" });
+  await cacheSet("issue-card:acme:AC-8", { ref: "AC-8", title: "acme's AC-8" });
+  assert.equal((await fetchIssueCard("AC-7")).title, undefined);
+  assert.equal((await fetchIssueCard("AC-8")).title, "acme's AC-8");
+});

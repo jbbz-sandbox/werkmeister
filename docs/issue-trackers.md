@@ -63,7 +63,9 @@ themselves: they fill the site and email from `jira:`, rename the token to
 from the old tracker when a workspace or an empty `projects:` needs one, and then remove the old
 settings. A Jira machine that never had a `jira:` block or token gets an incomplete `main`; the
 migration warns, and `werkmeister project add main` supplies the site, email and token.
-`overrides.werkmeister_issues_project` stays a Jira key.
+`overrides.werkmeister_issues_project` stays a Jira key. After upgrading, restart open Claude
+sessions and the daemon (`werkmeister daemon restart`): a process started before the upgrade
+doesn't know about per-project trackers.
 
 ## Jira (API token)
 
@@ -73,7 +75,8 @@ belongs to the project's site.
 
 Step 1 is manual. `werkmeister project add` writes step 2 for you, and
 `werkmeister infra connect` runs step 3 against `/rest/api/3/myself`. A site with no token fails
-every command on it with a message naming the project, the site and `werkmeister project add`.
+every command on it with a message naming the project, the site and `werkmeister project add`;
+display callers (cards, pills, briefings) show nothing instead.
 
 ### Steps
 
@@ -138,7 +141,8 @@ Tokens expire (max 1 year). Symptom: Jira commands on that site fail, or the ser
 environment override a project's login, but only for the project whose `site` equals
 `JIRA_BASE_URL`, so a script can never write to another site; if you export them, update or unset
 them too. `eval "$(werkmeister project env <project>)"` exports all three for a project, which is
-how the `triage` and `next-wave` skills get their credentials.
+how the `triage` and `next-wave` skills get their credentials. It prints the token, so use it only
+inside `eval "$(…)"`: run bare in an agent session, the token lands in the transcript.
 
 ## GitHub Issues (`gh auth`)
 

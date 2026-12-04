@@ -321,14 +321,20 @@ it("writes no jira: and no overrides.issue_tracker once the projects step has ru
   expect(Object.keys(written.projects as object)).toEqual(["acme"]);
 });
 
-it("keeps the old settings when the projects step failed, so a re-run can still migrate them", async () => {
+it("keeps the old settings when the projects step failed, so a re-run can still migrate them; exits 1", async () => {
   migrationFails = true;
   try {
     const jira = { base_url: "https://jory.atlassian.net", email: "j@jory.dev" };
-    const written = await runWith(
-      { overrides: { issue_tracker: "github", issue_done_status: "Shipped" }, jira },
-      { yes: true },
-    );
+    // The rest of setup still runs and writes; the failed step makes the exit non-zero (after its ✗ line).
+    await expect(
+      runWith(
+        { overrides: { issue_tracker: "github", issue_done_status: "Shipped" }, jira },
+        { yes: true },
+      ),
+    ).rejects.toThrow("exit");
+    expect(process.exit).toHaveBeenCalledWith(1);
+    expect(said.join("\n")).toMatch(/projects migration failed/);
+    const written = saved.at(-1) ?? {};
     expect(written.jira).toEqual(jira);
     expect(written.overrides).toMatchObject({
       issue_tracker: "github",
