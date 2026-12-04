@@ -77,6 +77,10 @@ test("the same key on two sites is ambiguous: --project picks", () =>
   withSandboxHome(
     () => {
       assert.throws(() => it.resolveProject({ text: "SW-1" }), /SW-1.*(sw-a|sw-b).*--project/);
+      assert.throws(() => it.resolveProject({ text: "SW-1" }), { ambiguous: true });
+      assert.throws(() => it.resolveProject({ text: "OTHER-1", project: "nope" }), {
+        ambiguous: false,
+      });
       assert.equal(it.resolveProject({ project: "sw-b", text: "SW-1" }).name, "sw-b");
     },
     {

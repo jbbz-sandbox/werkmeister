@@ -13,11 +13,17 @@ vi.mock("werkmeister-core/global_config", () => ({
 vi.mock("werkmeister-core/machine_setup", () => ({ workspaceRepoProblems: vi.fn(() => []) }));
 vi.mock("werkmeister-core/migrate", () => ({
   PROJECTS_UP_TO_DATE: "nothing to migrate",
-  projectsStep: () => ({ label: "config projects", ok: true, detail: "nothing to migrate" }),
+  projectsStep: vi.fn(() => ({
+    label: "config projects",
+    ok: true,
+    changed: false,
+    detail: "nothing to migrate",
+  })),
 }));
 
 import { check, loadWorkspaceRepo } from "werkmeister-core/global_config";
 import { workspaceRepoProblems } from "werkmeister-core/machine_setup";
+import { projectsStep } from "werkmeister-core/migrate";
 import { withReporter } from "werkmeister-core/reporter";
 import { run } from "../config.js";
 import { makeRecorder } from "./helpers/recorder.js";
@@ -70,4 +76,30 @@ it("does not name --write when no problem is one it fixes", async () => {
   await expect(checkRun()).rejects.toThrow("exit 1");
   expect(out).not.toContain("to converge");
   expect(out).toContain("problems `--write` does not fix");
+});
+
+it("a projects note for the person is shown but does not fail the check", async () => {
+  vi.mocked(check).mockReturnValue([]);
+  vi.mocked(projectsStep).mockReturnValueOnce({
+    label: "config projects",
+    ok: true,
+    changed: false,
+    detail: "kept JIRA_API_TOKEN: it differs from JIRA_API_TOKEN_X",
+  });
+  await checkRun();
+  expect(out).toContain("kept JIRA_API_TOKEN");
+  expect(out).not.toContain("config --write");
+});
+
+it("a projects change still to write fails the check and names --write", async () => {
+  vi.mocked(check).mockReturnValue([]);
+  vi.mocked(projectsStep).mockReturnValueOnce({
+    label: "config projects",
+    ok: true,
+    changed: true,
+    detail: "would remove jira:",
+  });
+  await expect(checkRun()).rejects.toThrow("exit 1");
+  expect(out).toContain("would remove jira:");
+  expect(out).toContain("run `werkmeister machine config --write` to converge");
 });

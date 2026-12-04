@@ -97,10 +97,12 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   if (args.check) {
     const problems = gc.check(cfg);
     const projects = projectsStep(true);
-    if (projects.detail !== PROJECTS_UP_TO_DATE)
+    // A note for the person (tokens that differ) shows, but only something --write writes fails the check.
+    if (projects.changed)
       problems.push(
         `${projects.label}: ${projects.detail} — run \`werkmeister machine config --write\``,
       );
+    else if (projects.detail !== PROJECTS_UP_TO_DATE) warn(`${projects.label}: ${projects.detail}`);
     const repo = gc.loadWorkspaceRepo(cfg);
     if (repo) problems.push(...workspaceRepoProblems(getReposRoot(), repo));
     if (problems.length) {
