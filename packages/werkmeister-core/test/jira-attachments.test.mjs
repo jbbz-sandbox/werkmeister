@@ -11,6 +11,7 @@ import { test } from "node:test";
 process.env.JIRA_BASE_URL = "https://x.atlassian.net";
 process.env.JIRA_EMAIL = "a@b.c";
 process.env.JIRA_API_TOKEN = "tok";
+const SCOPE = { site: "https://x.atlassian.net" };
 const { attachmentPath, jiraTracker } = await import("../dist/issue_trackers/jira.js");
 const { issueBriefing } = await import("../dist/issue_tracker.js");
 const { parseIssueCopy, renderIssueCopy } = await import("../dist/issue_snapshot.js");
@@ -36,7 +37,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "jira-att-"));
 
 test("fetchIssue asks for attachments and lists them; issue view's briefing names each", async () => {
   const calls = fakeJira();
-  const issue = await jiraTracker().fetchIssue("SW-9");
+  const issue = await jiraTracker(SCOPE, "test").fetchIssue("SW-9");
   assert.match(calls[0].url, /[?&]fields=[^&]*\battachment\b/);
   assert.deepEqual(issue.attachments, [PNG]);
   assert.match(
@@ -49,7 +50,7 @@ test("a download goes to the configured site by id, never the content URL Jira r
   const calls = fakeJira();
   const dir = tmp();
   try {
-    const saved = await jiraTracker().downloadAttachment(PNG, path.join(dir, "out"));
+    const saved = await jiraTracker(SCOPE, "test").downloadAttachment(PNG, path.join(dir, "out"));
     assert.equal(saved, path.join(dir, "out", "mock.png"));
     assert.equal(fs.readFileSync(saved, "utf8"), "png");
     assert.deepEqual(

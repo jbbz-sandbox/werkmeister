@@ -586,7 +586,7 @@ function writeSecretLines(file: string, lines: string[]): void {
 }
 
 /** *name*'s value in secrets.env, as `loadSecrets` parses it (the last line wins), or undefined. */
-function secretValue(name: string): string | undefined {
+export function secretValue(name: string): string | undefined {
   const line = secretLines(secretsPath())
     .filter((l) => l.trim().startsWith(`${name}=`))
     .at(-1);

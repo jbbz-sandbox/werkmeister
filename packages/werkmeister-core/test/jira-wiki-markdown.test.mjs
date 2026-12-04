@@ -7,6 +7,7 @@ import { test } from "node:test";
 process.env.JIRA_BASE_URL = "https://x.atlassian.net";
 process.env.JIRA_EMAIL = "a@b.c";
 process.env.JIRA_API_TOKEN = "tok";
+const SCOPE = { site: "https://x.atlassian.net" };
 const { jiraTracker } = await import("../dist/issue_trackers/jira.js");
 
 const WIKI =
@@ -43,7 +44,7 @@ test("fetchIssue turns the wiki-markup description and comments into Markdown", 
       }),
       { status: 200 },
     );
-  const issue = await jiraTracker().fetchIssue("SW-1");
+  const issue = await jiraTracker(SCOPE, "test").fetchIssue("SW-1");
   assert.equal(issue.description, MD);
   assert.equal(issue.comments[0].body, MD);
 });

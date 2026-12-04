@@ -10,14 +10,15 @@ import { githubTracker } from "../dist/issue_trackers/github.js";
 import { jiraTracker } from "../dist/issue_trackers/jira.js";
 import { withFakeGh, withSandboxHome } from "./fixtures.mjs";
 
-// Credentials come from the temp config's jira: block, never the developer's shell.
+// Credentials come from the temp home's secrets.env, never the developer's shell.
 for (const k of ["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN"]) delete process.env[k];
 
-const JIRA = `jira:
-  base_url: https://x.atlassian.net
-  email: a@b.c
-  api_token: tok
-`;
+const SCOPE = { site: "https://x.atlassian.net", email: "a@b.c", project: "SW" };
+const withJiraToken = (fn) =>
+  withSandboxHome(async (home) => {
+    fs.writeFileSync(path.join(home, "secrets.env"), "JIRA_API_TOKEN_X_ATLASSIAN_NET=tok\n");
+    return fn();
+  });
 
 const issue = (key, status) => ({ key, fields: { summary: `t ${key}`, status: { name: status } } });
 
@@ -50,54 +51,48 @@ const ghCalls = (bin) => {
 };
 
 test("Jira board: the ready column's issues in board rank", () =>
-  withSandboxHome(
-    async () => {
-      const calls = stubJira();
-      const ready = await jiraTracker({ project: "SW" }).listReady({ id: "42", ready: "ready" });
-      assert.deepEqual(
-        ready.map((i) => i.ref),
-        ["SW-7", "SW-2", "SW-5"],
-      );
-      assert.equal(ready[0].url, "https://x.atlassian.net/browse/SW-7");
-      assert.equal(calls[0], "/rest/agile/1.0/board/42/configuration");
-      assert.ok(
-        calls[1].startsWith("/rest/agile/1.0/board/42/issue?jql=status in (10,11)&"),
-        calls[1],
-      );
-    },
-    { config: JIRA },
-  ));
+  withJiraToken(async () => {
+    const calls = stubJira();
+    const ready = await jiraTracker(SCOPE, "sw").listReady({ id: "42", ready: "ready" });
+    assert.deepEqual(
+      ready.map((i) => i.ref),
+      ["SW-7", "SW-2", "SW-5"],
+    );
+    assert.equal(ready[0].url, "https://x.atlassian.net/browse/SW-7");
+    assert.equal(calls[0], "/rest/agile/1.0/board/42/configuration");
+    assert.ok(
+      calls[1].startsWith("/rest/agile/1.0/board/42/issue?jql=status in (10,11)&"),
+      calls[1],
+    );
+  }));
 
 test("Jira board without the ready column: the error names its columns", () =>
-  withSandboxHome(
-    async () => {
-      stubJira();
-      await assert.rejects(
-        jiraTracker({ project: "SW" }).listReady({ id: "42", ready: "Next" }),
-        /board 42 has no "Next" column \(it has: To Do, Ready, Done\)/,
-      );
-    },
-    { config: JIRA },
-  ));
+  withJiraToken(async () => {
+    stubJira();
+    await assert.rejects(
+      jiraTracker(SCOPE, "sw").listReady({ id: "42", ready: "Next" }),
+      /board 42 has no "Next" column \(it has: To Do, Ready, Done\)/,
+    );
+  }));
 
 test("Jira, no board: next-wave's JQL over the project", () =>
-  withSandboxHome(
-    async () => {
-      const calls = stubJira();
-      await jiraTracker({ project: "SW" }).listReady();
-      assert.ok(
-        calls[0].startsWith(
-          '/rest/api/2/search/jql?jql=project = SW AND statusCategory = "To Do" ORDER BY priority DESC, rank ASC&',
-        ),
-        calls[0],
-      );
-    },
-    { config: JIRA },
-  ));
+  withJiraToken(async () => {
+    const calls = stubJira();
+    await jiraTracker(SCOPE, "sw").listReady();
+    assert.ok(
+      calls[0].startsWith(
+        '/rest/api/2/search/jql?jql=project = SW AND statusCategory = "To Do" ORDER BY priority DESC, rank ASC&',
+      ),
+      calls[0],
+    );
+  }));
 
-test("Jira without REST credentials: listing ready work says what to set", () =>
+test("Jira without a token for its site: listing ready work names the fix", () =>
   withSandboxHome(async () => {
-    await assert.rejects(jiraTracker({ project: "SW" }).listReady(), /needs Jira REST credentials/);
+    await assert.rejects(
+      jiraTracker(SCOPE, "sw").listReady(),
+      /project sw: no Jira API token for https:\/\/x\.atlassian\.net.*werkmeister project add sw/,
+    );
   }));
 
 const item = (number, status, type = "Issue") => ({

@@ -8,7 +8,6 @@ import path from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
 import { check, loadJira, save } from "../dist/global_config.js";
-import { jiraCreds } from "../dist/jira-rest.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jira-token-"));
 const file = path.join(dir, "config.yaml");
@@ -30,20 +29,17 @@ test("save moves jira.api_token out of config.yaml into secrets.env (0600)", (t)
   assert.equal(fs.statSync(secrets).mode & 0o777, 0o600);
 });
 
-test("readers take the token from secrets.env first, config.yaml as the fallback", async (t) => {
+test("loadJira takes the token from secrets.env first, config.yaml as the fallback", (t) => {
   t.after(() => fs.rmSync(secrets, { force: true }));
   // Fallback: an un-migrated config.yaml still works.
   fs.writeFileSync(file, BLOCK);
   assert.equal(loadJira().api_token, "legacy-tok");
-  assert.equal((await jiraCreds())?.token, "legacy-tok");
   // secrets.env wins over a stale config.yaml value.
   fs.writeFileSync(secrets, "JIRA_API_TOKEN=rotated-tok\n");
   assert.equal(loadJira().api_token, "rotated-tok");
-  assert.equal((await jiraCreds())?.token, "rotated-tok");
   // Moved: no token in config.yaml at all.
   fs.writeFileSync(file, "jira:\n  base_url: https://x.atlassian.net\n  email: a@b.c\n");
   assert.equal(loadJira().api_token, "rotated-tok");
-  assert.equal((await jiraCreds())?.token, "rotated-tok");
 });
 
 test("save keeps a token already in secrets.env over a stale config.yaml one", (t) => {

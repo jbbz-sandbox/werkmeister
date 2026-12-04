@@ -10,6 +10,7 @@ import { test } from "node:test";
 process.env.JIRA_BASE_URL = "https://x.atlassian.net";
 process.env.JIRA_EMAIL = "a@b.c";
 process.env.JIRA_API_TOKEN = "tok";
+const SCOPE = { site: "https://x.atlassian.net" };
 const { jiraTracker } = await import("../dist/issue_trackers/jira.js");
 
 const PNG = { id: "10", filename: "mock.png", size: 3, mimeType: "image/png" };
@@ -22,7 +23,7 @@ test("a third save of the same attachment reports it saved and downloads nothing
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jira-att-rerun-"));
   try {
-    const tracker = jiraTracker();
+    const tracker = jiraTracker(SCOPE, "test");
     const first = await tracker.downloadAttachment(PNG, dir);
     const second = await tracker.downloadAttachment(PNG, dir);
     const third = await tracker.downloadAttachment(PNG, dir);

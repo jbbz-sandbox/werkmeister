@@ -170,7 +170,8 @@ test("the search step also searches by the workspace's name, on both trackers", 
 test("werkmeister_issues_project sends werkmeister issues to that Jira project", async () => {
   await withSandboxHome(
     async () => {
-      const md = buildIssuesReportMd("ws", "PROJ-1");
+      const sw = { name: "sw", tracker: "jira", scope: { site: "https://x.atlassian.net" } };
+      const md = buildIssuesReportMd("ws", "PROJ-1", it.projectTracker(sw));
       assert.match(
         md,
         /^\| the `werkmeister` tool: .* \| Jira, project `SW` \(https:\/\/x\.atlassian\.net\) \| `werkmeister issue create --project SW --type <type> --title "<title>" --body-file <file> \[--relates <issue>\]`; pass `--relates PROJ-1` for a follow-up from this run; .* \|$/m,
@@ -190,8 +191,7 @@ test("werkmeister_issues_project sends werkmeister issues to that Jira project",
       );
     },
     {
-      config:
-        "overrides:\n  issue_tracker: jira\n  werkmeister_issues_project: sw\njira:\n  base_url: https://x.atlassian.net\n",
+      config: "overrides:\n  issue_tracker: jira\n  werkmeister_issues_project: sw\n",
     },
   );
 });
@@ -326,46 +326,32 @@ test("github fetchIssue: labels, and closed reads as the done category", async (
   );
 });
 
-test("jira with no REST creds: ok, via the Atlassian MCP fallback", async () => {
+test("jira checkAuth: no token, or a placeholder one, for the site is not ok and names the fix", async () => {
   const saved = Object.fromEntries(
     ["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN"].map((k) => [k, process.env[k]]),
   );
   for (const k of Object.keys(saved)) delete process.env[k];
+  const sw = {
+    name: "sw",
+    tracker: "jira",
+    scope: { site: "https://x.atlassian.net", email: "a@b.c" },
+  };
+  const failed = {
+    ok: false,
+    reason: "no API token for https://x.atlassian.net",
+    fix: "werkmeister project add sw",
+  };
   try {
-    await withSandboxHome(
-      async () => {
-        assert.deepEqual(await it.issueTracker().checkAuth(), {
-          ok: true,
-          who: "via Atlassian MCP (not checked)",
-          fix: "",
-        });
-      },
-      { config: "overrides:\n  issue_tracker: jira\n" },
-    );
-  } finally {
-    for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v;
-  }
-});
-
-test("jira placeholder base_url counts as not configured (#114)", async () => {
-  const saved = Object.fromEntries(
-    ["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN"].map((k) => [k, process.env[k]]),
-  );
-  for (const k of Object.keys(saved)) delete process.env[k];
-  try {
-    await withSandboxHome(
-      async () => {
-        const t = it.issueTracker();
-        assert.equal(t.url("PROJ-1"), null);
-        const a = await t.checkAuth();
-        assert.equal(a.ok, false);
-        assert.match(a.fix, /issue-trackers\.md/);
-      },
-      {
-        config:
-          "overrides:\n  issue_tracker: jira\njira:\n  base_url: https://your-org.atlassian.net\n  email: a@b.c\n  api_token: x\n",
-      },
-    );
+    await withSandboxHome(async (home) => {
+      const t = it.projectTracker(sw);
+      assert.equal(t.url("SW-1"), "https://x.atlassian.net/browse/SW-1");
+      assert.deepEqual(await t.checkAuth(), failed);
+      writeFileSync(
+        path.join(home, "secrets.env"),
+        "JIRA_API_TOKEN_X_ATLASSIAN_NET=PASTE_TOKEN_HERE\n",
+      );
+      assert.deepEqual(await t.checkAuth(), failed);
+    });
   } finally {
     for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v;
   }

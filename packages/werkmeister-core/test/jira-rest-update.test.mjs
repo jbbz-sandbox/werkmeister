@@ -7,6 +7,7 @@ import { test } from "node:test";
 process.env.JIRA_BASE_URL = "https://x.atlassian.net";
 process.env.JIRA_EMAIL = "a@b.c";
 process.env.JIRA_API_TOKEN = "tok";
+const SCOPE = { site: "https://x.atlassian.net" };
 const { updateIssueRest } = await import("../dist/jira-rest.js");
 
 const TRANSITIONS = {
@@ -33,7 +34,7 @@ function stubFetch() {
 
 test("a status moves the issue through the transition that reaches it", async () => {
   const calls = stubFetch();
-  assert.equal(await updateIssueRest("PROJ-1", { status: "in development" }), true);
+  assert.equal(await updateIssueRest(SCOPE, "PROJ-1", { status: "in development" }), true);
   assert.deepEqual(calls.at(-1), {
     url: "https://x.atlassian.net/rest/api/2/issue/PROJ-1/transitions",
     method: "POST",
@@ -43,7 +44,7 @@ test("a status moves the issue through the transition that reaches it", async ()
 
 test("a transition's own name matches too, and a comment is posted", async () => {
   const calls = stubFetch();
-  await updateIssueRest("PROJ-1", { status: "Finish", comment: "shipped" });
+  await updateIssueRest(SCOPE, "PROJ-1", { status: "Finish", comment: "shipped" });
   assert.deepEqual(
     calls.slice(1).map((c) => [c.url.split("/PROJ-1")[1], c.body]),
     [
@@ -56,7 +57,7 @@ test("a transition's own name matches too, and a comment is posted", async () =>
 test("a status no transition reaches names the ones that exist", async () => {
   stubFetch();
   await assert.rejects(
-    updateIssueRest("PROJ-1", { status: "Blocked" }),
+    updateIssueRest(SCOPE, "PROJ-1", { status: "Blocked" }),
     /no transition to "Blocked" \(available: In Development, Done\)/,
   );
 });
