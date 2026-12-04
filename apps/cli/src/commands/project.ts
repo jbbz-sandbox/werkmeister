@@ -210,7 +210,9 @@ export async function run(a: Record<string, unknown>): Promise<void> {
       await add(a);
       return;
     case "remove": {
-      const wasDefault = find(name).default;
+      // An incomplete project (the main migration leaves) is removable too, as the add message says.
+      const raw = incompleteProject(name);
+      const wasDefault = raw ? raw.default === true : find(name).default;
       removeProject(name);
       success(`Removed project ${name}.`);
       const left = loadProjects();
@@ -220,11 +222,15 @@ export async function run(a: Record<string, unknown>): Promise<void> {
         );
       return;
     }
-    case "default":
-      find(name);
+    case "default": {
+      const incomplete = !!incompleteProject(name);
+      if (!incomplete) find(name);
       setDefaultProject(name);
       success(`${name} is the default project.`);
+      if (incomplete)
+        warn(`project ${name} is incomplete; finish it with: werkmeister project add ${name}`);
       return;
+    }
     case "env": {
       const p = find(name);
       if (p.tracker !== "jira")

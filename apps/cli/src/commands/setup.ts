@@ -290,7 +290,16 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
     const projects = loadProjects();
     for (const p of projects)
       info(`  ${p.name}  ${projectScope(p)}${p.default ? "  default" : ""}`);
-    return projects.length;
+    // An entry that does not parse (the incomplete main migration leaves) still counts as a project.
+    const raw = gc.load().projects;
+    const incomplete =
+      raw && typeof raw === "object" && !Array.isArray(raw)
+        ? Object.keys(raw)
+            .filter((n) => !projects.some((p) => p.name === n))
+            .sort()
+        : [];
+    for (const n of incomplete) info(`  ${n}  incomplete — run \`werkmeister project add ${n}\``);
+    return projects.length + incomplete.length;
   };
   let projectCount = listProjects();
   if (!projectCount) info("Workspaces take their issues from a project; add at least one.");
