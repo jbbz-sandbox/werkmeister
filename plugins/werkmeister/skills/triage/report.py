@@ -308,7 +308,7 @@ if a.self_test:
     print('self-test ok')
     sys.exit(0)
 
-# SW-1353: beside config.yaml, where the CLI keeps its state (sandboxHome()) and jira_creds.py finds secrets.env
+# SW-1353: beside config.yaml, where the CLI keeps its state (sandboxHome()) (Jira credentials come from the environment, see jira_creds.py)
 STATE = os.path.join(os.path.dirname(os.path.expanduser(os.environ.get('WERKMEISTER_CONFIG_FILE') or '~/.werkmeister/config.yaml')), 'triage')
 MARK = os.path.join(STATE, f'{a.project}-last-triage')
 OLD_MARK = os.path.expanduser(f'~/.cache/backlog-triage/{a.project}-last-triage')
