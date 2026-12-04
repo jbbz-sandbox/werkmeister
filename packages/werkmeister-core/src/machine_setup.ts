@@ -108,6 +108,7 @@ export { originSlug };
 import {
   appEntry,
   DAEMON_LABEL,
+  DAEMON_SUPERVISOR_ENV,
   DAEMON_UNIT,
   daemonPlistPath,
   daemonUnitPath,
@@ -1877,9 +1878,11 @@ WorkingDirectory=${q(r.entry.dir)}
 ${env("PATH", r.pathEnv)}
 ${env("PORT", String(r.port))}
 ${env("HOST", MCP.env?.["HOST"] ?? "127.0.0.1")}
+${env(DAEMON_SUPERVISOR_ENV, "systemd")}
 StandardOutput=append:${r.logFile}
 StandardError=append:${r.logFile}
-Restart=on-failure
+# The daemon exits 0 to load a new build (SW-306): only \`always\` brings it back.
+Restart=always
 RestartSec=2
 
 [Install]

@@ -230,16 +230,16 @@ Backfill the metrics event log from record branches, GitHub and transcripts
 The host daemon (the MCP server on port 3002)
 .TP
 \fBdaemon status\fR
-Say whether the daemon is serving and its launchd agent is current
+Say whether the daemon is serving and its launchd agent or systemd unit is current
 .TP
 \fBdaemon install\fR
-Install or refresh the launchd agent (macOS)
+Install or refresh the launchd agent (macOS) or systemd user unit (Linux)
 .TP
 \fBdaemon uninstall\fR
-Remove the launchd agent; \fBinfra connect\fR starts the daemon again
+Remove the launchd agent or systemd unit; \fBinfra connect\fR starts the daemon again
 .TP
 \fBdaemon restart\fR
-Restart the daemon, through launchd when launchd owns it
+Restart the daemon, through launchd or systemd when one owns it
 .SH SEE ALSO
 \fBwerkmeister\-feature\-up\fR(1),
 \fBwerkmeister\-feature\-down\fR(1),

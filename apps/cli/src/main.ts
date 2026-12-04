@@ -1377,10 +1377,16 @@ const SPECS: CommandSpec[] = [
   },
   ...(
     [
-      ["status", "Say whether the daemon is serving and its launchd agent is current"],
-      ["install", "Install or refresh the launchd agent (macOS)"],
-      ["uninstall", "Remove the launchd agent; `infra connect` starts the daemon again"],
-      ["restart", "Restart the daemon, through launchd when launchd owns it"],
+      [
+        "status",
+        "Say whether the daemon is serving and its launchd agent or systemd unit is current",
+      ],
+      ["install", "Install or refresh the launchd agent (macOS) or systemd user unit (Linux)"],
+      [
+        "uninstall",
+        "Remove the launchd agent or systemd unit; `infra connect` starts the daemon again",
+      ],
+      ["restart", "Restart the daemon, through launchd or systemd when one owns it"],
     ] as const
   ).map(
     ([action, description]): CommandSpec => ({

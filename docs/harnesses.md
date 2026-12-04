@@ -30,7 +30,7 @@ has its own harness with hooks, `harness: codex` ([Codex](#codex)).
 ## Connecting a generic MCP harness
 
 1. **The daemon must be running.** `werkmeister daemon status` says whether it is;
-   `werkmeister machine setup` installs it as a launchd agent (`werkmeister daemon install`
+   `werkmeister machine setup` installs it as a launchd agent on macOS or a systemd user unit on Linux (`werkmeister daemon install`
    is the same step). The daemon refuses a request with no `Authorization` header on
    every bind (a container's request reaches a loopback bind from 127.0.0.1 too),
    so every harness sends a token: the workspace's `.werkmeister/token`, which scopes it to

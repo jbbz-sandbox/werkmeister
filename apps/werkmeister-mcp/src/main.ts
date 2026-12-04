@@ -41,7 +41,7 @@ import { createLogger } from "werkmeister-core/logger";
 import { watchPrs } from "werkmeister-core/pr_lifecycle";
 import { ownScheduler } from "werkmeister-core/scheduler_client";
 import { readQueue } from "werkmeister-core/scheduler_state";
-import { DAEMON_LABEL } from "werkmeister-core/web_servers";
+import { DAEMON_LABEL, DAEMON_SUPERVISOR_ENV } from "werkmeister-core/web_servers";
 import { sqsBrokerSource, sqsSource, startGithubIngest } from "./github_ingest.js";
 import { resolveFeature, SCOPE_HEADER } from "./lib/feature.js";
 import { restartGuard } from "./lib/self_restart.js";
@@ -115,9 +115,11 @@ async function startHttp(): Promise<void> {
     entry: fs.realpathSync(process.argv[1]),
     build: buildOf,
     queued: () => readQueue().length,
-    // launchd sets XPC_SERVICE_NAME to the job label; a PID-file daemon has nothing to restart it.
+    // launchd sets XPC_SERVICE_NAME to the job label, and the systemd unit sets the supervisor
+    // marker; a PID-file daemon has nothing to restart it.
     exit:
-      process.env.XPC_SERVICE_NAME === DAEMON_LABEL
+      process.env.XPC_SERVICE_NAME === DAEMON_LABEL ||
+      process.env[DAEMON_SUPERVISOR_ENV] === "systemd"
         ? () => {
             httpServer.close(() => process.exit(0));
             // Only uncounted log follows can be left open here; close() would wait on them forever.

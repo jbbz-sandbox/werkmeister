@@ -434,17 +434,18 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
     );
   }
 
-  // --- 11. Host daemon (macOS) --------------------------------------------
+  // --- 11. Host daemon (macOS: launchd; Linux: a systemd user unit) -----------------
   // Default yes, --yes included: the VS Code extension and the SessionEnd stop
   // reach Docker only through it (SW-184).
   let installDaemon = false;
-  if (process.platform === "darwin") {
+  if (process.platform === "darwin" || process.platform === "linux") {
+    const manager = process.platform === "darwin" ? "launchd agent" : "systemd user unit";
     heading("11. Host daemon");
     info(
-      "Runs the werkmeister daemon (the MCP server on port 3002) under launchd, so it " +
+      `Runs the werkmeister daemon (the MCP server on port 3002) under a ${manager}, so it ` +
         "restarts if it dies. The VS Code extension and SessionEnd auto-stop talk to it.",
     );
-    installDaemon = await confirm("  Install the launchd agent?", true, interactive);
+    installDaemon = await confirm(`  Install the ${manager}?`, true, interactive);
   }
 
   // --- write ---------------------------------------------------------------
