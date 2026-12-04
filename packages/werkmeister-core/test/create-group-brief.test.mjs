@@ -14,7 +14,7 @@ process.env.JIRA_BASE_URL = jira.url;
 process.env.JIRA_EMAIL = "fixture@example.invalid";
 process.env.JIRA_API_TOKEN = "fixture";
 // The fake's site, so the JIRA_* env above applies to it.
-const SW_ON_FAKE = `overrides:\n  issue_tracker: jira\nprojects:\n  sw:\n    tracker: { id: jira, site: "${jira.url}", email: fixture@example.invalid, project: SW }\n`;
+const SW_ON_FAKE = `projects:\n  sw:\n    tracker: { id: jira, site: "${jira.url}", email: fixture@example.invalid, project: SW }\n`;
 const { collectingReporter, withReporter } = await import("../dist/reporter.js");
 const { prepareCreate } = await import("../dist/sandbox.js");
 const { withSandboxHome } = await import("./fixtures.mjs");

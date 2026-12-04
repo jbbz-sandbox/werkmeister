@@ -1,12 +1,26 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-// SW-1375: `issue search --project SW` failed with "no project" on a machine with Jira and no `projects:`,
-// while `issue create --project SW` filed there. The projects, the workspace and the tracker are stubs:
-// no config file, no network.
-type Project = { name: string; tracker: string; scope: { project?: string }; board?: unknown };
+// SW-1375: `issue search --project SW` failed with "no project" when no `projects:` entry had key SW,
+// while `issue create --project SW` filed there. A bare key lands on the default Jira project's site.
+// The projects, the workspace and the tracker are stubs: no config file, no network.
+type Project = {
+  name: string;
+  tracker: string;
+  scope: { project?: string; site?: string };
+  board?: unknown;
+  issueStatuses?: Record<string, unknown>;
+  default?: boolean;
+};
+const MAIN: Project = {
+  name: "main",
+  tracker: "jira",
+  scope: { site: "https://a.atlassian.net" },
+  issueStatuses: {},
+  default: true,
+};
 const s = vi.hoisted(() => ({
   projects: [] as Project[],
-  machine: "jira",
+  default: null as Project | null,
   asked: [] as Array<{ project: string; tracker: string; scope: unknown; call: string }>,
   errors: [] as string[],
 }));
@@ -41,12 +55,10 @@ vi.mock("werkmeister-core/issue_tracker", () => {
     };
   };
   return {
-    defaultProject: () => null,
+    defaultProject: () => s.default,
     issueIdOf: () => "",
     projectOf: () => "",
     issueBriefing: () => "",
-    // The machine's tracker, with no lookup: a project-less call reaches only this.
-    issueTracker: () => ({ id: s.machine, ...stub({ name: "", tracker: s.machine, scope: {} }) }),
     trackerById: (id: string) => stub({ name: "", tracker: id, scope: {} }),
     projectTracker: stub,
   };
@@ -54,7 +66,7 @@ vi.mock("werkmeister-core/issue_tracker", () => {
 const { run } = await import("../issue.js");
 
 beforeEach(() => {
-  Object.assign(s, { projects: [], machine: "jira", asked: [], errors: [] });
+  Object.assign(s, { projects: [MAIN], default: MAIN, asked: [], errors: [] });
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(process, "exit").mockImplementation((code) => {
     throw new Error(`exit ${code}`);
@@ -62,15 +74,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const sw = { tracker: "jira", scope: { project: "SW" } };
+const sw = { tracker: "jira", scope: { site: "https://a.atlassian.net", project: "SW" } };
 
-it("no projects: list, --project SW: search runs against Jira project SW", async () => {
+it("no projects: entry with key SW, --project SW: search runs against SW on the default's site", async () => {
   await run({ action: "search", ref: "record branch push failed", project: "SW" });
   expect(s.errors).toEqual([]);
   expect(s.asked).toEqual([{ project: "SW", ...sw, call: "search" }]);
 });
 
-it("no projects: list, --project SW: ready lists Jira project SW", async () => {
+it("no projects: entry with key SW, --project SW: ready lists SW on the default's site", async () => {
   await run({ action: "ready", project: "SW" });
   expect(s.errors).toEqual([]);
   expect(s.asked).toEqual([{ project: "SW", ...sw, call: "ready" }]);
@@ -82,11 +94,16 @@ it("--project names a configured project's Jira key: that project, by name", asy
   expect(s.asked).toEqual([{ project: "werkmeister", ...sw, call: "search" }]);
 });
 
-it("--project KEY that no projects: entry names: that key directly", async () => {
-  s.projects = [{ name: "acme", tracker: "github", scope: {} }];
+it("--project KEY that no projects: entry names: that key on the default Jira project's site", async () => {
+  s.projects = [{ name: "acme", tracker: "github", scope: {} }, MAIN];
   await run({ action: "search", ref: "words", project: "OPS" });
   expect(s.asked).toEqual([
-    { project: "OPS", tracker: "jira", scope: { project: "OPS" }, call: "search" },
+    {
+      project: "OPS",
+      tracker: "jira",
+      scope: { site: "https://a.atlassian.net", project: "OPS" },
+      call: "search",
+    },
   ]);
 });
 
@@ -108,8 +125,11 @@ it("search, ready and create land on the same project for one --project", async 
   ]);
 });
 
-it("a GitHub machine with no projects: still fails naming where to add one", async () => {
-  s.machine = "github";
+it("no default Jira project: a bare key fails naming project add", async () => {
+  const acme = { name: "acme", tracker: "github", scope: {}, default: true };
+  Object.assign(s, { projects: [acme], default: acme });
   await expect(run({ action: "search", ref: "words", project: "SW" })).rejects.toThrow("exit 1");
-  expect(s.errors.join("\n")).toMatch(/no project 'SW'/);
+  expect(s.errors.join("\n")).toMatch(
+    /no project 'SW' \(one of: acme\); add it with werkmeister project add$/,
+  );
 });

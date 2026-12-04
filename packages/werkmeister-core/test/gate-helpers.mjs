@@ -120,7 +120,7 @@ export function deps(table, over = {}) {
       fetchIssue: async () => ({ ref: "o/app#7", status: "OPEN" }),
       updateIssue: async () => {},
     },
-    statuses: resolveIssueStatuses({ issue_review_status: "Peer Review" }, "github"),
+    statuses: resolveIssueStatuses({ in_review: "Peer Review" }, "github"),
     commitRecord: async () => ({ ok: true, message: "record pushed" }),
     remove: async () => ({ output: "removed" }),
     terminals: async () => [],

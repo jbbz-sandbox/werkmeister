@@ -6,9 +6,9 @@
  * werkmeister issue search <terms...> [--project <name>] [--json]
  * werkmeister issue assign <refs...> [--to me] [--json]
  *
- * Read or update one issue in this machine's issue tracker (`werkmeister machine setup`
- * picks it). Every call goes through `issueTracker()`, so nothing here names a
- * tracker.
+ * Read or update one issue in its project's issue tracker (`projects:` in the config).
+ * Every call goes through `issueTracker()`, so nothing here names a tracker; with no
+ * project that fits, it fails naming `werkmeister project add` or `--project`.
  *
  * view:   print the issue's briefing (`--json`: the Issue as JSON); `--attachments <dir>` also
  *         saves its attachments there (Jira; SW-964).
@@ -22,8 +22,9 @@
  *         Exits 0 when the tracker refuses or a fetch fails, so a stage never fails on it.
  * ready:  a project's open work in priority order: its board's ready column in
  *         board rank, else the scope's open issues (SW-104). The project is
- *         --project, else the workspace's, else its issue's Jira key (SW-1374), else the default one,
- *         else the only one. search picks its project the same way.
+ *         --project (a name, or a Jira key on the default Jira project's site), else the workspace's,
+ *         else its issue's Jira key (SW-1374), else the default one, else the only one. search picks
+ *         its project the same way; a Jira project with no key has no backlog to read.
  * search: the project's open issues matching the words (Jira `text ~`, GitHub search), so a
  *         post-mortem comments on or relates one instead of filing a parallel ticket (SW-1312).
  * assign: give each issue to the person signed in (`--to me`, the only value), reading the
@@ -204,7 +205,7 @@ async function ready(args: Record<string, unknown>): Promise<void> {
   // another workspace holds it, maybe on another machine (SW-1320). A GitHub board's card stays in its
   // ready column after that claim (SW-1323); a Jira claim moves the issue out of the column itself.
   if (!project.board || project.tracker === "github") {
-    // A Jira key with no projects: entry has the machine's statuses.
+    // A Jira key with no projects: entry has the default project's statuses.
     const configured = loadProjects().some((p) => p.name === project.name);
     const s = issueStatuses(configured ? { project: project.name } : undefined);
     issues = issues.filter((i) => issuePosition(i, s) === 0);
@@ -217,8 +218,8 @@ async function ready(args: Record<string, unknown>): Promise<void> {
 const JIRA_KEY = /^[A-Z][A-Z0-9]+$/;
 
 /**
- * SW-1375: a `projects:` name, else the project whose Jira key *name* is, else on a Jira machine that key
- * itself, as `issue create --project <key>` files there: search, ready and create share this lookup.
+ * SW-1375: a `projects:` name, else the project whose Jira key *name* is, else that key on the default
+ * Jira project's site, as `issue create --project <key>` files there: search, ready and create share this lookup.
  */
 function projectNamed(name: string): Project | undefined {
   const projects = loadProjects();
@@ -226,9 +227,16 @@ function projectNamed(name: string): Project | undefined {
   const named =
     projects.find((p) => p.name === name) ??
     projects.find((p) => p.tracker === "jira" && p.scope.project === key);
+  const host = defaultProject();
   // The key goes into JQL, so only a key's shape is taken.
-  if (named || !JIRA_KEY.test(key) || issueTracker().id !== "jira") return named;
-  return { name: key, tracker: "jira", scope: { project: key }, issueStatuses: {}, default: false };
+  if (named || !JIRA_KEY.test(key) || host?.tracker !== "jira") return named;
+  return {
+    name: key,
+    tracker: "jira",
+    scope: { ...host.scope, project: key },
+    issueStatuses: host.issueStatuses,
+    default: false,
+  };
 }
 
 /** --project (a projects: name or a Jira key), else the workspace's project, else the default or only one; fails naming the choices. */
@@ -245,12 +253,15 @@ function projectFrom(args: Record<string, unknown>) {
     ? projectNamed(name)
     : (defaultProject() ?? (projects.length === 1 ? projects[0] : undefined));
   const names = projects.map((p) => p.name).join(", ");
-  if (!project && !projects.length)
-    fail(
-      `no project${name ? ` '${name}'` : ""}: add one under projects: in ~/.werkmeister/config.yaml (docs/configuration.md § Projects), or on Jira pass --project <project key>`,
-    );
+  const choices = projects.length ? ` (one of: ${names})` : "";
   if (!project)
-    fail(name ? `no project '${name}' (one of: ${names})` : `pass --project (one of: ${names})`);
+    fail(
+      name
+        ? `no project '${name}'${choices}; add it with werkmeister project add`
+        : projects.length
+          ? `no default project${choices}; pass --project <name>`
+          : "this machine has no projects; add one with werkmeister project add",
+    );
   return project;
 }
 

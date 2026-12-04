@@ -1,6 +1,6 @@
 // SW-104 acceptance: one machine, a Jira project and a GitHub project. Each
 // workspace's issue link and status moves go to its own project's tracker; a
-// workspace with no project, or a machine with no projects, works as before.
+// workspace whose issue fits no project, or a machine with no projects, gets no link and an error.
 // Jira is a stubbed fetch, GitHub a fake gh: nothing leaves the machine.
 
 import assert from "node:assert/strict";
@@ -109,9 +109,9 @@ test("two projects: each workspace's link and start move go to its own tracker",
     { config: TWO },
   ));
 
-// The machine-wide Jira tracker has no site (per-project trackers): it reaches no Jira and says
-// what to run. Resolving a project for such a workspace comes with the next step.
-test("a workspace with no project: the machine's Jira tracker links nothing and names the fix", async () => {
+// No machine-wide tracker: a workspace whose issue fits no project links nothing, and a status
+// move fails naming the fix, before any call to Jira or GitHub.
+test("a workspace whose issue fits no project links nothing; a status move names the fix", async () => {
   for (const config of [TWO, JIRA]) {
     await withSandboxHome(
       withToken(() =>
@@ -120,7 +120,10 @@ test("a workspace with no project: the machine's Jira tracker links nothing and 
           try {
             assert.equal((await resolveIssueCopy(ws, "OTHER-9", {})).url, null);
             const jira = stubJira();
-            assert.match(await startIssue(ws), /no Jira API token .*werkmeister project add/);
+            await assert.rejects(
+              startIssue(ws),
+              config === TWO ? /OTHER-9.*--project <name>$/ : /werkmeister project add$/,
+            );
             assert.deepEqual(jira, []);
             assert.deepEqual(ghCalls(bin), []);
           } finally {

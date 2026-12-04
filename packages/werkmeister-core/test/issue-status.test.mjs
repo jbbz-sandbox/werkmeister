@@ -50,40 +50,17 @@ test("defaults fit Jira's standard workflow and GitHub status: labels", () => {
   });
 });
 
-test("issue_statuses beats the aliases, the aliases beat the defaults, null or blank skips", () => {
+test("a project's issue_statuses beats the defaults; null or blank skips", () => {
   const s = resolveIssueStatuses(
-    {
-      issue_review_status: "Peer Review",
-      issue_done_status: "Released",
-      issue_statuses: { done: "Closed", in_progress: null, merged: "", abandoned: "Won't Do" },
-    },
+    { done: "Closed", in_progress: null, merged: "", abandoned: "Won't Do" },
     "jira",
   );
-  assert.equal(s.in_review, "Peer Review", "alias, the map doesn't name it");
-  assert.equal(s.done, "Closed", "the map wins over issue_done_status");
+  assert.equal(s.in_review, "In Review", "the map doesn't name it");
+  assert.equal(s.done, "Closed");
   assert.equal(s.in_progress, null);
   assert.equal(s.merged, null);
   assert.equal(s.abandoned, "Won't Do");
-  assert.equal(resolveIssueStatuses({ issue_done_status: "Released" }, "github").done, "Released");
-});
-
-test("issue_progress_status sets in_progress (SW-24) unless issue_statuses names it", () => {
-  assert.equal(
-    resolveIssueStatuses({ issue_progress_status: "Doing" }, "jira").in_progress,
-    "Doing",
-  );
-  assert.equal(
-    resolveIssueStatuses({ issue_progress_status: "wip" }, "github").in_progress,
-    "wip",
-    "on GitHub, a label",
-  );
-  assert.equal(
-    resolveIssueStatuses(
-      { issue_progress_status: "Doing", issue_statuses: { in_progress: "Started" } },
-      "jira",
-    ).in_progress,
-    "Started",
-  );
+  assert.equal(resolveIssueStatuses({ in_progress: "wip" }, "github").in_progress, "wip");
 });
 
 test("issuePosition: Jira category and name, GitHub state and status: label", () => {

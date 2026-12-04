@@ -13,7 +13,6 @@ import { test } from "node:test";
 
 import { buildFormSchema } from "../dist/form_schema.js";
 import { writeWorkspaceConfig } from "../dist/workspace_init.js";
-
 import {
   computePromptSpec,
   DEFAULT_PLAN,
@@ -23,9 +22,10 @@ import {
   resolveInputs,
   WORK_TYPE_PHASES,
 } from "../dist/workspace_prompts.js";
+import { withSandboxHome } from "./fixtures.mjs";
 
-// The machine's config.yaml would leak in: `overrides.issue_tracker: github`
-// rewords and re-validates the `issue_id` prompt.
+// The machine's config.yaml would leak in: its `projects:` add the project prompt
+// and reword the `issue_id` prompt.
 process.env.WERKMEISTER_CONFIG_FILE = "/nonexistent/config.yaml";
 
 // An empty dir: no workspace.yml to pre-resolve fields, no repos to scrape.
@@ -142,9 +142,20 @@ test("autonomous resolves from the flag, the env var and workspace.yml, as true/
 });
 
 // SW-468: group keys go through the tracker's parseRef, and the lead is dropped.
-test("group keys are normalised and never list the lead", () => {
-  assert.equal(resolveInputs({ issue_id: "SW-459", group: "sw-2,SW-459" }, root).group, "SW-2");
-  assert.equal(resolveInputs({ issue_id: "SW-459", group: "sw-459" }, root).group, "");
+const JIRA_MAIN =
+  "projects:\n  main: { tracker: { id: jira, site: a.atlassian.net, email: a@b.c } }\n";
+
+test("group keys are normalised and never list the lead", () =>
+  withSandboxHome(
+    () => {
+      assert.equal(resolveInputs({ issue_id: "SW-459", group: "sw-2,SW-459" }, root).group, "SW-2");
+      assert.equal(resolveInputs({ issue_id: "SW-459", group: "sw-459" }, root).group, "");
+    },
+    { config: JIRA_MAIN },
+  ));
+
+test("no projects: issue and group keys stay as typed", () => {
+  assert.equal(resolveInputs({ issue_id: "sw-459", group: "sw-2" }, root).issue_id, "sw-459");
 });
 
 test("readAutonomous reads workspace.yml; absent is off", () => {
@@ -173,8 +184,14 @@ test("defaults: false skips the issue scan of the root's repos", () => {
 
   const issueDefault = (opts) =>
     computePromptSpec({}, scanned, opts).prompts.find((p) => p.key === "issue_id").default;
-  assert.equal(issueDefault(undefined), "PROJ-7");
-  assert.equal(issueDefault({ defaults: false }), "");
+  assert.equal(issueDefault(undefined), "", "no projects: no tracker reads the branch");
+  return withSandboxHome(
+    () => {
+      assert.equal(issueDefault(undefined), "PROJ-7");
+      assert.equal(issueDefault({ defaults: false }), "");
+    },
+    { config: JIRA_MAIN },
+  );
 });
 
 // Work type and workflow don't depend on the root, so the create form keeps them (SW-51).

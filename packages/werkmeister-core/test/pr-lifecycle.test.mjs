@@ -2554,7 +2554,7 @@ test("openPrs: refuses a failed gate, opens an approved one and records it", asy
     assert.deepEqual(
       updated,
       ["o/app#7", "Peer Review", "PR opened: https://github.com/o/app/pull/9"],
-      "the status comes from issue_review_status, the comment names the PR",
+      "the status comes from the in_review status, the comment names the PR",
     );
     assert.deepEqual(
       recorded,

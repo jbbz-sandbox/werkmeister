@@ -9,7 +9,7 @@ import { resolveIssueCopy } from "../dist/workspace_init.js";
 import { resolveInputs } from "../dist/workspace_prompts.js";
 import { withFakeGh, withSandboxHome } from "./fixtures.mjs";
 
-const GH = "overrides:\n  issue_tracker: github\n";
+const GH = "projects:\n  gh: { tracker: { id: github } }\n";
 const ISSUE = {
   title: "T",
   state: "OPEN",

@@ -441,18 +441,6 @@ export const _WORKSPACE_REPO_PROMPT: PromptSpec = {
   placeholder: "your-org/sandbox-workspace",
 };
 
-/**
- * The Jira project key werkmeister's own issues go to
- * (`overrides.werkmeister_issues_project`, e.g. `SW`), upper-cased; "" when unset
- * or not a key. Only read under `issue_tracker: jira`; unset keeps them on
- * GitHub (issues_report.ts's WERKMEISTER_ISSUES_REPO).
- */
-export function loadSandboxIssuesProject(cfg?: GlobalConfig): string {
-  const value = (cfg ?? load())["overrides"]?.["werkmeister_issues_project"];
-  const key = typeof value === "string" ? value.trim().toUpperCase() : "";
-  return /^[A-Z][A-Z0-9]+$/.test(key) ? key : "";
-}
-
 // A DNS domain: dot-separated labels, no scheme, no path, no trailing dot.
 const _DOMAIN =
   "[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$";

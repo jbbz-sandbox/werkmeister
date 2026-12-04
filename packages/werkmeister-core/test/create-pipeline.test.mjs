@@ -8,7 +8,7 @@ import { buildWorkspaceArgs, createWorkspace, prepareCreate } from "../dist/sand
 import { resolveInputs } from "../dist/workspace_prompts.js";
 import { withFakeGh, withSandboxHome } from "./fixtures.mjs";
 
-const GH = "overrides:\n  issue_tracker: github\n";
+const GH = "projects:\n  gh: { tracker: { id: github } }\n";
 const ISSUE = {
   title: "Stale config",
   state: "OPEN",
@@ -279,7 +279,7 @@ test("an unparseable ref fails with the tracker's example", async () => {
         quiet(() =>
           prepareCreate({ feature: "f", issue_id: "nonsense" }, { cwd: cwd(), distill: false }),
         ),
-        /isn't a GitHub issue ref \(e\.g\. owner\/repo#12\)/,
+        /isn't a GitHub issue in project gh \(e\.g\. owner\/repo#12\)/,
       );
     },
     { config: GH },

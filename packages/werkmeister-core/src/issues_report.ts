@@ -1,39 +1,47 @@
 /**
  * The issue-filing guide both context strategies write into a workspace: what
  * type an issue is (bug | feature | task), where it goes — a bug is fixed here
- * if this workspace's changes caused it, otherwise it is filed in the machine's
- * issue tracker (`overrides.issue_tracker`; each tracker's strategy supplies
- * its own routing rows) or, for werkmeister itself, on the werkmeister repo
- * unless the tracker takes those too (`overrides.werkmeister_issues_project`) — and the
+ * if this workspace's changes caused it, otherwise it is filed in its project's
+ * issue tracker (each tracker's strategy supplies its own routing rows; no project,
+ * no row: ask the person) or, for werkmeister itself, on the werkmeister repo
+ * unless Jira takes those too (`overrides.werkmeister_issues_project`) — and the
  * body per type. icm writes it to `_shared/issues-report.md`, jit to
  * `.werkmeister/issues-report.md`; each strategy's AGENTS.md points at its copy.
  */
 
 import { COMPOSE_FILE } from "./compose_file.js";
 import { generatedFileCheck } from "./generated_file_check.js";
-import { type IssueTrackerStrategy, issueTracker } from "./issue_tracker.js";
+import { type IssueTrackerStrategy, issueTrackerOrNull } from "./issue_tracker.js";
 import type { IssueKind } from "./issue_trackers/types.js";
 
 export const WERKMEISTER_ISSUES_REPO = "jbbz-sandbox/werkmeister";
 
+// No project holds the workspace's issues: name no tracker, ask the person.
+const NO_PROJECT = {
+  row: "| app code in a worktree | no project in `projects:` holds it: ask the person where it goes | — |",
+  search:
+    "Search first: ask the person which tracker this code's issues live in, then search it for the keywords and for this workspace's name. If it exists, comment on it instead.",
+  werkmeister: undefined,
+};
+
 export function buildIssuesReportMd(
   workspaceName: string,
   issueId = "",
-  tracker: IssueTrackerStrategy = issueTracker(),
+  tracker: IssueTrackerStrategy | null = issueTrackerOrNull(),
   questionTool?: string,
 ): string {
   const {
     row: appRow,
     search: searchStep,
     werkmeister,
-  } = tracker.filingGuide(issueId.trim(), workspaceName);
+  } = tracker?.filingGuide(issueId.trim(), workspaceName) ?? NO_PROJECT;
   const sandboxWhere = werkmeister ?? {
     where: `https://github.com/${WERKMEISTER_ISSUES_REPO}/issues`,
     command: `\`gh issue create -R ${WERKMEISTER_ISSUES_REPO} --label <label>\``,
   };
   // GitHub labels apply unless the tracker takes werkmeister issues too; a tracker with its own types adds a column.
   const labels = !werkmeister;
-  const types = tracker.issueTypes;
+  const types = tracker?.issueTypes;
   const col = (k: IssueKind) => (types ? ` ${types[k]} |` : "");
   const label = (text: string) => (labels ? ` ${text} |` : "");
   return `# Filing an issue
@@ -42,9 +50,9 @@ Log an issue when it meets § When to file, even if the notes are rough. Each is
 
 ## Type
 
-Every issue has one type. It sets the ${[labels && "label (GitHub)", types && `issue type (${tracker.label})`].filter(Boolean).join(" or ")} and the body template.
+Every issue has one type. It sets the ${[labels && "label (GitHub)", types && `issue type (${tracker?.label})`].filter(Boolean).join(" or ")} and the body template.
 
-| Type | Use for |${label("GitHub label")}${types ? ` ${tracker.label} issue type |` : ""}
+| Type | Use for |${label("GitHub label")}${types ? ` ${tracker?.label} issue type |` : ""}
 |---|---|${label("---")}${types ? "---|" : ""}
 | bug | something behaves wrong today (a command fails, a contract or doc misleads, a check misses), even when the fix reads as "make X do Y" |${label("`--label bug`")}${col("bug")}
 | feature | new behavior that nothing promised before |${label("`--label enhancement`")}${col("feature")}

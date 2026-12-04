@@ -45,7 +45,7 @@ async function withWorkspace(yml, fn) {
     fs.mkdirSync(path.join(root, ".werkmeister"));
     fs.writeFileSync(path.join(root, ".werkmeister", "workspace.yml"), yml);
     return await withSandboxHome(() => withReporter(collectingReporter(), () => fn(root)), {
-      config: "overrides:\n  issue_tracker: github\n",
+      config: "projects:\n  gh: { tracker: { id: github } }\n",
     });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

@@ -60,7 +60,7 @@ test("no token: null, and the tracker fails naming the project, site and the fix
   const tracker = jiraTracker(JORY, "jory");
   await assert.rejects(
     tracker.fetchIssue("SW-1"),
-    /no Jira API token for https:\/\/jory\.atlassian\.net.*werkmeister project add/,
+    /no Jira API token for https:\/\/jory\.atlassian\.net.*: werkmeister project add jory$/,
   );
   assert.deepEqual(await tracker.checkAuth(), {
     ok: false,

@@ -13,7 +13,7 @@ import {
 } from "../dist/issue_snapshot.js";
 import { withFakeGh, withSandboxHome } from "./fixtures.mjs";
 
-const GH = "overrides:\n  issue_tracker: github\n";
+const GH = "projects:\n  gh: { tracker: { id: github } }\n";
 const ISSUE = {
   title: "Stale config survives up",
   state: "OPEN",
