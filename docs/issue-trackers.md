@@ -88,7 +88,7 @@ every command on it with a message naming the project, the site and `werkmeister
    - Copy the token immediately (it is shown once).
 
 2. **Add the project** with `werkmeister project add` (or section 5 of `werkmeister machine setup`).
-   It asks for the site, your login email and the token, and signs in before saving. The site and
+   It asks for the site and your login email, and for the token only when the site has none yet, and signs in with it before saving. The site and
    login go on the project in `~/.werkmeister/config.yaml`:
 
    ```yaml

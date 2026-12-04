@@ -1,5 +1,5 @@
 /**
- * The issue-tracker interface. each project in `projects:` names its tracker
+ * The issue-tracker interface. Each project in `projects:` names its tracker
  * (`tracker.id`); every read and write of an issue goes through
  * `issueTracker()` in ../issue_tracker.ts and never names a tracker.
  *

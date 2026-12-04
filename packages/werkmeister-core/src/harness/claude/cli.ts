@@ -1,8 +1,7 @@
 /**
  * The local `claude` CLI: locating it under Claude Desktop's minimal PATH and
  * asking it one question through the Agent SDK, answered as structured output
- * (SW-386). Shared by sandbox.ts and the issue trackers (whose Atlassian-MCP
- * fallback is a tools-enabled run).
+ * (SW-386). Shared by sandbox.ts and the issue distillation.
  */
 
 import os from "node:os";
@@ -88,8 +87,8 @@ const TEXT_SCHEMA = {
  * One Agent SDK run of *prompt* on the user's own `claude` (their auth, settings,
  * plugins and MCP servers), from $HOME so a project's files can't leak in, capped
  * at 120 s like runCapture was. `tools` is the old --dangerously-skip-permissions:
- * the Atlassian MCP tools are deferred, so an allow-list cannot pre-approve them
- * headless. Without it the model holds no tools at all.
+ * MCP tools are deferred, so an allow-list cannot pre-approve them headless.
+ * Without it the model holds no tools at all.
  */
 async function runQuery(
   prompt: string,
