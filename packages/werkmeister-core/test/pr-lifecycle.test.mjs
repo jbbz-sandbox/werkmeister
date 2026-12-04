@@ -2593,6 +2593,32 @@ test("openPrs: refuses a failed gate, opens an approved one and records it", asy
   }
 });
 
+test("openPrs: an issue that fits no project is a warning line; the PR is still recorded", async () => {
+  const ws = icmWorkspace();
+  try {
+    let recorded = null;
+    const d = deps([DIFF_API, [/^gh pr create/, { stdout: "https://github.com/o/app/pull/9\n" }]], {
+      tracker: undefined,
+      statuses: undefined,
+      commitRecord: async (_ws, _msg, paths) => {
+        recorded = paths;
+        return { ok: true, message: "record pushed" };
+      },
+    });
+    const r = await open(ws, d);
+    assert.ok(r.ok, r.lines.join("\n"));
+    assert.ok(
+      r.lines.includes(
+        "  issue o/app#7 not moved: this machine has no projects; add one with werkmeister project add",
+      ),
+      r.lines.join("\n"),
+    );
+    assert.ok(recorded?.includes("stages/03_propose/output/pr-app.md"), "the record commit ran");
+  } finally {
+    clean(ws);
+  }
+});
+
 test("openPrs: with no tracker injected, each workspace's project gets the in_review move (SW-104)", async () => {
   for (const k of ["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN"]) delete process.env[k];
   const config = `projects:
@@ -3930,6 +3956,33 @@ test("closeOut: closes the issue, records, removes, then deletes merged branches
       "remote already gone (ls-remote exit 2)",
     );
     assert.match(r.output, /origin\/me\/ws already gone/);
+  } finally {
+    clean(ws);
+  }
+});
+
+// An issue no project holds is a warning line: close-out still writes its record and removes.
+test("closeOut: an issue that fits no project is a warning line; the rest still runs", async () => {
+  const ws = icmWorkspace({
+    files: { app: prFile({ status: "shipped", extra: "url: https://x/pr/9\nrelease: v1\n" }) },
+  });
+  try {
+    let removed = false;
+    const d = deps([[/ls-remote/, { code: 2 }]], {
+      tracker: undefined,
+      statuses: undefined,
+      remove: async () => {
+        removed = true;
+        return { output: "removed" };
+      },
+    });
+    const r = await inWorkspacesRoot(ws, (name) => closeOut(name, {}, d));
+    assert.match(
+      r.output,
+      /^Issue: o\/app#7 not moved: this machine has no projects; add one with werkmeister project add$/m,
+    );
+    assert.ok(fs.existsSync(path.join(ws, "closeout.md")));
+    assert.ok(removed, "removal still runs");
   } finally {
     clean(ws);
   }

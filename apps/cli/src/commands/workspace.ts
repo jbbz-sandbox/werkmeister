@@ -112,7 +112,7 @@ export async function resolveWorkspaceInputs(
             `couldn't read ${ref} from ${tracker.label}; run \`werkmeister infra connect\` to check the issue tracker.`,
           );
         }
-        // The project prompt comes next: default it to the project whose scope holds the ref.
+        // The project prompt comes next: default it to the ref's project (its scope, else the default or only one).
         const project = projectFor({ text: ref })?.name;
         const picked: Record<string, string> = project ? { project } : {};
         if (args.no_distill) return { task: issue.title, ...picked };

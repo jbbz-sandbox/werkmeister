@@ -19,7 +19,8 @@
  * start:  inside a workspace, the first stage or phase began: move its issue to
  *         in progress, forward only (docs/workspace-lifecycle.md § Issue status),
  *         then fast-forward each code worktree with no commits of its own to base.
- *         Exits 0 when the tracker refuses or a fetch fails, so a stage never fails on it.
+ *         Exits 0 when the tracker refuses or a fetch fails; exits 1 when no project fits the issue,
+ *         naming `--project <name>` or `werkmeister project add`.
  * ready:  a project's open work in priority order: its board's ready column in
  *         board rank, else the scope's open issues (SW-104). The project is
  *         --project (a name, or a Jira key on the default Jira project's site), else the workspace's,

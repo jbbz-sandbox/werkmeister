@@ -2,7 +2,9 @@
  * The workspace issue's status follows the lifecycle (SW-27, docs/workspace-lifecycle.md
  * § Issue status): In Progress at workspace create (SW-1320; `issue start` moves a workspace
  * made before that), In Review at `pr open`, Done at ship. Every move goes through `moveIssue`, which only moves forward (apart from the two
- * backward moves to in_progress) and never throws: a tracker refusal is a warning line.
+ * backward moves to in_progress) and turns a tracker refusal into a warning line. Picking the tracker can
+ * fail first: `startIssue` and `claimIssue` throw ProjectError when no project fits the issue (pr_lifecycle
+ * turns that into a warning line too).
  */
 
 import * as fs from "node:fs";
@@ -127,7 +129,8 @@ export function issuePosition(issue: Issue, statuses: IssueStatuses): number {
 
 /**
  * Move *ref* to *point* when that is forward (or *back* from review/merged to in_progress),
- * posting *comment* with the move. Returns one line for the caller's output; never throws.
+ * posting *comment* with the move. Returns one line for the caller's output; a tracker failure is that
+ * line, not a throw (the caller has already picked *tracker*, which is where ProjectError comes from).
  * `alwaysComment` posts the comment even when the status is skipped or not forward.
  */
 export async function moveIssue(

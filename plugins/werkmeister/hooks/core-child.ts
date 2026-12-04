@@ -109,7 +109,7 @@ try {
     'issue-form-request': () => core.buildIssueFormRequest(args.ref),
     'issue-form-apply': () => core.applyIssueFormAnswer(args.base, args.answer),
     // open: false: the pane opens a Desktop session in the new folder instead of VS Code.
-    'tracker-auth': () => core.issueTracker().checkAuth(),
+    'tracker-auth': async () => (await core.issueTrackerOrNull()?.checkAuth()) ?? null,
     // The pane distils on the session's own model (fetchIssue) before Create and sends distill: false.
     'create-workspace': () => core.createWorkspace(args.formData, { open: false, distill: args.distill }),
     'refine-request': () => core.buildRefinePrompt(args.text, args.instruction, args.formData),
