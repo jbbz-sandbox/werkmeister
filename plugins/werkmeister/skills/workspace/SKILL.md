@@ -25,7 +25,7 @@ comment `Workspace <name> created on <machine>.`, so another machine's next wave
 a create that fails moves nothing. From there it moves by itself, forward only: In Review at
 `werkmeister pr open` → Done at ship (`werkmeister issue start`, run by the first stage or phase,
 moves only an issue still To Do)
-(docs/workspace-lifecycle.md § Issue status; `overrides.issue_statuses` renames each status).
+(docs/workspace-lifecycle.md § Issue status; the project's `issue_statuses` renames each status).
 
 ## Pick the path
 

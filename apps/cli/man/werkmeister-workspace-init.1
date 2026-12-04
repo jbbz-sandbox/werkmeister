@@ -24,7 +24,7 @@ When reconciling, delete repo worktrees dropped from workspace.yml even if they 
 Write compose.yml and the context files but skip the image build (\fBdocker compose up \-\-build \-\-no\-start\fR), so no docker call is made.
 .TP
 \fB\-\-issue\-id <ref>\fR
-Issue ID in this machine's issue tracker (see \fBwerkmeister machine setup\fR) (env: WERKMEISTER_ISSUE_ID; config: issue_id).
+Issue ID in the project's issue tracker (see \fBwerkmeister project list\fR) (env: WERKMEISTER_ISSUE_ID; config: issue_id).
 .TP
 \fB\-\-project <name>\fR
 The project (projects: in ~/.werkmeister/config.yaml) whose tracker holds the issue (env: WERKMEISTER_PROJECT; config: project).

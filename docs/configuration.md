@@ -474,19 +474,21 @@ None of these are required; each turns on only when configured.
 
 #### Issue tracker
 
-`werkmeister machine setup` asks which tracker this machine uses, `jira` (the default) or `github`,
-and stores it as `overrides.issue_tracker` in `~/.werkmeister/config.yaml`. With `github`, a
-workspace's issue ID is `owner/repo#n` and issues are filed in the registry repos, each
-under the owner its clone's `origin` names.
+Each project names its tracker, Jira or GitHub (see [Projects](#projects)); a workspace's issue ID
+is a Jira key like `SW-12` or, on GitHub, `owner/repo#n`, and issues are filed in the registry
+repos, each under the owner its clone's `origin` names. There is no machine-wide tracker:
+`overrides.issue_tracker`, `overrides.issue_statuses` and the `jira:` block are gone, and `machine
+setup`, `machine config` and `machine migrate` move an existing machine to projects by themselves
+(see [Issue trackers § Upgrading](issue-trackers.md#upgrading-from-one-machine-wide-tracker)).
 
-Issues about Werkmeister itself go to GitHub (`jbbz-sandbox/werkmeister`) unless, under
-`jira`, `overrides.werkmeister_issues_project` names a Jira project (e.g. `SW`): the generated
-issues guide then sends them there with `werkmeister issue create`.
+Issues about Werkmeister itself go to GitHub (`jbbz-sandbox/werkmeister`) unless
+`overrides.werkmeister_issues_project` names a Jira project key (e.g. `SW`): the generated
+issues guide then sends them there with `werkmeister issue create`, using the site and login of
+the project with that key, else the default Jira project's.
 
-For Jira, set `jira.base_url` (e.g. `https://your-org.atlassian.net`) to get issue links in
-AGENTS.md, the dashboard, and VS Code. Briefings fetched through the Atlassian MCP use
-`jira.cloud_id` when set, otherwise the `base_url` hostname. The REST token is optional. For
-each tracker's setup (the Jira token, GitHub's `gh auth`), see [Issue trackers](issue-trackers.md).
+A Jira project's site is an `https` URL on the default port (Atlassian Cloud) and every Jira
+project needs a token; the Atlassian MCP is no longer a fallback. For each tracker's setup (the
+Jira token, GitHub's `gh auth`), see [Issue trackers](issue-trackers.md).
 
 Read or update an issue in the configured tracker from the command line:
 
@@ -507,46 +509,81 @@ as a label.
 
 #### Projects
 
-A machine with one tracker needs nothing below. When you work on products that track their
-work in different places (one in Jira, one in GitHub issues), give each a project in
-`~/.werkmeister/config.yaml`. A project is a tracking strategy: a tracker with its scope, and
-optionally a board and its own status names. It holds no repos or services.
+A project is where a workspace's tickets come from: a tracker with its scope, and optionally a
+board and its own status names. It holds no repos or services. Every workspace records its
+project, and a machine needs at least one. Add them with `werkmeister project add` or in
+`machine setup` section 5, not by hand.
 
 ```yaml
 projects:
   werkmeister:
-    tracker: { id: jira, project: SW }               # tracking software: Jira, project key SW
+    tracker: { id: jira, site: https://jory.atlassian.net, email: you@jory.org, project: SW }
     board: { id: 42, ready: Selected for Development }   # optional: a board in that tracker
-    issue_statuses: { in_review: In Review }         # optional: replaces overrides.issue_statuses
+    issue_statuses: { in_review: In Review }         # optional: starts from the tracker's defaults
     default: true                                    # optional: at most one project
   acme:
-    tracker: { id: github, org: acme, repos: [acme/web, acme/api] }   # repos optional
+    tracker: { id: github, org: acme, repos: [acme/web, acme/api] }   # org and repos optional
     board: { id: 3, ready: Ready }                   # a GitHub Projects number owned by org
 ```
 
 Names are lowercase letters, digits and single hyphens.
 
-**The two tracking strategies.**
+**The tracker.**
 
-- **Tracking software** is the `tracker`. Jira needs `project` (the key); the site and token stay
-  the one `jira:` block above, shared by every Jira project. GitHub needs `org`; `repos` narrows
-  the scope to those repos, else it is every registry repo under `org`.
-- **A board** inside that tracker decides what is ready and in what order: `ready` names the column
-  whose items are ready to start, and the board's own rank orders them. There is no default
-  column. The board only reads order: status moves still use `issue_statuses`.
+- **Jira** needs `site` (an `https` URL on the default port, no trailing slash: Atlassian Cloud)
+  and `email`. `project` (the key) is optional; without it the project holds any key on that site,
+  but `issue ready`, triage and next-wave need it and say so. The token is one per site in
+  `~/.werkmeister/secrets.env` as `JIRA_API_TOKEN_<SITE>`, never in config.yaml.
+  `JIRA_BASE_URL` / `JIRA_EMAIL` / `JIRA_API_TOKEN` in the environment apply to a project only when
+  `JIRA_BASE_URL` equals its site.
+- **GitHub** takes `org`, `repos`, both or neither. The scope is `repos` when given, else the
+  registry repos whose clone's `origin` owner is `org`, else (neither) every registry repo. A
+  `board` needs `org`.
+- **A board** decides what is ready and in what order: `ready` names the column whose items are
+  ready to start, and the board's own rank orders them. There is no default column. The board only
+  reads order: status moves use `issue_statuses`.
 
-**Which tracker a workspace uses.** A workspace records its project as `project:` in
-`workspace.yml`, and its issue link, status moves and `pr open` / ship updates go to that
-project's tracker with that project's status names. A project's `issue_statuses` start from its
-tracker's defaults, not from `overrides.issue_statuses`. An issue ref with no workspace (a PR
-body, the dashboard's issue column) goes to the project whose scope holds it. A workspace with no
-`project:`, and every workspace on a machine with no `projects:`, uses `overrides.issue_tracker`
-exactly as above.
+**The `project` command.**
+
+```bash
+werkmeister project list [--json]
+werkmeister project add [<name>]      # interactive; Jira asks for the site token once, signs in, then saves
+werkmeister project remove <name>     # refuses while a workspace records it
+werkmeister project default <name>
+eval "$(werkmeister project env <name>)"   # exports JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN for scripts
+```
+
+`add <existing name>` stores a missing site token, or completes a project migration left incomplete.
+
+**Which project a workspace uses.** A workspace records `project:` in `workspace.yml`, and its
+issue link, status moves and `pr open` / ship updates go to that project's tracker with its status
+names (the tracker's defaults for any it leaves out). With no recorded project, an issue ref goes
+to the project whose scope holds it:
+
+```mermaid
+flowchart TD
+    A[Issue ref] --> B{project: in workspace.yml?}
+    B -->|yes| Z[That project]
+    B -->|no| C{Projects whose scope holds the ref}
+    C -->|one specific scope| Z
+    C -->|several specific scopes| E[Error: pass --project]
+    C -->|only catch-alls| D{A default among them?}
+    D -->|yes| Z
+    D -->|no| E
+    C -->|none| F{default: true project?}
+    F -->|yes| Z
+    F -->|no| G{Only one project?}
+    G -->|yes| Z
+    G -->|no| H[Error: lists projects, werkmeister project add]
+```
+
+A specific scope (a Jira key, or a GitHub `org` / `repos`) beats a catch-all (no key, or neither
+`org` nor `repos`). Commands that act on an issue throw when no project fits; display-only places
+(issue links, the dashboard pills) show no link instead.
 
 **Creating a workspace.** `werkmeister workspace new --issue-id <ref> [--project <name>]`; the create
-form and the wizard ask for the project after the issue. Left blank, it is the project whose
-scope holds the ref, else the `default: true` one; a ref that fits none fails and lists the
-projects. The ref is then checked with that project's tracker.
+form and the wizard ask for the project after the issue. The ref is checked with that project's
+tracker.
 
 **What is ready next.** `werkmeister issue ready [--project <name>] [--json]` lists a project's
 open work in priority order. With a board, it is the board's `ready` column in board rank; without
@@ -557,25 +594,16 @@ machine's list leaves it out. On a GitHub Projects board, create adds the `statu
 label but leaves the card in the board's ready column, so the list is that column without the cards
 whose issue has the project's `in_progress` or `in_review` label. The project is `--project`, else the workspace's, else
 the `default: true` one, else the only one. The `next-wave` plugin skill reads its tickets from it.
-The `triage` skill reads the project's `tracker.project` (Jira) or `tracker.org` (GitHub) and `board.id` from
+The `triage` skill reads the project's `project` key (Jira) or `org` (GitHub) and `board.id` from
 `projects:`, and needs a board. On GitHub the board's item order is the rank, and priority and work-in-progress status
-are `priority:` and `status:` labels. Jira needs the REST token (`JIRA_API_TOKEN` in secrets.env,
-[Issue trackers § Jira](issue-trackers.md#jira-api-token)). A GitHub board needs the `read:project` token scope
+are `priority:` and `status:` labels. Jira needs the site's REST token (`JIRA_API_TOKEN_<SITE>` in secrets.env,
+[Issue trackers § Jira](issue-trackers.md#jira-api-token)); the scripts get it through
+`eval "$(werkmeister project env <name>)"`. A GitHub board needs the `read:project` token scope
 (`gh auth refresh -s read:project`); triage also needs `project` to reorder it (`gh auth refresh -s project`).
 `issue ready` reads one page: 100 issues on Jira, 200 board items on GitHub.
 
 `werkmeister machine config --check` names each invalid project; an invalid project is skipped with a
-warning. `werkmeister infra connect` checks sign-in for each project's tracker.
-
-**Adding a second tracker.** `werkmeister machine setup` and `werkmeister machine config` never ask about
-projects; when they rewrite `config.yaml` they keep the `projects:` section you wrote. So:
-
-1. Run `werkmeister machine setup` as usual. The tracker it asks for stays the one every workspace
-   without a project uses.
-2. Add the `projects:` block to `~/.werkmeister/config.yaml` by hand (example above). For a Jira
-   project, the `jira:` credentials from setup are the ones it uses.
-3. `werkmeister machine config --check` to validate it.
-4. `werkmeister infra connect` to check sign-in for each project's tracker.
+warning. `werkmeister infra connect` and `setup --check` print one sign-in line per project.
 
 #### Slack review requests
 
