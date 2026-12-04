@@ -2029,6 +2029,8 @@ export interface DownResult {
   feature: string;
   /** null when the feature held no slot — torn down anyway; see `down`. */
   slot: number | null;
+  /** false when `docker compose down` failed: its containers may still exist. */
+  containersRemoved: boolean;
 }
 
 /**
@@ -2088,7 +2090,8 @@ async function downUntimed(
   }
   // A failed teardown still releases the slot rather than stranding it, but
   // it is said out loud: the caller's summary otherwise reads as success.
-  if (!(await composeDownAsync(feature, { removeVolumes, signal }))) {
+  const containersRemoved = await composeDownAsync(feature, { removeVolumes, signal });
+  if (!containersRemoved) {
     warn(`Containers for '${feature}' may still exist -- see the docker compose output above`);
   }
 
@@ -2104,7 +2107,7 @@ async function downUntimed(
   }
 
   await grantWaitersQuietly();
-  return { feature, slot };
+  return { feature, slot, containersRemoved };
 }
 
 /**

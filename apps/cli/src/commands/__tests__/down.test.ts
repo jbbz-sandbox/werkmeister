@@ -51,7 +51,7 @@ beforeEach(() => {
   });
   vi.mocked(downFeature).mockImplementation(async (feature: string) => {
     lines.push(`<down ${feature}>`);
-    return { feature, slot: 3 };
+    return { feature, slot: 3, containersRemoved: true };
   });
   vi.mocked(reloadProxy).mockImplementation(async () => {
     lines.push("<reloadProxy>");
@@ -92,7 +92,11 @@ describe("sandbox down", () => {
   });
 
   it("omits the slot line when the feature held no slot", async () => {
-    vi.mocked(downFeature).mockResolvedValue({ feature: "demo", slot: null });
+    vi.mocked(downFeature).mockResolvedValue({
+      feature: "demo",
+      slot: null,
+      containersRemoved: true,
+    });
 
     await go({ feature: "demo" });
 
