@@ -38,7 +38,8 @@ const bridge: HostBridge = {
       body: JSON.stringify({ name, arguments: args ?? {} }),
     });
     const d = await r.json();
-    if (!r.ok || d.error) throw new Error(d.error || `${name} failed`);
+    if (!r.ok || d.error)
+      throw Object.assign(new Error(d.error || `${name} failed`), { data: d.structuredContent });
     return d.structuredContent ?? JSON.parse(d.content?.[0]?.text ?? "null");
   },
   openLink(url) {

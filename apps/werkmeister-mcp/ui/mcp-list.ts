@@ -41,7 +41,8 @@ const bridge: HostBridge = {
       if (name === "list-workspaces" && opened) return opened;
       throw e;
     }
-    if (res.isError) throw new Error(textOf(res));
+    // An error can still carry rows (`status` with Docker down, SW-1423): keep them on the error.
+    if (res.isError) throw Object.assign(new Error(textOf(res)), { data: res.structuredContent });
     return res.structuredContent ?? JSON.parse(textOf(res));
   },
   openLink(url) {

@@ -198,6 +198,8 @@ declare module "claude-code" {
       abandonReason: string;
       note: string;
       infra: InfraStatus | null;
+      /** `Can't reach the Docker engine: <cause>` from the last status read; null when Docker answered (SW-1423). */
+      engineError: string | null;
       /** The last stats sweep, refreshed slower than rows; null when it failed, unset before the first. */
       resources: WorkspaceResources | null;
       /** The last intercept read; null when it failed or timed out. */

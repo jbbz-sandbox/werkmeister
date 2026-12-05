@@ -149,11 +149,12 @@ export async function assertEngine(): Promise<void> {
   try {
     await withTimeout(10, "docker ping", docker().ping());
   } catch (err) {
-    throw new SandboxError(
-      `Can't reach the Docker engine: ${(err as Error).message}`,
-      "DOCKER_UNREACHABLE",
-    );
+    throw new SandboxError(unreachable(err), "DOCKER_UNREACHABLE");
   }
+}
+
+function unreachable(err: unknown): string {
+  return `Can't reach the Docker engine: ${(err as Error).message}`;
 }
 
 /** One compose container, with the fields `docker compose ps --format json` reports. */
@@ -181,6 +182,19 @@ export async function projectContainers(
   service?: string,
   { all = true }: { all?: boolean } = {},
 ): Promise<ProjectContainer[] | null> {
+  return (await readProjectContainers(project, service, { all })).containers;
+}
+
+/**
+ * {@link projectContainers}, keeping why the Engine couldn't be read: `error` is
+ * `Can't reach the Docker engine: <cause>`, the text {@link assertEngine} throws, so a
+ * reader can report the cause instead of an empty state (SW-1423).
+ */
+export async function readProjectContainers(
+  project?: string,
+  service?: string,
+  { all = true }: { all?: boolean } = {},
+): Promise<{ containers: ProjectContainer[]; error: null } | { containers: null; error: string }> {
   const label = [
     project ? `com.docker.compose.project=${project}` : "com.docker.compose.project",
     // `compose run` leftovers, which `compose ps` leaves out too.
@@ -194,11 +208,12 @@ export async function projectContainers(
       docker().listContainers({ all, filters: { label } }),
     );
     // Newest first from the Engine; compose lists by name.
-    return found
+    const containers = found
       .map(containerRecord)
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  } catch {
-    return null;
+    return { containers, error: null };
+  } catch (err) {
+    return { containers: null, error: unreachable(err) };
   }
 }
 

@@ -103,7 +103,7 @@ import {
   slotPortRange,
   workspacesRoot,
 } from "./config.js";
-import { containerRunning, type ProjectContainer, projectContainers } from "./docker.js";
+import { containerRunning, type ProjectContainer, readProjectContainers } from "./docker.js";
 import { parseEnv } from "./env_file.js";
 import { WorkspaceError } from "./errors.js";
 import { buildFormSchema, type FormBundle } from "./form_schema.js";
@@ -1939,16 +1939,15 @@ export function tallyComposeContainers(rows: ProjectContainer[]): Map<string, Co
 /**
  * Every compose container, grouped by Compose project → {running, total, services},
  * excluding completed one-shot setup containers, plus each project's start and
- * crash loops from the same listing. Returns null when docker is unavailable
- * (not installed / daemon down), so callers can report "unknown" rather than a
+ * crash loops from the same listing. Returns null when *containers* is null (docker
+ * not installed / daemon down), so callers can report "unknown" rather than a
  * misleading "down".
  */
-async function dockerComposeProjects(): Promise<{
+async function dockerComposeProjects(containers: ProjectContainer[] | null): Promise<{
   containers: ProjectContainer[];
   tallies: Map<string, ComposeProjectTally>;
   health: Map<string, ProjectHealth>;
 } | null> {
-  const containers = await projectContainers();
   if (!containers) return null;
   return {
     containers,
@@ -1986,14 +1985,17 @@ function slotPortLabel(slot: number, ports: Record<string, any> | null): string 
  * `workspace.yml`), and reads each workspace's files and session logs.
  *
  * @returns `statuses`, one row per workspace folder sorted by name (the same
- *   order as {@link listWorkspaces}), and `infra`. When docker can't be reached,
- *   every row's and the infra's `state` is `"unknown"` with no containers; the
- *   call doesn't throw. A missing workspaces root gives no rows.
+ *   order as {@link listWorkspaces}), `infra`, and `engineError`. When docker
+ *   can't be reached, every row's and the infra's `state` is `"unknown"` with no
+ *   containers and `engineError` names the cause; the call doesn't throw, and the
+ *   rows' Docker-independent fields (agent state, stage, needs) are still filled.
+ *   A missing workspaces root gives no rows.
  *
  * @example
  * ```ts
  * import { getWorkspaceStatuses } from "werkmeister-core/sdk";
- * const { statuses, infra } = await getWorkspaceStatuses();
+ * const { statuses, infra, engineError } = await getWorkspaceStatuses();
+ * if (engineError) console.log(engineError);
  * console.log(`infra: ${infra.state}`);
  * for (const s of statuses) console.log(s.name, s.state, `${s.running}/${s.total}`, s.ports ?? "");
  * ```
@@ -2003,6 +2005,8 @@ export async function getWorkspaceStatuses(): Promise<{
   statuses: WorkspaceStatus[];
   /** The shared infra stack's containers (`werkmeister infra connect`). */
   infra: InfraStatus;
+  /** `Can't reach the Docker engine: <cause>` when the container sweep failed; null when it worked. */
+  engineError: string | null;
 }> {
   const root = workspacesRoot();
   const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
@@ -2010,7 +2014,8 @@ export async function getWorkspaceStatuses(): Promise<{
     .filter((e) => e.isDirectory() && !e.name.startsWith("."))
     .map((e) => e.name)
     .sort((a, b) => a.localeCompare(b));
-  const swept = await dockerComposeProjects();
+  const listed = await readProjectContainers();
+  const swept = await dockerComposeProjects(listed.containers);
   const projects = swept?.tallies ?? null;
   const portsDoc = await loadPortsDoc();
 
@@ -2132,7 +2137,7 @@ export async function getWorkspaceStatuses(): Promise<{
     infra = { state, running, total, services };
   }
 
-  return { statuses, infra };
+  return { statuses, infra, engineError: listed.error };
 }
 
 const mtimeOf = (file: string) =>

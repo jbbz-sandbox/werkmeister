@@ -119,3 +119,64 @@ test("WorkspaceList: the Needs you count and filter leave out a paused ask and t
   );
   await act(async () => root.unmount());
 });
+
+test("WorkspaceList: a failed status call shows its error, and every card reads Docker unreachable (SW-1423)", async () => {
+  const cause = "Can't reach the Docker engine: connect ENOENT /var/run/docker.sock";
+  const failing = {
+    callTool: async (name) => {
+      if (name === "status") throw new Error(cause);
+      return tools[name] ?? {};
+    },
+    openLink: () => undefined,
+  };
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  const root = createRoot(el);
+  await act(async () => {
+    root.render(
+      h(WorkspaceList, { bridge: failing, headerRoot: null, reloadRef: { current: () => {} } }),
+    );
+  });
+  assert.equal(el.querySelector(".load-status.err")?.textContent, cause);
+  const cards = [...el.querySelectorAll("article")];
+  assert.equal(cards.length, 3);
+  for (const c of cards) assert.match(c.textContent, /Docker unreachable/);
+  await act(async () => root.unmount());
+});
+
+test("WorkspaceList: a status error that carries rows keeps who needs you while Docker is down (SW-1423)", async () => {
+  const cause = "Can't reach the Docker engine: connect ENOENT /var/run/docker.sock";
+  const down = { state: "unknown", running: 0, total: 0, services: [] };
+  const statuses = [
+    status("paused-asks", { ...down, paused: { at: new Date().toISOString(), containers: [] } }),
+    status("pr-asks", down),
+    status("quiet", { ...down, workspaceState: { ...status("x").workspaceState, ...asking } }),
+  ];
+  const failing = {
+    callTool: async (name) => {
+      if (name === "status") {
+        throw Object.assign(new Error(cause), {
+          data: { statuses, infra: { state: "unknown", running: 0, total: 0, services: [] } },
+        });
+      }
+      return tools[name] ?? {};
+    },
+    openLink: () => undefined,
+  };
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  const root = createRoot(el);
+  await act(async () => {
+    root.render(
+      h(WorkspaceList, { bridge: failing, headerRoot: null, reloadRef: { current: () => {} } }),
+    );
+  });
+  assert.equal(el.querySelector(".load-status.err")?.textContent, cause);
+  const button = [...el.querySelectorAll("button")].find((b) =>
+    b.textContent.includes("Needs you"),
+  );
+  // quiet's session asks, pr-asks has a PR need; paused-asks is paused.
+  assert.equal(button.textContent, "● Needs you · 2");
+  for (const c of el.querySelectorAll("article")) assert.match(c.textContent, /Docker unreachable/);
+  await act(async () => root.unmount());
+});

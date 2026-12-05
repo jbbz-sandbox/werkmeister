@@ -10,6 +10,7 @@
  */
 
 import * as path from "node:path";
+import { assertEngine } from "werkmeister-core/docker";
 import { GraduationError } from "werkmeister-core/graduate";
 import type { DownResult } from "werkmeister-core/lifecycle";
 import { down as downFeature, reloadProxy, teardownNotes } from "werkmeister-core/lifecycle";
@@ -127,6 +128,8 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   const allFeatures = Boolean(args.all_features);
 
   if (allFeatures) {
+    // getAllSlots() reads an unreachable Engine as no features (SW-1423).
+    await assertEngine();
     const slots = await getAllSlots();
     const names = Object.keys(slots);
     if (!names.length) {

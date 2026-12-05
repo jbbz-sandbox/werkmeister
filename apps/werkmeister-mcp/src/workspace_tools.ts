@@ -969,7 +969,9 @@ export function registerWorkspaceTools(server: McpServer): void {
         "shared infra, from a single `docker ps` sweep matched to each workspace's Compose project, " +
         "with each workspace's agent state. With `detail: true`, also everything `werkmeister feature status` " +
         "knows (as `host`): infrastructure containers, the host web servers, k8s forward health, " +
-        "every feature's slot and containers, and telepresence intercepts.",
+        "every feature's slot and containers, and telepresence intercepts. When the Docker engine " +
+        "can't be reached, returns an error naming the cause, with the workspace rows (state " +
+        "`unknown`, agent state still filled) and no `host`.",
       inputSchema: {
         detail: z
           .boolean()
@@ -1051,6 +1053,13 @@ export function registerWorkspaceTools(server: McpServer): void {
         const scope = scopeOfHeaders(headersOf(extra));
         const { infra } = all;
         const statuses = scope ? all.statuses.filter((s) => s.name === scope) : all.statuses;
+        // An unreadable Engine is an error naming its cause, not every workspace "unknown"; the rows
+        // still ride along, so a dashboard keeps who needs you while Docker is down (SW-1423).
+        if (all.engineError)
+          return {
+            ...fail(new SandboxError(all.engineError, "DOCKER_UNREACHABLE")),
+            structuredContent: { statuses, infra } as unknown as Record<string, unknown>,
+          };
         const host =
           args.detail && !scope
             ? { ...(await statusSnapshot()), telepresence: await interceptsSnapshot() }
