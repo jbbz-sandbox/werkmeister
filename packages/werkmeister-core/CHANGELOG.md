@@ -1,5 +1,14 @@
 # sandbox-core
 
+## 0.124.2
+
+### Patch Changes
+
+- 3637f8b: When the Docker engine client fails to load or the daemon can't be reached, the MCP `status` tool now returns a tool error, `Can't reach the Docker engine: <cause>`, instead of a normal result with every workspace and the infra `unknown` (the error still carries the workspace rows, so the dashboard keeps who needs you); `werkmeister feature down --all-features` fails with the same message and exits 1 instead of printing "No active features to stop."; the `/workspaces` pane's infra chip and the dashboard name the cause. `getWorkspaceStatuses()` returns it as a new `engineError` field (null when Docker answered), and `werkmeister-core/docker` exports `readProjectContainers()`, which keeps the cause that `projectContainers()` drops (SW-1423).
+- f89b0d7: Grouped-run stage contracts and PR rule 5 now say to fold a fixup that changes a `linguist-generated` file (a man page, the CLI reference, a snapshot) with `werkmeister pr rebase --autosquash <repo>`, which regenerates at each commit, instead of `werkmeister pr autosquash`, which refuses that fold (SW-1426).
+- 27b7864: The fix, exercise, implement and refactor stage contracts now say to check `docker ps` and start the service's container with `werkmeister feature up --service <name>` before the first container test, in the same words as the propose stage, so a run whose container the idle reaper stopped during a human check doesn't fail its first `docker exec` (SW-1430).
+- 4a2535a: The implement, exercise and refactor stage contracts now send person-run browser checks to the routed host, `https://<service>.<local domain>/`, with the workspace's `X-Feature` cookie (set by `open-feature` with an explicit `url:` or by the `/__werkmeister` selector), and allow the container's `localhost:<port>` only as a deviation recorded in `exercise.md` with its reason (SW-1438).
+
 ## 0.124.1
 
 ## 0.124.0
