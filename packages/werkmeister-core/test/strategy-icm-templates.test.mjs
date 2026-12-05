@@ -376,10 +376,11 @@ test("each template renders with no undefined and a route per stage", async () =
             `${wt}/${d}`,
           );
         // SW-613: each manual-row question names the URL, how to reach this workspace's copy, and what PASS looks like.
+        // SW-1438: the URL is the routed https host with the X-Feature cookie.
         if (stageHas(c, d, wt, "Write `output/exercise.md`", EXERCISE_STAGES))
           assert.match(
             c,
-            /Each question states the URL to open, how to reach this workspace's copy \(the `X-Feature` cookie or selector.*direct published port, `localhost:<port>`.*\), and the visible before → after that means PASS/,
+            /Each question states the URL to open, how to reach this workspace's copy and the visible before → after that means PASS; a question that only lists pages to open is not asked\. The URL is the routed host, `https:\/\/<service>\.<local domain>\/`/,
             `${wt}/${d}`,
           );
         // SW-1066: the MANUAL step (and its host script for the person) follows the review and the exercise.md write in every stage.
