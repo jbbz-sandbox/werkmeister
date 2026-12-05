@@ -1,5 +1,16 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.124.2
+
+### Patch Changes
+
+- 6aa49d8: `werkmeister pr --help` now says on the `gate` line that a branch not yet pushed, behind its base but able to rebase with no conflict and no generated file changed on both sides, passes the base row with a note, and that `pr open` does the rebase and reruns the tests.
+- 4d09af6: Workspaces carry the ponytail skills themselves (`w9r-ponytail` and `w9r-ponytail-review`), so a machine that still has the ponytail Claude Code plugin loads the same coding rules twice: once from the plugin when a session starts, and again when the workspace's `w9r-ponytail` skill is invoked. You can remove the plugin with `claude plugin uninstall ponytail@ponytail`. First run `werkmeister skills sync` in any workspace created before the skills were added. `werkmeister machine setup` does not remove the plugin for you.
+- 3637f8b: When the Docker engine client fails to load or the daemon can't be reached, the MCP `status` tool now returns a tool error, `Can't reach the Docker engine: <cause>`, instead of a normal result with every workspace and the infra `unknown` (the error still carries the workspace rows, so the dashboard keeps who needs you); `werkmeister feature down --all-features` fails with the same message and exits 1 instead of printing "No active features to stop."; the `/workspaces` pane's infra chip and the dashboard name the cause. `getWorkspaceStatuses()` returns it as a new `engineError` field (null when Docker answered), and `werkmeister-core/docker` exports `readProjectContainers()`, which keeps the cause that `projectContainers()` drops (SW-1423).
+- f89b0d7: Grouped-run stage contracts and PR rule 5 now say to fold a fixup that changes a `linguist-generated` file (a man page, the CLI reference, a snapshot) with `werkmeister pr rebase --autosquash <repo>`, which regenerates at each commit, instead of `werkmeister pr autosquash`, which refuses that fold (SW-1426).
+- 27b7864: The fix, exercise, implement and refactor stage contracts now say to check `docker ps` and start the service's container with `werkmeister feature up --service <name>` before the first container test, in the same words as the propose stage, so a run whose container the idle reaper stopped during a human check doesn't fail its first `docker exec` (SW-1430).
+- 4a2535a: The implement, exercise and refactor stage contracts now send person-run browser checks to the routed host, `https://<service>.<local domain>/`, with the workspace's `X-Feature` cookie (set by `open-feature` with an explicit `url:` or by the `/__werkmeister` selector), and allow the container's `localhost:<port>` only as a deviation recorded in `exercise.md` with its reason (SW-1438).
+
 ## 0.124.1
 
 ### Patch Changes
