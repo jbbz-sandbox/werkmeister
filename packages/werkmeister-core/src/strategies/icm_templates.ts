@@ -68,8 +68,9 @@ export interface Stage {
 
 // SW-135: a container that never started has no `pnpm` in /opt/werkmeister-tools until `werkmeister feature up`
 // bootstraps it, so `docker restart` on it loops on "pnpm: not found".
+// SW-1430: sw-1412's container was reaped while the person read stage 01; the next stage's first `docker exec` failed.
 const RELOAD_RULE =
-  "If the container is not running, run `werkmeister feature up` once first; `docker restart` only reloads one that is already running. " +
+  "Before the first container test, check `docker ps` and start the service's container with `werkmeister feature up --service <name>` if it is not running; `docker restart` only reloads one that is already running. " +
   "Never run `werkmeister feature restart` or `werkmeister workspace init` to reload — " +
   "they are slower, and init rewrites the stage contracts.";
 
@@ -124,7 +125,8 @@ const HOST_TESTS =
   "Before `werkmeister pr gate --tests`, run the tests the change reaches (the service's fast route in `werkmeister-context.md` § How to validate, when it names one) and the repo's `Lint:` command (under its repo commands), each through `.werkmeister/bin/with-temp-home`, which gives it a fresh temporary HOME — never hand-roll `HOME=…`. Don't run the full test row by hand: the gate runs it once. When the repo has no `Lint:` line, or the service no narrower route, run the test command exactly as `../../.werkmeister/werkmeister-context.md` states it. " +
   "That run is on the host, without the container's env (`HOST`, `WERKMEISTER_SLOT`, `NODE_ENV`, `<SVC>_URL`, …), and the PR gate runs the same commands in the workspace container. " +
   // SW-506: werkmeister's host checkout has no node_modules; the recipe is its services.yaml text (SW-190), not this generic step.
-  "When a service's How-to-validate text in `werkmeister-context.md` says to run in its container (`docker exec`), follow that text instead: starting this workspace's own container with `werkmeister feature up --service <name>` is expected for it and allowed. " +
+  // SW-1430: the idle reaper stops the container while a run waits on a human check.
+  "When a service's How-to-validate text in `werkmeister-context.md` says to run in its container (`docker exec`), follow that text instead: before the first container test, check `docker ps` and start the service's container with `werkmeister feature up --service <name>` if it is not running; starting this workspace's own container is expected for it and allowed. " +
   // SW-846: sw-829 ran only a one-file fast route in the container; the gate's lint row then failed on formatting.
   "Never leave out the `Lint:` command, and fix what it fails: a fast route that runs one test file skips the lint chain, and the gate's lint row then fails on it. ";
 const TEST_TAIL =
@@ -310,8 +312,9 @@ const BASE_BUILD_RED =
   "A container start can rebuild from the working tree (`werkmeister feature up` reruns the install and build), so see each new test fail against a build of the unfixed code. Write the change and its tests with no container, and start it at the first fail-first run, not at the start of the stage: park the change in a temporary WIP commit (never the shared stash), check out the unfixed source (`git checkout HEAD~ -- <source files>`; `rm` a source file the change adds; the tests stay), run `werkmeister feature up --service <name>` and the new tests, then restore the change (`git checkout HEAD -- <source files>`, then `git reset --soft HEAD~`; `rm` again a file the change deletes) and build and test. Run `werkmeister feature stop` when a long stretch of editing follows. Record which build each fail-first run used.";
 
 // SW-905: sw-856 showed tests red by editing dist/; an incremental tsc didn't re-emit and the edit leaked into the CLI bundle.
+// SW-1430: this is 02_fix's first container test, so the container check goes here.
 const RED_BY_SOURCE =
-  "To show a test red, revert the fix in source without losing it (an uncommitted fix: save it with `git diff -- <files> > <scratch>/fix.patch`, revert with `git apply -R`, restore with `git apply`; a committed one: `git show <its commit>~:<file> > <file>`, restore with `git checkout -- <file>`; never the shared stash), rebuild with a forced rebuild that reuses no cache (`--force`), run the test, then restore the source and force-rebuild again. Never edit `dist/` or another build output by hand.";
+  "To show a test red, revert the fix in source without losing it (an uncommitted fix: save it with `git diff -- <files> > <scratch>/fix.patch`, revert with `git apply -R`, restore with `git apply`; a committed one: `git show <its commit>~:<file> > <file>`, restore with `git checkout -- <file>`; never the shared stash), rebuild with a forced rebuild that reuses no cache (`--force`), run the test (where the service's tests run: when that is its container, before the first container test, check `docker ps` and start the service's container with `werkmeister feature up --service <name>` if it is not running), then restore the source and force-rebuild again. Never edit `dist/` or another build output by hand.";
 
 // SW-914: sw-899's unformatted, untracked reproduce probe failed the fix stage's lint chain and the clean-worktree check.
 // SW-1417: sw-1402's Format needed the container, which the run limits keep down until the gate.

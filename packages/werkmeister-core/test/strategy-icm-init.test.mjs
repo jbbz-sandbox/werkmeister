@@ -213,8 +213,11 @@ test("init writes the icm layer and nothing of jit's", async () => {
     assert.match(implement, /Invoke the `w9r-ponytail` skill/);
     assert.ok(implement.includes(generatedFileCheck("AskUserQuestion")), "SW-844");
     assert.doesNotMatch(implement, /`ui`/);
-    // SW-135: a never-started container has no pnpm until `werkmeister feature up` bootstraps it.
-    assert.match(implement, /not running, run `werkmeister feature up` once first/);
+    // SW-135: a never-started container has no pnpm until `werkmeister feature up` bootstraps it; SW-1430: check `docker ps` first.
+    assert.match(
+      implement,
+      /check `docker ps` and start the service's container with `werkmeister feature up --service <name>` if it is not running; `docker restart`/,
+    );
     assert.match(implement, /`docker restart` only reloads one that is already running/);
     assert.match(
       implement,
