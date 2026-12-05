@@ -7,7 +7,7 @@ werkmeister\-pr \- Open and track this workspace's PRs from its PR files (docs/w
 .PP
 Opens PRs from a workspace and tracks them to a release. Each action:
 .IP \(bu 3
-\fBgate\fR runs the pre\-PR gate for each PR file and changes nothing.
+\fBgate\fR runs the pre\-PR gate for each PR file and changes nothing. A branch not yet pushed that is behind its base but would rebase with no conflict and no generated file changed on both sides passes the base row with a note; \fBopen\fR does the rebase and reruns the tests.
 .IP \(bu 3
 \fBgate \-\-tests\fR runs only the gate's lint and test rows, in the workspace container, on each worktree's uncommitted tree (committed, staged, unstaged and untracked changes since its base). It needs no PR file and skips the PR\-file, clean, baseline and release rows, except the exercise and review table checks, which it runs when exercise.md or review.md exists, so a malformed table fails before the PR file is approved. When one fails, the gate stops before the lint and test rows, as \fBpr gate\fR does. It starts a container when none is running and stops it after. The implement stage runs it, so a failure that only happens with the container's env shows up before \fBpr open\fR.
 .IP \(bu 3
