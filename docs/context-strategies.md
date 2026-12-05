@@ -109,7 +109,7 @@ interface ContextStrategy {
 
 ## Option C — Claude Code plugins
 
-The exploration confirms the static parts of JIT could ship in a plugin: the seven entry skills are copied verbatim from `apps/cli/infra/skills/`, and `generateSkills` renders **all** `w9r-<domain>-standard` modules from the machine-global standards dir, not a per-workspace subset. `w9r-researcher` is static too. What is genuinely per-workspace is `AGENTS.md`, `.werkmeister/standards.json`, `w9r-tester-<archetype>`, `.mcp.json`, and the hook *placement*.
+The exploration confirms the static parts of JIT could ship in a plugin: the entry skills are copied verbatim from `apps/cli/infra/skills/`, and `generateSkills` renders **all** `w9r-<domain>-standard` modules from the machine-global standards dir, not a per-workspace subset. `w9r-researcher` is static too. What is genuinely per-workspace is `AGENTS.md`, `.werkmeister/standards.json`, `w9r-tester-<archetype>`, `.mcp.json`, and the hook *placement*.
 
 But a plugin is a delivery vehicle, not a selector:
 
