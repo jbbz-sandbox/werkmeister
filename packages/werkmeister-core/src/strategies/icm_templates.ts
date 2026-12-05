@@ -189,8 +189,9 @@ const PER_SERVICE =
 // SW-438: a grouped PR commits per ticket as it goes; the uncommitted-diff contracts contradicted it (sw-323).
 const keys = (group: string[]) => group.map((k) => `\`${k}\``).join(", ");
 // SW-1059: auto mode denies `git -c sequence.editor=…` and refuses `GIT_SEQUENCE_EDITOR=…`, so the fold is a pre-approved command.
+// SW-1426: sw-1419's help-text fixup changed generated files, and `pr autosquash` refused it (SW-1346).
 const FOLD =
-  "`git commit --fixup <sha>`, then `werkmeister pr autosquash` (it rebases onto the merge-base with the base, so nothing moves onto an untested base; on a pushed branch, then `werkmeister pr push`)";
+  "`git commit --fixup <sha>`, then `werkmeister pr autosquash` (it rebases onto the merge-base with the base, so nothing moves onto an untested base; on a pushed branch, then `werkmeister pr push`); when the fixup changes a file `.gitattributes` marks `linguist-generated` (a man page, `docs/cli-reference.md`, a snapshot) and a service of the repo has a registry `regenerate:`, run `werkmeister pr rebase --autosquash <repo>` instead: it asks first, folds the same way and regenerates at each commit, where `pr autosquash` refuses";
 const AUTOSQUASH_GRANTS = ["pr autosquash:*"];
 // SW-669: the gate's base row fails a branch behind its base; a rebase after the first push needs a force-push the agent can't run.
 const REBASE =
