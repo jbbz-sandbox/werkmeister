@@ -292,32 +292,39 @@ test("notes for the person (differing tokens) are not changes: changed is false 
     assert.equal(projectsStep(false).changed, false);
   }));
 
-test("a stamp that fails is named (ok:false), the old keys stay, and the next run retries it", () =>
-  withSandboxHome((home) => {
-    seed(home, {
-      config: "overrides:\n  issue_tracker: github\n",
-      workspaces: { bad: "issue_id: acme/web#1\n", good: "issue_id: acme/web#2\n" },
-    });
-    const dot = path.join(home, "ws", "bad", ".werkmeister");
-    fs.chmodSync(path.join(dot, "workspace.yml"), 0o400);
-    fs.chmodSync(dot, 0o500);
-    let step;
-    try {
-      step = projectsStep(false);
-    } finally {
-      fs.chmodSync(dot, 0o700);
-      fs.chmodSync(path.join(dot, "workspace.yml"), 0o600);
-    }
-    assert.equal(step.ok, false);
-    assert.match(step.detail, /bad/);
-    assert.equal(cfgOf(home).overrides.issue_tracker, "github");
-    assert.equal(cfgOf(home).projects.main.tracker.id, "github");
-    assert.equal(wsOf(home, "good").project, "main");
-    const retry = projectsStep(false);
-    assert.equal(retry.ok, true, retry.detail);
-    assert.equal(wsOf(home, "bad").project, "main");
-    assert.equal(cfgOf(home).overrides.issue_tracker, undefined);
-  }));
+test(
+  "a stamp that fails is named (ok:false), the old keys stay, and the next run retries it",
+  // SW-1450: the failure comes from chmod, which root ignores (the workspace container runs as root).
+  {
+    skip: process.getuid?.() === 0 && "root ignores file modes, so the stamp can't be made to fail",
+  },
+  () =>
+    withSandboxHome((home) => {
+      seed(home, {
+        config: "overrides:\n  issue_tracker: github\n",
+        workspaces: { bad: "issue_id: acme/web#1\n", good: "issue_id: acme/web#2\n" },
+      });
+      const dot = path.join(home, "ws", "bad", ".werkmeister");
+      fs.chmodSync(path.join(dot, "workspace.yml"), 0o400);
+      fs.chmodSync(dot, 0o500);
+      let step;
+      try {
+        step = projectsStep(false);
+      } finally {
+        fs.chmodSync(dot, 0o700);
+        fs.chmodSync(path.join(dot, "workspace.yml"), 0o600);
+      }
+      assert.equal(step.ok, false);
+      assert.match(step.detail, /bad/);
+      assert.equal(cfgOf(home).overrides.issue_tracker, "github");
+      assert.equal(cfgOf(home).projects.main.tracker.id, "github");
+      assert.equal(wsOf(home, "good").project, "main");
+      const retry = projectsStep(false);
+      assert.equal(retry.ok, true, retry.detail);
+      assert.equal(wsOf(home, "bad").project, "main");
+      assert.equal(cfgOf(home).overrides.issue_tracker, undefined);
+    }),
+);
 
 test("an unreadable workspace.yml is named in the detail", () =>
   withSandboxHome((home) => {
