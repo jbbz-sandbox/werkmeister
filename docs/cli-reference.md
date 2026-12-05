@@ -109,6 +109,8 @@ By default, per-feature Docker volumes (node_modules, build caches) are preserve
 
 The command is safe to run even if the feature is already stopped — it will clean up any leftover state.
 
+With `--all-features`, when the Docker engine can't be reached (the engine client fails to load, the socket is missing, or the daemon doesn't answer within 10 s), down prints `Can't reach the Docker engine: <cause>` and exits 1 rather than report no active features.
+
 #### werkmeister feature restart
 
 Restart containers (`infra <verb>` for shared infra)

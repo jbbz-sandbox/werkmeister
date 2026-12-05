@@ -20,6 +20,7 @@ vi.mock("werkmeister-core/lifecycle", () => ({
   teardownNotes: vi.fn(),
 }));
 vi.mock("werkmeister-core/slots", () => ({ getAllSlots: vi.fn() }));
+vi.mock("werkmeister-core/docker", () => ({ assertEngine: vi.fn(async () => {}) }));
 vi.mock("werkmeister-core/compose", () => ({ workspaceForFeature: vi.fn(() => "/ws") }));
 vi.mock("werkmeister-core/graduate", () => ({
   GraduationError: class extends Error {},

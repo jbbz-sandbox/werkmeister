@@ -312,6 +312,8 @@ export interface StripGlobals {
     state: "up" | "partial" | "down" | "unknown";
     services: { name: string; state: ServiceHealth }[];
   } | null;
+  /** `Can't reach the Docker engine: <cause>` from the status read; the infra chip shows it (SW-1423). */
+  engineError?: string | null;
   trackerAuth?: { ok: boolean; reason?: string } | null;
   budget?: BudgetInput | null;
 }
@@ -403,7 +405,7 @@ export function statusStrip(rows: StripRow[], g: StripGlobals = {}, now = new Da
       chips.push({
         kind: "infra",
         count: 1,
-        text: "infra: docker unreachable",
+        text: g.engineError ? `infra: ${g.engineError}` : "infra: docker unreachable",
         tone: "err",
         first: null,
       });

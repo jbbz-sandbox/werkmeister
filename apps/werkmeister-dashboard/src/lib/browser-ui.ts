@@ -110,7 +110,10 @@ export async function createBrowserUiRouter(): Promise<Router> {
     try {
       const result = (await client.callTool({ name, arguments: args ?? {} })) as CallToolResult;
       if (result.isError) {
-        res.status(400).json({ error: textOf(result) });
+        // An error can still carry rows (`status` with Docker down, SW-1423).
+        res
+          .status(400)
+          .json({ error: textOf(result), structuredContent: result.structuredContent ?? null });
         return;
       }
       res.json({

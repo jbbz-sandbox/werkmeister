@@ -580,6 +580,14 @@ test("SW-1008: one workspace reads needs you; data a view lacks hides its chip o
     statusStrip([], { infra: { state: "unknown", services: [] } }).chips[0].text,
     "infra: docker unreachable",
   );
+  // SW-1423: the status read's cause, when it has one.
+  assert.equal(
+    statusStrip([], {
+      infra: { state: "unknown", services: [] },
+      engineError: "Can't reach the Docker engine: connect ENOENT /var/run/docker.sock",
+    }).chips[0].text,
+    "infra: Can't reach the Docker engine: connect ENOENT /var/run/docker.sock",
+  );
   assert.deepEqual(
     statusStrip([row("p", { paused: { at: minsAgo(1), containers: [] } }, { prNeeds: [need()] })])
       .chips,

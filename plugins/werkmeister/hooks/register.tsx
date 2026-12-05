@@ -213,6 +213,7 @@ const TRACKER = { plugin: "werkmeister", key: "tracker" } as const;
 export const TRACKER_TTL_MS = 5 * 60 * 1000;
 let trackerAt = 0;
 const INFRA = { plugin: "werkmeister", key: "infra" } as const;
+const ENGINE_ERROR = { plugin: "werkmeister", key: "engineError" } as const;
 const RESOURCES = { plugin: "werkmeister", key: "resources" } as const;
 const INTERCEPTS = { plugin: "werkmeister", key: "intercepts" } as const;
 /** CONFIRM prefix for a pending intercept ON: `intercept:<workspace>/<service>`. */
@@ -628,6 +629,8 @@ type ListEntry = Pick<
 type ListResult = { workspaces: ListEntry[] };
 type StatusResult = {
   infra?: InfraStatus;
+  /** Why Docker couldn't be read (SW-1423); absent from a core older than that. */
+  engineError?: string | null;
   statuses: {
     name: string;
     state: WorkspaceRow["state"];
@@ -1083,6 +1086,7 @@ async function tick($: EngineInterface): Promise<void> {
     await $.state.set(ROWS, rows);
     await deliverNudges($, rows);
     await $.state.set(INFRA, status.infra ?? null);
+    await $.state.set(ENGINE_ERROR, status.engineError ?? null);
     await $.state.set(INTERCEPTS, await intercepts);
     await $.state.set(ERROR, "");
     if (Date.now() - trackerAt > TRACKER_TTL_MS) {
@@ -2048,6 +2052,7 @@ export const register: Register = (on) => {
     const { value: confirm = "" } = await $.state.get(CONFIRM);
     const { value: reason = "" } = await $.state.get(REASON);
     const { value: infra = null } = await $.state.get(INFRA);
+    const { value: engineError = null } = await $.state.get(ENGINE_ERROR);
     const { value: resources } = await $.state.get(RESOURCES);
     const { value: snap = null } = await $.state.get(INTERCEPTS);
     const { value: tracker = null } = await $.state.get(TRACKER);
@@ -2073,7 +2078,7 @@ export const register: Register = (on) => {
         prNeeds: prNeeds[r.name]?.needs,
       })),
       // No host line before the first sweep lands, `host n/a` once one failed.
-      { host: resources === undefined ? undefined : (resources?.host ?? null), infra },
+      { host: resources === undefined ? undefined : (resources?.host ?? null), infra, engineError },
       now,
     );
     const host = strip.host;

@@ -33,7 +33,8 @@ export interface HostBridge {
   /**
    * Call a Werkmeister server tool by its short name (e.g. "list-workspaces") and
    * resolve its structured content. Must throw on tool errors and when the
-   * host connection isn't available.
+   * host connection isn't available; a tool error that carries structured
+   * content puts it on the thrown error's `data`.
    */
   callTool(name: string, args?: Record<string, unknown>): Promise<any>;
   /** Open an external URL (issue, PR) in the user's browser. */
@@ -367,6 +368,8 @@ export function WorkspaceList({
   const [retrying, setRetrying] = useState(0);
   const [statuses, setStatuses] = useState<Record<string, WorkspaceStatus> | null>(null);
   const [infra, setInfra] = useState<Counted | null>(null);
+  // Why the last `status` call failed, e.g. `Can't reach the Docker engine: <cause>` (SW-1423).
+  const [statusError, setStatusError] = useState<string | null>(null);
   // undefined while loading; null when the lookup failed (→ "PRs unavailable · retry").
   const [prs, setPrs] = useState<Record<string, RepoPr[]> | null | undefined>(undefined);
   const [prNeeds, setPrNeeds] = useState<Record<string, NeedItem[]>>({});
@@ -381,9 +384,18 @@ export function WorkspaceList({
       const d = await bridge.callTool("status", {});
       setStatuses(Object.fromEntries((d.statuses ?? []).map((s: WorkspaceStatus) => [s.name, s])));
       setInfra(d.infra ?? null);
-    } catch {
-      // Keep what we have; with nothing yet, every card reads Docker unreachable.
-      setStatuses((s) => s ?? {});
+      setStatusError(null);
+    } catch (e) {
+      // `status` with Docker down is an error that still carries the rows: agent state, needs (SW-1423).
+      const d = (e as { data?: { statuses?: WorkspaceStatus[]; infra?: Counted } }).data;
+      if (d?.statuses) {
+        setStatuses(Object.fromEntries(d.statuses.map((s) => [s.name, s])));
+        setInfra(d.infra ?? null);
+      } else {
+        // Keep what we have; with nothing yet, every card reads Docker unreachable.
+        setStatuses((s) => s ?? {});
+      }
+      setStatusError((e as Error).message);
     }
   }, [bridge]);
 
@@ -511,6 +523,7 @@ export function WorkspaceList({
   else
     body = (
       <>
+        {statusError ? <div className="load-status err">{statusError}</div> : null}
         <div className="controls">
           <input
             type="search"
