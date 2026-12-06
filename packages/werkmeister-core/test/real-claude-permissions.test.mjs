@@ -1,5 +1,5 @@
 // SW-632: the generated autonomous rules against the real Claude Code matcher, not the regex model in
-// workspace-permissions.test.mjs, which drifted from it three times in SW-560. Opt-in: it needs a logged-in
+// test/fixtures.mjs (claudeAllows), which drifted from it three times in SW-560. Opt-in: it needs a logged-in
 // `claude` (CLAUDE_BIN, default `claude`) and spends a few haiku calls, so it is never in CI.
 // Recipe (SW-822): `--settings <file>`, since an untrusted folder's .claude/settings.json allow list is ignored.
 //   WERKMEISTER_REAL_CLAUDE=1 node --test test/real-claude-permissions.test.mjs
