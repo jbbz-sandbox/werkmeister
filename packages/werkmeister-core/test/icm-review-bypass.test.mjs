@@ -8,7 +8,9 @@ import { test } from "node:test";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { templateFor } from "../dist/strategies/icm_templates.js";
 import { strategyById } from "../dist/strategies/index.js";
-import { withSandboxHome } from "./fixtures.mjs";
+import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+
+pinWerkmeisterRoot();
 
 const RULE =
   /Before applying a review fix that adds an exception to a refusal, deny rule or permission check \(a new `continue`, an early `return`, a skipped case\), write a test that tries to use the exception as a bypass, and apply the fix only if that test shows the guarded action still does not run\./;

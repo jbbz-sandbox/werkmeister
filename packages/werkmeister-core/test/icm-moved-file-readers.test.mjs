@@ -7,7 +7,9 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { strategyById } from "../dist/strategies/index.js";
-import { withSandboxHome } from "./fixtures.mjs";
+import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+
+pinWerkmeisterRoot();
 
 const SENTENCE =
   "When the change moves code to another file or renames a file, `git grep` the old path, and each moved name, across the whole repo, tests included, and list every file that reads it as a touch-point: a test can read a file by its path.";

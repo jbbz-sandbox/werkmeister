@@ -7,7 +7,9 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { strategyById } from "../dist/strategies/index.js";
-import { withSandboxHome } from "./fixtures.mjs";
+import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+
+pinWerkmeisterRoot();
 
 /** The `## Pre-approved` section of each named stage of a fresh *workType* icm workspace. */
 async function preApproved(workType, stages) {

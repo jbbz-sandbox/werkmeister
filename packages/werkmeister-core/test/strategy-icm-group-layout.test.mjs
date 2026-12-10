@@ -8,7 +8,9 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { strategyById } from "../dist/strategies/index.js";
-import { withSandboxHome } from "./fixtures.mjs";
+import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+
+pinWerkmeisterRoot();
 
 const RULE =
   /Put each ticket's new tests in a test file of its own, not one another ticket's tests also go in, and keep one ticket's edits off lines next to another ticket's where you can: `werkmeister pr gate --tests` reverts each commit alone in a throwaway worktree and fails naming the one that conflicts\./;

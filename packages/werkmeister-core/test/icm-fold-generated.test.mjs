@@ -8,7 +8,9 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { strategyById } from "../dist/strategies/index.js";
-import { withSandboxHome } from "./fixtures.mjs";
+import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+
+pinWerkmeisterRoot();
 
 const FOLD_GENERATED =
   "when the fixup changes a file `.gitattributes` marks `linguist-generated` (a man page, `docs/cli-reference.md`, a snapshot) and a service of the repo has a registry `regenerate:`, run `werkmeister pr rebase --autosquash <repo>` instead: it asks first, folds the same way and regenerates at each commit, where `pr autosquash` refuses";

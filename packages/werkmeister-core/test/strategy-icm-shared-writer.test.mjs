@@ -8,7 +8,9 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { strategyById } from "../dist/strategies/index.js";
-import { withSandboxHome } from "./fixtures.mjs";
+import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+
+pinWerkmeisterRoot();
 
 const RULE =
   /When the fix changes a shared writer or adds persisted state, list each caller that writes another workspace's files or the machine's \(a migrate or sweep across workspaces, a daemon, close-out\), and settle how the change reaches each before the fix is decided; give each such caller a test that the new state is or isn't written there\./;

@@ -10,7 +10,9 @@ import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { ICM_TEMPLATES, templateFor } from "../dist/strategies/icm_templates.js";
 import { strategyById } from "../dist/strategies/index.js";
 import { WORK_TYPE_PHASES } from "../dist/workspace_prompts.js";
-import { withSandboxHome } from "./fixtures.mjs";
+import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+
+pinWerkmeisterRoot();
 
 const EXPECTED = {
   feature: ["research", "spec", "implement", "propose"],

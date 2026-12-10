@@ -19,7 +19,9 @@ import { PLACEHOLDER_BRIEF_RE } from "../dist/strategies/icm.js";
 import { templateFor } from "../dist/strategies/icm_templates.js";
 import { strategyById } from "../dist/strategies/index.js";
 import { discoverRepos } from "../dist/workspace_init.js";
-import { withAgentState, withSandboxHome } from "./fixtures.mjs";
+import { pinWerkmeisterRoot, withAgentState, withSandboxHome } from "./fixtures.mjs";
+
+pinWerkmeisterRoot();
 
 const PROMPT = "## Goal\n\nDocument the backend API.\n\n## Open questions\n\n1. UI or raw spec?";
 
@@ -98,6 +100,10 @@ test("init writes the icm layer and nothing of jit's", async () => {
     );
     assert.deepEqual(files, [
       ".claude/settings.json",
+      ".claude/skills/w9r-ponytail-review/LICENSE",
+      ".claude/skills/w9r-ponytail-review/SKILL.md",
+      ".claude/skills/w9r-ponytail/LICENSE",
+      ".claude/skills/w9r-ponytail/SKILL.md",
       "AGENTS.md",
       "BRIEF.md",
       "CLAUDE.md",

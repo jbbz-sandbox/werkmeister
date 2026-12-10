@@ -9,7 +9,9 @@ import { test } from "node:test";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { askLine } from "../dist/strategies/icm_templates.js";
 import { strategyById } from "../dist/strategies/index.js";
-import { withSandboxHome } from "./fixtures.mjs";
+import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+
+pinWerkmeisterRoot();
 
 const LINE =
   ' Before ending the turn, `grep -l "status: proposed" stages/*/output/*.md` and ask every hit. If the question call errors or is interrupted, ask it again.';
