@@ -1,5 +1,13 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.124.3
+
+### Patch Changes
+
+- 7604f93: The feature workflow's `02_spec` contract has a new step for a change to generated or user-facing text. Beside that text in `spec.md`, the spec cites the code line that defines each literal value (a cookie name, a flag, a path) and each condition the text states. A value copied from the ticket is checked there too (SW-1455).
+- 7a4e070: An icm workspace now gets the `w9r-ponytail` and `w9r-ponytail-review` skills its stage contracts invoke: `werkmeister workspace init` writes them into `.claude/skills/`, `werkmeister skills check` names each missing or stale skill file and exits 1, and `werkmeister skills sync` writes them back. Before, icm init wrote no skills, so the contracts' `w9r-ponytail` steps failed with "Unknown skill" and `skills check` said nothing. Run `werkmeister skills sync` in an icm workspace created before this release (SW-1457).
+- 26e99af: An autonomous workspace with no `issue_id` can now file follow-ups with `werkmeister issue create`. Before, it refused every project with "files only in its own issue's project (none set)". It now files in the project its `workspace.yml` names (`project:`), or, when it names none, the machine's default project, else its only project. It still refuses any other project and still needs no `--relates`. A workspace with an issue still files only in its issue's project (SW-1443).
+
 ## 0.124.2
 
 ### Patch Changes

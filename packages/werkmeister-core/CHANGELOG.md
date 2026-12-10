@@ -1,5 +1,13 @@
 # sandbox-core
 
+## 0.124.3
+
+### Patch Changes
+
+- 21388bf: A `stages/*/output/pr-*.md` with no frontmatter, or with frontmatter that has none of `repo:`, `branch:` or `adopted:` (which `pr adopt --no-pr` writes), is no longer read as a PR file. Frontmatter that is unclosed or not valid YAML still fails loudly, as before. A helper such as `pr-<repo>-body.md`, a PR body written for a hand-opened PR, used to be read as a PR file for a repo that doesn't exist, or broke `pr status`, `pr open` and `pr adopt` with "PR file needs YAML frontmatter". It also hid the workspace's real PRs from `check-in`. Now `pr status`, `pr open`, `pr adopt` and `check-in` skip it with a warning, and `check-in` no longer lists it as a draft gate (SW-1440).
+- 7604f93: The feature workflow's `02_spec` contract has a new step for a change to generated or user-facing text. Beside that text in `spec.md`, the spec cites the code line that defines each literal value (a cookie name, a flag, a path) and each condition the text states. A value copied from the ticket is checked there too (SW-1455).
+- 7a4e070: An icm workspace now gets the `w9r-ponytail` and `w9r-ponytail-review` skills its stage contracts invoke: `werkmeister workspace init` writes them into `.claude/skills/`, `werkmeister skills check` names each missing or stale skill file and exits 1, and `werkmeister skills sync` writes them back. Before, icm init wrote no skills, so the contracts' `w9r-ponytail` steps failed with "Unknown skill" and `skills check` said nothing. Run `werkmeister skills sync` in an icm workspace created before this release (SW-1457).
+
 ## 0.124.2
 
 ### Patch Changes
