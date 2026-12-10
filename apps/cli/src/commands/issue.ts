@@ -124,6 +124,7 @@ const inside = (p: string, root: string) => {
 /**
  * SW-815: an autonomous workspace's `issue create` is pre-approved, so it files only in its own issue's
  * project and posts only a file inside the workspace: no stdin, no path out of it (a symlink is resolved).
+ * SW-1443: with no issue, in its workspace.yml `project:`, else (none named) the default project, else the only one.
  * Null when the call may go ahead; a person's workspace is not limited.
  */
 export function unattendedCreateRefusal(
@@ -131,12 +132,27 @@ export function unattendedCreateRefusal(
   workspace: string | null,
 ): string | null {
   if (!workspace || !readAutonomous(workspace)) return null;
-  const own = issueIdOf(loadConfigFile(workspace, null)).split("-")[0]?.toUpperCase() ?? "";
+  const cfg = loadConfigFile(workspace, null);
+  const issueKey = issueIdOf(cfg).split("-")[0]?.toUpperCase() ?? "";
+  const name = projectOf(cfg);
+  const projects = loadProjects();
+  // Else the default, else the only project: the fallback issue search and ready use (projectFrom).
+  const mine = name
+    ? projects.find((p) => p.name === name)
+    : (defaultProject() ?? (projects.length === 1 ? projects[0] : undefined));
+  const own = issueKey || (mine?.scope.project?.toUpperCase() ?? "");
   const project = String(args.project ?? "")
     .trim()
     .toUpperCase();
+  const whose = issueKey ? "its own issue's project" : "its project";
+  // A project: with no Jira key is said so, by its cause, not "none set".
+  const unset = !name
+    ? "none set"
+    : mine
+      ? `workspace.yml project: '${name}' has no Jira key in projects:`
+      : `workspace.yml project: '${name}' is not in projects:`;
   if (!own || project !== own)
-    return `An autonomous workspace files only in its own issue's project (${own || "none set"}), not '${project}'.`;
+    return `An autonomous workspace files only in ${whose} (${own || unset}), not '${project}'.`;
   const bodyFile = String(args.bodyFile ?? "");
   const outside = `An autonomous workspace's --body-file must be a file inside the workspace, not '${bodyFile}'.`;
   // SW-1036: refused on purpose (SW-815): the pre-approved `issue create --relates` rule would let stdin carry any host file.
