@@ -383,6 +383,10 @@ const TIMING_CLAIM =
 const COPIED_MARKDOWN =
   "When the change adds or moves markdown into a repo (a copied skill, doc or reference), copy it into the worktree, run the repo's lint command on it (the `<lint> &&` head of its test command in `werkmeister-context.md`, in the service's container, where the repo's docs checks run) and record each failure in `inventory.md`; then remove the copy. `decisions.md` names the edits the text needs, or that the copy passed unchanged.";
 
+// SW-1455: sw-1426's spec copied a cookie value from its ticket and restated a refusal's condition; the code said otherwise.
+const LITERAL_VALUES_AT_SOURCE =
+  "When the change adds or edits generated or user-facing text, cite beside that text in `spec.md` the code line (file and line) that defines each literal value it states (a cookie name, a flag, a path) and each condition it states. A value copied from the ticket is checked there too, not taken as given. Read each defining line in the source even when `inventory.md` summarises its file: the do-not-load rule above does not cover it. A value the change itself introduces has no line yet: name the file and symbol in `spec.md` that will define it, and cite that instead.";
+
 // SW-106 decision 7 renamed a legacy alias that `git log -S` would have shown was meant to be removed.
 const NAME_HISTORY_STEP =
   "For each decision that renames, keeps or removes a name, a fallback or an alias, record its definition site (file and line) and the commit that introduced it (`git log -S <name>`, in the repo that defines it). " +
@@ -594,6 +598,7 @@ const feature: Stage[] = [
         "Load every `_shared/standards.md` row whose Applies-when matches a file `spec.md` changes, not only the universal ones. Under `## Conflicts` in `spec.md`, write one line per place the ticket's proposed shape breaks a loaded standard (the rule, and the shape that would satisfy it), or `none`.",
         // SW-111: SW-104's spec defined a config shape but not how a machine that already had one adds a second.
         "In `spec.md`, answer: how does an existing user turn this on? Name the setup or config path (a setup command, a config key or file) and the doc that describes it, or say none is needed. Map the answer to a criterion as in step 3; a missing answer is a defect in this stage.",
+        LITERAL_VALUES_AT_SOURCE,
         PREAPPROVED_IN_STAGE,
       ],
       outputs: [`\`output/spec.md\`${FIRST_LINE}`, "Any artifact from step 2, in the repo"],
