@@ -7,7 +7,9 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { stageDirs, templateFor } from "../dist/strategies/icm_templates.js";
 import { strategyById } from "../dist/strategies/index.js";
-import { withSandboxHome } from "./fixtures.mjs";
+import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+
+pinWerkmeisterRoot();
 
 const OPTIONS =
   "a question on whether the change needs a release entry offers two answers, an empty changeset (`changeset add --empty`: no release) or a patch or minor entry, never none";

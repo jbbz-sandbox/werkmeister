@@ -7,7 +7,9 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { strategyById } from "../dist/strategies/index.js";
-import { withSandboxHome } from "./fixtures.mjs";
+import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+
+pinWerkmeisterRoot();
 
 const RULE =
   "A new or changed command proposed for an allow rule lists its reach in the form the review step's brief uses: its arguments, the files and env vars it reads, the files it writes, the processes it starts, and the later commands that read what it writes. A command that runs the branch's own code (a build, a test, a script from the worktree), or reaches the docker socket or the real `~/.werkmeister`, is not pre-approved: it asks each time.";

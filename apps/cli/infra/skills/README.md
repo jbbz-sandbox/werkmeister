@@ -1,6 +1,6 @@
 # Entry skills
 
-The skills `werkmeister workspace init` copies into every workspace's skills folder (`.claude/skills/<name>/` for Claude Code); `werkmeister skills check|sync` refreshes them and prunes stale `w9r-` folders. Each folder's `SKILL.md` is copied, plus its `LICENSE` when it has one.
+The skills `werkmeister workspace init` copies into every jit workspace's skills folder (`.claude/skills/<name>/` for Claude Code); `werkmeister skills check|sync` refreshes them and prunes stale `w9r-` folders. An icm workspace gets only `w9r-ponytail` and `w9r-ponytail-review`, the two its stage contracts invoke; its `skills check|sync` refreshes those and prunes nothing. Each folder's `SKILL.md` is copied, plus its `LICENSE` when it has one.
 
 Most are written here. Two are third-party, copied at a pinned commit. To refresh one, copy the upstream file at a new commit, reapply the edits listed below (keeping the notice comment after the frontmatter), and update the commit here and in that comment.
 

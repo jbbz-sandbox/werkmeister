@@ -35,6 +35,7 @@ import {
   loadSandboxServiceConfigs,
   readWorkspaceField,
 } from "../workspace_prompts.js";
+import { skillsSourceDir } from "../workspace_skills.js";
 import { stageDecisions } from "./icm_decisions.js";
 import {
   ALLOWED_GRANTS,
@@ -524,6 +525,44 @@ function contextFromDisk(root: string): InitContext {
   };
 }
 
+// SW-1457: the skills the contracts invoke (ponytail row, implement and review steps). jit's phase
+// skills route work to .werkmeister/notes/, which an icm run does not use, so they stay out.
+const ICM_SKILLS = ["w9r-ponytail", "w9r-ponytail-review"];
+
+/**
+ * The projected skill files, keyed by path from the workspace root, and the skills whose
+ * source has no SKILL.md: reported, never skipped in silence (SW-1457).
+ */
+function skillFiles(root: string): { files: Record<string, string>; missing: string[] } {
+  const dir = harnessLayoutFor(root).skillsDir;
+  const files: Record<string, string> = {};
+  const missing: string[] = [];
+  for (const name of ICM_SKILLS) {
+    const src = path.join(skillsSourceDir(), name);
+    if (!fs.existsSync(path.join(src, "SKILL.md"))) {
+      missing.push(name);
+      continue;
+    }
+    // A vendored skill's LICENSE travels with every copy (MIT).
+    for (const file of ["SKILL.md", "LICENSE"])
+      if (fs.existsSync(path.join(src, file)))
+        files[`${dir}/${name}/${file}`] = fs.readFileSync(path.join(src, file), "utf8");
+  }
+  return { files, missing };
+}
+
+/** The check entry for a skill whose source is gone: sync cannot write it. */
+const missingSource = (name: string) =>
+  `missing skill source: ${path.join(skillsSourceDir(), name, "SKILL.md")}`;
+
+function differs(root: string, rel: string, body: string): boolean {
+  try {
+    return fs.readFileSync(path.join(root, rel), "utf8") !== body;
+  } catch {
+    return true;
+  }
+}
+
 function writeRel(root: string, rel: string, body: string): void {
   const p = path.join(root, rel);
   fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -536,6 +575,9 @@ function writeRel(root: string, rel: string, body: string): void {
  */
 function stale(root: string): {
   drift: Array<[string, string]>;
+  /** Skill files kept apart from the contracts: restoring one re-renders nothing, so it never moves the lock. */
+  skills: Array<[string, string]>;
+  missing: string[];
   changed: string | null;
   ext: string | null;
   foreign: boolean;
@@ -543,10 +585,15 @@ function stale(root: string): {
   const ctx = contextFromDisk(root);
   const wt = (ctx.inputs["work_type"] ?? "").trim().toLowerCase();
   const lock = readWorkflowLock(root);
+  // Skills render the same whatever the stages are, so foreign stages still get them back.
+  const { files, missing } = skillFiles(root);
+  const skills = Object.entries(files).filter(([rel, body]) => differs(root, rel, body));
   // SW-1287: a removed non-built-in folder falls back to feature, so its own stages read as foreign; still name it.
   if (foreignStageDirs(root, templateFor(wt, root)).length)
     return {
       drift: [],
+      skills,
+      missing,
       changed: lock && !fs.existsSync(lock.source) ? lock.source : null,
       ext: null,
       foreign: true,
@@ -560,14 +607,8 @@ function stale(root: string): {
       : ext !== lock.source || workflowLock(ext).hash !== lock.hash
         ? ext
         : null;
-  const drift = Object.entries(render(ctx)).filter(([rel, body]) => {
-    try {
-      return fs.readFileSync(path.join(root, rel), "utf8") !== body;
-    } catch {
-      return true;
-    }
-  });
-  return { drift, changed, ext, foreign: false };
+  const drift = Object.entries(render(ctx)).filter(([rel, body]) => differs(root, rel, body));
+  return { drift, skills, missing, changed, ext, foreign: false };
 }
 
 function init(ctx: InitContext): void {
@@ -612,7 +653,10 @@ function init(ctx: InitContext): void {
   if (existing === null || (ctx.issue?.fetchedAt && PLACEHOLDER_BRIEF_RE.test(existing))) {
     files["BRIEF.md"] = renderBrief(ctx);
   }
-  for (const [rel, body] of Object.entries(files)) {
+  // Skills too when stages are foreign: the contracts on disk still invoke them.
+  const skills = skillFiles(root);
+  for (const name of skills.missing) warn(`${missingSource(name)} — the stage contracts invoke it`);
+  for (const [rel, body] of Object.entries({ ...files, ...skills.files })) {
     writeRel(root, rel, body);
     success(`Wrote ${rel}`);
   }
@@ -844,11 +888,15 @@ export const icm: ContextStrategy = {
     writeWorkspaceSettings(root);
   },
   check(root) {
-    const { drift, changed } = stale(root);
-    return [...(changed ? [`${TEMPLATE_CHANGED}: ${changed}`] : []), ...drift.map(([rel]) => rel)];
+    const { drift, skills, missing, changed } = stale(root);
+    return [
+      ...(changed ? [`${TEMPLATE_CHANGED}: ${changed}`] : []),
+      ...[...drift, ...skills].map(([rel]) => rel),
+      ...missing.map(missingSource),
+    ];
   },
   sync(root) {
-    const { drift, changed, ext, foreign } = stale(root);
+    const { drift, skills, changed, ext, foreign } = stale(root);
     if (foreign && changed)
       info(
         `${changed} is gone and stages/ no longer match the fallback template: restore the folder, or move stages/ aside and rerun init.`,
@@ -869,11 +917,25 @@ export const icm: ContextStrategy = {
     }
     // Its rule 3 redirects into logs/, and a shell redirect makes no folder (SW-1091).
     if (wrote.includes("_shared/pr-rules.md")) fs.mkdirSync(logsDir(root), { recursive: true });
+    for (const [rel, body] of skills) {
+      writeRel(root, rel, body);
+      info(`wrote ${rel}`);
+      wrote.push(rel);
+    }
     return { wrote };
   },
   // Re-injection is the route table the agent reads by itself; there is no hook.
   sessionContext: () => null,
   gate() {},
-  ownedPaths: () => ["CLAUDE.md", "AGENTS.md", "CONTEXT.md", "BRIEF.md", "_shared", "stages"],
+  ownedPaths: () => [
+    "CLAUDE.md",
+    "AGENTS.md",
+    "CONTEXT.md",
+    "BRIEF.md",
+    "_shared",
+    "stages",
+    // Exact folders, not w9r-*: jit's other skills stay leftovers that --prune-context can remove.
+    ...ICM_SKILLS.flatMap((s) => [`.claude/skills/${s}`, `.agents/skills/${s}`]),
+  ],
   decisions: stageDecisions,
 };

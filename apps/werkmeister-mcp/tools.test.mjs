@@ -10,10 +10,15 @@ import { test } from "node:test";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { withSandboxHome } from "../../packages/werkmeister-core/test/fixtures.mjs";
+import {
+  pinWerkmeisterRoot,
+  withSandboxHome,
+} from "../../packages/werkmeister-core/test/fixtures.mjs";
 
 // Never the real ~/.sandbox: core resolves its dot dir from HOME.
 process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-tools-home-"));
+// skills check on an icm workspace reads the vendored skills from the source root (SW-1457).
+pinWerkmeisterRoot();
 
 const { createServer } = await import("./dist/main.js");
 

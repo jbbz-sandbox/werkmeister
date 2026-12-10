@@ -535,6 +535,16 @@ test("sync leaves the lock alone when nothing re-renders and updates it when it 
   });
 });
 
+// SW-1457: restoring a skill re-renders no stage, so it must not move the lock.
+test("a sync that only restores skills leaves the lock alone", async () => {
+  await withLockedWs(async (root) => {
+    fs.rmSync(path.join(root, ".claude", "skills"), { recursive: true, force: true });
+    const { wrote } = withReporter(collectingReporter(), () => icm.sync(root));
+    assert.ok(wrote.length && wrote.every((p) => p.startsWith(".claude/skills/")), wrote.join());
+    assert.deepEqual(icm.check(root), []);
+  });
+});
+
 test("a built-in workflow gets no lock; a workspace without one reports drift as before", async () => {
   await withWs(async (root, ctx) => {
     withReporter(collectingReporter(), () => icm.init(ctx));

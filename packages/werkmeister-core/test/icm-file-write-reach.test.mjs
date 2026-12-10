@@ -7,7 +7,9 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { strategyById } from "../dist/strategies/index.js";
-import { withSandboxHome } from "./fixtures.mjs";
+import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+
+pinWerkmeisterRoot();
 
 const SENTENCE =
   "For a value that writes or edits a file, also list which later commands read that file and what its content can steer them to (paths, branches, statuses, commands), and treat each as reachable.";
