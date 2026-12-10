@@ -143,12 +143,14 @@ test("a PR file at status: draft is a gate; once approved it is not (SW-478)", a
   // `focus`: earlier tests left some, so the sweep keeps focus workspaces only.
   workspace("h-pr", { labels: ["focus"] });
   const out = path.join(root, "h-pr", "stages", "02_plan", "output");
-  fs.writeFileSync(path.join(out, "pr-werkmeister.md"), "---\nstatus: draft\n---\n");
+  // A PR file names its repo: a pr-*.md without one is a helper, not a gate (SW-1440).
+  const pr = "---\nrepo: o/werkmeister\nbranch: me/h-pr\n";
+  fs.writeFileSync(path.join(out, "pr-werkmeister.md"), `${pr}status: draft\n---\n`);
   const gates = async () => (await checkInTriage()).workspaces.find((w) => w.name === "h-pr").gates;
   assert.deepEqual(await gates(), [path.join("stages", "02_plan", "output", "pr-werkmeister.md")]);
   fs.writeFileSync(
     path.join(out, "pr-werkmeister.md"),
-    "---\nstatus: approved  # approved via check-in 2026-11-06\n---\n",
+    `${pr}status: approved  # approved via check-in 2026-11-06\n---\n`,
   );
   assert.deepEqual(await gates(), []);
 });
