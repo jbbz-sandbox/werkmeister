@@ -581,7 +581,8 @@ function registerAuthoringTools(server: McpServer): void {
       annotations: { readOnlyHint: true },
       description:
         "Run every structural validator over the configured standards tree. Errors come back as " +
-        "data — an empty `errors` with a non-zero `moduleCount` is a clean tree.",
+        "data — an empty `errors` with a non-zero `moduleCount` is a clean tree. `warnings` lists " +
+        "problems that do not fail the check (an archetype no service uses naming a missing module).",
       inputSchema: {},
     },
     async (): Promise<CallToolResult> => adapt(async () => ({ ...checkStandards() })),

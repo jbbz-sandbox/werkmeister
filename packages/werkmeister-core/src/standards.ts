@@ -389,15 +389,35 @@ export function parseFrontmatter(filePath: string): StandardModule {
  * An unknown key means services.yaml and docs/standards/ have drifted —
  * surface it clearly at workspace time rather than silently dropping the
  * row. Also reports archetype drift (unknown `archetype:` reference,
- * both-forms conflict) via lib/archetypes.
+ * both-forms conflict) via lib/archetypes. An archetype no service uses is
+ * not an error: see {@link serviceStandardsProblems} for its warning.
  */
 export function validateServiceStandards(
   servicesConfig: ServicesConfig,
   modules: StandardModules,
   archetypes?: ArchetypeRegistry | null,
 ): string[] {
+  return serviceStandardsProblems(servicesConfig, modules, archetypes).errors;
+}
+
+/**
+ * {@link validateServiceStandards}' errors, plus a warning for each missing
+ * module of an archetype no service uses: a new registry default must not fail
+ * every checkout whose standards tree lacks its module yet (SW-1446).
+ */
+export function serviceStandardsProblems(
+  servicesConfig: ServicesConfig,
+  modules: StandardModules,
+  archetypes?: ArchetypeRegistry | null,
+): { errors: string[]; warnings: string[] } {
   if (archetypes === undefined || archetypes === null) archetypes = loadArchetypes();
   const errors = validateServiceArchetypes(servicesConfig, archetypes);
+  const warnings: string[] = [];
+  const used = new Set(
+    Object.values(servicesConfig).flatMap((d) =>
+      isDict(d) && d["archetype"] ? [d["archetype"]] : [],
+    ),
+  );
 
   for (const name of Object.keys(archetypes).sort()) {
     const arch = archetypes[name];
@@ -406,10 +426,11 @@ export function validateServiceStandards(
       // No universal-key exemption: a universal is a module like any other, so
       // `key in modules` already covers it.
       if (!(key in modules)) {
-        errors.push(
+        const msg =
           `services.yaml: archetype '${name}' lists unknown standard ` +
-            `'${key}' — no docs/standards/${key}.md with \`domain: ${key}\``,
-        );
+          `'${key}' — no docs/standards/${key}.md with \`domain: ${key}\``;
+        if (used.has(name)) errors.push(msg);
+        else warnings.push(`${msg} (no service uses it, so this is a warning)`);
       }
     }
   }
@@ -425,7 +446,7 @@ export function validateServiceStandards(
       }
     }
   }
-  return errors;
+  return { errors, warnings };
 }
 
 /**
@@ -540,6 +561,8 @@ export interface StandardsCheck {
   moduleCount: number;
   /** One message per problem found; empty means every module is well-formed. */
   errors: string[];
+  /** Problems that do not fail the check: an archetype no service uses that names a missing module. Empty when there are none. */
+  warnings: string[];
 }
 
 // Errors come back as data because a hook that must never block a launch and a
@@ -574,11 +597,17 @@ export function checkStandards(): StandardsCheck {
   const repoTrees = repoStandardTrees();
 
   const problem = standardsDirProblem();
-  if (problem) return { dir, repoTrees, moduleCount: 0, errors: [problem] };
+  if (problem) return { dir, repoTrees, moduleCount: 0, errors: [problem], warnings: [] };
 
   const modules = loadStandardsModules();
   if (!Object.keys(modules).length) {
-    return { dir, repoTrees, moduleCount: 0, errors: [`no standard modules found in ${dir}`] };
+    return {
+      dir,
+      repoTrees,
+      moduleCount: 0,
+      errors: [`no standard modules found in ${dir}`],
+      warnings: [],
+    };
   }
 
   const all: StandardModules = { ...modules };
@@ -600,6 +629,7 @@ export function checkStandards(): StandardsCheck {
     }
   }
 
+  const service = serviceStandardsProblems(loadServices(), all);
   return {
     dir,
     repoTrees,
@@ -608,8 +638,9 @@ export function checkStandards(): StandardsCheck {
       ...validateStandardModules(),
       ...validateModuleReferences(modules),
       ...repoErrors,
-      ...validateServiceStandards(loadServices(), all),
+      ...service.errors,
     ],
+    warnings: service.warnings,
   };
 }
 
