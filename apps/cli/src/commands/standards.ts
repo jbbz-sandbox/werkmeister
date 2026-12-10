@@ -9,10 +9,11 @@
  */
 
 import { checkStandards } from "werkmeister-core/standards";
-import { error, info, success } from "../lib/config.js";
+import { error, info, success, warn } from "../lib/config.js";
 
 export async function run(_args: Record<string, unknown>): Promise<void> {
-  const { dir, repoTrees, moduleCount, errors } = checkStandards();
+  const { dir, repoTrees, moduleCount, errors, warnings } = checkStandards();
+  for (const w of warnings) warn(w);
 
   if (errors.length) {
     // A zero module count means the tree itself is unusable (missing, or empty)

@@ -12,7 +12,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { buildStandardsManifest, checkStandards } from "../dist/standards.js";
+import {
+  buildStandardsManifest,
+  checkStandards,
+  serviceStandardsProblems,
+  validateServiceStandards,
+} from "../dist/standards.js";
 import { pinWerkmeisterRoot } from "./fixtures.mjs";
 
 pinWerkmeisterRoot();
@@ -24,11 +29,15 @@ pinWerkmeisterRoot();
  * reads the registry, so borrowing the developer's would make the assertions
  * depend on whatever archetypes that machine happens to declare.
  */
-function withStandardsDir(standardsDir, fn) {
+function withStandardsDir(standardsDir, fn, services = "services:\n  demo:\n    type: api\n") {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "sandbox-standards-"));
   const cfg = path.join(home, "config.yaml");
-  fs.writeFileSync(cfg, `version: 1\noverrides:\n  standards_dir: ${standardsDir}\n`);
-  fs.writeFileSync(path.join(home, "services.yaml"), "services:\n  demo:\n    type: api\n");
+  // services_yaml pinned too: the override beats a WERKMEISTER_SERVICES_YAML exported by env.sh.
+  fs.writeFileSync(
+    cfg,
+    `version: 1\noverrides:\n  standards_dir: ${standardsDir}\n  services_yaml: ${path.join(home, "services.yaml")}\n`,
+  );
+  fs.writeFileSync(path.join(home, "services.yaml"), services);
   const prev = process.env.WERKMEISTER_CONFIG_FILE;
   process.env.WERKMEISTER_CONFIG_FILE = cfg;
   try {
@@ -58,7 +67,50 @@ test("a well-formed tree reports no errors and a non-zero module count", () => {
   );
   const result = withStandardsDir(dir, () => checkStandards());
   assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.warnings, []);
   assert.ok(result.moduleCount > 0, "an empty tree must not read as success");
+});
+
+// SW-1446: a new registry default must not fail checkouts whose tree lacks its module yet.
+const NEWBIE = { newbie: { standards: ["missing"] } };
+
+test("a used archetype naming a missing module is an error", () => {
+  const used = { web: { archetype: "newbie" } };
+  const { errors, warnings } = serviceStandardsProblems(used, { demo: {} }, NEWBIE);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /archetype 'newbie' lists unknown standard 'missing'/);
+  assert.deepEqual(warnings, []);
+  // The published errors-only API keeps its string[] shape.
+  assert.deepEqual(validateServiceStandards(used, { demo: {} }, NEWBIE), errors);
+});
+
+test("an unused archetype naming a missing module is a warning, not an error", () => {
+  const unused = { api: { type: "api" } };
+  const { errors, warnings } = serviceStandardsProblems(unused, { demo: {} }, NEWBIE);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(validateServiceStandards(unused, { demo: {} }, NEWBIE), []);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /archetype 'newbie' lists unknown standard 'missing'/);
+});
+
+test("checkStandards returns an unused archetype's missing module in warnings", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sandbox-tree-"));
+  try {
+    fs.writeFileSync(
+      path.join(dir, "demo.md"),
+      "---\ndomain: demo\nsummary: a well-formed module\napplies_to:\n  - '**/*.ts'\n---\n\n# Demo\n",
+    );
+    const result = withStandardsDir(
+      dir,
+      checkStandards,
+      "archetypes:\n  newbie:\n    standards: [missing]\nservices:\n  demo:\n    type: api\n",
+    );
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.warnings.length, 1);
+    assert.match(result.warnings[0], /archetype 'newbie'/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("a missing tree is one error, not a silent success", () => {

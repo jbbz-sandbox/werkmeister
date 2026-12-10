@@ -464,7 +464,8 @@ imported, to keep the import graph light. It carries a `ponytail:` comment sayin
   `validateStandardModules` (frontmatter integrity, summary/applies_to/phase shape,
   domain-matches-location) + `validateModuleReferences` (dead pointers, lingering
   `TODO(graduate)` markers, placeholder `canonical: TODO`, unlinked references) +
-  `validateServiceStandards` (services.yaml ↔ standards drift). Scans files directly, upstream
+  `validateServiceStandards` (services.yaml ↔ standards drift; an archetype no service uses
+  gives a warning, not an error). Scans files directly, upstream
   of the forgiving loader, so silent-drop breakage is caught. Exits 1 on any malformed
   standard.
 - **`werkmeister skills check` / `sync`** — per-workspace projection freshness: missing, stale, or
