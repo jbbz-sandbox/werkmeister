@@ -1453,8 +1453,10 @@ async function grantedNudge(feature: string, last: LastStop | null): Promise<str
   if (!stopped.length) return why + GRANTED_NUDGE;
   return (
     `${why}Capacity freed: this workspace started, but these containers are still stopped: ${stopped.map((c) => c.name).join(", ")}. ` +
-    `Start them with ${stopped.map((c) => `\`werkmeister feature up --service ${c.service}\``).join(", ")}, ` +
-    "then continue where you left off."
+    // Not an unconditional step: a start before `pr open` waited on capacity for nothing (SW-1424).
+    "`werkmeister pr gate` and `pr open` start what their tests need by themselves; run " +
+    `${stopped.map((c) => `\`werkmeister feature up --service ${c.service}\``).join(", ")} ` +
+    "only before a manual test or exercise run that needs one. Continue where you left off."
   );
 }
 

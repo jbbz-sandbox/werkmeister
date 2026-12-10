@@ -167,6 +167,10 @@ it("a granted whole-feature waiter is told which containers stayed stopped and h
   const nudge = readNudge(mine);
   expect(nudge).toContain("mine-api-1");
   expect(nudge).toContain("werkmeister feature up --service api");
+  // SW-1424: the gate starts what a diff touches; a start before `pr open` waited 10+ min for nothing.
+  expect(nudge).not.toMatch(/Start them with/);
+  expect(nudge).toContain("`werkmeister pr gate` and `pr open` start what their tests need");
+  expect(nudge).toContain("only before a manual test or exercise run");
   expect(nudge).not.toContain("containers are up");
   expect(nudge).not.toContain("db-setup");
   expect(nudge).not.toContain("--service web");
