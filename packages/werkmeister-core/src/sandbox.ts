@@ -158,6 +158,7 @@ import { listNotes } from "./notes.js";
 import {
   abandonWorkspace,
   commitsAhead,
+  isPrFileText,
   type Lifecycle,
   lifecycleOf,
   originBase,
@@ -2198,7 +2199,7 @@ async function stateFor(
   });
 }
 
-/** `stages/<stage>/output/*.md` files with a line starting `status: proposed` (a `pr-*.md`: `status: draft`), relative to `dir`. */
+/** `stages/<stage>/output/*.md` files with a line starting `status: proposed` (a PR file: `status: draft`), relative to `dir`. */
 export async function proposedGates(dir: string): Promise<string[]> {
   const out: string[] = [];
   const stages = await fs.readdir(path.join(dir, "stages")).catch(() => [] as string[]);
@@ -2208,7 +2209,8 @@ export async function proposedGates(dir: string): Promise<string[]> {
     for (const f of files.sort()) {
       if (!f.endsWith(".md")) continue;
       const text = await fs.readFile(path.join(dir, rel, f), "utf-8").catch(() => "");
-      const gate = f.startsWith("pr-") ? /^status: draft/m : /^status: proposed/m;
+      const gate =
+        f.startsWith("pr-") && isPrFileText(text) ? /^status: draft/m : /^status: proposed/m;
       if (gate.test(text)) out.push(path.join(rel, f));
     }
   }

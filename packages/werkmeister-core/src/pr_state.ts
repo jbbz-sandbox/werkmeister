@@ -151,6 +151,36 @@ export function readPrFiles(ws: string): PrFile[] {
   });
 }
 
+// A BOM before the --- still opens frontmatter.
+const FM_OPEN = /^﻿?---\r?\n/;
+
+/**
+ * A `pr-*.md` is a PR file unless it is plainly a helper (SW-1440): no frontmatter at all, such as a PR body,
+ * or frontmatter that parses with none of `repo`, `branch` or `adopted` (`pr adopt --no-pr` writes only that
+ * one). Frontmatter that is unclosed or isn't YAML counts as a PR file, so parsePrFile fails on it loudly, as
+ * before. Not `status`: stage outputs carry one too.
+ */
+export function isPrFileText(text: string): boolean {
+  if (!FM_OPEN.test(text)) return false;
+  const block = /^﻿?---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
+  if (block === undefined) return true;
+  let fm: unknown;
+  try {
+    fm = YAML.parse(block);
+  } catch {
+    return true;
+  }
+  // YAML reads quoted and indented keys the same as plain ones.
+  return (
+    typeof fm === "object" &&
+    fm !== null &&
+    ["repo", "branch", "adopted"].some((k) => Object.hasOwn(fm, k))
+  );
+}
+
+// Once per file per process: the daemon reads the PR files on every status poll.
+const warnedNotPr = new Set<string>();
+
 /**
  * The PR files as written, `worktree:` unchecked: only for reading state (lifecycle, check-in,
  * abandon), which runs nothing in the folder, so a bad `worktree:` can't hide the workspace's state.
@@ -167,7 +197,22 @@ export function listPrFiles(ws: string): PrFile[] {
   } catch {
     /* no dir yet — no PR files */
   }
-  return names.map((n) => parsePrFile(path.join(dir, n)));
+  return names
+    .map((n) => path.join(dir, n))
+    .filter((p) => {
+      const text = fs.readFileSync(p, "utf8");
+      if (isPrFileText(text)) return true;
+      const why = FM_OPEN.test(text)
+        ? "no repo:, branch: or adopted: in its frontmatter"
+        : "no frontmatter";
+      if (!warnedNotPr.has(p))
+        warn(
+          `${p}: ${why}, so it is not read as a PR file. If it is one, add repo: and branch: (pr-rules.md); if it is a helper, give it a name that doesn't start with pr- (e.g. body-<repo>.md).`,
+        );
+      warnedNotPr.add(p);
+      return false;
+    })
+    .map(parsePrFile);
 }
 
 /**
