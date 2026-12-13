@@ -1,5 +1,11 @@
 # sandbox-core
 
+## 0.125.0
+
+### Minor Changes
+
+- b1b323a: New built-in ICM work type `w9r-extension` for declarative werkmeister extensions (a skill, an ICM workflow or a services.yaml fragment): design, build (proved through `with-fixture-workspace`), then the built-in propose stage. Pick it with `--work-type w9r-extension` or in the Create form (SW-1164).
+
 ## 0.124.5
 
 ### Patch Changes
