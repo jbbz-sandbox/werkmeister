@@ -336,6 +336,12 @@ export const WORK_TYPE_PHASES: Record<string, WorkTypePlan> = {
     gate: null,
     hint: "invoke `w9r-research` first to frame the questions; anything built is throwaway and there is no PR",
   },
+  "w9r-extension": {
+    path: "architectural",
+    phases: ["research", "implement", "test", "pr"],
+    gate: { note: "decision", status: "decided" },
+    hint: "invoke `w9r-research` first — pin the extension's kind, home and proof in a `decision` note the user approves",
+  },
 };
 
 export const DEFAULT_PLAN: WorkTypePlan = {

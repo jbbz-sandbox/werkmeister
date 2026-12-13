@@ -200,7 +200,7 @@ function addWorkspaceInitOptions(cmd: Command): void {
         "--work-type <type>",
         "Kind of work; selects the ICM stages and seeds the JIT first-phase handoff note " +
           "(env: WERKMEISTER_WORK_TYPE; config: work_type).",
-      ).choices(["feature", "bugfix", "refactor", "spike", "incident"]),
+      ).choices(["feature", "bugfix", "refactor", "spike", "incident", "w9r-extension"]),
     )
     .addOption(
       new Option(

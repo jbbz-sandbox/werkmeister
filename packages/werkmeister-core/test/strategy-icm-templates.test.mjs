@@ -9,8 +9,9 @@ import { test } from "node:test";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { ICM_TEMPLATES, templateFor } from "../dist/strategies/icm_templates.js";
 import { strategyById } from "../dist/strategies/index.js";
+import { initWorkspace } from "../dist/workspace_init.js";
 import { WORK_TYPE_PHASES } from "../dist/workspace_prompts.js";
-import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+import { pinWerkmeisterRoot, withFixtureWorkspace, withSandboxHome } from "./fixtures.mjs";
 
 pinWerkmeisterRoot();
 
@@ -20,6 +21,7 @@ const EXPECTED = {
   incident: ["reproduce", "fix", "exercise", "propose"],
   refactor: ["scope", "implement", "propose"],
   spike: ["questions", "findings"],
+  "w9r-extension": ["design", "build", "propose"],
 };
 
 test("every wizard work type has its template", () => {
@@ -730,7 +732,14 @@ test("each template renders with no undefined and a route per stage", async () =
         } else {
           assert.doesNotMatch(c, /review\.md/, `${wt}/${d}`);
         }
-        assert.doesNotMatch(c, /WERKMEISTER_CONFIG_FILE|skills check/, `${wt}/${d}`);
+        // SW-1164: w9r-extension builds werkmeister extensions, so its proof names werkmeister's own `skills check`.
+        assert.doesNotMatch(
+          c,
+          wt === "w9r-extension"
+            ? /WERKMEISTER_CONFIG_FILE/
+            : /WERKMEISTER_CONFIG_FILE|skills check/,
+          `${wt}/${d}`,
+        );
         // SW-286: every exercise.md writer states the exact-cell rule the gate enforces.
         if (stageHas(c, d, wt, "Write `output/exercise.md`", EXERCISE_STAGES)) {
           const col = d.endsWith("_exercise") ? "detail" : "evidence";
@@ -1141,4 +1150,38 @@ test("group: each fixup's own files are formatted before it is committed; unset 
   } finally {
     for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
   }
+});
+
+test("w9r-extension reuses the built-in propose, not a copy (SW-1164)", () => {
+  assert.equal(ICM_TEMPLATES["w9r-extension"].at(-1), ICM_TEMPLATES.feature.at(-1));
+});
+
+test("w9r-extension: design gates on design.md, build proves by kind, skills check clean (SW-1164)", async () => {
+  await withFixtureWorkspace(
+    async (fx) => {
+      await withReporter(collectingReporter(), () =>
+        initWorkspace({}, fx.workspace, { build: false }),
+      );
+      const stages = path.join(fx.workspace, "stages");
+      const dirs = fs.readdirSync(stages).sort();
+      assert.deepEqual(dirs, ["01_design", "02_build", "03_propose"]);
+      const ctx = Object.fromEntries(
+        dirs.map((d) => [d, fs.readFileSync(path.join(stages, d, "CONTEXT.md"), "utf8")]),
+      );
+      assert.match(ctx["01_design"], /`output\/design\.md`, its first line `status: proposed`/);
+      assert.match(ctx["01_design"], /with-fixture-workspace --workflow <dir> workspace init/);
+      assert.match(ctx["01_design"], /with-fixture-workspace --fragment <file> registry sync/);
+      assert.match(
+        fs.readFileSync(path.join(fx.workspace, "AGENTS.md"), "utf8"),
+        /`stages\/01_design\/output\/design\.md` reads `status: decided`/,
+      );
+      assert.match(ctx["02_build"], /`\.\.\/01_design\/output\/design\.md` — must read/);
+      assert.match(ctx["02_build"], /\.\.\/\.\.\/\.werkmeister\/bin\/with-fixture-workspace/);
+      assert.match(ctx["02_build"], /`output\/exercise\.md`: one row per proof/);
+      // The gate's review row turns on when any contract names review.md (pr_lifecycle reviewRequired).
+      for (const d of dirs) assert.doesNotMatch(ctx[d], /review\.md/, d);
+      assert.deepEqual(strategyById("icm").check(fx.workspace), []);
+    },
+    { workspace: { context_strategy: "icm", work_type: "w9r-extension" } },
+  );
 });
