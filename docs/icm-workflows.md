@@ -16,7 +16,7 @@ In an `autonomous` workspace the agent runs each check itself, and you review on
 
 ## Picking a work type
 
-`--work-type` takes `feature` (the default), `bugfix`, `incident`, `refactor` or `spike` on `werkmeister workspace new` (and `workspace init`). `incident` gets the bugfix stages. A type found in a repo's or your own `.werkmeister/workflows/` folder uses that workflow (see [Adding your own workflow](#adding-your-own-workflow)). Any other `work_type` gets the feature stages, with a warning.
+`--work-type` takes `feature` (the default), `bugfix`, `incident`, `refactor`, `spike` or `w9r-extension` on `werkmeister workspace new` (and `workspace init`). `incident` gets the bugfix stages. A type found in a repo's or your own `.werkmeister/workflows/` folder uses that workflow (see [Adding your own workflow](#adding-your-own-workflow)). Any other `work_type` gets the feature stages, with a warning.
 
 ```sh
 werkmeister workspace new my-fix --work-type bugfix
@@ -95,6 +95,24 @@ werkmeister workspace new my-fix --work-type bugfix
 | `02_findings`: answer them with evidence | `findings.md` | decide the next piece of work |
 
 A spike has no propose stage. The recommendation in `findings.md` becomes the brief of the next workspace, or the spike ends there. Only when the brief asks for a repo deliverable does findings also write a `pr-<worktree>.md`, and then the gate applies to it ([Spikes](workspace-lifecycle.md#spikes)).
+
+## w9r-extension
+
+<FlowDiagram label="The w9r-extension stages" :steps="[
+  { label: '01_design', note: 'design.md' },
+  { label: 'design.md', gate: true },
+  { label: '02_build', note: 'the extension, exercise.md' },
+  { label: '03_propose', note: 'commits, PR files' },
+  { label: 'PR gate', gate: true },
+]" />
+
+| Stage | Writes | You |
+|---|---|---|
+| `01_design`: pin the extension's kind, home, name and proof | `design.md` | approve `design.md` |
+| `02_build`: write the extension and prove it loads and works | the extension files, `exercise.md` | read the diff and `exercise.md` |
+| `03_propose` | see [The propose stage and the gate](#the-propose-stage-and-the-gate) | |
+
+Use it for a declarative werkmeister extension: a skill, an ICM workflow or a services.yaml fragment. Design names the kind, where it lives (the werkmeister repo or an app repo's `.werkmeister/`) and the proof, a `with-fixture-workspace` run for a workflow or a fragment; build writes the extension and runs that proof. Code extensions (pane mods, hooks, MCP tools, CLI commands, harness adapters, issue-tracker backends, archetypes) use `feature`.
 
 ## Adding your own workflow
 
@@ -213,7 +231,7 @@ with-fixture-workspace --workflow .werkmeister/fixture/workflows/review workspac
 
 ## The propose stage and the gate
 
-feature, bugfix/incident and refactor end at the same propose stage. It walks every acceptance criterion (PASS, FAIL, or MANUAL for one only a reviewer can check), commits in each code worktree, and writes `output/pr-<worktree>.md` per repo at `status: draft`.
+feature, bugfix/incident, refactor and w9r-extension end at the same propose stage. It walks every acceptance criterion (PASS, FAIL, or MANUAL for one only a reviewer can check), commits in each code worktree, and writes `output/pr-<worktree>.md` per repo at `status: draft`.
 
 You read each PR file and set `status: approved`: that is the approval. `werkmeister pr open` then runs the gate and, when it passes, pushes the branch and opens the PR. Merging is yours.
 

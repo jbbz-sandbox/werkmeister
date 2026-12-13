@@ -218,6 +218,8 @@ const STAGE_COLOR: Record<string, string> = {
   "03_propose": "var(--sd-warn)",
   "01_questions": "var(--sd-ok)",
   "02_findings": "var(--sd-accent)",
+  "01_design": "var(--sd-ok)",
+  "02_build": "var(--sd-accent)",
 };
 
 /** SW-1204: a stage's colour by its name, so it holds across ranges and versions; an unknown name hashes into the palette. */

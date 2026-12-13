@@ -36,7 +36,15 @@ export const WAIT_LABEL: Record<WaitCause, string> = {
 };
 
 /** The work types the selectors offer before a report lists the ones in use. */
-export const WORK_TYPES = ["feature", "bugfix", "refactor", "spike", "incident", "unknown"];
+export const WORK_TYPES = [
+  "feature",
+  "bugfix",
+  "refactor",
+  "spike",
+  "incident",
+  "w9r-extension",
+  "unknown",
+];
 // `--sd-err` stays the past-p90 colour and `--sd-info` equals accent in light mode, so neither is a type.
 const WORK_TYPE_FILL: Record<string, string> = {
   feature: "var(--sd-accent)",

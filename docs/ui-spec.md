@@ -132,7 +132,7 @@ One form on every surface, built from `_WIZARD_PROMPTS` (`packages/werkmeister-c
 |---|---|---|---|---|
 | `issue_id` | Issue | text + `⤓ Fill from issue` | no | empty |
 | `feature` | Feature name | text, `^[a-z0-9]+(-[a-z0-9]+)*$` | yes | empty |
-| `work_type` | Work type | select: feature, bugfix, incident, refactor, spike | yes | **feature** |
+| `work_type` | Work type | select: feature, bugfix, incident, refactor, spike, w9r-extension | yes | **feature** |
 | `context_strategy` | Workflow | segmented: ICM (staged) / JIT | no | **icm** |
 | `autonomous` | Autonomous run | toggle | no | off |
 | `model` | Model | text, placeholder `sonnet`; help names the aliases | no | empty (Claude Code's default) |

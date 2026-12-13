@@ -944,12 +944,87 @@ const spike: Stage[] = [
   },
 ];
 
+// SW-1150/SW-1164: declarative extensions (skill, ICM workflow, services.yaml fragment); code extensions stay on feature.
+const w9rExtension: Stage[] = [
+  {
+    name: "design",
+    roles: ["research", "spec"],
+    grants: START_GRANTS,
+    gate: "design.md",
+    job: "pin the extension's kind, home, name and proof",
+    writes: "`output/design.md`",
+    check: "approve `design.md`",
+    standards: "none",
+    contract: (v) => ({
+      oneJob:
+        "One job: decide what the extension is, where it lives and how it will be proved. Write no extension files in this stage.",
+      inputs: [
+        "Working (this run): `../../BRIEF.md` — the issue and its acceptance criteria",
+        "Working (this run): the live issue, `werkmeister issue view`",
+        "Reference (every run): the doc for the kind, in the werkmeister repo: `docs/icm-workflows.md` § Adding your own workflow (workflow), `docs/registry-fragments.md` (fragment, stage text), `plugins/werkmeister/skills/*/SKILL.md` (skill: the one nearest existing example)",
+        "Reference (every run): `../../.werkmeister/werkmeister-context.md` — the test and lint commands",
+      ],
+      doNotLoad:
+        "source trees beyond the one nearest example of the same kind, `_shared/standards.md`, `.werkmeister/*.yml`.",
+      process: [
+        "Name the kind: skill, ICM workflow or services.yaml fragment (including a service's `archetype:` choice and `stages:` text). If the issue needs TypeScript (a pane mod, a hook, an MCP tool, a CLI command, a harness adapter, an issue-tracker backend, a new archetype in `archetypes.ts`), stop: write that in `output/design.md` under `status: proposed` and recommend the feature workflow.",
+        `Name where it lives, from ${v.repos}: the werkmeister repo (\`plugins/werkmeister/skills/<name>/\`, a built-in), or an app repo's \`.werkmeister/\` (\`workflows/<type>/\`, \`services.yaml\`). An extension for your own \`~/.werkmeister/\` only is not this workflow: it has no repo to open a PR in. If the workspace has no werkmeister worktree, the proof cannot run (\`with-fixture-workspace\` needs its built CLI, SW-1166): say so in \`output/design.md\` under \`status: proposed\`.`,
+        "Read the one nearest existing extension of the same kind and list what the new one copies from it and what differs.",
+        // One line: workflow export keeps a step's first line only.
+        "For each acceptance criterion in `BRIEF.md`, name the proof that settles it, by kind, and the exact command. " +
+          "ICM workflow: `with-fixture-workspace --workflow <dir> workspace init --no-build --then skills check`, with no `[err]` and `skills check` clean. " +
+          "services.yaml fragment: `with-fixture-workspace --fragment <file> registry sync`, printing `Registry generated.` with no error. " +
+          "Skill: the repo's lint command, then one run in a fresh Claude session started with `claude --plugin-dir <werkmeister worktree>/plugins/werkmeister` (so it loads the worktree's copy), from a prompt that should trigger it, with a transcript excerpt in `exercise.md`. " +
+          "None of these needs `werkmeister feature up`. A criterion no proof here reaches is an open question.",
+        `Write \`output/design.md\`: steps 1–4${FIRST_LINE}.`,
+      ],
+      outputs: [`\`output/design.md\`${FIRST_LINE}`],
+      humanCheck: statusGate(
+        "design.md",
+        "Read `output/design.md`. Correct the kind, home, name or proofs.",
+      ),
+    }),
+  },
+  {
+    name: "build",
+    roles: ["implement", "exercise"],
+    job: "write the extension and prove it loads and works",
+    writes: "the extension files, `output/exercise.md`",
+    check: "read the diff and `exercise.md`",
+    standards: "all",
+    contract: (v) => ({
+      oneJob:
+        "One job: write the extension that `design.md` describes and run each proof it names. Do not commit here: commits are made in the propose stage.",
+      inputs: [
+        `Working (this run): \`${v.at("design")}/output/design.md\` — must read \`status: decided\``,
+        "Working (this run): the nearest existing example that `design.md` names",
+        "Reference (every run): `../../.werkmeister/werkmeister-context.md` — lint and test commands",
+      ],
+      doNotLoad:
+        "source trees outside the extension's own folder and its example, and the docs for kinds other than this one.",
+      process: [
+        ...IMPLEMENT_STEPS,
+        `Write the extension files at the home \`design.md\` names, in ${v.repos}. Copy the example's shape. Add only what the issue asks for.`,
+        "If the change touches docs that list extensions of this kind (a skills index, a work-type table), update them in the same change.",
+        "Run each proof from `design.md` exactly as written, from inside the werkmeister worktree, through `../../.werkmeister/bin/with-fixture-workspace`. It uses a temporary HOME, never the real `~/.werkmeister`. It needs a built CLI and `node_modules` in that worktree, and every file flag must point inside it: copy an extension that lives in another repo into an uncommitted scratch folder there first, and delete the folder afterwards. For a skill, also run the repo's lint command, then ask the person to run the trigger prompt in a fresh session started with `claude --plugin-dir <werkmeister worktree>/plugins/werkmeister`, so it loads the worktree's copy and leaves the installed plugin alone, and paste the result.",
+        "Fix what a proof fails, then run it again. Record only the final run.",
+        HOST_TEST_STEP,
+        `Write \`output/exercise.md\`: one row per proof, as ${exerciseFormat("output")}.`,
+      ],
+      outputs: ["The extension files, uncommitted, in the worktree", "`output/exercise.md`"],
+      humanCheck: `Read the diff (\`git -C <repo> diff\`) and \`output/exercise.md\`. Approve, or say what to change. ${CHAT_APPROVAL}`,
+    }),
+  },
+  propose,
+];
+
 export const ICM_TEMPLATES: Record<string, Stage[]> = {
   feature,
   bugfix,
   incident: bugfix,
   refactor,
   spike,
+  "w9r-extension": w9rExtension,
 };
 
 /**

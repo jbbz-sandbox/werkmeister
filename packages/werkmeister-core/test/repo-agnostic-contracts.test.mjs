@@ -35,6 +35,7 @@ const generated = (services, workspace, prefix) =>
 const contracts = async (services) =>
   Object.fromEntries([
     ...(await generated(services, { context_strategy: "icm" }, "")),
+    ...(await generated(services, { context_strategy: "icm", work_type: "w9r-extension" }, "w9r:")),
     ...(await generated(services, {}, "jit:")),
   ]);
 
