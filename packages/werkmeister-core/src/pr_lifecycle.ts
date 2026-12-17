@@ -1595,8 +1595,14 @@ async function gateChecks(
   ) => {
     touchExecMarker(ws);
     // `docker ps` lists paused containers, and exec into one fails: that is no lint/test verdict (SW-391).
-    const state = await deps.run("docker", ["inspect", "-f", "{{.State.Paused}}", container]);
-    if (state.stdout.trim() === "true") {
+    const state = await deps.run("docker", [
+      "inspect",
+      "-f",
+      "{{.State.Paused}} {{.State.StartedAt}}",
+      container,
+    ]);
+    const [paused, startedBefore] = state.stdout.trim().split(" ");
+    if (paused === "true") {
       add(
         "containers",
         false,
@@ -1727,7 +1733,7 @@ async function gateChecks(
       const { load, cores } = reading ?? deps.hostLoad();
       lines.push(loadNote(load, cores));
     }
-    const gone = res.code ? await stoppedUnder(container, began) : null;
+    const gone = res.code ? await stoppedUnder(container, began, startedBefore) : null;
     if (gone) {
       // Its container stopped under it: not the change's verdict, so the gate exits 75 (SW-998), and the
       // rows it leaves unrun are its consequence, as after a NO_CAPACITY start.
@@ -1767,9 +1773,26 @@ async function gateChecks(
     return res;
   };
   /** Who stopped *container* during a row that *began* then, from werkmeister's stop record; null while it runs. */
-  const stoppedUnder = async (container: string, began: number): Promise<string | null> => {
-    const state = await deps.run("docker", ["inspect", "-f", "{{.State.Status}}", container]);
-    if (!["exited", "dead"].includes(state.stdout.trim())) return null;
+  const stoppedUnder = async (
+    container: string,
+    began: number,
+    startedBefore: string | undefined,
+  ): Promise<string | null> => {
+    const state = await deps.run("docker", [
+      "inspect",
+      "-f",
+      "{{.State.Status}} {{.State.StartedAt}}",
+      container,
+    ]);
+    const [status, startedAt] = state.code ? [] : state.stdout.trim().split(" ");
+    // SW-1435: Docker's restart policy or a recreate brings it back `running`, and the exec is lost with it.
+    // Compared with the row's own pre-exec read, not `began`: the Docker VM's clock is not the host's.
+    if (status === "running" && startedBefore && startedAt && startedAt !== startedBefore)
+      return (
+        `${container} restarted while this row ran: at ${startedAt}, by Docker's restart policy or a recreate ` +
+        "(werkmeister starts no container during the rows). The change didn't fail: rerun `werkmeister pr open`."
+      );
+    if (!["exited", "dead"].includes(status ?? "")) return null;
     const stop = readLastStop(ws);
     // A record from before the row is an earlier stop (a restart leaves it), not this one.
     const last = stop && Date.parse(stop.at) >= began ? stop : null;
