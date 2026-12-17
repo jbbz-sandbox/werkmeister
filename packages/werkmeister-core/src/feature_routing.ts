@@ -112,23 +112,34 @@ export function ingressHostnames(
 }
 
 /**
- * Absolute URL for a path on the feature ingress, e.g. `/orders` →
- * `https://frontend.local.werkmeister.io/orders`. Null when nothing is routed.
+ * Absolute URL for a path on the local host of the first of *services* that is
+ * routed, e.g. `/orders` → `https://frontend.local.werkmeister.io/orders`.
+ * Null when none of them is routed: another service's host is not this
+ * workspace's page (SW-1451).
  *
- * Shared by `werkmeister feature open` and the MCP server's open-feature tool so the two
- * land on the same page: the routed host set is per-machine (ingress config +
- * `feature_router:` blocks), so a hardcoded host opens a page that may not
- * exist, and a second copy of this would drift from the first.
+ * Shared by `werkmeister feature open`, the MCP server's open-feature tool and
+ * `openFeatureBrowser` so they land on the same page: the routed host set is
+ * per-machine (ingress config + `feature_router:` blocks), so a hardcoded host
+ * opens a page that may not exist, and a second copy of this would drift.
+ *
+ * @param services - The services the workspace runs, in its order (`SERVICES` in its `.env`).
+ * @param servicesConfig - The config `feature up` routes from (`workspaceServices`), so a
+ *   hostname the workspace branch's fragment pins is the one opened.
  */
-export function featureUrl(urlPath: string): string | null {
-  let hosts: string[];
+export function featureUrl(
+  urlPath: string,
+  services: string[],
+  servicesConfig: ServicesConfig,
+): string | null {
+  let routers: Record<string, FeatureRouter>;
   try {
-    hosts = ingressHostnames();
+    routers = loadFeatureRouters(servicesConfig);
   } catch {
     return null;
   }
-  if (!hosts.length) return null;
-  return `https://${hosts[0]}${urlPath.startsWith("/") ? urlPath : `/${urlPath}`}`;
+  const host = services.map((s) => routers[s]?.hostname).find(Boolean);
+  if (!host) return null;
+  return `https://${host}${urlPath.startsWith("/") ? urlPath : `/${urlPath}`}`;
 }
 
 /**

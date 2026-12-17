@@ -237,8 +237,8 @@ Open a feature-tagged Chrome window with the X-Feature cookie set (no Playwright
 
 `werkmeister feature open [feature]`
 
-- `--url <url>`: Full start URL (overrides --path). Default: the first routed host's homepage.
-- `--path <path>`: Path appended to the first routed host (default: test_path from .werkmeister/workspace.yml, else TEST_PATH from .env, else '/').
+- `--url <url>`: Full start URL (overrides --path). Default: the homepage of this workspace's first routed service.
+- `--path <path>`: Path appended to the host of this workspace's first routed service (default: test_path from .werkmeister/workspace.yml, else TEST_PATH from .env, else '/').
 - `--size <W,H>`: Window size WIDTH,HEIGHT (default: 1440,900).
 - `--position <X,Y>`: Window position X,Y (default: staggered by feature name).
 

@@ -18,7 +18,7 @@ import { closeOut, resumeAndNudge } from "werkmeister-core";
 import { launchFeatureWindow, readWorkspaceYaml } from "werkmeister-core/browser";
 import { composeLogs } from "werkmeister-core/compose";
 import { COMPOSE_FILE } from "werkmeister-core/compose_file";
-import { getReposRoot, servicesLocalYamlPath } from "werkmeister-core/config";
+import { getReposRoot, loadServices, servicesLocalYamlPath } from "werkmeister-core/config";
 import { SandboxError } from "werkmeister-core/errors";
 import { featureUrl } from "werkmeister-core/feature_routing";
 import {
@@ -47,6 +47,7 @@ import {
 } from "werkmeister-core/lifecycle";
 import { currentLogger } from "werkmeister-core/logger";
 import { listNotes, parseNote } from "werkmeister-core/notes";
+import { workspaceServices } from "werkmeister-core/registry_sync";
 import { collectingReporter, raw, withReporter } from "werkmeister-core/reporter";
 import { featureServices } from "werkmeister-core/slots";
 import { checkStandards } from "werkmeister-core/standards";
@@ -749,11 +750,18 @@ function registerHostTools(server: McpServer): void {
     async (args, extra): Promise<CallToolResult> =>
       adapt(async () => {
         const { feature, dir } = resolveFeature(args.workspace, headersOf(extra));
-        const url = args.url ?? featureUrl(args.path ?? readWorkspaceYaml(dir)["test_path"] ?? "/");
+        const services = readServicesFromWorkspace(dir);
+        const url =
+          args.url ??
+          featureUrl(
+            args.path ?? readWorkspaceYaml(dir)["test_path"] ?? "/",
+            services,
+            workspaceServices(loadServices(), dir),
+          );
         if (url === null) {
           throw new SandboxError(
-            "No routed hosts in services.yaml (no service declares `feature_router:`) — " +
-              "pass an explicit `url`.",
+            `None of this workspace's services (${services.join(", ") || "none"}) is routed ` +
+              "(no `feature_router:`) — pass an explicit `url`.",
             "NO_ROUTE",
           );
         }
