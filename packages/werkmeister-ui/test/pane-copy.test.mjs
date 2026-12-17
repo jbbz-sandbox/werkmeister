@@ -1,5 +1,6 @@
 // The pane plugin can't import this package (its loader refuses files outside the plugin folder), so it keeps a
-// copy of the display model. This fails when the copy drifts from src/. Run: node --test test/pane-copy.test.mjs
+// copy of the display model, written by scripts/sync-pane-copy.mjs (the build runs it). This fails when the
+// committed copy drifts from src/. Run: node --test test/pane-copy.test.mjs
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
@@ -16,6 +17,6 @@ test("plugins/werkmeister/hooks/display-model.ts is display-model.ts from the To
   assert.equal(
     body("../../../plugins/werkmeister/hooks/display-model.ts"),
     body("../src/display-model.ts"),
-    "the pane's copy drifted: copy packages/werkmeister-ui/src/display-model.ts over it from the Tone comment down",
+    "the pane's copy drifted: run node packages/werkmeister-ui/scripts/sync-pane-copy.mjs (the werkmeister-ui build runs it)",
   );
 });

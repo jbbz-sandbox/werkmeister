@@ -12,7 +12,7 @@
     "./*": "./dist/*.js"
   },
   "scripts": {
-    "build": "tsc && cp src/tokens.css dist/ && cp -R src/fonts dist/",
+    "build": "node scripts/sync-pane-copy.mjs && tsc && cp src/tokens.css dist/ && cp -R src/fonts dist/",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.mjs",
     "test:coverage": "node ../../scripts/coverage-run.mjs -- node --test test/*.mjs"
