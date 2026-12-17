@@ -1,5 +1,12 @@
 # sandbox-mcp
 
+## 0.12.20
+
+### Patch Changes
+
+- werkmeister-core@0.125.1
+- werkmeister-ui@0.7.136
+
 ## 0.12.19
 
 ### Patch Changes
