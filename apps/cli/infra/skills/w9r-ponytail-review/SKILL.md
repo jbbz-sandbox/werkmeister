@@ -4,14 +4,14 @@ description: >
   Quality review of a change: is the logic right, is it safe, does it hold
   under real load, is risky code tested, is it fast enough, and is every line
   needed. Reads the connected code, not only the diff. Each finding is
-  explained in plain English. Use for "review this", "code review", "review
-  the last commit", "review my PR", "is this over-engineered", /w9r-ponytail-review.
+  explained in plain English. Use for "is this over-engineered",
+  /w9r-ponytail-review, or as the quality pass w9r-review runs.
 ---
 
 <!--
 Vendored from https://github.com/DietrichGebert/ponytail at 96608e078b2d5ea607c5c3b8b5a54d1c1fba6846 (v5.3.3), skills/ponytail-review/SKILL.md.
 Copyright (c) 2026 DietrichGebert. MIT License: see LICENSE beside this file.
-Local edits: frontmatter name is w9r-ponytail-review; slash-command mentions of ponytail and ponytail-review name the w9r- skills.
+Local edits: frontmatter name is w9r-ponytail-review; slash-command mentions of ponytail and ponytail-review name the w9r- skills; the description drops the generic review triggers ("review this", "code review", "review the last commit", "review my PR") so they reach w9r-review, which runs this skill (SW-1449).
 -->
 
 Review a change like the senior developer who will be paged when it breaks.
