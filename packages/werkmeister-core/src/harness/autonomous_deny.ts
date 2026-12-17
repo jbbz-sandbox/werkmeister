@@ -101,6 +101,8 @@ export const AUTONOMOUS_DENY = [
     ".werkmeister/claude-permissions.json",
     ".werkmeister/token",
   ].map((f) => `Edit(/${f})`),
+  // SW-1460: `.env.<service>` holds secrets.env values; read, they could be copied into a pre-approved `issue create`.
+  "Read(/.env.*)",
   // SW-626: a repo's config (fsmonitor, aliases, hooksPath) and hooks run on the allowed git commands.
   "Edit(/.git/**)",
   "Edit(/**/.git/**)",

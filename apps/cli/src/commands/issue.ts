@@ -125,7 +125,8 @@ const inside = (p: string, root: string) => {
 /**
  * SW-815: an autonomous workspace's `issue create` is pre-approved, so it files only in its own issue's
  * project and posts only a file inside the workspace: no stdin, no path out of it (a symlink is resolved).
- * SW-1443: with no issue, in its workspace.yml `project:`, else (none named) the default project, else the only one.
+ * SW-1443: with no issue, in its workspace's project (projectFor).
+ * SW-1460: no file under a dot-path (`.env.<service>` holds secrets, `.werkmeister/`, `.git/`).
  * Null when the call may go ahead; a person's workspace is not limited.
  */
 export function unattendedCreateRefusal(
@@ -137,6 +138,7 @@ export function unattendedCreateRefusal(
   const issueKey = issueIdOf(cfg).split("-")[0]?.toUpperCase() ?? "";
   const name = projectOf(cfg);
   // The shared resolver picks it (named, else the default, else the only project), so the order cannot drift.
+  // The pre-approved `issue create --project` rule (SW-1460, hooks_gen) asks it the same question.
   const mine = projectFor({ project: name }) ?? undefined;
   const own = issueKey || (mine?.scope.project?.toUpperCase() ?? "");
   const project = String(args.project ?? "")
@@ -151,6 +153,12 @@ export function unattendedCreateRefusal(
       : `workspace.yml project: '${name}' is not in projects:`;
   if (!own || project !== own)
     return `An autonomous workspace files only in ${whose} (${own || unset}), not '${project}'.`;
+  // SW-1460: a link writes on the linked issue too, so only to issues in the same project.
+  const foreign = ((args.relates as string[] | undefined) ?? []).find(
+    (k) => String(k).trim().toUpperCase().split("-")[0] !== own,
+  );
+  if (foreign !== undefined)
+    return `An autonomous workspace links only to issues in ${whose} (${own}), not '${foreign}'.`;
   const bodyFile = String(args.bodyFile ?? "");
   const outside = `An autonomous workspace's --body-file must be a file inside the workspace, not '${bodyFile}'.`;
   // SW-1036: refused on purpose (SW-815): the pre-approved `issue create --relates` rule would let stdin carry any host file.
@@ -160,7 +168,11 @@ export function unattendedCreateRefusal(
   try {
     const real = fs.realpathSync(path.resolve(bodyFile));
     const root = fs.realpathSync(workspace);
-    return real.startsWith(`${root}${path.sep}`) ? null : outside;
+    if (!real.startsWith(`${root}${path.sep}`)) return outside;
+    const rel = path.relative(root, real);
+    return rel.split(path.sep).some((s) => s.startsWith("."))
+      ? `An autonomous workspace's --body-file may not be under a dot-path ('${rel}'): it can hold secrets. Write the body to a plain file in the workspace.`
+      : null;
   } catch {
     const missing = inside(bodyFile, workspace) && !fs.existsSync(bodyFile);
     return missing ? `${outside} No file at ${path.resolve(bodyFile)}.` : outside;
