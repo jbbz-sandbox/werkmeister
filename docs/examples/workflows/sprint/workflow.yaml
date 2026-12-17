@@ -1,0 +1,27 @@
+# Example ICM workflow: one Scrum sprint per workspace. See docs/icm-workflows.md § Example: a sprint workflow.
+version: 1
+stages:
+  - name: refine
+    job: refine the candidate backlog and set the definition of done
+    writes: "`output/backlog.md`, `output/dod.md`"
+    check: read the backlog and the definition of done
+    grants: [issue view]
+  - name: plan
+    job: set the sprint goal and commit the sprint backlog
+    writes: "`output/sprint-plan.md`"
+    check: "the team flips `sprint-plan.md` to `status: decided`"
+    gate: sprint-plan.md
+    grants: [issue view]
+  - name: standup
+    job: log one progress check per stand-up until the sprint closes
+    writes: "`output/progress.md`, one dated entry per check-in"
+    check: read each new entry and give every blocker an owner
+  - name: review
+    job: judge each committed item against the definition of done and record the demo
+    writes: "`output/review.md`"
+    check: stakeholders read the review
+    enter: "`stages/03_standup/output/progress.md` ends with `## Sprint closed`"
+  - name: retro
+    job: agree the retrospective actions and hand the next sprint its brief
+    writes: "`output/retro.md`"
+    check: the team approves the actions

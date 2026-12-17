@@ -229,6 +229,12 @@ with-fixture-workspace --workflow .werkmeister/fixture/workflows/review workspac
   --then-append workflow:stages/triage.md "edited" --then skills check   # exits 1: template changed since init
 ```
 
+### Example: a sprint workflow
+
+[`docs/examples/workflows/sprint/`](examples/workflows/sprint/workflow.yaml) runs one Scrum sprint per workspace, for product and delivery work rather than code. It has five stages: `refine` (refined backlog and definition of done), `plan` (sprint goal and sprint backlog), `standup` (one dated progress entry per check-in), `review` (verdicts against the definition of done, demo notes, velocity, carry-over) and `retro` (owned actions and the next sprint's brief). The sprint length and capacity come from each run's `BRIEF.md`. Tracker keys are plain references: the tracker keeps each item's status, and every tracker change is a step for the person.
+
+It shows three optional fields at work. `gate: sprint-plan.md` makes the team's commitment a `status: decided` flip. `standup` repeats, so `review` uses `enter:` to start only once `progress.md` ends with `## Sprint closed`. `grants: [issue view]` lets refine and plan read tracker keys. To use it, copy the folder to `<repo>/.werkmeister/workflows/sprint/` or `~/.werkmeister/workflows/sprint/`, then create a workspace with `--work-type sprint`. [Product-lifecycle workflows](research/product-lifecycle-workflows.md) ranks other candidates.
+
 ## The propose stage and the gate
 
 feature, bugfix/incident, refactor and w9r-extension end at the same propose stage. It walks every acceptance criterion (PASS, FAIL, or MANUAL for one only a reviewer can check), commits in each code worktree, and writes `output/pr-<worktree>.md` per repo at `status: draft`.
