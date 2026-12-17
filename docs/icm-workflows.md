@@ -167,7 +167,7 @@ Optional per stage: `enter`, `gate`, `standards`, `grants` and `role`. Init rend
 
 ### Stage files
 
-Each `stages/<name>.md` uses the sections of a rendered stage `CONTEXT.md`. The text before the first `##` is the stage's one job. Then come `## Inputs`, `## Do NOT load`, `## Process`, `## Outputs` and `## Human check`, plus an optional `## Self-check`. A `##` line inside a code fence is text, not a section. Leave out `## Pre-approved` and the issue-start step: werkmeister adds them.
+Each `stages/<name>.md` uses the sections of a rendered stage `CONTEXT.md`. The text before the first `##` is the stage's one job. Then come `## Inputs`, `## Do NOT load`, `## Process`, `## Outputs` and `## Human check`, plus an optional `## Self-check`. A `##` line inside a code fence is text, not a section. In `## Inputs`, `## Process` and `## Outputs` an unindented `- ` or `N.` line outside a code fence starts an item, and every line under it (a table, an indented paragraph or sub-list, a code fence, a blank line inside) stays in that item as written. Leave out `## Pre-approved` and the issue-start step: werkmeister adds them.
 
 Three variables are filled in:
 
@@ -185,7 +185,7 @@ Init checks the whole workflow after it makes the worktrees (a repo's workflow l
 [err]  ICM workflow ~/.werkmeister/workflows/review: stages[0]: grants pr open not allowed (allowed: issue start, issue view, pr push:*)
 ```
 
-It also fails on a `version` other than 1, an empty `stages:`, a stage without `name`, `job`, `writes` or `check`, a missing `stages/<name>.md`, an unknown or empty section, and an unknown <code v-pre>{{variable}}</code>.
+It also fails on a `version` other than 1, an empty `stages:`, a stage without `name`, `job`, `writes` or `check`, a missing `stages/<name>.md`, an unknown or empty section, a line in Inputs, Process or Outputs above the section's first item (named by its line number), and an unknown <code v-pre>{{variable}}</code>.
 
 ### Create a workflow
 

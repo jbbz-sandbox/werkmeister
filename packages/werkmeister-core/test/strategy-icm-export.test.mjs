@@ -137,6 +137,47 @@ test("a hand-edited contract the loader rejects fails the export and leaves no f
   });
 });
 
+test("SW-1468: a table, a paragraph, a sub-list and a fence under a list item survive export and load", async () => {
+  await withSandboxHome(async (home) => {
+    const a = initWs(home, "feature", false);
+    const ctx = path.join(a, "stages", "01_research", "CONTEXT.md");
+    const under2 = "\n   - sub a\n   ```yaml\n- name: a\n1. not a step\n   ```";
+    const text = fs
+      .readFileSync(ctx, "utf8")
+      .replace(/^(1\. .*)$/m, "$1\n\n| kind | proof |\n|---|---|\n| cli | a run |")
+      .replace(/^(2\. .*)$/m, `$1${under2}`)
+      .replace(/^(- .*)$/m, "$1\n  An indented continuation line.");
+    fs.writeFileSync(ctx, text);
+    const out = path.join(sandboxHome(), "workflows", "feature");
+    exportWorkflow(a, out);
+    const b = initWs(home, "feature", false);
+    const got = fs.readFileSync(path.join(b, "stages", "01_research", "CONTEXT.md"), "utf8");
+    assert.match(got, /^1\. .*\n\n\| kind \| proof \|\n\|---\|---\|\n\| cli \| a run \|\n2\. /m);
+    assert.ok(got.includes(`${under2}\n3. `), "the sub-list and fence stay in step 2");
+    assert.match(got, /^- .*\n {2}An indented continuation line\.\n/m);
+  });
+});
+
+test("SW-1468: a line before a list section's first item is refused with its file and line", async () => {
+  await withSandboxHome(async (home) => {
+    const dir = path.join(home, "wf");
+    fs.mkdirSync(path.join(dir, "stages"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "workflow.yaml"),
+      "version: 1\nstages:\n  - name: one\n    job: j\n    writes: w\n    check: c\n",
+    );
+    const stage = (outputs) =>
+      `Job.\n\n## Inputs\n- i\n\n## Do NOT load\nx\n\n## Process\n1. p\n\n## Outputs\n${outputs}\n\n## Human check\nh\n`;
+    fs.writeFileSync(path.join(dir, "stages", "one.md"), stage("- o"));
+    assert.deepEqual(loadWorkflow(dir, USER_GRANTS)[0].contract({}).outputs, ["o"]);
+    fs.writeFileSync(path.join(dir, "stages", "one.md"), stage("None of these is optional.\n- o"));
+    assert.throws(
+      () => loadWorkflow(dir, USER_GRANTS),
+      /stages\/one\.md: line 13: "None of these is optional\." comes before the first item/,
+    );
+  });
+});
+
 test("every built-in grant loads from the user folder, so a built-in exports and loads", () => {
   for (const [type, stages] of Object.entries(ICM_TEMPLATES))
     for (const s of stages)
