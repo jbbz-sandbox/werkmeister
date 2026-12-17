@@ -407,6 +407,22 @@ describe("command spellings", () => {
     expect((await parse(["workspace", "init"])).args.build).toBe(true);
   });
 
+  // SW-1469: --work-type takes any lowercase-hyphen name (a repo or user workflow type), as the form does.
+  it.each([[["workspace", "new", "x"]], [["workspace", "init"]]])(
+    "%j: --work-type takes a non-built-in type and refuses a bad name (SW-1469)",
+    async (cmd) => {
+      const [ok, bad] = await parseBatch([
+        [...cmd, "--work-type", "review"],
+        [...cmd, "--work-type", "Not_A_Type"],
+      ]);
+      expect(ok).toMatchObject({ args: { work_type: "review" }, stderr: "" });
+      expect(bad).toMatchObject({
+        exitCode: 1,
+        stderr: expect.stringContaining("--work-type"),
+      });
+    },
+  );
+
   // SW-404: the global --log-level parses before or after the command, and -v keeps its per-command meaning.
   it("--log-level is a global option; feature status -v still means verbose", async () => {
     const [before, afterCmd] = await parseBatch([

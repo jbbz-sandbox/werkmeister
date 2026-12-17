@@ -199,9 +199,18 @@ function addWorkspaceInitOptions(cmd: Command): void {
     .addOption(
       new Option(
         "--work-type <type>",
-        "Kind of work; selects the ICM stages and seeds the JIT first-phase handoff note " +
+        "Kind of work: feature, bugfix, refactor, spike, incident, w9r-extension, or a type from a " +
+          ".werkmeister/workflows/ folder; selects the ICM stages and seeds the JIT first-phase handoff note " +
           "(env: WERKMEISTER_WORK_TYPE; config: work_type).",
-      ).choices(["feature", "bugfix", "refactor", "spike", "incident", "w9r-extension"]),
+      ).argParser((v: string) => {
+        // SW-1469: the form's pattern (workspace_prompts.ts), not a list: repo and user workflow types are valid too.
+        // An unknown well-formed type still gets the feature stages and init's warning.
+        if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(v))
+          throw new InvalidArgumentError(
+            "use a lowercase, hyphen-separated work type, e.g. feature or review.",
+          );
+        return v;
+      }),
     )
     .addOption(
       new Option(
