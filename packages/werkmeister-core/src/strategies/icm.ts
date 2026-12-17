@@ -233,9 +233,13 @@ const WRITE_BRIEF =
 const OUT_OF_SCOPE =
   "If this stage finds the root cause, or the change the issue needs, outside the brief's stated scope: record it in this stage's output, carry on with the smallest change that reaches it, and list it first under `## Recommendations for reviewer`. Do not stop to ask.";
 
+// SW-1421: sw-1364 read the real env.sh for its exports, then its comment and changeset named one env.sh never writes.
+const GENERATED_FILE_SOURCE =
+  "To learn what a generated file under `~/.werkmeister` holds (`env.sh`, `config.yaml`, the Caddyfile …), read its generator in the werkmeister source (for `env.sh`, `_ENV_MAP` in `packages/werkmeister-core/src/global_config.ts`) or generate one under a temp HOME; never read the person's real file. A code comment or release note (a changeset, in changesets repos) that says what such a file holds cites the generator's file:line.";
+
 /** Step 0 of the first stage: start the issue when there is one, then fill the brief. */
 function firstStep(hasIssue: boolean): string {
-  const brief = `${WRITE_BRIEF} ${OUT_OF_SCOPE}`;
+  const brief = `${WRITE_BRIEF} ${OUT_OF_SCOPE} ${GENERATED_FILE_SOURCE}`;
   return hasIssue ? `${START_ISSUE} Then: ${brief}` : brief;
 }
 
