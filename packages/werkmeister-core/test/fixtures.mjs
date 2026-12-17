@@ -102,6 +102,36 @@ export function useDockerEngine() {
   });
 }
 
+/**
+ * Resolve once a spawned server prints its "listening" line on stderr; reject with that stderr if it
+ * exits first. A count of polls failed a loaded gate (SW-1434): a cold start took past 20 s there.
+ */
+export function waitForListening(child, backstopMs = 300_000) {
+  return new Promise((resolve, reject) => {
+    let stderr = "";
+    const timer = setTimeout(
+      () => reject(new Error(`server never listened in ${backstopMs} ms:\n${stderr}`)),
+      backstopMs,
+    );
+    const done = (fn) => {
+      clearTimeout(timer);
+      child.stderr.off("data", onData);
+      child.off("exit", onExit);
+      fn();
+    };
+    const onData = (d) => {
+      stderr += d;
+      if (stderr.includes("listening")) done(resolve);
+    };
+    const onExit = (code, signal) =>
+      done(() =>
+        reject(new Error(`server exited (code ${code ?? signal}) before listening:\n${stderr}`)),
+      );
+    child.stderr.on("data", onData);
+    child.on("exit", onExit);
+  });
+}
+
 // SW-387: a socket per request. The daemon drops idle sockets at 6 s; a starved client still sends on them (ECONNRESET).
 export function fetchFresh(url, init = {}) {
   const headers = new Headers(init.headers);

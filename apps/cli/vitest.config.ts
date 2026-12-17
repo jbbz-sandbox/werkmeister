@@ -16,7 +16,7 @@ const coreAliases = Object.entries(coreExports).map(([sub, target]) => ({
 // workspaces' suites a 1 s case takes 10-50 s, so vitest's 5 s/10 s defaults fail whichever case starves (#178, #206).
 // A case that is one or more starts of the bundled CLI (bins, spellings) took 90-97 s against 60 s (SW-567).
 // No daemon at DOCKER_HOST, so a Docker call a test forgot to mock fails in ms instead of waiting on the
-// host's loaded daemon: a sync `docker ps` blocking a fork past vitest's fixed 60 s worker RPC timeout
+// host's loaded daemon: a sync `docker ps` blocking a fork past vitest's worker RPC timeout (60 s; patches/vitest@3.2.7.patch raises it to 10 min, SW-1434)
 // fails a green run, and an unbounded dockerode `df` hangs a case to testTimeout (SW-158).
 // Started by a calling git (rebase --exec, a hook), these point every fixture `git init` at
 // the real repo; deleted here, in the main process, so no worker inherits them (SW-520).

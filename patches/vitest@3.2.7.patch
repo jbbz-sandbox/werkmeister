@@ -1,0 +1,13 @@
+diff --git a/dist/chunks/rpc.-pEldfrD.js b/dist/chunks/rpc.-pEldfrD.js
+index a48eb0174a4fbc508a36c46ff78b0f9bf7ba6295..220acea2f9a98334b3539d3c3970382321fbef79 100644
+--- a/dist/chunks/rpc.-pEldfrD.js
++++ b/dist/chunks/rpc.-pEldfrD.js
+@@ -52,6 +52,8 @@ function createRuntimeRpc(options) {
+ 			if (functionName === "onUnhandledError") message += ` with "${args[0]?.message || args[0]}"`;
+ 			throw new Error(message);
+ 		},
++		// werkmeister SW-1434: a starved or busy main process answered no RPC for 60 s (birpc default) and failed green runs.
++		timeout: 6e5,
+ 		...options
+ 	}));
+ 	return {
