@@ -28,7 +28,7 @@ features:
   - title: Many at once, in isolation
     details: Each ticket gets its own workspace, git worktree, containers and routing, side by side without collisions.<br><code>X-Feature=checkout-retry</code> on <code>frontend.local.werkmeister.io</code> reaches that workspace's containers.
   - title: Gates where judgment lives
-    details: Agents run on their own and stop where the call is a person's: what to build, whether it is right, when it ships.<br>“Should the facet panel collapse on phone widths?” waits for you.
+    details: "Agents run on their own and stop where the call is a person's: what to build, whether it is right, when it ships.<br>“Should the facet panel collapse on phone widths?” waits for you."
 ---
 
 ## Why
