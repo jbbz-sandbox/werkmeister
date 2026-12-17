@@ -12,7 +12,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { queuePath } from "werkmeister-core/scheduler_state";
 
-import { fetchFresh } from "../../packages/werkmeister-core/test/fixtures.mjs";
+import { fetchFresh, waitForListening } from "../../packages/werkmeister-core/test/fixtures.mjs";
 import { restartGuard } from "./dist/lib/self_restart.js";
 
 function setup({ queued = 0, exit = true } = {}) {
@@ -138,10 +138,7 @@ test("the built daemon under launchd's label reports its build, holds for a queu
   try {
     let stderr = "";
     server.stderr.on("data", (d) => (stderr += d));
-    for (let i = 0; !stderr.includes("listening"); i++) {
-      assert.ok(i < 600, `server never listened:\n${stderr}`);
-      await sleep(100);
-    }
+    await waitForListening(server);
     const token = fs.readFileSync(path.join(home, ".werkmeister", "mcp-token"), "utf8").trim();
     const status = (build) =>
       fetchFresh(`http://127.0.0.1:${port}/api/status`, {

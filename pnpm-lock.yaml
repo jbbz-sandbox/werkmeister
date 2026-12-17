@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  vitest@3.2.7:
+    hash: a63d2571f9b0db9833872d80bb5423ecc86cb1af9e3f152a0592c59bf3cb2d02
+    path: patches/vitest@3.2.7.patch
+
 importers:
 
   .:
@@ -44,7 +49,7 @@ importers:
         version: 22.20.1
       '@vitest/coverage-v8':
         specifier: 3.2.7
-        version: 3.2.7(vitest@3.2.7(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0))
+        version: 3.2.7(vitest@3.2.7(patch_hash=a63d2571f9b0db9833872d80bb5423ecc86cb1af9e3f152a0592c59bf3cb2d02)(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0))
       commander:
         specifier: ^14.0.3
         version: 14.0.3
@@ -56,7 +61,7 @@ importers:
         version: 3.3.1
       quickpickle:
         specifier: ^1.11.2
-        version: 1.11.2(vitest@3.2.7(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0))
+        version: 1.11.2(vitest@3.2.7(patch_hash=a63d2571f9b0db9833872d80bb5423ecc86cb1af9e3f152a0592c59bf3cb2d02)(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0))
       tsx:
         specifier: ^4.19.0
         version: 4.23.1
@@ -65,7 +70,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^3.1.0
-        version: 3.2.7(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0)
+        version: 3.2.7(patch_hash=a63d2571f9b0db9833872d80bb5423ecc86cb1af9e3f152a0592c59bf3cb2d02)(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0)
       werkmeister-core:
         specifier: workspace:*
         version: link:../../packages/werkmeister-core
@@ -6816,7 +6821,7 @@ snapshots:
       vite: 5.4.21(@types/node@22.20.1)
       vue: 3.5.44(typescript@5.9.3)
 
-  '@vitest/coverage-v8@3.2.7(vitest@3.2.7(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0))':
+  '@vitest/coverage-v8@3.2.7(vitest@3.2.7(patch_hash=a63d2571f9b0db9833872d80bb5423ecc86cb1af9e3f152a0592c59bf3cb2d02)(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0))':
     dependencies:
       '@ampproject/remapping': 2.3.0
       '@bcoe/v8-coverage': 1.0.2
@@ -6831,7 +6836,7 @@ snapshots:
       std-env: 3.10.0
       test-exclude: 7.0.2
       tinyrainbow: 2.0.0
-      vitest: 3.2.7(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0)
+      vitest: 3.2.7(patch_hash=a63d2571f9b0db9833872d80bb5423ecc86cb1af9e3f152a0592c59bf3cb2d02)(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -8803,7 +8808,7 @@ snapshots:
 
   quick-format-unescaped@4.0.4: {}
 
-  quickpickle@1.11.2(vitest@3.2.7(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0)):
+  quickpickle@1.11.2(vitest@3.2.7(patch_hash=a63d2571f9b0db9833872d80bb5423ecc86cb1af9e3f152a0592c59bf3cb2d02)(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0)):
     dependencies:
       '@a11y-tools/aria-roles': 1.0.0
       '@cucumber/cucumber-expressions': 18.1.0
@@ -8816,7 +8821,7 @@ snapshots:
       lodash: 4.18.1
       lodash-es: 4.18.1
       pngjs: 7.0.0
-      vitest: 3.2.7(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0)
+      vitest: 3.2.7(patch_hash=a63d2571f9b0db9833872d80bb5423ecc86cb1af9e3f152a0592c59bf3cb2d02)(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0)
 
   randombytes@2.1.0:
     dependencies:
@@ -9616,7 +9621,7 @@ snapshots:
       - typescript
       - universal-cookie
 
-  vitest@3.2.7(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0):
+  vitest@3.2.7(patch_hash=a63d2571f9b0db9833872d80bb5423ecc86cb1af9e3f152a0592c59bf3cb2d02)(@types/node@22.20.1)(happy-dom@21.0.4)(tsx@4.23.1)(yaml@2.9.0):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/expect': 3.2.7

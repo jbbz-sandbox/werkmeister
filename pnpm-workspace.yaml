@@ -6,3 +6,5 @@ packages:
 # platform binary that apps/werkmeister-tui runs; without it `bun` only prints an error.
 onlyBuiltDependencies:
   - bun
+patchedDependencies:
+  vitest@3.2.7: patches/vitest@3.2.7.patch

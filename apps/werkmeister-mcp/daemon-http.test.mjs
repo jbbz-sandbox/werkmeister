@@ -24,6 +24,7 @@ import {
   fetchFresh,
   pinWerkmeisterRoot,
   useDockerEngine,
+  waitForListening,
 } from "../../packages/werkmeister-core/test/fixtures.mjs";
 
 useDockerEngine();
@@ -154,12 +155,7 @@ before(async () => {
       WERKMEISTER_DAEMON_HEARTBEAT_MS: "200",
     },
   });
-  let stderr = "";
-  server.stderr.on("data", (d) => (stderr += d));
-  for (let i = 0; !stderr.includes("listening"); i++) {
-    assert.ok(i < 600, `server never listened:\n${stderr}`);
-    await sleep(100);
-  }
+  await waitForListening(server);
   base = `http://127.0.0.1:${port}`;
   machineToken = fs.readFileSync(path.join(reg, "mcp-token"), "utf8").trim();
 });

@@ -23,6 +23,7 @@ import {
   fetchFresh,
   pinWerkmeisterRoot,
   useDockerEngine,
+  waitForListening,
 } from "../../packages/werkmeister-core/test/fixtures.mjs";
 
 pinWerkmeisterRoot();
@@ -106,11 +107,7 @@ test("two concurrent `up` calls through the HTTP MCP server both complete", asyn
     docker.close();
     fs.rmSync(tmp, { recursive: true, force: true });
   });
-  // Importing every tool takes ~1-3 s cold (SW-220); 20 s covers a loaded CI box.
-  for (let i = 0; !stderr.includes("listening"); i++) {
-    assert.ok(i < 200, `server never listened:\n${stderr}`);
-    await sleep(100);
-  }
+  await waitForListening(server);
 
   const token = fs.readFileSync(path.join(reg, "mcp-token"), "utf8").trim();
   const callUp = async (ws) => {
@@ -123,7 +120,8 @@ test("two concurrent `up` calls through the HTTP MCP server both complete", asyn
     );
     try {
       return await client.callTool({ name: "up", arguments: { workspace: ws } }, undefined, {
-        timeout: 20_000,
+        // A frozen server (SW-183) never answers; a starved one took past 20 s here (SW-1434).
+        timeout: 180_000,
       });
     } finally {
       await client.close();
