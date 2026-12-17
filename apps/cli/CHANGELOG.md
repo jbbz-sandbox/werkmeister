@@ -1,5 +1,18 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.126.0
+
+### Minor Changes
+
+- c8453c6: SW-1458: workspace PRs no longer stall at a merge queue that requires every review thread resolved. `pr watch`'s review wake lists each unresolved thread with its id, and the new `werkmeister pr thread [repo] <thread>` replies to it and resolves it: `--fixed <sha>` (the commit must be on the PR head), `--declined "<reason>"`, or `--outdated "<note>"` (it first checks the commented line is gone at the PR head). `--ask "<question>"` leaves the thread open and shows it at `/check-in`. ICM workspaces pre-approve it. `pr status`, `pr open` on an already-open PR and the install-check skill's `queue-pr.sh` name `<n> unresolved review threads: <links>`, and `queue-pr.sh` refuses to queue until there are none. Resolving needs the `repo` scope on a classic `gh` token (`gh auth refresh -s repo`), or Pull requests: Read and write on a fine-grained one.
+
+### Patch Changes
+
+- 5b4586a: `werkmeister feature open`, the `open-feature` MCP tool and the dashboard's feature browser, given no url, open the first of the workspace's own routed services instead of the first routed host on the machine, which could be another service's or a remote host. When none of the workspace's services is routed they ask for an explicit url and name the services (SW-1451).
+- 6deaa7a: The feature URL in `.werkmeister/werkmeister-context.md` comes from the same service config `werkmeister feature up` routes from, so a `feature_router.hostname` that the workspace branch's own fragment pins shows there too, not the registry's host (SW-1452).
+- 3bcb2f6: The werkmeister repo's `werkmeister-install` container retries its docker, docker-compose and kubectl downloads (`curl --retry 3 --retry-all-errors`), so one dropped connection or DNS failure no longer fails `werkmeister feature up`. The docker archive is downloaded to a file before it is extracted: a download cut short used to leave a broken `docker` binary that every later `feature up` kept (SW-1453).
+- b82e944: SW-1470: main-branch coverage from two repos that both have a package of the same name no longer keeps only one. `metrics rebuild` records each CI coverage row's GitHub repo, and the Metrics tab and `metrics-trends` key such a package as `<owner>/<repo>/<package>`, so each repo gets its own row and the coverage means count both. A name only one repo has keeps its plain key.
+
 ## 0.125.2
 
 ### Patch Changes

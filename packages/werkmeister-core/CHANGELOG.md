@@ -1,5 +1,16 @@
 # sandbox-core
 
+## 0.126.0
+
+### Minor Changes
+
+- c8453c6: SW-1458: workspace PRs no longer stall at a merge queue that requires every review thread resolved. `pr watch`'s review wake lists each unresolved thread with its id, and the new `werkmeister pr thread [repo] <thread>` replies to it and resolves it: `--fixed <sha>` (the commit must be on the PR head), `--declined "<reason>"`, or `--outdated "<note>"` (it first checks the commented line is gone at the PR head). `--ask "<question>"` leaves the thread open and shows it at `/check-in`. ICM workspaces pre-approve it. `pr status`, `pr open` on an already-open PR and the install-check skill's `queue-pr.sh` name `<n> unresolved review threads: <links>`, and `queue-pr.sh` refuses to queue until there are none. Resolving needs the `repo` scope on a classic `gh` token (`gh auth refresh -s repo`), or Pull requests: Read and write on a fine-grained one.
+
+### Patch Changes
+
+- 1817b08: ICM workflow stage files: a table, paragraph, sub-list or code fence under an Inputs, Process or Outputs item now stays in that item instead of being dropped without a warning, and a line above a section's first item fails the load with its file and line (SW-1468).
+- b82e944: SW-1470: main-branch coverage from two repos that both have a package of the same name no longer keeps only one. `metrics rebuild` records each CI coverage row's GitHub repo, and the Metrics tab and `metrics-trends` key such a package as `<owner>/<repo>/<package>`, so each repo gets its own row and the coverage means count both. A name only one repo has keeps its plain key.
+
 ## 0.125.2
 
 ## 0.125.1
