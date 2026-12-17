@@ -55,6 +55,7 @@ import {
   type NewIssue,
   type Project,
   ProjectError,
+  projectFor,
   projectOf,
   projectTracker,
   resolveProject,
@@ -135,11 +136,8 @@ export function unattendedCreateRefusal(
   const cfg = loadConfigFile(workspace, null);
   const issueKey = issueIdOf(cfg).split("-")[0]?.toUpperCase() ?? "";
   const name = projectOf(cfg);
-  const projects = loadProjects();
-  // Else the default, else the only project: the fallback issue search and ready use (projectFrom).
-  const mine = name
-    ? projects.find((p) => p.name === name)
-    : (defaultProject() ?? (projects.length === 1 ? projects[0] : undefined));
+  // The shared resolver picks it (named, else the default, else the only project), so the order cannot drift.
+  const mine = projectFor({ project: name }) ?? undefined;
   const own = issueKey || (mine?.scope.project?.toUpperCase() ?? "");
   const project = String(args.project ?? "")
     .trim()
