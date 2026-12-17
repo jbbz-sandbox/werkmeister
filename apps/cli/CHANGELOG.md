@@ -1,5 +1,17 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.126.1
+
+### Patch Changes
+
+- 1deaa2d: The first stage of every ICM work type (Reproduce included) and the JIT `w9r-research` skill now say to learn what a generated `~/.werkmeister` file holds (`env.sh`, `config.yaml`, the Caddyfile) from its generator in the werkmeister source, `_ENV_MAP` for `env.sh`, or from one generated under a temp HOME, never from the person's real file; a comment or changeset that says what such a file holds cites the generator's file:line (SW-1421).
+- b6f2a18: `pr open` / `pr gate` / `feature up --service` (SW-1431): when a start that waited for capacity cannot bring back the containers the wait stopped, the error now names the service it waited to start. When some are still stopped, it lists them and says the cause is capacity, not the change, so a rerun retries. When all are running again but `docker compose up --wait` did not report them ready, it says so (not "still stopped: none") and asks to check their health with `werkmeister feature logs` before rerunning.
+- d921605: `pr gate` / `pr open` (SW-1435): a row whose container Docker restarted (or something recreated) while it ran, so its `docker exec` ended with `No such exec instance`, now reads `<container> restarted while this row ran: … rerun werkmeister pr open` and the gate exits 75, as for a container stopped under a row (SW-998). It no longer lands as a failure of the change.
+- d1d6ef6: `pr gate` / `pr open` (SW-1437): an approved `skip_tests.<svc>` now skips that service's test row and its baseline row whether its container is up or down. Before, a running container ran the skipped tests anyway, and a stopped one failed the baseline row, so a local `web`/`api` service could not get through either way. A branch-rewritten `test:` is still refused (SW-627).
+- 6937993: In a JIT workspace, "review this", "code review", "review the last commit" and "review my PR" now go to `w9r-review`, which loads the standards and decision notes and then runs `w9r-ponytail-review` for the quality pass; the vendored `w9r-ponytail-review` description no longer lists those phrases (SW-1449).
+- 5763e02: `pr gate` / `pr gate --tests` / `pr open` (SW-1459): a branch with an unfolded `fixup!`, `squash!` or `amend!` commit now fails a `fixups` row before lint and the tests, saying "unfolded fixup commits: run `werkmeister pr autosquash`…, then rerun the gate", instead of running every test row and then failing the revert check with advice to rebuild the commits. A failed revert row (`pr gate --revert-only` too) leads with the same line when such commits are present.
+- 9a1b149: SW-1460: an autonomous workspace with no issue now gets a pre-approved `werkmeister issue create --project <KEY>:*` rule, so a headless run can file a follow-up without a permission prompt. `<KEY>` is the one project `issue create` accepts there: workspace.yml `project:`, else the default project, else the only one. If none of those resolves, there is no rule. The rule is generated only when the workspace's own workspace.yml is autonomous, never for a person's workspace that `pr watch` wakes. In an autonomous workspace, `issue create` now also refuses a `--body-file` under a dot-path (`.env.<service>`, which holds secrets, `.werkmeister/`, `.git/`; symlinks included), and a `--relates` key outside the workspace's own project. The autonomous deny list adds `Read(/.env.*)`, so a run can't copy those secrets into an issue some other way.
+
 ## 0.126.0
 
 ### Minor Changes
