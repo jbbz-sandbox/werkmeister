@@ -52,11 +52,16 @@ import { DEFAULT_PLAN, type Phase, planFor, type WorkTypePlan } from "../../work
  * workspace to a host that may not exist. Prefers a service this feature
  * actually runs, else any routed service. Returns null when nothing is routed
  * (or the config can't be read) so callers omit the URL instead of inventing one.
+ * Derived from *servicesConfig*, the config `feature up` routes from, so a
+ * branch fragment's pinned `hostname:` reaches both (SW-1452).
  */
-export function resolveProxyHost(serviceNames: string[]): { host: string; domain: string } | null {
+export function resolveProxyHost(
+  serviceNames: string[],
+  servicesConfig: ServicesConfig,
+): { host: string; domain: string } | null {
   try {
     const ingress = loadIngress();
-    const routers = loadFeatureRouters(undefined, ingress);
+    const routers = loadFeatureRouters(servicesConfig, ingress);
     const preferred = serviceNames.find((name) => routers[name]?.hostname);
     const host = preferred
       ? routers[preferred].hostname
@@ -641,7 +646,7 @@ ${sharedCachesLine(caches)}
 
   // The feature URL + routing cookie snippet CLAUDE.md used to carry — prefers
   // a host this feature actually runs, else falls back to any routed host.
-  const proxy = resolveProxyHost(localServices);
+  const proxy = resolveProxyHost(localServices, servicesConfig);
   const featureBlock = proxy
     ? `
 **Feature URL:** https://${proxy.host}/${testPath.replace(/^\/+/, "")}
