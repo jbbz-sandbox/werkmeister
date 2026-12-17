@@ -1,8 +1,8 @@
 /**
- * A copy of packages/werkmeister-ui/src/display-model.ts (SW-49): the plugin loader refuses imports from outside
- * this folder. Everything from the `Tone` doc comment down is byte-identical to that file, and
- * packages/werkmeister-ui/test/pane-copy.test.mjs fails when it drifts; change the original, then copy it here.
- * The types above that line stand in for its `werkmeister-core` imports.
+ * Generated from packages/werkmeister-ui/src/display-model.ts by
+ * packages/werkmeister-ui/scripts/sync-pane-copy.mjs (the werkmeister-ui build runs it): do not edit
+ * below the `Tone` doc comment by hand. The plugin loader refuses imports from outside this folder (SW-49),
+ * so the pane keeps a copy. The types above that line stand in for its `werkmeister-core` imports.
  */
 
 type AgentStateOf = "working" | "needs-you" | "done" | "idle";

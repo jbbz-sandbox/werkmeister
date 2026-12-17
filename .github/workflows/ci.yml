@@ -69,6 +69,9 @@ jobs:
       # dependency: its licence is outside the allowlist. Bump with the plugin's types.
       - run: npm i -g @anthropic-ai/claude-code@2.1.316
       - run: pnpm turbo run typecheck build test --continue --filter='!werkmeister-core'
+      # SW-1475: the build rewrites the pane's copy, so the drift test above passes on a stale commit; fail on the diff.
+      - name: The pane's display-model.ts copy is committed as the werkmeister-ui build writes it
+        run: git diff --exit-code -- plugins/werkmeister/hooks/display-model.ts
       # After the build: commands and flags come from the built CLI's `__complete`.
       # Its unit test runs with `licenses` above (scripts/*.test.mjs).
       - run: pnpm run docs:check
