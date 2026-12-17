@@ -124,6 +124,7 @@ export type NeedKind =
   | "ci-failed"
   | "conflict"
   | "changes-requested"
+  | "review-question"
   | "merge"
   | "postmortem"
   | "close"
@@ -286,6 +287,8 @@ export interface StateFacts {
   heldWakes: { session: string; at: string }[];
   /** PR files whose `registry_sync` reads `needed` (SW-340). */
   registrySync: { repo: string; url: string | null }[];
+  /** Review threads the session left open for the person with `pr thread --ask` (SW-1458). */
+  reviewAsks?: { repo: string; id: string; url: string; text: string }[];
   notices: Record<string, Notice>;
   /** The transcript-tail guess, used only when no session has a record (pre-SW-46, or a session outside the workspace). */
   transcriptAsk: { what: string; at: string } | null;
@@ -530,6 +533,16 @@ export function workspaceState(f: StateFacts): WorkspaceState {
       action: "Run werkmeister registry sync",
       source: "notice",
       ...(r.url && { url: r.url }),
+    });
+  for (const a of phase.id === "pr-open" ? (f.reviewAsks ?? []) : [])
+    need({
+      id: `review-question:${a.repo}:${a.id}`,
+      kind: "review-question",
+      what: `Review question on ${a.repo}: ${a.text}`,
+      since: null,
+      action: "Answer it; the workspace replies and resolves the thread",
+      source: "pr",
+      url: a.url,
     });
   // Stored notices are auto-fix blocks on an open PR; once it merges they are moot.
   if (phase.id === "building" || phase.id === "pr-open")

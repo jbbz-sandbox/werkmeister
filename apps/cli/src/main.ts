@@ -1653,6 +1653,12 @@ const SPECS: CommandSpec[] = [
         ["[repo]"],
         ["autosquash", "json"],
       ],
+      [
+        "thread",
+        "Reply to a review thread on this workspace's open PR and resolve it, or leave it open for the person",
+        ["[repo]", "[thread]"],
+        ["verdict", "json"],
+      ],
       ["status", "Record merged, shipped or closed for each PR file", ["[repo]"], ["json"]],
       ["adopt", "Record a PR opened outside the workspace", ["[pr]", "[repo]"], ["no-pr", "json"]],
       [
@@ -1682,11 +1688,35 @@ const SPECS: CommandSpec[] = [
             "Only this code worktree's PR files, or one PR file by its name (`werkmeister-why-page`)",
           "[pr]": "The PR number or URL",
           "[worktree]": "The code worktree the follow-up is for",
+          "[thread]": "The review thread's id (PRRT_…), as pr watch's wake message lists it",
         };
         for (const p of positionals) cmd.argument(p, argHelp[p]);
         const has = (f: string) => (flags as readonly string[]).includes(f);
         if (has("slug"))
           cmd.option("--slug <slug>", "The follow-up's name, in its PR file and branch");
+        if (has("verdict")) {
+          const verdicts = ["fixed", "declined", "outdated", "ask"];
+          const one = (flag: string, arg: string, help: string) =>
+            cmd.addOption(
+              new Option(`--${flag} <${arg}>`, help).conflicts(verdicts.filter((v) => v !== flag)),
+            );
+          one("fixed", "sha", "Reply with the pushed commit that fixed it, then resolve");
+          one(
+            "declined",
+            "reason",
+            "Reply why it stays as is (false positive, out of scope), then resolve",
+          );
+          one(
+            "outdated",
+            "note",
+            "Outdated and its line is gone: re-check that, reply, then resolve",
+          );
+          one(
+            "ask",
+            "question",
+            "Reply with a question for the person and leave it open for /check-in",
+          );
+        }
         if (has("no-pr")) cmd.option("--no-pr <reason>", "No PR — the fix is already on base");
         // SW-542: the gate no longer waits on host load; kept so scripts passing it still parse.
         if (has("wait")) cmd.addOption(new Option("--no-wait").hideHelp());
@@ -1721,6 +1751,18 @@ const SPECS: CommandSpec[] = [
         // Commander reads `--no-pr <reason>` as `pr`: true by default, the reason when given.
         const noPr = typeof o.pr === "string" ? o.pr : null;
         const pr = action === "adopt" && noPr === null ? (args[0] ?? null) : null;
+        // `pr thread [repo] <thread>`: commander takes no optional before a required one, so one value is the thread.
+        if (action === "thread")
+          return {
+            action,
+            repo: args.length > 1 ? (args[0] ?? null) : null,
+            thread: args.at(-1) ?? null,
+            fixed: o.fixed ?? null,
+            declined: o.declined ?? null,
+            outdated: o.outdated ?? null,
+            ask: o.ask ?? null,
+            json: Boolean(o.json),
+          };
         return {
           action,
           pr,

@@ -6,7 +6,7 @@ Writes an ICM workspace's stages as a workflow folder: `workflow.yaml` and one `
 
 An autonomous workspace never rendered its human checks, so each exported stage uses its self-check as the human check, and the command warns. A workspace that isn't autonomous never rendered its self-checks, so each stage takes its template's self-check when the stage name matches and its human check is unchanged; when the human check was edited, the command warns instead.
 
-Put the folder at `~/.werkmeister/workflows/<type>/` or `<repo>/.werkmeister/workflows/<type>/` to use it: see "Adding your own workflow" in `docs/icm-workflows.md`. A repo's workflow may not grant `workspace serve:*` or `pr autosquash:*`; the command warns when the export carries them.
+Put the folder at `~/.werkmeister/workflows/<type>/` or `<repo>/.werkmeister/workflows/<type>/` to use it: see "Adding your own workflow" in `docs/icm-workflows.md`. A repo's workflow may not grant `workspace serve:*`, `pr autosquash:*` or `pr thread:*`; the command warns when the export carries them.
 
 ## Examples
 

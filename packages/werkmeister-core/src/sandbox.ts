@@ -2188,6 +2188,7 @@ async function stateFor(
     ),
     heldWakes: s.heldWakes,
     registrySync: life.prs.filter((p) => p.registry_sync).map((p) => ({ repo: p.dir, url: p.url })),
+    reviewAsks: life.prs.flatMap((p) => p.review_asks.map((a) => ({ ...a, repo: p.dir }))),
     notices: readNotices(dir),
     transcriptAsk:
       agentOf(sessions) === null && s.claude.agent === "needs-you" && s.claude.question

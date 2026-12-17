@@ -12,6 +12,7 @@ vi.mock("werkmeister-core", () => ({
   gateTests: vi.fn(),
   openPrs: vi.fn(),
   refreshPrStatus: vi.fn(),
+  threadVerdict: vi.fn(),
   watchPrs: vi.fn(),
 }));
 vi.mock("werkmeister-core/pr_guard", () => ({ findRecordRoot: vi.fn() }));
@@ -23,6 +24,7 @@ import {
   gateTests,
   openPrs,
   refreshPrStatus,
+  threadVerdict,
   watchPrs,
 } from "werkmeister-core";
 import { findRecordRoot } from "werkmeister-core/pr_guard";
@@ -103,7 +105,21 @@ it("status goes to refreshPrStatus", async () => {
     views: new Map(),
   });
   await run({ action: "status", repo: null, json: false });
-  expect(refreshPrStatus).toHaveBeenCalledWith("/features/ws");
+  // SW-1458: the CLI's status names unresolved review threads; pr watch's passes don't read them.
+  expect(refreshPrStatus).toHaveBeenCalledWith("/features/ws", undefined, { threads: true });
+});
+
+it("thread goes to threadVerdict with the one verdict given, and refuses none or two", async () => {
+  vi.mocked(threadVerdict).mockResolvedValue({ ok: true, lines: ["app: replied and resolved u"] });
+  const base = { action: "thread", repo: "app", thread: "PRRT_1", json: false };
+  await run({ ...base, fixed: null, declined: "out of scope", outdated: null, ask: null });
+  expect(threadVerdict).toHaveBeenCalledWith("/features/ws", "app", "PRRT_1", {
+    declined: "out of scope",
+  });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.mocked(threadVerdict).mockClear();
+  await run({ ...base, fixed: "abc1234", declined: "x", outdated: null, ask: null });
+  expect(exit).toHaveBeenCalledWith(1);
 });
 
 it("adopt goes to adoptPr with the PR, or with --no-pr's reason", async () => {

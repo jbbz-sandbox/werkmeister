@@ -21,7 +21,14 @@ import {
 import type { NeedItem, WorkspaceState } from "./workspace_state.js";
 
 // What a check-in courier can carry to the person and back; PR and lifecycle items need the person themselves.
-const COURIER_KINDS = new Set<NeedItem["kind"]>(["question", "permission", "plan", "gate"]);
+const COURIER_KINDS = new Set<NeedItem["kind"]>([
+  "question",
+  "permission",
+  "plan",
+  "gate",
+  // SW-1458: a review thread `pr thread --ask` left open; the courier relays the answer back.
+  "review-question",
+]);
 const BUSY_ACTIVITY = new Set(["testing", "tool", "subagent", "thinking"]);
 // Not only the agent word: it reads Needs you whenever the list has an item, even mid-turn (SW-487).
 const working = (r: CheckInRow) =>

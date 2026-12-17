@@ -4,7 +4,7 @@
 # `gh pr merge` (plain or --auto) fails there; the queue takes the GraphQL enqueue.
 # The werkmeister version PR queues itself (.github/workflows/queue-version-pr.yml).
 # Usage: queue-pr.sh <pr> [owner/repo]
-# Exit 0 merged; 1 checks failed, the PR moved, it left the queue unmerged, or a wait timed out.
+# Exit 0 merged; 1 checks failed, the PR moved, a review thread is unresolved, it left the queue unmerged, or a wait timed out.
 set -uo pipefail
 
 PR="${1:?usage: queue-pr.sh <pr> [owner/repo]}"
@@ -32,6 +32,18 @@ if ! gh pr checks "$PR" -R "$R" --watch --interval "$EVERY" >/dev/null 2>&1; the
 fi
 # A push during the wait (a version PR re-versioned by a merge to main) means the checks were another commit's.
 [ "$(head_of)" = "$head" ] || { echo "ERROR #$PR moved during its checks; run again"; exit 1; }
+
+# SW-1458: main's ruleset requires every review thread resolved, outdated ones too; name them, resolve none.
+# shellcheck disable=SC2016 # $o, $r, $n are GraphQL variables, not shell
+threads="$(gh api graphql -F n="$PR" -f o="${R%/*}" -f r="${R#*/}" \
+  -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100){nodes{isResolved comments(first:1){nodes{url}}}}}}}' \
+  -q '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not) | .comments.nodes[0].url] | "\(length) \(join(", "))"')" \
+  || { echo "ERROR #$PR review threads unread"; exit 1; }
+n="${threads%% *}"
+[ "$n" = 0 ] || {
+  echo "ERROR #$PR $n unresolved review threads: ${threads#* }; main requires every thread resolved. Run werkmeister pr thread on each, then run again"
+  exit 1
+}
 
 id="$(gh pr view "$PR" -R "$R" --json id -q .id)"
 if out="$(gh api graphql -f id="$id" \
