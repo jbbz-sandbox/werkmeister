@@ -667,6 +667,11 @@ test("rebuild imports each CI run's coverage once: merge queue as ci-main, PRs a
         const rows = logLines()
           .filter((e) => e.event === "coverage")
           .map((e) => [e.run, e.source, e.package, e.commit, e.version, e.tests, e.at]);
+        assert.deepEqual(
+          [...new Set(logLines().flatMap((e) => (e.event === "coverage" ? [e.repo] : [])))],
+          ["o/app"],
+          "SW-1470: each row names its repo",
+        );
         assert.deepEqual(rows, [
           [
             "501",

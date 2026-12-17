@@ -290,7 +290,7 @@ async function ciCoverage(repos: Set<string>, runs: Set<string>): Promise<TimedE
           ...(p as Omit<PackageCoverage, "name">),
           name,
         }));
-        for (const e of coverageRows(pkgs, { source, commit: String(s.commit), run }))
+        for (const e of coverageRows(pkgs, { source, commit: String(s.commit), repo: slug, run }))
           out.push({ e, at: s.generatedAt });
       } catch (err) {
         warn(`metrics rebuild: CI coverage of ${slug} run ${run}: ${(err as Error).message}`);

@@ -53,7 +53,7 @@ Why 1 point: over the first 8 merge-queue runs (2026-11-23 to 24), no package mo
 
 ## In the metrics ledger
 
-Each package's numbers become a `coverage` event in `~/.werkmeister/metrics/events-YYYY-MM.jsonl`, one per package per run: lines, branches, functions and statements %, the test count and duration, the measured commit, and `version` as `<package version>+<short sha>`. `source` says where the run happened:
+Each package's numbers become a `coverage` event in `~/.werkmeister/metrics/events-YYYY-MM.jsonl`, one per package per run: lines, branches, functions and statements %, the test count and duration, the measured commit, and `version` as `<package version>+<short sha>`. CI rows also carry `repo`, the GitHub `owner/name` measured: where two repos have a package of the same name, the Metrics tab and `metrics-trends` show each as `<owner>/<repo>/<package>` so neither hides the other. `source` says where the run happened:
 
 | `source` | Written by |
 |---|---|
