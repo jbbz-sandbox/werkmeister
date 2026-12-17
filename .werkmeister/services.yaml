@@ -127,6 +127,14 @@ services:
     test: "pnpm turbo run typecheck test:coverage werkmeister-plugin#test werkmeister-core#test:no-match --continue --filter=werkmeister --filter=werkmeister-mcp --filter=werkmeister-core --filter=werkmeister-plugin"
     # SW-1292: `werkmeister pr rebase` runs it at each rebased commit that touches strategy-jit.snapshot.json.
     regenerate: "pnpm turbo run build --filter=werkmeister && cd packages/werkmeister-core && UPDATE_SNAPSHOT=1 node --test test/strategy-jit-snapshot.test.mjs"
+    # SW-190: rendered into each research-role stage (feature research, bug reproduce, task scope, design), at most 600 characters.
+    stages:
+      research: >-
+        A change to a werkmeister-core export's signature, or to the arguments a CLI command passes to one:
+        run `git grep -l 'vi.mock("werkmeister-core' -- 'apps/*/src/**/__tests__/*'` (root and subpath mocks),
+        grep those files for each changed function, and list each assertion on its arguments
+        (`toHaveBeenCalledWith(`, `toHaveBeenLastCalledWith`, `.mock.calls`) in the inventory as a test that must change.
+        These vitest tests mock the module, so a grep of core's callers misses them (SW-1473).
     # SW-143: the ICM exercise step defers to this text for a CLI, so the whole recipe lives here.
     validate: >-
       In this repo the host checkout has no node_modules (`tsc: command not found`, `ERR_MODULE_NOT_FOUND: dockerode`), so run every command below, the install, the build, the tests and `with-fixture-workspace`, through `docker exec -w /app/<path> <container> <command>` (container names are in `werkmeister-context.md`),
