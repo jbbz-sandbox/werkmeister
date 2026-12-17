@@ -775,10 +775,17 @@ export async function admitServiceStart(
               .filter((c) => c.status === "running")
               .map((c) => c.name),
           );
+          const stopped = released.filter((n) => !running.has(n));
+          // SW-1431: name the service the wait was for; `up --wait` also fails on a health timeout after a start.
           throw new SandboxError(
-            `Could not start ${[...up].join(", ")} again after waiting for capacity; still stopped: ` +
-              `${released.filter((n) => !running.has(n)).join(", ") || "none"}. ` +
-              "`werkmeister feature up` starts the feature again.",
+            `Waited for capacity to start ${service}, then could not bring back ${[...up].join(", ")}, ` +
+              "which the wait had stopped to make room: " +
+              (stopped.length
+                ? `still stopped: ${stopped.join(", ")}. The cause is capacity, not the change: rerun to retry`
+                : // They run this branch's code, so a failed health wait may be the change's (review).
+                  "all running again, but `docker compose up --wait` did not report them ready: " +
+                  "check their health (`werkmeister feature logs`), then rerun") +
+              " (`werkmeister feature up` starts the feature again).",
             "COMPOSE_UP_FAILED",
           );
         }
