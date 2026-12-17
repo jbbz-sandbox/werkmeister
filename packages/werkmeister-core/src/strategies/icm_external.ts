@@ -147,8 +147,9 @@ function parseContract(file: string, body: string): Record<string, string[] | st
   const out: Record<string, string[] | string> = {};
   let key: keyof Contract = "oneJob";
   const lines: Record<string, string[]> = { oneJob: [] };
+  const nums: Record<string, number[]> = { oneJob: [] };
   let fenced = false;
-  for (const line of body.split("\n")) {
+  for (const [n, line] of body.split("\n").entries()) {
     // A `#` line inside a code fence is content, as icm_decisions.ts reads it.
     if (FENCE.test(line)) fenced = !fenced;
     const h = fenced || FENCE.test(line) ? null : /^##\s+(.+?)\s*$/.exec(line);
@@ -158,16 +159,32 @@ function parseContract(file: string, body: string): Record<string, string[] | st
         fail(file, `unknown section "## ${h[1]}" (expected ${Object.keys(SECTIONS).join(", ")})`);
       key = k;
       lines[key] = [];
-    } else if (fenced || !/^#\s/.test(line)) lines[key].push(line);
+      nums[key] = [];
+    } else if (fenced || !/^#\s/.test(line)) {
+      lines[key].push(line);
+      nums[key].push(n + 1);
+    }
   }
   for (const [k, ls] of Object.entries(lines)) {
-    const text = ls.join("\n").trim();
-    out[k] = LISTS.has(k as keyof Contract)
-      ? text
-          .split("\n")
-          .filter((l) => /^\s*(-|\d+\.)\s+/.test(l))
-          .map((l) => l.replace(/^\s*(-|\d+\.)\s+/, ""))
-      : text;
+    if (!LISTS.has(k as keyof Contract)) {
+      out[k] = ls.join("\n").trim();
+      continue;
+    }
+    // SW-1468: a line under an item (a table, a paragraph, a sub-list, a fence) stays in that item, never dropped.
+    const items: string[] = [];
+    let inFence = false;
+    ls.forEach((l, i) => {
+      if (FENCE.test(l)) inFence = !inFence;
+      const item = inFence ? null : /^(-|\d+\.)\s+/.exec(l);
+      if (item) items.push(l.slice(item[0].length));
+      else if (items.length) items[items.length - 1] += `\n${l}`;
+      else if (l.trim())
+        fail(
+          file,
+          `line ${nums[k][i]}: "${l.trim()}" comes before the first item of its section; make it an item or move it under one`,
+        );
+    });
+    out[k] = items.map((s) => s.trimEnd());
   }
   for (const k of ["oneJob", "inputs", "doNotLoad", "process", "outputs", "humanCheck"]) {
     if (!out[k] || out[k].length === 0)
