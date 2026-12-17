@@ -1,5 +1,11 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.125.2
+
+### Patch Changes
+
+- 370b284: `--work-type` on `workspace new` and `workspace init` accepts a repo or user workflow type (a folder in `.werkmeister/workflows/`), not only the built-in types. A value that isn't lowercase and hyphen-separated is refused, as in the Create form (SW-1469).
+
 ## 0.125.1
 
 ### Patch Changes
