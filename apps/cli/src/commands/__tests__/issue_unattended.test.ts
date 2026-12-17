@@ -29,6 +29,34 @@ it("an autonomous workspace files a workspace file in its own issue's project, n
   fs.rmSync(outside);
 });
 
+it("SW-1460: a body file under a dot-path is refused, a symlink to one too; a plain file in a subfolder is not", () => {
+  const ws = workspace("autonomous: true\nissue_id: SW-855\n");
+  fs.writeFileSync(path.join(ws, ".env.werkmeister-core"), "TOKEN=x\n");
+  fs.mkdirSync(path.join(ws, "notes"));
+  fs.writeFileSync(path.join(ws, "notes", "followup.md"), "body\n");
+  fs.symlinkSync(path.join(ws, ".env.werkmeister-core"), path.join(ws, "notes", "env.md"));
+  const refuse = (bodyFile: string) => unattendedCreateRefusal({ project: "SW", bodyFile }, ws);
+  for (const bodyFile of [
+    path.join(ws, ".env.werkmeister-core"),
+    path.join(ws, ".werkmeister", "workspace.yml"),
+    path.join(ws, "notes", "env.md"),
+  ])
+    expect(refuse(bodyFile), bodyFile).toMatch(/may not be under a dot-path/);
+  expect(refuse(path.join(ws, "notes", "followup.md"))).toBeNull();
+  expect(refuse(path.join(ws, "followup.md"))).toBeNull();
+});
+
+it("SW-1460: --relates links only to issues in the workspace's own project", () => {
+  const ws = workspace("autonomous: true\nissue_id: SW-855\n");
+  const create = (relates: string[]) =>
+    unattendedCreateRefusal({ project: "SW", bodyFile: path.join(ws, "followup.md"), relates }, ws);
+  expect(create(["SW-855", "sw-1"])).toBeNull();
+  expect(create(["SW-855", "OT-12"])).toMatch(
+    /links only to issues in its own issue's project \(SW\), not 'OT-12'/,
+  );
+  expect(create(["SWX-1"])).toMatch(/not 'SWX-1'/);
+});
+
 it("SW-1036: stdin is refused in an autonomous workspace, and the help says so", () => {
   const ws = workspace("autonomous: true\nissue_id: SW-855\n");
   expect(unattendedCreateRefusal({ project: "SW", bodyFile: "-" }, ws)).toMatch(

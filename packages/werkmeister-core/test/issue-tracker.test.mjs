@@ -377,7 +377,7 @@ test("the issues guide says where an autonomous workspace's --body-file must liv
   for (const t of [undefined, it.trackerById("jira")])
     assert.match(
       buildIssuesReportMd("ws", "PROJ-1", t),
-      /^2\. .*via `--body-file`\. In an autonomous workspace `werkmeister issue create` takes only a file inside this workspace: not `-` \(stdin\), not a scratchpad or temp path\.$/m,
+      /^2\. .*via `--body-file`\. In an autonomous workspace `werkmeister issue create` takes only a file inside this workspace: not `-` \(stdin\), not a scratchpad or temp path, not under a dot-path \(`\.env\*`, `\.werkmeister\/`\)\.$/m,
     );
 });
 

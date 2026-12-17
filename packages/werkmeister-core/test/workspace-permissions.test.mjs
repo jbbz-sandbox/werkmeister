@@ -1160,6 +1160,72 @@ test("SW-815: an autonomous run may file a follow-up related to its own issue, n
   );
 });
 
+test("SW-1460: with no issue_id, an autonomous run may file in the project unattendedCreateRefusal allows, nothing wider", () => {
+  const jira = (key, extra = "") =>
+    `{ tracker: { id: jira, site: "https://x.atlassian.net", email: a@x.org${key ? `, project: ${key}` : ""} }${extra} }`;
+  const rulesFor = (yml, projects, autonomous = true, own = autonomous) => {
+    const root = workspace();
+    fs.mkdirSync(path.join(root, ".werkmeister"));
+    fs.writeFileSync(
+      path.join(root, ".werkmeister", "workspace.yml"),
+      `autonomous: ${own}\n${yml}`,
+    );
+    const cfg = `projects:\n${Object.entries(projects)
+      .map(([n, p]) => `  ${n}: ${p}\n`)
+      .join("")}`;
+    return withConfig(cfg, () => workspaceAllowRules(root, autonomous)).filter((r) =>
+      r.includes("issue create"),
+    );
+  };
+  const only = (key) => [
+    `Bash(werkmeister issue create --project ${key}:*)`,
+    `Bash(w9r issue create --project ${key}:*)`,
+  ];
+  const two = { werkmeister: jira("SW"), other: jira("OT") };
+  // The workspace's project:, else the default, else the only one: as unattendedCreateRefusal picks it.
+  assert.deepEqual(rulesFor("project: werkmeister\n", two), only("SW"));
+  assert.deepEqual(
+    rulesFor("project: werkmeister\n", { ...two, other: jira("OT", ", default: true") }),
+    only("SW"),
+  );
+  assert.deepEqual(rulesFor("", { ...two, other: jira("OT", ", default: true") }), only("OT"));
+  assert.deepEqual(rulesFor("", { werkmeister: jira("SW") }), only("SW"));
+  // No project the refusal would allow: no rule.
+  assert.deepEqual(rulesFor("", two), []);
+  assert.deepEqual(rulesFor("project: gone\n", two), []);
+  assert.deepEqual(rulesFor("project: wide\n", { ...two, wide: jira("") }), []);
+  assert.deepEqual(rulesFor("project: werkmeister\n", two, false), []);
+  // A person's workspace woken headless (pr watch passes autonomous: true): the refusal skips it, so no rule.
+  assert.deepEqual(rulesFor("project: werkmeister\n", two, true, false), []);
+  // A key that is not a bare Jira key never reaches the prefix (a `*` or space would widen it).
+  assert.deepEqual(rulesFor("project: odd\n", { odd: jira('"S W*"') }), []);
+  // A pre-rename `jira_id` is an issue to the refusal, so no --project rule (and no --relates: issue_id only).
+  assert.deepEqual(rulesFor('jira_id: "OT-12"\nproject: werkmeister\n', two), []);
+  // The floor keeps a run from reading the secrets a body file or title could carry; plain .env stays readable.
+  const deny = workspaceDenyRules(workspace(), true);
+  assert.ok(deny.includes("Read(/.env.*)"));
+  assert.ok(!deny.includes("Read(/.env)") && !deny.includes("Read(/.env*)"));
+  // With an issue, the SW-815 rule alone, unchanged.
+  assert.deepEqual(rulesFor('issue_id: "SW-855"\nproject: werkmeister\n', two), [
+    "Bash(werkmeister issue create --relates SW-855:*)",
+    "Bash(w9r issue create --relates SW-855:*)",
+  ]);
+  const allow = rulesFor("project: werkmeister\n", two);
+  assert.ok(
+    claudeAllows(
+      allow,
+      "werkmeister issue create --project SW --type task --title t --body-file followup.md",
+    ),
+  );
+  for (const cmd of [
+    "werkmeister issue create --project OT --type task --title t --body-file followup.md",
+    "werkmeister issue create --project SWX --type task",
+    "werkmeister issue create --type task --project SW",
+    "werkmeister issue search --project SW",
+  ])
+    assert.ok(!claudeAllows(allow, cmd), cmd);
+});
+
 test("SW-854: no pre-approved start or restart for a host-mounted service", () => {
   const allow = autonomousRules("feat", ["api", "dash"], ["core"], ["dash", "core"]);
   for (const cmd of [
