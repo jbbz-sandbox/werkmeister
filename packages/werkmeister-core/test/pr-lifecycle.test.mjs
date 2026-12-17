@@ -719,7 +719,7 @@ test("gate: rows whose container its own capacity wait stopped print as not run,
       d.run = async (bin, args) =>
         released && bin === "docker" && args[0] === "ps"
           ? { stdout: "", stderr: "", code: 0 }
-          : released && bin === "docker" && args.includes("{{.State.Status}}")
+          : released && bin === "docker" && args.includes("{{.State.Status}} {{.State.StartedAt}}")
             ? { stdout: "exited\n", stderr: "", code: 0 }
             : r.run(bin, args);
       d.startService = async (_ws, _feature, svc) => {
@@ -2912,7 +2912,10 @@ test("runGate: a failed test row ends with the host load (SW-209)", async () => 
 test("runGate: a paused container fails as paused, with no exec and no test verdict (SW-391)", async () => {
   const ws = icmWorkspace();
   try {
-    const paused = [/^docker inspect -f \{\{\.State\.Paused\}\} feat-api$/, { stdout: "true\n" }];
+    const paused = [
+      /^docker inspect -f \{\{\.State\.Paused\}\} \{\{\.State\.StartedAt\}\} feat-api$/,
+      { stdout: "true 2026-11-21T18:35:15.000000000Z\n" },
+    ];
     const r = stubRun([
       [/^docker ps/, { stdout: "feat-api\tpaused\nfeat-lib\trunning\n" }],
       DIFF_API,
@@ -7907,7 +7910,10 @@ test("runGate: a row whose container stopped under it names the stop and asks fo
           /^docker exec/,
           { code: 137, stderr: "Error response from daemon: container is not running" },
         ],
-        [/^docker inspect -f \{\{\.State\.Status\}\} feat-api$/, { stdout: "exited\n" }],
+        [
+          /^docker inspect -f \{\{\.State\.Status\}\} \{\{\.State\.StartedAt\}\} feat-api$/,
+          { stdout: "exited\n" },
+        ],
       ]);
       const g = await gate(ws, { ...deps([]), run: r.run, calls: r.calls });
       assert.equal(g.ok, false);
