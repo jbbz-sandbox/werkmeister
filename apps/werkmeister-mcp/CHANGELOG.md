@@ -1,5 +1,16 @@
 # sandbox-mcp
 
+## 0.12.22
+
+### Patch Changes
+
+- 5b4586a: `werkmeister feature open`, the `open-feature` MCP tool and the dashboard's feature browser, given no url, open the first of the workspace's own routed services instead of the first routed host on the machine, which could be another service's or a remote host. When none of the workspace's services is routed they ask for an explicit url and name the services (SW-1451).
+- Updated dependencies [c8453c6]
+- Updated dependencies [1817b08]
+- Updated dependencies [b82e944]
+  - werkmeister-core@0.126.0
+  - werkmeister-ui@0.7.138
+
 ## 0.12.21
 
 ### Patch Changes
