@@ -110,19 +110,26 @@ esac
 
 mkdir -p "$TOOLS/bin" "$TOOLS/docker/cli-plugins"
 
+# SW-1453: a dropped connection (curl exit 18) is retried only with --retry-all-errors (curl 7.71+;
+# node:22 has 7.88). Each download goes to a file: curl truncates a file before a retry, but appends
+# to a pipe, and a cut stream into tar left an executable half-binary that the -x checks then skip.
+RETRY="--retry 3 --retry-all-errors"
+
 if [ ! -x "$TOOLS/bin/docker" ]; then
-  curl -fsSL "https://download.docker.com/linux/static/stable/$ARCH/docker-$DOCKER_VERSION.tgz" \
-    | tar -xz -C "$TOOLS/bin" --strip-components=1 docker/docker
+  curl -fsSL $RETRY -o "$TOOLS/docker.tgz" \
+    "https://download.docker.com/linux/static/stable/$ARCH/docker-$DOCKER_VERSION.tgz"
+  tar -xzf "$TOOLS/docker.tgz" -C "$TOOLS/bin" --strip-components=1 docker/docker
+  rm -f "$TOOLS/docker.tgz"
 fi
 
 if [ ! -x "$TOOLS/docker/cli-plugins/docker-compose" ]; then
-  curl -fsSL -o "$TOOLS/docker/cli-plugins/docker-compose" \
+  curl -fsSL $RETRY -o "$TOOLS/docker/cli-plugins/docker-compose" \
     "https://github.com/docker/compose/releases/download/$COMPOSE_VERSION/docker-compose-linux-$ARCH"
   chmod +x "$TOOLS/docker/cli-plugins/docker-compose"
 fi
 
 if [ ! -x "$TOOLS/bin/kubectl" ]; then
-  curl -fsSL -o "$TOOLS/bin/kubectl" "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/$KARCH/kubectl"
+  curl -fsSL $RETRY -o "$TOOLS/bin/kubectl" "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/$KARCH/kubectl"
   chmod +x "$TOOLS/bin/kubectl"
 fi
 
