@@ -1,0 +1,24 @@
+.TH WERKMEISTER-PR-THREAD 1 "" "werkmeister" "Werkmeister Manual"
+.SH NAME
+werkmeister\-pr\-thread \- Reply to a review thread on this workspace's open PR and resolve it, or leave it open for the person
+.SH SYNOPSIS
+\fBwerkmeister pr thread\fR [repo] [thread]
+.SH OPTIONS
+.TP
+\fB\-\-fixed <sha>\fR
+Reply with the pushed commit that fixed it, then resolve
+.TP
+\fB\-\-declined <reason>\fR
+Reply why it stays as is (false positive, out of scope), then resolve
+.TP
+\fB\-\-outdated <note>\fR
+Outdated and its line is gone: re\-check that, reply, then resolve
+.TP
+\fB\-\-ask <question>\fR
+Reply with a question for the person and leave it open for /check\-in
+.TP
+\fB\-\-json\fR
+Print the result as JSON
+.PP
+.SH SEE ALSO
+\fBwerkmeister\fR(1)

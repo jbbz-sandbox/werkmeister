@@ -46,7 +46,9 @@ import {
   releaseVscodeSessions,
   removalBlockers,
   runGate,
+  threadVerdict,
   unmappedFiles,
+  unresolvedLine,
   waitForHostLoadNow,
   wakeMessage,
   watchPrs,
@@ -5630,6 +5632,49 @@ test("claimCallbacks: a changes-requested review wakes once, even after pr statu
   }
 });
 
+test("claimCallbacks: a review wake lists the unresolved threads; a review_asks entry whose thread is resolved is dropped (SW-1458)", async () => {
+  const node = (id, isResolved) => ({
+    id,
+    isResolved,
+    isOutdated: false,
+    path: "src/a.ts",
+    comments: { nodes: [{ url: `${URL9}#${id}`, diffHunk: "" }] },
+  });
+  const threads = [
+    /reviewThreads/,
+    {
+      stdout: JSON.stringify({
+        data: {
+          repository: {
+            pullRequest: {
+              headRefOid: SHA1,
+              reviewThreads: { nodes: [node("PRRT_open", false), node("PRRT_done", true)] },
+            },
+          },
+        },
+      }),
+    },
+  ];
+  const asks = `review_asks: "PRRT_done ${URL9}#PRRT_done Keep it?"\n`;
+  const ws = icmWorkspace({ files: { app: openFile(asks) } });
+  try {
+    const theirs = {
+      user: { login: "graphify-labs" },
+      body: "eval on input",
+      path: "src/a.ts",
+      line: 2,
+      created_at: "2026-10-31T10:00:00Z",
+    };
+    const r = await claim(ws, deps([openView(), INLINE([theirs]), threads]));
+    assert.match(wakes(r)[0], new RegExp(`${URL9}#PRRT_open {2}thread PRRT_open\\n`));
+    assert.doesNotMatch(wakes(r)[0], /PRRT_done/);
+    assert.match(wakes(r)[0], /werkmeister pr thread app <thread> --declined/);
+    assert.equal(readPrFiles(ws)[0].fm.review_asks, undefined);
+  } finally {
+    clean(ws);
+  }
+});
+
 test("claimCallbacks: inline comments are quoted with path:line; the session's own replies don't wake", async () => {
   const ws = icmWorkspace({ files: { app: openFile() } });
   try {
@@ -7116,6 +7161,280 @@ const pushDeps = (own, over = []) =>
     [/log -g -n 500 --format=%H refs\/heads\//, { stdout: "abc123\nold000\n" }],
     [/ls-remote origin refs\/heads\//, { stdout: `abc123\trefs/heads/${own}\n` }],
   ]);
+
+// ---- pr thread (SW-1458) ----
+const HUNK = "@@ -1,3 +1,3 @@\n const a = 1;\n+const risky = eval(input);";
+const thread = (over = {}) => ({
+  id: "PRRT_1",
+  isResolved: false,
+  isOutdated: false,
+  path: "src/a.ts",
+  comments: { nodes: [{ url: `${URL9}#discussion_r1`, diffHunk: HUNK }] },
+  ...over,
+});
+// The PR's head branch; threadWorkspace sets it to that workspace's own branch (top-level tests run one at a time).
+let threadBranch = "";
+const THREADS = (nodes, { head = "head99", branch = threadBranch } = {}) => [
+  /reviewThreads/,
+  {
+    stdout: JSON.stringify({
+      data: {
+        repository: {
+          pullRequest: { headRefOid: head, headRefName: branch, reviewThreads: { nodes } },
+        },
+      },
+    }),
+  },
+];
+function threadWorkspace(extra = "", url = URL9) {
+  const { ws, own } = pushWorkspace();
+  threadBranch = own;
+  const f = path.join(ws, "stages", "03_propose", "output", "pr-app.md");
+  fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace("url: u\n", `url: ${url}\n${extra}`));
+  return ws;
+}
+const writes = (d) =>
+  d.calls.filter((c) => /addPullRequestReviewThreadReply|resolveReviewThread\(/.test(c));
+
+test("pr thread --fixed: replies with the commit, then resolves", async () => {
+  const ws = threadWorkspace();
+  try {
+    const d = deps([THREADS([thread()])]);
+    const r = await threadVerdict(ws, "app", "PRRT_1", { fixed: "abc1234" }, d);
+    assert.ok(r.ok, r.lines.join("\n"));
+    const w = writes(d);
+    assert.equal(w.length, 2, d.calls.join("\n"));
+    assert.match(w[0], /addPullRequestReviewThreadReply/);
+    assert.match(w[0], /b=Fixed in abc1234\.\n\n.*Generated with \[Claude Code\]/s);
+    assert.match(w[1], /resolveReviewThread\(input:\{threadId:\$id\}/);
+    assert.ok(d.calls.some((c) => c.endsWith("merge-base --is-ancestor abc1234 head99")));
+  } finally {
+    clean(ws);
+  }
+});
+
+test("pr thread --fixed refuses a commit that is not on the PR head, writing nothing", async () => {
+  const ws = threadWorkspace();
+  try {
+    const d = deps([THREADS([thread()]), [/merge-base --is-ancestor/, { code: 1 }]]);
+    const r = await threadVerdict(ws, "app", "PRRT_1", { fixed: "abc1234" }, d);
+    assert.equal(r.ok, false);
+    assert.match(r.lines[0], /not on the PR head head99: push the fix first/);
+    assert.deepEqual(writes(d), []);
+  } finally {
+    clean(ws);
+  }
+});
+
+test("pr thread --declined: replies with the reason, then resolves", async () => {
+  const ws = threadWorkspace();
+  try {
+    const d = deps([THREADS([thread()])]);
+    const r = await threadVerdict(ws, "app", "PRRT_1", { declined: "input is a constant" }, d);
+    assert.ok(r.ok, r.lines.join("\n"));
+    const w = writes(d);
+    assert.match(w[0], /b=Not changing this: input is a constant/);
+    assert.match(w[1], /resolveReviewThread/);
+  } finally {
+    clean(ws);
+  }
+});
+
+test("pr thread --ask: replies, leaves the thread open and lists it in review_asks", async () => {
+  const ws = threadWorkspace();
+  try {
+    const d = deps([THREADS([thread()])]);
+    const r = await threadVerdict(ws, "app", "PRRT_1", { ask: "Keep eval here?" }, d);
+    assert.ok(r.ok, r.lines.join("\n"));
+    const w = writes(d);
+    assert.equal(w.length, 1, "a reply, no resolve");
+    assert.match(w[0], /b=Keep eval here\?/);
+    assert.equal(readPrFiles(ws)[0].fm.review_asks, `PRRT_1 ${URL9}#discussion_r1 Keep eval here?`);
+  } finally {
+    clean(ws);
+  }
+});
+
+test("pr thread --outdated re-checks the file at the PR head before it resolves", async () => {
+  const ws = threadWorkspace();
+  try {
+    const gone = deps([
+      THREADS([thread({ isOutdated: true })]),
+      [/show head99:src\/a\.ts$/, { stdout: "const a = 1;\nconst safe = parse(input);\n" }],
+    ]);
+    const r = await threadVerdict(
+      ws,
+      "app",
+      "PRRT_1",
+      { outdated: "eval replaced by parse" },
+      gone,
+    );
+    assert.ok(r.ok, r.lines.join("\n"));
+    const show = gone.calls.findIndex((c) => c.endsWith("show head99:src/a.ts"));
+    const resolve = gone.calls.findIndex((c) => /resolveReviewThread\(/.test(c));
+    assert.ok(show >= 0 && resolve > show, gone.calls.join("\n"));
+    assert.match(writes(gone)[0], /b=Outdated: eval replaced by parse/);
+
+    const still = deps([
+      THREADS([thread({ isOutdated: true })]),
+      [/show head99:src\/a\.ts$/, { stdout: "const risky = eval(input);\n" }],
+    ]);
+    const kept = await threadVerdict(ws, "app", "PRRT_1", { outdated: "moved" }, still);
+    assert.equal(kept.ok, false);
+    assert.match(kept.lines[0], /still in src\/a\.ts: use --fixed or --declined/);
+    assert.deepEqual(writes(still), []);
+
+    const notOutdated = deps([THREADS([thread()])]);
+    assert.equal(
+      (await threadVerdict(ws, "app", "PRRT_1", { outdated: "x" }, notOutdated)).ok,
+      false,
+    );
+    assert.deepEqual(writes(notOutdated), []);
+  } finally {
+    clean(ws);
+  }
+});
+
+test("pr thread reaches only its own PR's threads", async () => {
+  const ws = threadWorkspace();
+  try {
+    const d = deps([THREADS([thread()])]);
+    const other = await threadVerdict(ws, "app", "PRRT_other", { declined: "x" }, d);
+    assert.match(other.lines[0], /not a review thread on/);
+    const odd = await threadVerdict(ws, "app", "PRRT_1;rm", { declined: "x" }, d);
+    assert.match(odd.lines[0], /not a review thread id/);
+    assert.deepEqual(writes(d), []);
+  } finally {
+    clean(ws);
+  }
+});
+
+// The pre-approved command must not reach a PR the PR file's (agent-editable) url: points elsewhere.
+test("pr thread refuses a url: on another repo, or a PR not from this workspace's own branch", async () => {
+  const elsewhere = threadWorkspace("", "https://github.com/someone/else/pull/3");
+  try {
+    const d = deps([THREADS([thread()])]);
+    const r = await threadVerdict(elsewhere, "app", "PRRT_1", { declined: "x" }, d);
+    assert.match(r.lines[0], /is not a PR on app's origin \(o\/app\)/);
+    assert.ok(!d.calls.some((c) => /graphql/.test(c)), "not even read");
+  } finally {
+    clean(elsewhere);
+  }
+  const ws = threadWorkspace();
+  try {
+    const d = deps([THREADS([thread()], { branch: "someone/feature" })]);
+    const r = await threadVerdict(ws, "app", "PRRT_1", { declined: "x" }, d);
+    assert.match(r.lines[0], /is on someone\/feature, not this workspace's own/);
+    assert.deepEqual(writes(d), []);
+  } finally {
+    clean(ws);
+  }
+});
+
+test("pr thread --outdated and --fixed refuse while the PR head is not fetched", async () => {
+  const ws = threadWorkspace();
+  try {
+    const d = deps([
+      THREADS([thread({ isOutdated: true })]),
+      [/cat-file -e head99\^\{commit\}$/, { code: 1 }],
+      [/show head99:/, { code: 128, stderr: "fatal: invalid object name" }],
+    ]);
+    const r = await threadVerdict(ws, "app", "PRRT_1", { outdated: "gone" }, d);
+    assert.match(r.lines[0], /PR head head99 is not in app: git -C app fetch origin/);
+    const f = await threadVerdict(ws, "app", "PRRT_1", { fixed: "abc1234" }, d);
+    assert.match(f.lines[0], /is not in app/);
+    assert.deepEqual(writes(d), []);
+  } finally {
+    clean(ws);
+  }
+});
+
+test("pr thread refuses with the scope fix before replying when the token can't resolve", async () => {
+  const ws = threadWorkspace();
+  try {
+    const d = deps([THREADS([thread({ viewerCanResolve: false })])]);
+    const r = await threadVerdict(ws, "app", "PRRT_1", { declined: "x" }, d);
+    assert.match(r.lines[0], /gh auth refresh -s repo/);
+    assert.deepEqual(writes(d), [], "no reply, so a retry posts it once");
+    const ask = await threadVerdict(ws, "app", "PRRT_1", { ask: "A --- or B?" }, d);
+    assert.ok(ask.ok, "asking needs no resolve");
+    assert.match(readPrFiles(ws)[0].fm.review_asks, /A — or B\?$/);
+  } finally {
+    clean(ws);
+  }
+});
+
+test("pr thread names the token scope when GitHub refuses the resolve", async () => {
+  const ws = threadWorkspace();
+  try {
+    const d = deps([
+      THREADS([thread()]),
+      [
+        /resolveReviewThread\(/,
+        { code: 1, stderr: "GraphQL: Resource not accessible by integration" },
+      ],
+    ]);
+    const r = await threadVerdict(ws, "app", "PRRT_1", { declined: "x" }, d);
+    assert.equal(r.ok, false);
+    assert.match(r.lines.join("\n"), /gh auth refresh -s repo.*Pull requests: Read and write/s);
+  } finally {
+    clean(ws);
+  }
+});
+
+test("unresolvedLine names each unresolved thread, outdated ones too", () => {
+  const t = (id, isResolved, isOutdated = false) => ({
+    id,
+    isResolved,
+    isOutdated,
+    path: "a",
+    url: `u/${id}`,
+    diffHunk: "",
+  });
+  assert.equal(unresolvedLine([t("a", true)]), null);
+  assert.equal(
+    unresolvedLine([t("a", false), t("b", true), t("c", false, true)]),
+    "2 unresolved review threads: u/a, u/c",
+  );
+});
+
+test("pr status names the unresolved review threads; pr watch's status pass does not read them", async () => {
+  const ws = threadWorkspace();
+  try {
+    const view = [/^gh pr view/, { stdout: JSON.stringify({ state: "OPEN", number: 9 }) }];
+    const d = deps([view, THREADS([thread(), thread({ id: "PRRT_2", isResolved: true })])]);
+    const r = await withSandboxHome(() => refreshPrStatus(ws, d, { threads: true }));
+    assert.ok(
+      r.lines.includes(`app: 1 unresolved review threads: ${URL9}#discussion_r1`),
+      r.lines.join("\n"),
+    );
+    const quiet = deps([view, THREADS([thread()])]);
+    await withSandboxHome(() => refreshPrStatus(ws, quiet));
+    assert.ok(!quiet.calls.some((c) => /reviewThreads/.test(c)));
+  } finally {
+    clean(ws);
+  }
+});
+
+test("wakeMessage lists unresolved threads and the pr thread lines after the quotes", () => {
+  const m = wakeMessage(URL9, [
+    {
+      kind: "review",
+      quote: "graphify-labs on src/a.ts:2: eval",
+      repo: "app",
+      threads: [
+        { id: "PRRT_1", url: "u1", isOutdated: true, isResolved: false, path: "a", diffHunk: "" },
+      ],
+    },
+  ]);
+  assert.match(
+    m,
+    /^address the review on PR \S+:\n {4}graphify-labs on src\/a\.ts:2: eval\n {2}Unresolved threads .*\n {4}u1 {2}thread PRRT_1 \(outdated\)\n/,
+  );
+  assert.match(m, /werkmeister pr thread app <thread> --fixed <sha>/);
+  assert.match(m, /--ask "<question>" +needs the person; stays open for \/check-in/);
+  assert.match(m, /Follow the workspace router; push the fix to the PR's branch\.$/);
+});
 
 test("pr push: force-pushes this workspace's own rebased branch with a lease on the conflict wake's head (SW-717, SW-890)", async () => {
   const { ws, own } = pushWorkspace();

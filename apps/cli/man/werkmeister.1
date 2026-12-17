@@ -88,6 +88,9 @@ Fold each fixup! commit into its ticket's commit on this workspace's own clean b
 \fBpr rebase\fR [repo]
 Rebase this workspace's own clean branch onto origin/\e<base>, regenerating generated files at each commit
 .TP
+\fBpr thread\fR [repo] [thread]
+Reply to a review thread on this workspace's open PR and resolve it, or leave it open for the person
+.TP
 \fBpr status\fR [repo]
 Record merged, shipped or closed for each PR file
 .TP
@@ -267,6 +270,7 @@ Restart the daemon, through launchd or systemd when one owns it
 \fBwerkmeister\-pr\-push\fR(1),
 \fBwerkmeister\-pr\-autosquash\fR(1),
 \fBwerkmeister\-pr\-rebase\fR(1),
+\fBwerkmeister\-pr\-thread\fR(1),
 \fBwerkmeister\-pr\-status\fR(1),
 \fBwerkmeister\-pr\-adopt\fR(1),
 \fBwerkmeister\-pr\-watch\fR(1),

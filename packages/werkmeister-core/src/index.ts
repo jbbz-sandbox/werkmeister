@@ -22,6 +22,8 @@ export {
   rebasePrs,
   refreshPrStatus,
   runGate,
+  type ThreadVerdict,
+  threadVerdict,
   waitForHostLoadNow,
   watchPrs,
 } from "./pr_lifecycle.js";

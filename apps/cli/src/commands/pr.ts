@@ -11,7 +11,8 @@
  *   open    gate each `approved` PR file, push, open the PR, record its URL
  *   push    force-push an open PR's rebased branch with a lease (rule 5, SW-717)
  *   rebase  rebase onto origin/<base>, running the registry's regenerate: at each commit (SW-1292)
- *   status  record merged / shipped / closed from GitHub and release tags
+ *   thread  reply to a review thread on the open PR and resolve it, or --ask and leave it open (SW-1458)
+ *   status  record merged / shipped / closed from GitHub and release tags; names unresolved review threads
  *   adopt   write the PR file for a fix that landed outside the workspace
  *   new     after a worktree's PR merged: cut a fresh branch from base and write a draft follow-up PR file
  *   watch   from anywhere: resume each terminal session whose PR merged, shipped or closed
@@ -30,6 +31,8 @@ import {
   pushPrs,
   rebasePrs,
   refreshPrStatus,
+  type ThreadVerdict,
+  threadVerdict,
   watchPrs,
 } from "werkmeister-core";
 import { installPrWatchSchedule, uninstallPrWatchSchedule } from "werkmeister-core/machine_setup";
@@ -52,6 +55,20 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     process.exit(1);
   }
   const repo = (args.repo as string | null) ?? undefined;
+  if (args.action === "thread") {
+    const given = (["fixed", "declined", "outdated", "ask"] as const).filter(
+      (k) => typeof args[k] === "string",
+    );
+    const kind = given[0];
+    if (!args.thread || given.length !== 1 || !kind) {
+      error(
+        'Usage: werkmeister pr thread [repo] <thread> --fixed <sha> | --declined "<reason>" | --outdated "<note>" | --ask "<question>"',
+      );
+      process.exit(1);
+    }
+    const verdict = { [kind]: args[kind] as string } as ThreadVerdict;
+    return print(await threadVerdict(ws, repo, args.thread as string, verdict), args);
+  }
   if (args.action === "new" && !(repo && args.slug)) {
     error("Usage: werkmeister pr new <worktree> --slug <slug>");
     process.exit(1);
@@ -75,7 +92,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
                 ? await autosquash(ws, repo)
                 : args.action === "rebase"
                   ? await rebasePrs(ws, repo, undefined, Boolean(args.autosquash))
-                  : { ok: true, ...(await refreshPrStatus(ws)) };
+                  : { ok: true, ...(await refreshPrStatus(ws, undefined, { threads: true })) };
   // SW-527: a bare redirected `pr open > .werkmeister/logs/pr-open.log` has no echo, so the log ends with its own exit line.
   if (args.action === "open" && !args.json)
     result.lines.push(

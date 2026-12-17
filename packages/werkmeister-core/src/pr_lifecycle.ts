@@ -109,6 +109,7 @@ import {
   reason,
   removalBlockers,
   renderCloseout,
+  reviewAsks,
   SETTLED,
   statusOf,
   writePrFields,
@@ -2991,6 +2992,8 @@ export async function openPrs(
       dir,
     );
     let url = existing.code === 0 ? existing.stdout.trim() : "";
+    // A fresh PR has no review threads yet; one already open may be held at the queue by them (SW-1458).
+    const reusedPr = !!url;
     // A draft can't be merged, so a step outside the code can't be skipped by an early merge (SW-461).
     const hold = String(f.fm["hold"] ?? "").trim();
     let held = false;
@@ -3064,6 +3067,7 @@ export async function openPrs(
     recordPrEvent(ws, "pr.open", url, createdAt);
     opened.push(path.relative(ws, f.path));
     lines.push(`${f.stem}: open ${url}`);
+    if (reusedPr) lines.push(...(await threadLines(f, deps)).map((l) => `  ${l}`));
     if (held) lines.push(`  hold: opened as a draft — run gh pr ready ${url} once: ${hold}`);
     else if (hold)
       lines.push(
@@ -3169,7 +3173,7 @@ export async function refreshPrStatus(
   ws: string,
   deps: Deps = defaultDeps(),
   // `gh: false` is check-in's sweep (SW-65): open → merged stays with `gh` in `pr status`.
-  opts: { gh?: boolean } = {},
+  opts: { gh?: boolean; threads?: boolean } = {},
 ): Promise<{
   /** One status line per PR, then any issue move and record commit. */
   lines: string[];
@@ -3205,7 +3209,7 @@ async function withPrLock<T>(ws: string, deps: Deps, fn: () => Promise<T>): Prom
 async function refreshPrStatusLocked(
   ws: string,
   deps: Deps,
-  opts: { gh?: boolean },
+  opts: { gh?: boolean; threads?: boolean },
 ): Promise<{ lines: string[]; changed: boolean; views: Map<string, PrView> }> {
   const lines: string[] = [];
   const changed: string[] = [];
@@ -3259,6 +3263,7 @@ async function refreshPrStatusLocked(
         lines.push(
           `${f.stem}: warning: ${f.fm["branch"]} has ${ahead} local commits PR head ${view.headRefOid?.slice(0, 7)} lacks; push them before it merges: git -C ${f.dir} push --force-with-lease=${f.fm["branch"]}:${view.headRefOid} origin ${f.fm["branch"]}`,
         );
+      if (opts.threads && view.state === "OPEN") lines.push(...(await threadLines(f, deps)));
       // reviewDecision stays empty on a repo that requires no review; latestReviews still says it.
       const changesRequested =
         view.reviewDecision === "CHANGES_REQUESTED" ||
@@ -3986,7 +3991,7 @@ export interface PrView {
 
 export type WakeEvent =
   | { kind: "check"; name: string; cause: string }
-  | { kind: "review"; quote: string }
+  | { kind: "review"; quote: string; repo?: string; threads?: ReviewThread[] }
   | { kind: "conflict"; base: string; moved: string; dir: string; branch: string; head: string };
 
 const FAILED_RUN = new Set(["FAILURE", "TIMED_OUT", "STARTUP_FAILURE"]);
@@ -4028,6 +4033,21 @@ const conflictSteps = (e: Extract<WakeEvent, { kind: "conflict" }>) =>
     "  and rerun the gate's tests.",
   ].join("\n");
 
+// SW-1458: the queue refuses a PR with an unresolved thread, outdated ones included.
+const threadSteps = (e: Extract<WakeEvent, { kind: "review" }>) =>
+  e.threads?.length
+    ? [
+        "",
+        "  Unresolved threads (main requires every one resolved before the queue takes the PR):",
+        ...e.threads.map((t) => `    ${t.url}  thread ${t.id}${t.isOutdated ? " (outdated)" : ""}`),
+        "  After you address each, from the workspace root:",
+        `    werkmeister pr thread ${e.repo} <thread> --fixed <sha>             the pushed commit that fixed it`,
+        `    werkmeister pr thread ${e.repo} <thread> --declined "<why>"        a false positive or out of scope`,
+        `    werkmeister pr thread ${e.repo} <thread> --outdated "<what changed>"  outdated, the code it pointed at is gone`,
+        `    werkmeister pr thread ${e.repo} <thread> --ask "<question>"        needs the person; stays open for /check-in`,
+      ].join("\n")
+    : "";
+
 /** One message for every new event on a PR; each block opens with SW-160's sentence. */
 export function wakeMessage(url: string, events: WakeEvent[]): string {
   const blocks = [
@@ -4040,7 +4060,7 @@ export function wakeMessage(url: string, events: WakeEvent[]): string {
       ? [
           `address the review on PR ${url}:\n${events
             .flatMap((e) => (e.kind === "review" ? [indent(e.quote)] : []))
-            .join("\n")}`,
+            .join("\n")}${events.map((e) => (e.kind === "review" ? threadSteps(e) : "")).join("")}`,
         ]
       : []),
     ...events.flatMap((e) =>
@@ -4062,13 +4082,248 @@ const quoteOf = (author: string | undefined, body: string, where = "") =>
     .map((l) => l.slice(0, 200))
     .join("\n  ")}`;
 
+// ---- Review threads (SW-1458) ----------------------------------------------
+// main's ruleset requires every review thread resolved before the queue takes a PR.
+
+/** One review thread on a PR, with its first comment's link and diff hunk. */
+export interface ReviewThread {
+  /** The thread's GraphQL node id (`PRRT_…`). */
+  id: string;
+  /** True once someone resolved it. */
+  isResolved: boolean;
+  /** True when a later push changed the lines it points at. */
+  isOutdated: boolean;
+  /** False when the reading token can't resolve it (a missing scope); absent in older reads. */
+  viewerCanResolve?: boolean;
+  /** The repo-relative file it is on. */
+  path: string;
+  /** The first comment's URL. */
+  url: string;
+  /** The first comment's diff hunk; its last line is the line commented on. */
+  diffHunk: string;
+}
+
+const THREADS_QUERY =
+  "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){headRefOid headRefName reviewThreads(first:100){nodes{id isResolved isOutdated viewerCanResolve path comments(first:1){nodes{url diffHunk}}}}}}}";
+
+/** *url*'s `owner/name` and PR number, or null when it is not a PR URL. */
+function prOfUrl(url: string): { repo: string; n: number } | null {
+  const m = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(url);
+  return m ? { repo: m[1] as string, n: Number(m[2]) } : null;
+}
+
+/** The PR's review threads and head, or gh's error (a failed or unparsable read). */
+// shortcut: the first 100 threads; a PR with more reads as unread, page it if one ever shows up.
+export async function reviewThreads(
+  url: string,
+  deps: Pick<Deps, "run">,
+): Promise<{ head: string; branch: string; threads: ReviewThread[] } | string> {
+  const pr = prOfUrl(url);
+  if (!pr) return `not a GitHub PR URL: ${url}`;
+  const [o, r] = pr.repo.split("/") as [string, string];
+  const res = await deps.run("gh", [
+    "api",
+    "graphql",
+    "-F",
+    `n=${pr.n}`,
+    "-f",
+    `o=${o}`,
+    "-f",
+    `r=${r}`,
+    "-f",
+    `query=${THREADS_QUERY}`,
+  ]);
+  if (res.code !== 0) return res.stderr.trim() || `gh exit ${res.code}`;
+  try {
+    const p = JSON.parse(res.stdout).data.repository.pullRequest;
+    const nodes = p.reviewThreads.nodes as Array<{
+      id: string;
+      isResolved: boolean;
+      isOutdated: boolean;
+      viewerCanResolve?: boolean;
+      path: string;
+      comments: { nodes: Array<{ url?: string; diffHunk?: string }> };
+    }>;
+    if (nodes.length >= 100) return "100 or more review threads; resolve them on GitHub";
+    return {
+      head: String(p.headRefOid ?? ""),
+      branch: String(p.headRefName ?? ""),
+      threads: nodes.map((t) => ({
+        id: t.id,
+        isResolved: t.isResolved,
+        isOutdated: t.isOutdated,
+        viewerCanResolve: t.viewerCanResolve,
+        path: t.path,
+        url: t.comments.nodes[0]?.url ?? url,
+        diffHunk: t.comments.nodes[0]?.diffHunk ?? "",
+      })),
+    };
+  } catch {
+    return `unreadable reply: ${res.stdout.slice(0, 200)}`;
+  }
+}
+
+/** The blocker line for *threads*' unresolved ones, or null when every one is resolved. */
+export function unresolvedLine(threads: ReviewThread[]): string | null {
+  const open = threads.filter((t) => !t.isResolved);
+  return open.length
+    ? `${open.length} unresolved review threads: ${open.map((t) => t.url).join(", ")}`
+    : null;
+}
+
+/** `pr status` / `pr open`'s line naming *f*'s PR's unresolved threads; none when all are resolved. */
+async function threadLines(f: PrFile, deps: Pick<Deps, "run">): Promise<string[]> {
+  const read = await reviewThreads(String(f.fm["url"] ?? ""), deps);
+  if (typeof read === "string") return [`${f.stem}: review threads unread — ${read}`];
+  const line = unresolvedLine(read.threads);
+  return line ? [`${f.stem}: ${line}`] : [];
+}
+
+/** What the session decided about a thread: `ask` leaves it open for the person. */
+export type ThreadVerdict =
+  | { fixed: string }
+  | { declined: string }
+  | { outdated: string }
+  | { ask: string };
+
+const SCOPE_HINT = (repo: string) =>
+  `your gh token can't resolve review threads: a classic token needs the repo scope (gh auth refresh -s repo); a fine-grained one needs Pull requests: Read and write on ${repo}`;
+const FORBIDDEN = /FORBIDDEN|Resource not accessible|must have push access/i;
+
+/**
+ * `werkmeister pr thread`: reply to one review thread on this workspace's open PR in *only*'s
+ * worktree, then resolve it, or (`ask`) leave it open and list it in `review_asks:` for `/check-in`.
+ * Reaches only that PR's own threads; an outdated verdict is refused while the commented line is still there.
+ */
+export async function threadVerdict(
+  ws: string,
+  only: string | undefined,
+  id: string,
+  verdict: ThreadVerdict,
+  deps: Pick<Deps, "run"> = defaultDeps(),
+): Promise<{ ok: boolean; lines: string[] }> {
+  const refuse = (why: string) => ({ ok: false, lines: [`refused: ${why}`] });
+  const files = readPrFiles(ws).filter(
+    (f) => (!only || f.stem === only || f.dir === only) && statusOf(f) === "open" && f.fm["url"],
+  );
+  if (files.length !== 1)
+    return refuse(
+      files.length
+        ? `${files.length} open PRs; name the worktree: werkmeister pr thread <repo> ${id} …`
+        : `no open PR${only ? ` for ${only}` : ""} (a PR file with status: open and a url)`,
+    );
+  const f = files[0] as PrFile;
+  const url = String(f.fm["url"]);
+  if (!/^PRRT_[A-Za-z0-9_-]+$/.test(id)) return refuse(`${id} is not a review thread id (PRRT_…)`);
+  if (!Object.values(verdict)[0]?.trim()) return refuse("the verdict needs its text");
+  const dir = ownWorktree(ws, f.dir);
+  if (!dir) return refuse(`${f.dir} is not one of this workspace's worktrees`);
+  // The PR file is agent-editable, so its url: is checked: a PR on this worktree's origin, as the gate's repo row does.
+  const origin = await deps.run("git", ["-C", dir, "remote", "get-url", "origin"]);
+  const slug = origin.code === 0 ? originSlug(origin.stdout) : null;
+  if (!slug || slug.toLowerCase() !== prOfUrl(url)?.repo.toLowerCase())
+    return refuse(`${url} is not a PR on ${f.dir}'s origin (${slug ?? "origin unreadable"})`);
+  const read = await reviewThreads(url, deps);
+  if (typeof read === "string") return refuse(`review threads unread: ${read}`);
+  // ...and from the workspace's own branch, the rule pr push keeps.
+  const own = `${os.userInfo().username}/${path.basename(ws)}`;
+  if (
+    read.branch !== String(f.fm["branch"] ?? "") ||
+    !(read.branch === own || read.branch.startsWith(`${own}-`))
+  )
+    return refuse(
+      `${url} is on ${read.branch || "no branch"}, not this workspace's own ${own} branch`,
+    );
+  const t = read.threads.find((x) => x.id === id);
+  if (!t) return refuse(`${id} is not a review thread on ${url}`);
+  if (t.isResolved) return refuse(`${t.url} is already resolved`);
+  // Checked before the reply, so a retry after `gh auth refresh` doesn't post it twice.
+  if (t.viewerCanResolve === false && !("ask" in verdict))
+    return refuse(SCOPE_HINT(String(f.fm["repo"] ?? "")));
+  if ("fixed" in verdict || "outdated" in verdict) {
+    // A head someone else pushed isn't local: git show would then fail as if the file were gone.
+    const has = await deps.run("git", ["-C", dir, "cat-file", "-e", `${read.head}^{commit}`]);
+    if (has.code !== 0)
+      return refuse(
+        `the PR head ${read.head.slice(0, 7)} is not in ${f.dir}: git -C ${f.dir} fetch origin ${read.branch}, then run this again`,
+      );
+  }
+
+  let body: string;
+  if ("fixed" in verdict) {
+    const sha = verdict.fixed.trim();
+    if (!/^[0-9a-f]{7,40}$/.test(sha)) return refuse(`${sha} is not a commit SHA`);
+    const on = await deps.run("git", ["-C", dir, "merge-base", "--is-ancestor", sha, read.head]);
+    if (on.code !== 0)
+      return refuse(`${sha} is not on the PR head ${read.head.slice(0, 7)}: push the fix first`);
+    body = `Fixed in ${sha}.`;
+  } else if ("outdated" in verdict) {
+    if (!t.isOutdated) return refuse(`${t.url} is not outdated: use --fixed or --declined`);
+    // The re-check: the line the comment pointed at must be gone from the file at the PR head.
+    const line = (t.diffHunk.split("\n").at(-1) ?? "").replace(/^[+ ]/, "").trim();
+    const file = await deps.run("git", ["-C", dir, "show", `${read.head}:${t.path}`]);
+    if (file.code === 0 && (!line || file.stdout.includes(line)))
+      return refuse(`the line ${t.url} points at is still in ${t.path}: use --fixed or --declined`);
+    body = `Outdated: ${verdict.outdated.trim()}`;
+  } else
+    body =
+      "declined" in verdict ? `Not changing this: ${verdict.declined.trim()}` : verdict.ask.trim();
+
+  const footer = `\n\n🤖 ${OWN_FOOTER}(https://claude.com/claude-code) via werkmeister pr thread`;
+  const reply = await deps.run("gh", [
+    "api",
+    "graphql",
+    "-f",
+    `id=${id}`,
+    "-f",
+    `b=${body}${footer}`,
+    "-f",
+    "query=mutation($id:ID!,$b:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$b}){comment{url}}}",
+  ]);
+  const failed = (step: string, r: { stderr: string; stdout: string }) => {
+    const err = (r.stderr || r.stdout).trim();
+    return {
+      ok: false,
+      lines: [
+        `${f.stem}: ${step} failed: ${err}`,
+        ...(FORBIDDEN.test(err) ? [SCOPE_HINT(String(f.fm["repo"] ?? ""))] : []),
+      ],
+    };
+  };
+  if (reply.code !== 0) return failed("reply", reply);
+  if ("ask" in verdict) {
+    const kept = reviewAsks(f).filter((a) => a.id !== id);
+    // One line, and no `---`: updateNoteStatus ends the frontmatter at the first `---` anywhere.
+    const text = verdict.ask.trim().replace(/\s+/g, " ").replace(/-{3,}/g, "—");
+    const asks = [...kept, { id, url: t.url, text }];
+    writePrFields(f, { review_asks: asks.map((a) => `${a.id} ${a.url} ${a.text}`).join("\n") });
+    return { ok: true, lines: [`${f.stem}: asked on ${t.url}; left open for /check-in`] };
+  }
+  const resolve = await deps.run("gh", [
+    "api",
+    "graphql",
+    "-f",
+    `id=${id}`,
+    "-f",
+    "query=mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}",
+  ]);
+  if (resolve.code !== 0) return failed("resolve", resolve);
+  return { ok: true, lines: [`${f.stem}: replied and resolved ${t.url}`] };
+}
+
 /** The events on an open PR that its `notified_*` fields haven't claimed, and the fields that claim them. */
 async function wakeEvents(
   ws: string,
   f: PrFile,
   view: PrView,
   deps: Deps,
-): Promise<{ events: WakeEvent[]; claim: Record<string, string | undefined>; lines: string[] }> {
+): Promise<{
+  events: WakeEvent[];
+  claim: Record<string, string | undefined>;
+  lines: string[];
+  /** `review_asks` ids whose thread now reads resolved: dropped at write time, so an ask added meanwhile stays. */
+  resolvedAsks: string[];
+}> {
   const events: WakeEvent[] = [];
   const claim: Record<string, string | undefined> = {};
   const lines: string[] = [];
@@ -4184,16 +4439,28 @@ async function wakeEvents(
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const newest = items.at(-1)?.at;
   const since = reason(f.fm["notified_review"]);
+  const fresh = since ? items.filter((i) => Date.parse(i.at) > Date.parse(since)) : [];
+  const asks = reviewAsks(f);
+  const threads =
+    fresh.length || asks.length ? await reviewThreads(String(f.fm["url"] ?? ""), deps) : null;
+  if (typeof threads === "string") lines.push(`${f.stem}: review threads unread — ${threads}`);
+  const read = threads && typeof threads !== "string" ? threads.threads : null;
+  // A question the person answered on GitHub, or that the session resolved since, stops being a check-in item.
+  const resolvedAsks = read
+    ? asks.filter((a) => read.some((t) => t.id === a.id && t.isResolved)).map((a) => a.id)
+    : [];
   // A PR opened before SW-160 has no mark: its old comments are history, not news.
   if (!since) claim["notified_review"] = newest ?? new Date().toISOString();
-  else {
-    const fresh = items.filter((i) => Date.parse(i.at) > Date.parse(since));
-    if (fresh.length) {
-      const shown = fresh.slice(0, 3).map((i) => i.quote);
-      if (fresh.length > 3) shown.push(`… and ${fresh.length - 3} more`);
-      events.push({ kind: "review", quote: shown.join("\n") });
-      claim["notified_review"] = newest;
-    }
+  else if (fresh.length) {
+    const shown = fresh.slice(0, 3).map((i) => i.quote);
+    if (fresh.length > 3) shown.push(`… and ${fresh.length - 3} more`);
+    const open = read?.filter((t) => !t.isResolved) ?? [];
+    events.push({
+      kind: "review",
+      quote: shown.join("\n"),
+      ...(open.length && { repo: f.dir, threads: open }),
+    });
+    claim["notified_review"] = newest;
   }
 
   const flagged = reason(f.fm["notified_conflict"]) === "true";
@@ -4223,7 +4490,7 @@ async function wakeEvents(
     claim["notified_conflict"] = undefined;
   }
 
-  return { events, claim, lines };
+  return { events, claim, lines, resolvedAsks };
 }
 
 const LOCK_BUSY = "another PR watch pass is running";
@@ -4317,6 +4584,8 @@ export async function claimCallbacks(
                 notified_review: undefined,
                 notified_conflict: undefined,
                 conflict_head: undefined,
+                // A settled PR's open questions can no longer be acted on (SW-1458).
+                review_asks: undefined,
               }
             : { notified: status };
         } else {
@@ -4329,6 +4598,14 @@ export async function claimCallbacks(
           if (h === "wait") continue;
           nudged = h;
           fields = wake.claim;
+          if (wake.resolvedAsks.length) {
+            // Re-read: a `pr thread --ask` during this pass's GitHub reads must not be written over.
+            const now = reviewAsks(parsePrFile(f.path)).filter(
+              (a) => !wake.resolvedAsks.includes(a.id),
+            );
+            fields.review_asks =
+              now.map((a) => `${a.id} ${a.url} ${a.text}`).join("\n") || undefined;
+          }
           if (!Object.keys(fields).length) continue;
         }
         if (message && !nudged)

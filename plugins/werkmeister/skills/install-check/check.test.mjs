@@ -304,7 +304,8 @@ test("off main with nothing unmerged, the check still flags the branch and says 
 });
 
 /**
- * A fake gh: checks pass unless CHECKS_RC says otherwise, the queue reports QUEUE_STATE.
+ * A fake gh: checks pass unless CHECKS_RC says otherwise, the queue reports QUEUE_STATE,
+ * THREADS is the unresolved-threads query's "<n> <links>" (default none).
  * ENQUEUE_ERR makes the enqueue fail with that message, as gh prints a GraphQL error.
  */
 function fakeGh() {
@@ -321,6 +322,7 @@ case "$*" in
     [ -z "\${ENQUEUE_ERR:-}" ] || { echo "gh: \${ENQUEUE_ERR}" >&2; exit 1; }
     echo '{}' ;;
   *mergeQueueEntry*) echo 1 ;;
+  *reviewThreads*) echo "\${THREADS:-0 }" ;;
   "api graphql"*) echo "\${QUEUE_STATE:-MERGED false}" ;;
 esac
 `,
@@ -440,4 +442,16 @@ test("no werkmeister_root in the config, or no config: falls back to ~/repos/wer
     assert.equal(run().status, 0);
     fs.rmSync(path.join(home, "repos"), { recursive: true, force: true });
   }
+});
+
+// SW-1458: main requires every review thread resolved; queueing anyway only fails at GitHub, unnamed.
+test("queue-pr refuses a PR with unresolved review threads and names them, queueing nothing", () => {
+  fakeGh();
+  const r = queue({ THREADS: "2 https://x/pull/7#r1, https://x/pull/7#r2" });
+  assert.equal(r.status, 1);
+  assert.match(
+    r.stdout,
+    /^ERROR #7 2 unresolved review threads: https:\/\/x\/pull\/7#r1, https:\/\/x\/pull\/7#r2; main requires every thread resolved/m,
+  );
+  assert.equal(r.calls.length, 0, "no enqueue");
 });

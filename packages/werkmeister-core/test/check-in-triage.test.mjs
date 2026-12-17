@@ -167,3 +167,20 @@ test("an autonomous workspace's draft gate is listed but needs no courier (SW-57
   assert.deepEqual(row.workspaceState.needs, []);
   assert.ok(!r.candidates.includes("i-auto"));
 });
+
+test("a review thread pr thread --ask left open makes the workspace a candidate (SW-1458)", async () => {
+  workspace("j-ask", { labels: ["focus"], lastRole: "user" });
+  const out = path.join(root, "j-ask", "stages", "02_plan", "output");
+  fs.writeFileSync(
+    path.join(out, "pr-werkmeister.md"),
+    "---\nrepo: o/werkmeister\nbranch: me/j-ask\nstatus: open\nurl: https://github.com/o/werkmeister/pull/9\n" +
+      'review_asks: "PRRT_1 https://github.com/o/werkmeister/pull/9#r1 Keep eval here?"\n---\n',
+  );
+  const r = await checkInTriage();
+  const row = r.workspaces.find((w) => w.name === "j-ask");
+  assert.deepEqual(
+    row.workspaceState.needs.map((n) => [n.kind, n.what]),
+    [["review-question", "Review question on werkmeister: Keep eval here?"]],
+  );
+  assert.ok(r.candidates.includes("j-ask"), r.candidates.join(", "));
+});

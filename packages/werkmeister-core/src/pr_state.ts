@@ -253,6 +253,15 @@ export function writePrFields(file: PrFile, fields: Record<string, string | unde
 export const statusOf = (f: PrFile): string => String(f.fm["status"] ?? "draft").trim();
 export const reason = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
+/** `review_asks:` (SW-1458, `pr thread --ask`) holds one `<thread id> <url> <question>` per line. */
+export function reviewAsks(f: PrFile): Array<{ id: string; url: string; text: string }> {
+  return reason(f.fm["review_asks"])
+    .split("\n")
+    .map((l) => l.trim().split(" "))
+    .filter((w) => w.length >= 2 && w[0]?.startsWith("PRRT_"))
+    .map(([id, url, ...text]) => ({ id: id as string, url: url as string, text: text.join(" ") }));
+}
+
 /**
  * Tells where a workspace is in its life, from its PR files and `closeout.md`
  * alone. Runs in-process and synchronously; it reads only local files (no `gh`,
@@ -291,6 +300,15 @@ export function lifecycleOf(ws: string): {
     skip_release: boolean;
     /** The merged PR changed its service registry fragment and the machine registry hasn't been synced yet. */
     registry_sync: boolean;
+    /** Review threads `pr thread --ask` left open for the person. */
+    review_asks: Array<{
+      /** The thread's GraphQL id (`PRRT_…`). */
+      id: string;
+      /** The thread's first comment URL. */
+      url: string;
+      /** The question asked. */
+      text: string;
+    }>;
     /** Absolute path of the PR file. */
     path: string;
   }>;
@@ -309,6 +327,7 @@ export function lifecycleOf(ws: string): {
     release: f.fm["release"] ? String(f.fm["release"]) : null,
     skip_release: Boolean(reason(f.fm["skip_release"])),
     registry_sync: f.fm["registry_sync"] === "needed",
+    review_asks: reviewAsks(f),
     path: f.path,
   }));
   const all = (set: Set<string>) => prs.every((p) => set.has(p.status));

@@ -279,6 +279,27 @@ test("needs-you: gates, lifecycle, containers, a dead session and notices", () =
   assert.deepEqual(kinds(merged), [], "an auto-fix block on a merged PR is moot");
 });
 
+test("needs-you: a review thread pr thread --ask left open (SW-1458)", () => {
+  const s = workspaceState(
+    facts({
+      lifecycle: "pr-open",
+      reviewAsks: [{ repo: "app", id: "PRRT_1", url: "https://x/pull/9#r1", text: "Keep eval?" }],
+    }),
+  );
+  assert.deepEqual(
+    s.needs.map((n) => [n.kind, n.id, n.what, n.url]),
+    [
+      [
+        "review-question",
+        "review-question:app:PRRT_1",
+        "Review question on app: Keep eval?",
+        "https://x/pull/9#r1",
+      ],
+    ],
+  );
+  assert.equal(s.agent.id, "needs-you");
+});
+
 const pr = (over = {}) => ({
   repo: "app",
   branch: "me/x",
