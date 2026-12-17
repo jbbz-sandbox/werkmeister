@@ -10,6 +10,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cookieDomain } from "werkmeister-core/browser";
+import { loadServices } from "werkmeister-core/config";
 import { featureUrl, ingressHostnames, loadFeatureRouters } from "werkmeister-core/feature_routing";
 import { INGRESS_DEFAULTS, loadIngress } from "werkmeister-core/global_config";
 import { type SandboxHome, useSandboxHome } from "./helpers/sandbox_home.js";
@@ -150,19 +151,22 @@ describe("featureUrl", () => {
     );
   };
 
-  it("puts the path on the first routed host", () => {
+  it("puts the path on the workspace's routed host", () => {
     routed();
-    // First of the sorted set, so the two callers agree on which host.
-    expect(featureUrl("/orders")).toBe("https://api.local.example.test/orders");
+    expect(featureUrl("/orders", ["api"], loadServices())).toBe(
+      "https://api.local.example.test/orders",
+    );
   });
 
   it("adds the leading slash a `--path` or `test_path` may omit", () => {
     routed();
-    expect(featureUrl("orders")).toBe("https://api.local.example.test/orders");
+    expect(featureUrl("orders", ["api"], loadServices())).toBe(
+      "https://api.local.example.test/orders",
+    );
   });
 
   it("is null when nothing is routed, rather than inventing a host", () => {
     home.write("services.yaml", "services:\n  worker:\n    internal_port: 3000\n");
-    expect(featureUrl("/")).toBeNull();
+    expect(featureUrl("/", ["worker"], loadServices())).toBeNull();
   });
 });

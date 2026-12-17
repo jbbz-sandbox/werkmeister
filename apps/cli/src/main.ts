@@ -650,11 +650,11 @@ const SPECS: CommandSpec[] = [
         )
         .option(
           "--url <url>",
-          "Full start URL (overrides --path). Default: the first routed host's homepage.",
+          "Full start URL (overrides --path). Default: the homepage of this workspace's first routed service.",
         )
         .option(
           "--path <path>",
-          "Path appended to the first routed host " +
+          "Path appended to the host of this workspace's first routed service " +
             "(default: test_path from .werkmeister/workspace.yml, else TEST_PATH from .env, else '/').",
         )
         .option("--size <W,H>", "Window size WIDTH,HEIGHT (default: 1440,900).", "1440,900")

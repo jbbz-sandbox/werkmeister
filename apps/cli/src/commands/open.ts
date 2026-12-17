@@ -14,12 +14,14 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { launchFeatureWindow, readWorkspaceYaml } from "werkmeister-core/browser";
-import { dotDir } from "werkmeister-core/config";
+import { dotDir, loadServices } from "werkmeister-core/config";
 import { featureUrl } from "werkmeister-core/feature_routing";
+import { readServicesFromWorkspace } from "werkmeister-core/lifecycle";
+import { workspaceServices } from "werkmeister-core/registry_sync";
 import { raw } from "werkmeister-core/reporter";
 import { getSlot } from "werkmeister-core/slots";
 import { Colors, error, warn } from "../lib/config.js";
-import { loadDotenv } from "../lib/dotenv.js";
+import { findDotenv, loadDotenv } from "../lib/dotenv.js";
 
 /**
  * The nearest workspace.yml at or above *start*.
@@ -60,13 +62,18 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   if (args.url) {
     url = args.url as string;
   } else {
+    const envFile = findDotenv(process.cwd());
+    const workspace = envFile ? path.dirname(envFile) : null;
+    const services = workspace ? readServicesFromWorkspace(workspace) : [];
     const resolved = featureUrl(
       (args.path as string | null) || workspaceYaml["test_path"] || dotenv["TEST_PATH"] || "/",
+      services,
+      workspace ? workspaceServices(loadServices(), workspace) : {},
     );
     if (resolved === null) {
       error(
-        "No routed hosts in services.yaml (no service declares `feature_router:`) — " +
-          "pass an explicit --url.",
+        `None of this workspace's services (${services.join(", ") || "none"}) is routed ` +
+          "(no `feature_router:`) — pass an explicit --url.",
       );
       return;
     }

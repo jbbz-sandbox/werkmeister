@@ -146,6 +146,7 @@ import {
   liveSessions,
   pause,
   type ResumeResult,
+  readServicesFromWorkspace,
   reloadProxy,
   restart,
   resume,
@@ -164,6 +165,7 @@ import {
   originBase,
   removalBlockers,
 } from "./pr_state.js";
+import { workspaceServices } from "./registry_sync.js";
 import { collectingReporter, info, warn, withReporter } from "./reporter.js";
 import { DASHBOARD, status as webStatus } from "./web_servers.js";
 import { provisionWorkspace, WorkspaceInitError } from "./workspace_init.js";
@@ -3525,11 +3527,12 @@ export async function openFeatureBrowser(name: string): Promise<{
     (loadConfigFile(target, null)["test_path"] as string | undefined) ??
     (await readEnvValue(target, "TEST_PATH")) ??
     "/";
-  const url = featureUrl(testPath);
+  const services = readServicesFromWorkspace(target);
+  const url = featureUrl(testPath, services, workspaceServices(loadServices(), target));
   if (url === null) {
     throw new WorkspaceError(
-      "No routed hosts in services.yaml (no service declares `feature_router:`), " +
-        "so there is no URL to open.",
+      `None of this workspace's services (${services.join(", ") || "none"}) is routed ` +
+        "(no `feature_router:`), so there is no URL to open.",
     );
   }
 
