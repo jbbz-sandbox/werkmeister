@@ -141,6 +141,13 @@ test("each template renders with no undefined and a route per stage", async () =
         } else {
           assert.doesNotMatch(c, /git log -S/, `${wt}/${d}`);
         }
+        // SW-1421: every first stage (Reproduce included) learns a generated ~/.werkmeister file from its generator.
+        if (d.startsWith("01_"))
+          assert.match(
+            c,
+            /^0\. .*To learn what a generated file under `~\/\.werkmeister` holds \(`env\.sh`, `config\.yaml`, the Caddyfile …\), read its generator in the werkmeister source \(for `env\.sh`, `_ENV_MAP` in `packages\/werkmeister-core\/src\/global_config\.ts`\) or generate one under a temp HOME; never read the person's real file\. A code comment or release note \(a changeset, in changesets repos\) that says what such a file holds cites the generator's file:line\./m,
+            `${wt}/${d}`,
+          );
         // SW-442: reproduce lists each case of a fix's predicate, each with a test.
         if (d.endsWith("_reproduce"))
           assert.match(
