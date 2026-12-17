@@ -1,5 +1,11 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.125.1
+
+### Patch Changes
+
+- ae21e7b: The CLI banner, man page and package description call Werkmeister a human-gated software factory instead of a multi-feature concurrent development orchestrator.
+
 ## 0.125.0
 
 ### Minor Changes
