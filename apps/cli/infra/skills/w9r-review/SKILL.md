@@ -1,6 +1,6 @@
 ---
 name: w9r-review
-description: "Begin the code-review phase in a workspace. Use BEFORE reviewing any diff, branch, or PR — self-reviewing your own branch before creating a PR, or reviewing someone else's PR. Loads the standards and workspace decisions the diff must be judged against."
+description: "Begin the code-review phase in a workspace. Use BEFORE reviewing any diff, branch, or PR — self-reviewing your own branch before creating a PR, or reviewing someone else's PR. Loads the standards and workspace decisions the diff must be judged against. Use for 'review this', 'code review', 'review the last commit', 'review my PR'."
 ---
 
 # w9r-review — enter the code-review phase
@@ -37,6 +37,7 @@ active standards in context degrades to taste — the checklist has to load firs
    - Reviewing someone else's PR → use your PR-review skill.
    - Neither installed → say so once and review directly against the loaded
      checklists.
+   - Then run `w9r-ponytail-review` on the same diff for the quality pass.
 
 ## Capture as you go
 
