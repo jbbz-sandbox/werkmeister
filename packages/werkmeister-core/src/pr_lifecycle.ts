@@ -1380,9 +1380,10 @@ export async function revertAloneCheck(
     }
   }
   if (!failed.length) return [true, `each of ${shas.length} commits reverts alone`];
+  const folds = await countFolds(dir, range.split("..")[0], deps);
   return [
     false,
-    `${failed.join("\n")}\nput each ticket's tests in a file of its own and keep tickets off adjacent lines, then rebuild the commits`,
+    `${folds ? `${FOLD_ADVICE(folds)}\n` : ""}${failed.join("\n")}\nput each ticket's tests in a file of its own and keep tickets off adjacent lines, then rebuild the commits`,
   ];
 }
 
@@ -1994,6 +1995,14 @@ async function gateChecks(
       return { ...done(), ok: false };
     }
   }
+  // SW-1459: an unfolded fixup fails the revert row after ten minutes of tests, with the wrong advice.
+  const folds = await countFolds(dir, `origin/${base}`, deps);
+  if (folds) {
+    add("fixups", false, FOLD_ADVICE(folds));
+    add("tests", false, "not run — fix the rows above first");
+    return { ...done(), ok: false };
+  }
+
   // Outside the block above, so `pr gate --tests` in the stage that commits catches it (SW-1139).
   if (groupOf(loadConfigFile(ws, null)).length)
     add("revert", ...(await revertAloneCheck(dir, base, deps)));
@@ -5689,7 +5698,11 @@ async function foldRange(
 }
 
 /** The `fixup!`, `squash!` and `amend!` commits in `<onto>..HEAD`. */
-async function countFolds(dir: string, onto: string, deps: Deps): Promise<number> {
+const FOLD_ADVICE = (n: number) =>
+  "unfolded fixup commits: run `werkmeister pr autosquash` (`werkmeister pr rebase --autosquash <repo>` " +
+  `when it refuses on a generated file), then rerun the gate (${n} fixup!/squash!/amend! commit${n === 1 ? "" : "s"})`;
+
+async function countFolds(dir: string, onto: string, deps: Pick<Deps, "run">): Promise<number> {
   return (await deps.run("git", ["-C", dir, "log", "--format=%s", `${onto}..HEAD`])).stdout
     .split("\n")
     .filter((s) => /^(fixup|squash|amend)! /.test(s)).length;
