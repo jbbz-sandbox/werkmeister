@@ -1,5 +1,5 @@
 #!/bin/bash
-# werkmeister CLI (alias w9r) - Multi-feature concurrent development orchestrator
+# werkmeister CLI (alias w9r) - Human-gated software factory
 # TypeScript port: the wrapper only resolves WERKMEISTER_ROOT + node and execs dist/main.js.
 set -euo pipefail
 

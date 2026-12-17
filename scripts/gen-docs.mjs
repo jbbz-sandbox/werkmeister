@@ -290,7 +290,7 @@ export function manPages(commands) {
     "werkmeister.1": [
       TH("werkmeister"),
       ".SH NAME",
-      "werkmeister \\- multi\\-feature concurrent development orchestrator",
+      "werkmeister \\- human\\-gated software factory",
       ".SH SYNOPSIS",
       "\\fBwerkmeister\\fR \\fIcommand\\fR [\\fIoptions\\fR]",
       ".SH DESCRIPTION",
