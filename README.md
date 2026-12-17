@@ -1,8 +1,8 @@
 # Werkmeister
 
 Werkmeister is a human-gated software factory: agents work each ticket through
-its stages in its own git worktree and containers, and stop at a gate whenever a
-person has to decide.
+its stages in its own git worktree and containers, and stop at a gate for a
+person to decide what to build, whether it is right, and when it ships.
 Its CLI is `werkmeister`, or `w9r` for short.
 
 Turborepo monorepo ([pnpm](https://pnpm.io) workspaces + [Turbo](https://turbo.build)).

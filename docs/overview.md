@@ -2,7 +2,7 @@
 
 Autonomous where it can be. Human where it must be.
 
-Werkmeister is a human-gated software factory.
+Werkmeister is a human-gated software factory: agents do the work, and a person decides what to build, whether it is right, and when it ships.
 
 One agent per ticket, each in its own git worktree and containers. Bring your harness (Claude Code, OpenCode or Codex), any OCI container manager, and your tracker (Jira, GitHub Issues, or your own).
 
