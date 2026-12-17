@@ -14,7 +14,6 @@ test/compose-file.test.mjs
 test/config-redact.test.mjs
 test/create-entry-guard.test.mjs
 test/docker-lazy.test.mjs
-test/erkmeister-context.test.mjs
 test/errors.test.mjs
 test/fetch-fresh.test.mjs
 test/form-validate.test.mjs
