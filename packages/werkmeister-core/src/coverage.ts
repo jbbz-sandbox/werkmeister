@@ -100,6 +100,8 @@ export function coverageRows(
   ctx: {
     source: "ci-main" | "ci-pr" | "gate";
     commit: string;
+    /** The GitHub `owner/name` the run measured: two repos can share a package name (SW-1470). */
+    repo?: string;
     workspace?: string;
     run?: string;
     run_id?: string;
@@ -116,6 +118,7 @@ export function coverageRows(
       ...(ctx.workspace && { workspace: ctx.workspace }),
       source: ctx.source,
       commit: ctx.commit,
+      ...(ctx.repo && { repo: ctx.repo }),
       ...(ctx.run && { run: ctx.run }),
       package: p.name,
       ...(short(p.version, 64) && { version: `${p.version}+${ctx.commit.slice(0, 8)}` }),

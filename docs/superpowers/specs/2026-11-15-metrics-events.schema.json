@@ -165,6 +165,10 @@
       "type": "string",
       "description": "coverage: the measured package name; test.run: the turbo task's package (SW-1101)"
     },
+    "repo": {
+      "type": "string",
+      "description": "coverage: the GitHub owner/name a ci-pr or ci-main row measured (SW-1470); absent on gate rows and older lines"
+    },
     "lines": { "type": "number", "minimum": 0, "maximum": 100, "description": "coverage: lines %" },
     "branches": {
       "type": "number",

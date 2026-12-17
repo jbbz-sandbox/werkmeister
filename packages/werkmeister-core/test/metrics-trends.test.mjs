@@ -851,3 +851,35 @@ test("SW-403: coverage is each package's latest ci-main row per week, versioned 
   const typed = trendSeries(input, "7d", "week", NOW, "bugfix").rows.at(-1);
   assert.equal(typed.coverage.core.lines, 82, "main-branch coverage ignores the work-type filter");
 });
+
+test("SW-1470: two repos that both report package app keep a row each; a name only one repo has keeps its plain key", () => {
+  const cov = (at, repo, pkg, lines, tests) => ({
+    v: 1,
+    at,
+    event: "coverage",
+    source: "ci-main",
+    commit: `${repo}-c`,
+    ...(repo && { repo }),
+    package: pkg,
+    lines,
+    branches: lines - 10,
+    functions: lines + 5,
+    statements: lines,
+    tests,
+  });
+  const input = quality(
+    [
+      cov("2026-11-17T10:00:00Z", "o/web", "app", 60, 10),
+      cov("2026-11-18T10:00:00Z", "o/api", "app", 90, 20),
+      cov("2026-11-18T10:00:00Z", "o/api", "core", 80, 30),
+      cov("2026-11-16T10:00:00Z", undefined, "core", 70, 5), // logged before rows named their repo
+    ],
+    [],
+  );
+  const w = trendSeries(input, "7d", "week", NOW).rows.at(-1);
+  assert.deepEqual(w.coverage, {
+    "o/web/app": { lines: 60, branches: 50, functions: 65, tests: 10 },
+    "o/api/app": { lines: 90, branches: 80, functions: 95, tests: 20 },
+    core: { lines: 80, branches: 70, functions: 85, tests: 30 },
+  });
+});

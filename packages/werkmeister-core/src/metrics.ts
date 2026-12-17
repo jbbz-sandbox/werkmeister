@@ -135,6 +135,8 @@ type EventBody =
       workspace?: string;
       source: "ci-main" | "ci-pr" | "gate";
       commit: string;
+      /** CI rows: the GitHub `owner/name` measured (SW-1470); absent on gate rows and older lines. */
+      repo?: string;
       run?: string;
       package: string;
       version?: string;

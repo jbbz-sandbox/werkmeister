@@ -1545,7 +1545,7 @@ export interface TrendSlice {
   rework: ReworkTrend;
   /** Post-mortem problem rows of the closed runs. */
   postmortems: PostmortemTrend;
-  /** Main-branch coverage per package. */
+  /** Main-branch coverage per package; a name two repos report is keyed `<owner>/<repo>/<package>`. */
   coverage: Record<string, CoverageTrend>;
 }
 /**
@@ -1616,7 +1616,8 @@ type TrendItem = { at: string; version: string } & (
   | { kind: "firstGate"; passed: boolean }
   | { kind: "ciResult"; greenGate: boolean; failed: boolean }
   | { kind: "prPushes"; pushes: number }
-  | ({ kind: "coverage"; package: string } & CoverageTrend)
+  /** *key*: the package name, or `<repo>/<package>` when two repos report that name (SW-1470). */
+  | ({ kind: "coverage"; key: string } & CoverageTrend)
 );
 
 const zeroTokens = (): UsageTotals => ({ input: 0, output: 0, cacheCreation: 0, cacheRead: 0 });
@@ -1808,14 +1809,13 @@ function reworkTrend(items: TrendItem[]): ReworkTrend {
   };
 }
 
-/** Each package's latest coverage item of *items*. */
-// shortcut: keyed by package name, so two repos sharing one collide; add the repo slug to coverage rows if that bites.
+/** Each package's latest coverage item of *items*, by its repo-qualified key. */
 function latestCoverage(items: TrendItem[]): Record<string, CoverageTrend> {
   const latest = new Map<string, Extract<TrendItem, { kind: "coverage" }>>();
   for (const i of items)
     if (i.kind === "coverage") {
-      const seen = latest.get(i.package);
-      if (!seen || ms(i.at) >= ms(seen.at)) latest.set(i.package, i);
+      const seen = latest.get(i.key);
+      if (!seen || ms(i.at) >= ms(seen.at)) latest.set(i.key, i);
     }
   return Object.fromEntries(
     [...latest].map(([pkg, c]) => [
@@ -2060,12 +2060,24 @@ export function trendSeries(
   for (const e of mainCoverage)
     if (e["package"] === "werkmeister" && typeof e["version"] === "string")
       commitVersion.set(String(e["commit"]), e["version"].split("+")[0]);
+  // A name two repos report gets its repo in front, over all rows so a package keeps one key in every bucket;
+  // a row logged before rows named their repo keeps the bare name (SW-1470).
+  const reposOf = new Map<string, Set<string>>();
+  for (const e of mainCoverage)
+    if (typeof e["repo"] === "string")
+      reposOf.set(
+        String(e["package"]),
+        (reposOf.get(String(e["package"])) ?? new Set()).add(e["repo"]),
+      );
   for (const e of mainCoverage)
     items.push({
       at: String(e["at"]),
       version: commitVersion.get(String(e["commit"])) ?? "unknown",
       kind: "coverage",
-      package: String(e["package"]),
+      key:
+        typeof e["repo"] === "string" && (reposOf.get(String(e["package"]))?.size ?? 0) > 1
+          ? `${e["repo"]}/${e["package"]}`
+          : String(e["package"]),
       lines: Number(e["lines"]),
       branches: Number(e["branches"]),
       functions: Number(e["functions"]),
