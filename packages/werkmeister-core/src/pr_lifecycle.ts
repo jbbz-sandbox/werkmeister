@@ -2301,7 +2301,7 @@ async function gateChecks(
     // SW-627: a rewritten `test:` changes no compose field, so every touched service is checked, not only `changed`.
     // A reused pass is the same HEAD a person's terminal gated, so nothing branch-supplied runs here (SW-1197).
     for (const svc of reused ? [] : touched) {
-      // No skip_tests exception: the row loop still runs a skipped service's command when its container is up.
+      // No skip_tests exception: a branch-rewritten `test:` is refused even for a skipped service.
       if (refused.has(svc) || !hostAccess(mounted[svc], ws)) continue;
       const branchCmd = serviceTestCommand(svc, services[svc], deps.archetypes);
       if (branchCmd === serviceTestCommand(svc, deps.services[svc], deps.archetypes)) continue;
@@ -2554,15 +2554,18 @@ async function gateChecks(
       add(`test ${svc}`, true, `skipped: registry says no tests: ${noTests}`);
       continue;
     }
+    // SW-1437: an approved skip holds whether its container is up or down, here and on the baseline row.
+    if (why) {
+      add(`test ${svc}`, true, `skipped: ${why}`);
+      continue;
+    }
     if (!cmd) {
       add(
         `test ${svc}`,
-        Boolean(why),
-        why
-          ? `skipped: ${why}`
-          : "no test command registered — add `test:` to its registry entry, or `skip_tests: { " +
-              svc +
-              ": <reason> }`",
+        false,
+        "no test command registered — add `test:` to its registry entry, or `skip_tests: { " +
+          svc +
+          ": <reason> }`",
       );
       continue;
     }
@@ -2576,10 +2579,8 @@ async function gateChecks(
     if (!container) {
       add(
         `test ${svc}`,
-        Boolean(why),
-        why
-          ? `skipped: ${why}`
-          : "no running container for this repo — run `werkmeister feature up`",
+        false,
+        "no running container for this repo — run `werkmeister feature up`",
       );
       continue;
     }
@@ -2628,6 +2629,11 @@ async function gateChecks(
   const isServed = (s: string) => ["api", "web"].includes(services[s]?.["type"] ?? "");
   for (const svc of (reused ? [] : touched).filter((s) => local.has(s) && isServed(s))) {
     const def = services[svc] ?? {};
+    const why = reason(skips[svc]);
+    if (why) {
+      add(`baseline ${svc}`, true, `skipped: ${why}`);
+      continue;
+    }
     if (!running.has(containerOf(feature, svc))) {
       add(`baseline ${svc}`, false, "container not running — run `werkmeister feature up`");
       continue;
