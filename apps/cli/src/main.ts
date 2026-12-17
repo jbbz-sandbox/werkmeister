@@ -3,7 +3,8 @@
  * Werkmeister CLI
  *
  * A human-gated software factory: many agents develop features at once
- * (12 slots by default) and stop at a gate when a person has to decide. Each feature runs
+ * (12 slots by default) and stop at a gate for a person to decide what to build, whether it
+ * is right, and when it ships. Each feature runs
  * only the services it modifies locally, with everything else
  * port-forwarded from k8s.
  *

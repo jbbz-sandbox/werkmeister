@@ -105,12 +105,13 @@ attention goes only where a decision lives.
 
 Werkmeister is a human-gated software factory. Agents take the tickets down the
 line, each in its own git worktree and containers, and the line stops at a gate
-wherever a person has to decide. That's the what, and it's the least interesting
-part.
+for a person to decide what to build, whether it is right, and when it ships.
+That's the what, and it's the least interesting part.
 
-A factory with nobody on the floor is called a dark factory. This one keeps the
-lights on: the foreman walks the floor, and nothing ships past a gate without a
-person.
+A factory with nobody on the floor is called a dark factory: no person reads
+what it makes. This one keeps the lights on. The foreman walks the floor, a
+person stays in the loop at every gate, and nothing ships past one unread. That
+is how the quality stays high.
 
 The interesting part is the day it gives you back. The tests exist. The
 environment comes up. The branches don't collide. And you spend your time on the
