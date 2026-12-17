@@ -2,7 +2,7 @@
   "name": "werkmeister",
   "version": "0.125.0",
   "license": "Apache-2.0",
-  "description": "Multi-feature concurrent development orchestrator CLI tool",
+  "description": "Human-gated software factory CLI: one agent per ticket, each in its own git worktree and containers",
   "type": "module",
   "engines": {
     "node": ">=22"

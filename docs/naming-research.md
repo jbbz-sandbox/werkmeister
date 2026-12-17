@@ -215,7 +215,7 @@ least one registry (most on all three). Numeronym results:
 | Word | Literal meaning, and the match | Command | Numeronym free? | Existing software found |
 |---|---|---|---|---|
 | **Multiplex** | Send several separate signals over one shared line at once. Many features share one laptop, one proxy and one set of hostnames; the `X-Feature` cookie tells them apart | m7x | yes, all three | No developer tool called Multiplex. "m7x" found only microchip part numbers. Developers know the word from tmux ("terminal multiplexer") |
-| **Concurrency** | Several things running at the same time. The README calls the tool a "multi-feature concurrent development orchestrator" | c9y | yes, all three | Not searched. Standard programming term, so the full word cannot be searched |
+| **Concurrency** | Several things running at the same time. The README then called the tool a "multi-feature concurrent development orchestrator" | c9y | yes, all three | Not searched. Standard programming term, so the full word cannot be searched |
 | **Junction** | Where railway lines or roads meet and split | j6n | yes, all three | Not searched |
 | **Switchyard** | A railway yard with many switches, where trains are sorted onto tracks | s8d | taken on npm | Crowded: a Rust AI-request router (close field), Red Hat JBoss SwitchYard (old), a Python networking framework |
 | **Signalbox** | English for Stellwerk | s7x | yes, all three | SignalBox.sh, a developer-tools phone app (March 2026), same audience |

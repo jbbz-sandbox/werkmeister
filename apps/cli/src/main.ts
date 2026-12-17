@@ -2,8 +2,8 @@
 /**
  * Werkmeister CLI
  *
- * A multi-feature concurrent development orchestrator that lets many
- * Claude Code agents develop features at once (12 slots by default). Each feature runs
+ * A human-gated software factory: many agents develop features at once
+ * (12 slots by default) and stop at a gate when a person has to decide. Each feature runs
  * only the services it modifies locally, with everything else
  * port-forwarded from k8s.
  *
@@ -103,7 +103,7 @@ if (!envVar("ROOT")) {
 }
 
 const BANNER = `${Colors.BOLD}Werkmeister CLI${Colors.RESET}
-Multi-feature concurrent development orchestrator
+Human-gated software factory
 `;
 
 /**

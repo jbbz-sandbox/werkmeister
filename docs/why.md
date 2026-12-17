@@ -103,8 +103,14 @@ attention goes only where a decision lives.
 
 ## What it is
 
-Werkmeister is a multi-feature concurrent development orchestrator. That's the
-what, and it's the least interesting part.
+Werkmeister is a human-gated software factory. Agents take the tickets down the
+line, each in its own git worktree and containers, and the line stops at a gate
+wherever a person has to decide. That's the what, and it's the least interesting
+part.
+
+A factory with nobody on the floor is called a dark factory. This one keeps the
+lights on: the foreman walks the floor, and nothing ships past a gate without a
+person.
 
 The interesting part is the day it gives you back. The tests exist. The
 environment comes up. The branches don't collide. And you spend your time on the

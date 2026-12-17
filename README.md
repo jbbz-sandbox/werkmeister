@@ -1,6 +1,8 @@
 # Werkmeister
 
-Werkmeister is a multi-feature concurrent development orchestrator.
+Werkmeister is a human-gated software factory: agents work each ticket through
+its stages in its own git worktree and containers, and stop at a gate whenever a
+person has to decide.
 Its CLI is `werkmeister`, or `w9r` for short.
 
 Turborepo monorepo ([pnpm](https://pnpm.io) workspaces + [Turbo](https://turbo.build)).
@@ -20,7 +22,7 @@ New here? Start with the [Quick Start](docs/quick-start.md).
 
 | App | Path | What |
 | --- | --- | --- |
-| `werkmeister` | [apps/cli](apps/cli) | Multi-feature concurrent development orchestrator CLI tool |
+| `werkmeister` | [apps/cli](apps/cli) | Human-gated software factory CLI: one agent per ticket, each in its own git worktree and containers |
 | `docs-site` | [apps/docs-site](apps/docs-site) | The public docs site: VitePress over the repo's docs, in place. |
 | `github-ingest` | [apps/github-ingest](apps/github-ingest) | AWS infra for GitHub push events: a GitHub App webhook hits a Lambda function URL that checks the signature and queues the event in SQS, which the werkmeister daemon long-polls. |
 | `werkmeister-dashboard` | [apps/werkmeister-dashboard](apps/werkmeister-dashboard) | The localhost workspaces dashboard and the --browser-form page. |
