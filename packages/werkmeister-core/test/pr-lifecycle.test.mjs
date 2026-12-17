@@ -7808,7 +7808,7 @@ test("gate: an autonomous agent's gate does not run a branch-rewritten test:, li
   }
 });
 
-// skip_tests is no way past: the row loop still runs a skipped service's command when its container is up.
+// skip_tests is no way past: the refusal runs before the row loop's skip (SW-1437).
 test("gate: skip_tests does not lift the SW-627 refusal of a branch-rewritten test:", async () => {
   const { g, calls } = await gateAs({
     ...BRANCH_ROWS[0][1],

@@ -56,7 +56,7 @@ head_sha:                # the PR head at merge, written by werkmeister pr statu
 release_packages:        # written by werkmeister pr status at merge (changesets repos only): the public packages the PR's release entries name, plus every package versioned together with one of them (a \`fixed\` group); shipped needs a <pkg>@* tag for each, else "partially released"
 release:                 # release tag that shipped it, written by werkmeister pr status; \`none\` for a merged skip_release PR with no changeset (changesets repos), else set it yourself for a change that ships nothing
 reason: ""              # required for closed / abandoned
-skip_tests: {}           # <service>: <reason> — for a service with no test command or no running container (a service that has no tests says \`test: none: <reason>\` in its registry entry instead); tests: <reason> when no service maps to the changed files
+skip_tests: {}           # <service>: <reason> — skips that service's test and baseline rows, its container up or down (a service that has no tests says \`test: none: <reason>\` in its registry entry instead); tests: <reason> when no service maps to the changed files
 skip_release: ""        # <reason> — skips the gate's release check; a ship: tag repo still waits for its release tag unless release: none, or the merged PR has no release entry
 skip_exercise: ""       # <reason> — skips the gate's exercise check, e.g. a doc deliverable with nothing to run
 skip_review: ""         # <reason> — skips the gate's review check, e.g. a doc deliverable with no code to review
