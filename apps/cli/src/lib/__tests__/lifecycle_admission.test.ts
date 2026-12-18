@@ -544,8 +544,8 @@ describe("admitServiceStart", () => {
   });
 
   // The hooks' record of *ws*'s one session (SW-182): working, or parked on a question.
-  const session = (ws: string, ask?: string) => {
-    const at = new Date().toISOString();
+  const session = (ws: string, ask?: string, minutesAgo = 0) => {
+    const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
     fs.mkdirSync(path.join(ws, ".werkmeister", "sessions"), { recursive: true });
     fs.writeFileSync(
       path.join(ws, ".werkmeister", "sessions", "s1.json"),
@@ -574,9 +574,10 @@ describe("admitServiceStart", () => {
   });
 
   // SW-546: a person's workspace parked on a question box holds its full reservation at 0% use.
+  // SW-1490: once the question is STARVE_MS old; a younger one is a quick answer mid-stage.
   it("stops a feature whose session is waiting on a person, queues it as preempted, and starts", async () => {
     const other = workspace("other", { autonomous: false });
-    session(other, "Approve the fix?");
+    session(other, "Approve the fix?", 6);
     const mine = workspace("mine", { autonomous: true });
     fs.writeFileSync(path.join(mine, "compose.yml"), ON_DEMAND);
     writeLeases({ other: { slot: 1, workspace: other } });
