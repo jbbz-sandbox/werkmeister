@@ -1,5 +1,6 @@
-// SW-1147: a capacity wait that only a person can end (its holder waits on a person, with a run in flight
-// so neither preemption nor the reaper takes it) gives up at once instead of polling out 30 min.
+// SW-1147: a capacity wait that only a person can end (its holder waits on a person and is paused, so
+// neither preemption nor the reaper takes it) gives up at once instead of polling out 30 min. SW-1488: a
+// holder with a run in flight is no longer one: it ends its run or yields after STARVE_MS.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -45,17 +46,31 @@ async function startMine(waitMs) {
   return { err, slept };
 }
 
+/** Pause *ws*'s feature, as Pause records it: only a person's Resume ends that. Its question is 6 min old. */
+function paused(ws) {
+  const at = new Date(Date.now() - 6 * 60_000).toISOString();
+  fs.writeFileSync(
+    path.join(ws, ".werkmeister", "sessions", "s1.json"),
+    JSON.stringify({ status: "busy", at, last: at, ask: { kind: "question", what: "?", at } }),
+  );
+  fs.writeFileSync(
+    path.join(ws, ".werkmeister", "paused.json"),
+    JSON.stringify({ at: new Date().toISOString(), containers: [], was_working: false }),
+  );
+}
+
 const opts = (h) => ({
   containers: [h],
   queue: ["mine:0:api"],
   config: { budget: { cpus: 6 } },
 });
 
-test("a gate's wait whose only holder waits on a person, run in flight, fails NO_CAPACITY at once naming it (SW-1147)", async () => {
+test("a gate's wait whose only holder waits on a person, paused, fails NO_CAPACITY at once naming it (SW-1147)", async () => {
   const { GATE_CAPACITY_WAIT_MS } = await import("../dist/lifecycle.js");
   const { readQueue } = await import("../dist/scheduler_state.js");
   await withFixtureWorkspace(
-    async () => {
+    async (fx) => {
+      paused(path.join(fx.root, "ws", "holder"));
       const { err, slept } = await startMine(GATE_CAPACITY_WAIT_MS);
       assert.equal(err?.code, "NO_CAPACITY", String(err));
       assert.equal(slept, 0, "it gave up without polling");
@@ -87,7 +102,8 @@ test("a wait whose holder is working still polls out its wait (SW-1147)", async 
 test("a queued plain up's note names a holder only a person can free, and the step (SW-1147)", async () => {
   const { capacityWait } = await import("../dist/lifecycle.js");
   await withFixtureWorkspace(
-    async () => {
+    async (fx) => {
+      paused(path.join(fx.root, "ws", "holder"));
       const note = await capacityWait("mine", 1, true, { cpus: 1, memory: 0 });
       assert.match(note, /holder: answer its question, or stop it from the pane/);
       assert.match(note, /It starts by itself when room frees/);
@@ -98,15 +114,17 @@ test("a queued plain up's note names a holder only a person can free, and the st
 
 // The predicate, one test per condition.
 const budget = { cpus: 6, memory: 8 * 2 ** 30, preempt: true };
-const lease = (feature, cpus, rank, busy) => ({
+/** A lease; *paused* also makes it busy, as runningLeases has it. */
+const lease = (feature, cpus, rank, paused) => ({
   feature,
   cost: { cpus, memory: 0 },
   rank,
-  busy,
+  busy: paused,
+  paused,
 });
 const need = { cpus: 1, memory: 0 };
 
-test("blockedOnPerson: a busy holder waiting on a person that alone covers the shortfall is returned", () => {
+test("blockedOnPerson: a paused holder waiting on a person that alone covers the shortfall is returned", () => {
   const h = lease("h", 6, "human-check", true);
   assert.deepEqual(blockedOnPerson(budget, [h], "mine", need), [h]);
 });
@@ -116,6 +134,11 @@ test("blockedOnPerson: a holder waiting on a person with no run in flight is not
     blockedOnPerson(budget, [lease("h", 6, "human-check", false)], "mine", need),
     [],
   );
+});
+
+test("blockedOnPerson: a holder waiting on a person with a run in flight, not paused, is not: it ends or yields (SW-1488)", () => {
+  const h = { ...lease("h", 6, "human-check", false), busy: true };
+  assert.deepEqual(blockedOnPerson(budget, [h], "mine", need), []);
 });
 
 test("blockedOnPerson: a working or idle holder is not", () => {

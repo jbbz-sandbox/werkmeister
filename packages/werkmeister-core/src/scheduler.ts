@@ -27,6 +27,8 @@ export interface Lease {
   rank: Rank;
   /** A `docker exec` running in it, mid-gate or paused: stopping it would break a run in flight. */
   busy: boolean;
+  /** Paused: only a person's Resume ends it (SW-1488). */
+  paused?: boolean;
   /** Its running compose services, when Docker's labels name them (SW-907). */
   services?: string[];
 }
@@ -111,8 +113,9 @@ export function headCanWaitOut(budget: Budget, running: Lease[], head: Waiter): 
 
 /**
  * The leases only a person can free, when waiting could free nothing else that makes room for *need*
- * (SW-1147); else []. Blocked: waiting on a person with a run in flight, which neither preemption nor the
- * idle reaper takes. *feature*'s own lease and *reserved* starts never free room during its wait.
+ * (SW-1147); else []. Blocked: waiting on a person and paused, which neither preemption nor the idle
+ * reaper takes; any other busy holder ends its run or yields after STARVE_MS (SW-1488).
+ * *feature*'s own lease and *reserved* starts never free room during its wait.
  */
 export function blockedOnPerson(
   budget: Budget,
@@ -122,7 +125,7 @@ export function blockedOnPerson(
   reserved: Lease[] = [],
 ): Lease[] {
   const blocked = running.filter(
-    (l) => l.feature !== feature && l.rank === "human-check" && l.busy,
+    (l) => l.feature !== feature && l.rank === "human-check" && l.paused,
   );
   const kept = [...blocked, ...reserved, ...running.filter((l) => l.feature === feature)].reduce(
     (a, l) => ({ memory: a.memory + l.cost.memory, cpus: a.cpus + l.cost.cpus }),

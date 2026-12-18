@@ -1504,10 +1504,16 @@ export function runningLeases(runCmd?: (cmd: string[]) => RunResult): Lease[] | 
                 ? "working"
                 : "idle";
       // A running `docker exec` (a session's test run, not only the gate's) is never stopped (SW-856).
+      const paused = readPaused(f.workspace) !== null;
+      const lastExec = mtimeMs(lastExecMarker(f.workspace)) ?? 0;
+      // Waiting on a person: last-exec outlives its gate, so only a live gate's beat counts, and an exec
+      // only until the ask is STARVE_MS old; then it yields to a start that needs the room (SW-1488).
       const busy =
-        f.execs > 0 ||
-        readPaused(f.workspace) !== null ||
-        (mtimeMs(lastExecMarker(f.workspace)) ?? 0) > gateCutoff;
+        paused ||
+        (rank === "human-check"
+          ? lastExec > Date.now() - 2 * 60_000 ||
+            (f.execs > 0 && Date.now() - Date.parse(state?.at ?? "") < STARVE_MS)
+          : f.execs > 0 || lastExec > gateCutoff);
       // Admission prices compose; a container started with no or lower limits read as free (SW-907).
       const declared = f.services.length
         ? featureCost(f.workspace, f.services)
@@ -1520,6 +1526,7 @@ export function runningLeases(runCmd?: (cmd: string[]) => RunResult): Lease[] | 
         },
         rank,
         busy,
+        ...(paused && { paused }),
         ...(f.services.length && { services: f.services }),
       };
       return { lease, at: state ? Date.parse(state.at) : 0 };
