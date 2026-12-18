@@ -39,6 +39,7 @@ import {
   readSessions,
   readWaiting,
   STALE_SESSION_MS,
+  sessionGone,
   writeLastStop,
   writeNudge,
   writePaused,
@@ -1047,7 +1048,7 @@ export async function capacityWait(
   );
   // Never *feature* itself: a re-up of a running one waits here too, and its own stop frees nothing for it (SW-909).
   const others = running.filter((l) => l.feature !== feature);
-  if (others.length && others.every((l) => l.rank === "person"))
+  if (others.length && others.every((l) => l.rank === "person" && !l.graced))
     lines.push(
       `Only a person can free room: werkmeister feature stop ${others.map((l) => l.feature).join(" or ")}.`,
     );
@@ -1493,14 +1494,24 @@ export function runningLeases(runCmd?: (cmd: string[]) => RunResult): Lease[] | 
       const prompted = Object.values(sessions).some((s) => s.ask?.kind === "permission");
       // The oldest start: a crash-looping container restarts on its own and must not hold its feature forever.
       const justStarted = f.startedAt.length > 0 && Math.min(...f.startedAt) > holdCutoff;
+      // A live turn uses its containers, whatever an ask in another record says: agentOf puts asks first (SW-1490).
+      const liveTurn = Object.values(sessions).some(
+        (s) => s.status === "busy" && !s.ask && !sessionGone(s),
+      );
+      // A person's question under STARVE_MS: a quick answer mid-stage costs no restart (SW-1490).
+      const waitsOnPerson = state?.agent === "needs-you" && !prompted && !justStarted && !liveTurn;
+      const graced =
+        waitsOnPerson &&
+        !readAutonomous(f.workspace) &&
+        Date.now() - Date.parse(state?.at ?? "") < STARVE_MS;
       const rank: Rank =
         f.feature === "infra"
           ? "person"
-          : state?.agent === "needs-you" && !prompted && !justStarted
+          : waitsOnPerson && !graced
             ? "human-check"
             : !readAutonomous(f.workspace)
               ? "person"
-              : state?.agent === "working" || prompted || justStarted
+              : state?.agent === "working" || liveTurn || prompted || justStarted
                 ? "working"
                 : "idle";
       // A running `docker exec` (a session's test run, not only the gate's) is never stopped (SW-856).
@@ -1520,6 +1531,7 @@ export function runningLeases(runCmd?: (cmd: string[]) => RunResult): Lease[] | 
         : { memory: 0, cpus: 0 };
       const lease: Lease = {
         feature: f.feature,
+        ...(graced && { graced }),
         cost: {
           memory: Math.max(f.memory, declared.memory),
           cpus: Math.max(f.cpus, declared.cpus),

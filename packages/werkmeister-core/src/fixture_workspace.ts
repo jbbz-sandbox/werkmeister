@@ -121,7 +121,7 @@ export interface FixtureContainer {
   nanoCpus: number;
   /** `docker exec`s running in it (SW-856): the scheduler treats any as work in flight. */
   execs?: number;
-  /** Its folder gets a session parked on a question, so the scheduler reads it as waiting on a person (SW-1147). */
+  /** Its folder gets a session parked on a question opened now: waiting on a person (SW-1147), though a person's folder ranks as a person's for its first 5 min (SW-1490). */
   asking?: boolean;
 }
 

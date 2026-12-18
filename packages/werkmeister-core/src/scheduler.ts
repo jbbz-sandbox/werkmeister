@@ -23,6 +23,8 @@ export type Rank = "idle" | "human-check" | "working" | "person";
 
 export interface Lease {
   feature: string;
+  /** A person's question under STARVE_MS: ranked a person's until then, then waiting on a person (SW-1490). */
+  graced?: boolean;
   cost: Cost;
   rank: Rank;
   /** A `docker exec` running in it, mid-gate or paused: stopping it would break a run in flight. */
