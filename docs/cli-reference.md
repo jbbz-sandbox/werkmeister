@@ -1015,16 +1015,22 @@ werkmeister skills sync
 
 #### werkmeister standards
 
-Validate the configured standards tree (structural regression gate)
+Validate the configured standards tree (structural regression gate) and match paths against it
 
-`werkmeister standards <action>`
+`werkmeister standards <action> [files...]`
+
+- `--tree <dir>`: match: standards tree to read (default: the configured one)
+- `--repo <checkout>`: match: also load \<checkout>/.werkmeister/standards/
 
 Checks the configured standards tree for structural errors and exits 1 on any, so a malformed standards edit fails loudly instead of silently dropping out. It also checks each repo's own tree (`<repo>/.werkmeister/standards/`, for every main checkout under `paths.repos_root`) and fails when a repo module reuses a global module's `domain`. An archetype no service uses that names a missing module prints a warning and does not fail the check. It prints the tree's path. Unlike `werkmeister skills check`, it is not tied to a workspace.
+
+`match` prints JSON. It names the standards tree it read: the configured one (`overrides.standards_dir`), or the one `--tree` gives. It lists every standard that is not universal, with its `summary`, `applies_to`, `task_signatures` and `references/` folder. For each file given, it lists the standards whose `applies_to` globs match it. Give files relative to the repo's root. Globs match the way the edit gate's do, against the path with the repo folder in front, and `*` and `**` both cross `/`. `--repo <checkout>` also loads that checkout's `.werkmeister/standards/`. It changes nothing. The `standards-coverage` skill calls it.
 
 **Examples**
 
 ```bash
 werkmeister standards check
+werkmeister standards match --repo . apps/werkmeister-dashboard/src/lib/browser-ui.ts
 ```
 
 #### werkmeister notes

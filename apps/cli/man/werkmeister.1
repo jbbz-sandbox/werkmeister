@@ -174,8 +174,8 @@ Show k8s port\-forward health
 \fBskills\fR <action>
 Workspace w9r\-* skill projection: verify freshness against the werkmeister repo (check) or rewrite it (sync)
 .TP
-\fBstandards\fR <action>
-Validate the configured standards tree (structural regression gate)
+\fBstandards\fR <action> [files...]
+Validate the configured standards tree (structural regression gate) and match paths against it
 .TP
 \fBnotes\fR <action> [note_num]
 Workspace notes (.werkmeister/notes/). \fBcontext\fR prints the latest handoff + open decisions for session\-start injection (hook target); \fBgraduate\fR scaffolds an open decision note into the standards tree.

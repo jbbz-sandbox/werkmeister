@@ -813,15 +813,29 @@ const SPECS: CommandSpec[] = [
     load: () => import("./commands/standards.js"),
     configure: (cmd) => {
       cmd
-        .description("Validate the configured standards tree (structural regression gate)")
+        .description(
+          "Validate the configured standards tree (structural regression gate) and match paths against it",
+        )
         .addArgument(
           new Argument(
             "<action>",
-            "check: exit 1 if any standard module is structurally malformed",
-          ).choices(["check"]),
-        );
+            "check: exit 1 if any standard module is structurally malformed; " +
+              "match: print the configured standards and which applies_to globs each file matches, as JSON",
+          ).choices(["check", "match"]),
+        )
+        .argument(
+          "[files...]",
+          "match: repo-relative paths to test against each standard's applies_to globs",
+        )
+        .option("--tree <dir>", "match: standards tree to read (default: the configured one)")
+        .option("--repo <checkout>", "match: also load <checkout>/.werkmeister/standards/");
     },
-    namespace: ([action]) => ({ action }),
+    namespace: ([action, files], o) => ({
+      action,
+      files: files ?? [],
+      tree: o.tree,
+      repo: o.repo,
+    }),
   },
   {
     name: "hooks",

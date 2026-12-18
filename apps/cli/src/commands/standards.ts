@@ -6,12 +6,29 @@
  * standards edit fails loudly instead of silently dropping out of
  * loadStandardsModules. Separate from `werkmeister skills check`, which is
  * workspace-scoped (projection staleness).
+ *
+ * werkmeister standards match — the standards and the applies_to domains each
+ * given path matches, as JSON, for the `standards-coverage` skill (SW-1222).
  */
 
-import { checkStandards } from "werkmeister-core/standards";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { standardsDirPath, standardsDirProblem } from "werkmeister-core/global_config";
+import {
+  checkStandards,
+  fnmatch,
+  loadStandardsModules,
+  repoStandardsDir,
+  universalStandards,
+} from "werkmeister-core/standards";
 import { error, info, success, warn } from "../lib/config.js";
 
-export async function run(_args: Record<string, unknown>): Promise<void> {
+export async function run(args: Record<string, unknown>): Promise<void> {
+  if (args["action"] === "match") return match(args);
+  if (args["tree"] || args["repo"] || (args["files"] as string[] | undefined)?.length) {
+    error("--tree, --repo and file arguments are for `standards match` only");
+    process.exit(1);
+  }
   const { dir, repoTrees, moduleCount, errors, warnings } = checkStandards();
   for (const w of warnings) warn(w);
 
@@ -33,5 +50,53 @@ export async function run(_args: Record<string, unknown>): Promise<void> {
   const trees = repoTrees.length ? ` and ${repoTrees.length} repo tree(s)` : "";
   success(
     `${dir}${trees} ${trees ? "are" : "is"} well-formed (${moduleCount} standard module(s) checked).`,
+  );
+}
+
+function match(args: Record<string, unknown>): void {
+  const tree = args["tree"] ? path.resolve(String(args["tree"])) : standardsDirPath();
+  // The loader reads a missing tree as "no standards"; here that would report every file uncovered.
+  if (!fs.statSync(tree, { throwIfNoEntry: false })?.isDirectory()) {
+    error(args["tree"] ? `${tree} is not a standards tree` : standardsDirProblem());
+    process.exit(1);
+  }
+  const repo = args["repo"] ? path.resolve(String(args["repo"])) : null;
+  const modules = loadStandardsModules(tree, repo ? [repo] : []);
+  const universal = universalStandards(modules);
+  const domains = Object.keys(modules)
+    .filter((d) => !universal.includes(d))
+    .sort();
+  const standards = domains.map((domain) => {
+    const m = modules[domain];
+    return {
+      domain,
+      summary: m.summary ?? null,
+      applies_to: m.applies_to ?? [],
+      task_signatures: m.task_signatures ?? [],
+      path: m.path ?? null,
+      references_dir: m.references_dir ?? null,
+      repo: m.repo ?? null,
+    };
+  });
+  const files: Record<string, string[]> = {};
+  for (const file of (args["files"] as string[] | undefined) ?? []) {
+    // The gate matches workspace-relative paths (gate.ts decide), so a repo folder always leads:
+    // without one, a repo-root `server.ts` misses `**/server.ts` here but not in the gate.
+    files[file] = domains.filter((d) =>
+      (modules[d].applies_to ?? []).some((g) => fnmatch(`repo/${file}`, String(g))),
+    );
+  }
+  const repoTree = repo ? repoStandardsDir(repo) : null;
+  console.log(
+    JSON.stringify(
+      {
+        tree,
+        repo_tree: repoTree && fs.existsSync(repoTree) ? repoTree : null,
+        standards,
+        files,
+      },
+      null,
+      2,
+    ),
   );
 }

@@ -44,6 +44,7 @@ Skills are namespaced by the plugin: `/werkmeister:diagnose`, `/werkmeister:work
 | `routing-test` | Trace a single URL through the routing chain to find where it breaks. |
 | `caddy-reload` | Validate, reload, and smoke-test the Caddy proxy config safely. |
 | `fast-tests` | Make a slow or flaky test suite fast without skipping tests. |
+| `standards-coverage` | Use Graphify to find code a standard should cover but no `applies_to` glob matches. Writes a report (misses with evidence, false-positive counts, shared signals) and changes nothing. Needs the Graphify MCP. |
 
 ### Workspace lifecycle
 | Skill | What it does |
