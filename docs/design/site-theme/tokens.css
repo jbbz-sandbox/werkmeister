@@ -1,0 +1,83 @@
+/*
+ * Werkmeister site theme: "Site by day" (light) and "Night shift" (dark).
+ * Drop into apps/docs-site/.vitepress/theme/ and import from the theme entry.
+ * VitePress puts `.dark` on <html> in dark mode; :root is day.
+ * Values and the contrast they were checked at: docs/design/site-theme/README.md.
+ */
+:root {
+  /* Ground and surfaces */
+  --vp-c-bg: #f3f1ea;          /* ground: concrete */
+  --vp-c-bg-alt: #ebe8de;      /* panel: sidebar, cards, figure frames */
+  --vp-c-bg-soft: #e6e2d6;     /* code blocks, inset areas */
+  --vp-c-divider: #cbc7ba;     /* hairlines, table rules (decorative only) */
+  --vp-c-border: #55524a;      /* control borders that must be seen (3:1+) */
+
+  /* Text */
+  --vp-c-text-1: #141413;
+  --vp-c-text-2: #55524a;      /* muted */
+
+  /* Accent: links, current page, the ticket in a drawing */
+  --vp-c-brand-1: #a64200;
+  --vp-c-brand-2: #8f3900;     /* link hover */
+  --vp-c-brand-soft: rgba(166, 66, 0, 0.12);
+
+  /* Werkmeister-only tokens */
+  --w9r-hot: #a64200;          /* "needs you": gates, the waiting agent */
+  --w9r-button-bg: #f5c400;    /* primary button: hi-vis yellow */
+  --w9r-button-bg-hover: #e6b800;
+  --w9r-button-ink: #141413;
+  --w9r-caution-a: #f5c400;    /* caution tape stripes */
+  --w9r-caution-b: #141413;
+  --w9r-focus: #141413;        /* focus ring */
+  --w9r-grid: rgba(120, 100, 0, 0.08); /* graph-paper lines */
+
+  /* Drawings (hero, blueprint sheets) */
+  --w9r-ink: #1d1d1a;          /* linework */
+  --w9r-ink-muted: #55524a;    /* labels, dimension lines */
+  --w9r-sheet: #f3f1ea;        /* sheet background */
+  --w9r-sheet-panel: #e6e2d6;  /* filled shapes on a sheet */
+
+  /* Type */
+  --vp-font-family-base: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --vp-font-family-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+.dark {
+  --vp-c-bg: #141413;          /* ground: asphalt */
+  --vp-c-bg-alt: #1d1d1a;
+  --vp-c-bg-soft: #0d0d0c;
+  --vp-c-divider: #3a3934;
+  --vp-c-border: #b1ada2;
+
+  --vp-c-text-1: #f2efe6;
+  --vp-c-text-2: #b1ada2;
+
+  --vp-c-brand-1: #ffb000;     /* floodlight amber */
+  --vp-c-brand-2: #ffc233;
+  --vp-c-brand-soft: rgba(255, 176, 0, 0.14);
+
+  --w9r-hot: #ff5a1f;          /* hi-vis orange */
+  --w9r-button-bg: #ffb000;
+  --w9r-button-bg-hover: #ffc233;
+  --w9r-button-ink: #141413;
+  --w9r-caution-a: #f5c400;
+  --w9r-caution-b: #141413;
+  --w9r-focus: #ffb000;
+  --w9r-grid: rgba(255, 176, 0, 0.07);
+
+  --w9r-ink: #f2efe6;
+  --w9r-ink-muted: #b1ada2;
+  --w9r-sheet: #141413;
+  --w9r-sheet-panel: #24231f;
+}
+
+/* Focus: one rule for every control */
+:where(a, button, [role="tab"], input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--w9r-focus);
+  outline-offset: 3px;
+}
+
+/* Caution tape, for gates and the "needs you" strip */
+.w9r-caution {
+  background: repeating-linear-gradient(-45deg, var(--w9r-caution-a) 0 14px, var(--w9r-caution-b) 14px 28px);
+}
