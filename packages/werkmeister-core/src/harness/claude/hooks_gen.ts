@@ -716,8 +716,9 @@ export function workspaceAllowRules(
   );
   // SW-815: a follow-up the run finds, linked to this workspace's issue; `create` is Jira-only.
   const issueId = String(readWorkspaceField(workspaceRoot, "issue_id") ?? "").trim();
-  // SW-1460: with no issue, the one project unattendedCreateRefusal accepts. Only when workspace.yml is autonomous:
-  // a `pr watch` wake passes `autonomous` for a person's workspace too, where the refusal checks nothing.
+  // SW-1460, SW-1480: only when workspace.yml is autonomous: a `pr watch` wake passes `autonomous` for a
+  // person's workspace too, where the refusal checks nothing. With no issue, the one project it accepts.
+  const guarded = readAutonomous(workspaceRoot);
   // "No issue" as the refusal reads it (issueIdOf), so a pre-rename `jira_id` workspace gets no rule it refuses.
   const field = (k: string) => readWorkspaceField(workspaceRoot, k);
   const anyIssue = issueIdOf({
@@ -725,17 +726,16 @@ export function workspaceAllowRules(
     jira_id: field("jira_id"),
     github_issue: field("github_issue"),
   });
-  const own =
-    anyIssue || !readAutonomous(workspaceRoot)
-      ? null
-      : projectFor({ project: String(field("project") ?? "") });
+  const own = anyIssue || !guarded ? null : projectFor({ project: String(field("project") ?? "") });
   const ownKey = own?.scope.project?.toUpperCase() ?? "";
   // A bare key only: a `*` or space in it would widen the prefix.
-  const followUp = /^[A-Z][A-Z0-9_]*-\d+$/.test(issueId)
-    ? cli(`issue create --relates ${issueId}:*`)
-    : /^[A-Z][A-Z0-9_]*$/.test(ownKey)
-      ? cli(`issue create --project ${ownKey}:*`)
-      : [];
+  const followUp = !guarded
+    ? []
+    : /^[A-Z][A-Z0-9_]*-\d+$/.test(issueId)
+      ? cli(`issue create --relates ${issueId}:*`)
+      : /^[A-Z][A-Z0-9_]*$/.test(ownKey)
+        ? cli(`issue create --project ${ownKey}:*`)
+        : [];
   return [
     ...new Set([
       ...rules,

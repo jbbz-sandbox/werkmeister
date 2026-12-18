@@ -1139,14 +1139,23 @@ test("off, a rewrite after the ask block was deleted does not restore it (SW-842
 });
 
 test("SW-815: an autonomous run may file a follow-up related to its own issue, nothing wider", () => {
-  const withIssue = (id) => {
+  const withIssue = (id, own = true) => {
     const root = workspace();
     fs.mkdirSync(path.join(root, ".werkmeister"));
-    fs.writeFileSync(path.join(root, ".werkmeister", "workspace.yml"), `issue_id: "${id}"\n`);
+    fs.writeFileSync(
+      path.join(root, ".werkmeister", "workspace.yml"),
+      `${own ? "autonomous: true\n" : ""}issue_id: "${id}"\n`,
+    );
     return root;
   };
   const rules = workspaceAllowRules(withIssue("SW-855"), true);
   assert.ok(rules.includes("Bash(werkmeister issue create --relates SW-855:*)"));
+  // SW-1480: a person's workspace woken headless (pr watch passes autonomous: true): the refusal skips it, so no rule.
+  for (const on of [true, false])
+    assert.ok(
+      !workspaceAllowRules(withIssue("SW-855", false), on).some((r) => r.includes("issue create")),
+      `person's workspace, autonomous=${on}`,
+    );
   assert.ok(
     !rules.some((r) => /issue create(?! --relates SW-855:)/.test(r)),
     "no bare issue create",
