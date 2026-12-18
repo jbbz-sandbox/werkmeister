@@ -488,6 +488,17 @@ exports[`command spellings > ["skills","check"] 1`] = `
 exports[`command spellings > ["standards","check"] 1`] = `
 {
   "action": "check",
+  "files": [],
+}
+`;
+
+exports[`command spellings > ["standards","match","a.ts","--tree","/t"] 1`] = `
+{
+  "action": "match",
+  "files": [
+    "a.ts",
+  ],
+  "tree": "/t",
 }
 `;
 
