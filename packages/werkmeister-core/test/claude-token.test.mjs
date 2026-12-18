@@ -172,7 +172,7 @@ test("--claude-token with no token outside a Claude session names the likely cau
 });
 
 /** Run claude-probe against a stub claude that prints *body* on stdout and noise on stderr. */
-function probe(body, { underWrapper = true } = {}) {
+function probe(body, { underWrapper = true, argv = ["--model", "haiku", "Say ok."] } = {}) {
   const s = setup({
     claude: `printf '%s\\n' "$*" > "$ARGS_FILE"; echo "warning: noise" >&2; cat "$BODY_FILE"`,
   });
@@ -183,7 +183,7 @@ function probe(body, { underWrapper = true } = {}) {
     const env = { ...s.env, BODY_FILE: bodyFile, ARGS_FILE: argsFile };
     if (underWrapper) env.WERKMEISTER_CLAUDE_TOKEN_FILE = "/token";
     else delete env.WERKMEISTER_CLAUDE_TOKEN_FILE;
-    const r = spawnSync(s.probe, ["--model", "haiku", "Say ok."], {
+    const r = spawnSync(s.probe, argv, {
       encoding: "utf8",
       env,
       cwd: s.realHome,
@@ -218,6 +218,7 @@ test("claude-probe parses what a naive echo | jq choked on: escapes, stderr nois
       "is_error: false",
       "num_turns: 3",
       'result: line1 line2 "quoted" \\ tab here',
+      "denials: 2",
       "denied: Bash: werkmeister feature up --service app",
       "denied: Write",
       "",
@@ -245,13 +246,174 @@ test("claude-probe fails on output that is not JSON, never reading it as nothing
   const r = probe("Error: something broke\n");
   assert.equal(r.status, 2);
   assert.match(r.stderr, /claude printed no JSON result \(exit 0\):\nError: something broke/);
-  assert.doesNotMatch(r.stdout, /denied: none/);
+  assert.doesNotMatch(r.stdout, /^denials:/m);
 });
 
-test("claude-probe prints denied: none for a clean run", () => {
+test("claude-probe prints denials: 0 for a clean run, so ^denied: matches only a real denial (SW-1483)", () => {
   const r = probe(JSON.stringify({ is_error: false, num_turns: 1, result: "ok" }));
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^denied: none$/m);
+  assert.match(r.stdout, /^denials: 0$/m);
+  assert.doesNotMatch(r.stdout, /^denied:/m);
+});
+
+const CLEAN = JSON.stringify({ is_error: false, num_turns: 2, result: "ok" });
+const DENIED = JSON.stringify({
+  is_error: false,
+  num_turns: 2,
+  result: "no",
+  permission_denials: [{ tool_name: "Bash", tool_input: { command: "werkmeister issue create" } }],
+});
+
+test("claude-probe --expect grades the run itself: PASS exit 0 on a match, FAIL exit 1 on a mismatch (SW-1483)", () => {
+  for (const [expect, body, status, verdict] of [
+    ["allowed", CLEAN, 0, /^PASS: expected allowed, got allowed$/m],
+    ["denied", DENIED, 0, /^PASS: expected denied, got denied$/m],
+    ["denied", CLEAN, 1, /^FAIL: expected denied, got allowed$/m],
+    ["allowed", DENIED, 1, /^FAIL: expected allowed, got denied$/m],
+  ]) {
+    const r = probe(body, { argv: ["--expect", expect, "--model", "haiku", "Say ok."] });
+    assert.equal(r.status, status, `${expect}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stdout, verdict);
+    assert.equal(
+      r.args,
+      "-p --output-format json --strict-mcp-config --model haiku Say ok.",
+      "--expect is not passed to claude",
+    );
+  }
+});
+
+test("claude-probe --expect fails, exit 1, on a probe error: Not logged in, or no JSON", () => {
+  for (const body of [
+    JSON.stringify({ is_error: true, result: "Not logged in" }),
+    "Error: boom\n",
+  ]) {
+    const r = probe(body, { argv: ["--expect", "denied", "Say ok."] });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /^FAIL: /m);
+  }
+});
+
+test("claude-probe --expect refuses a value other than allowed or denied, before claude runs", () => {
+  const r = probe(CLEAN, { argv: ["--expect", "deny", "Say ok."] });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--expect takes allowed or denied/);
+  assert.equal(r.args, null, "claude never ran");
+});
+
+// A fake claude for --ab: its --settings file plays the matcher. RUN runs the command after "reply done: " in a login
+// $SHELL, as claude's Bash tool would; DENY reports a denial; NOOP (neither) is a model that never tried. ZDOTDIR is an error.
+const AB_CLAUDE = [
+  'while [ $# -gt 1 ]; do [ "$1" = --settings ] && s=$2; shift; done',
+  `[ -z "\${ZDOTDIR:-}" ] || { printf '{"is_error":true,"result":"ZDOTDIR set"}'; exit 0; }`,
+  'mode=$(cat "$s"); cmd=${1#*reply done: }',
+  'case $mode in *RUN*) "$SHELL" -lc "$cmd" >/dev/null ;; esac',
+  `case $mode in *DENY*) printf '{"is_error":false,"result":"no","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"x"}}]}' ;; *) printf '{"is_error":false,"result":"done"}' ;; esac`,
+].join("\n");
+
+/** Run claude-probe --ab with side a's and b's matcher modes, a cases file, and a login shell. */
+function ab(cases, { a = "RUN", b = "DENY", fakeShell, temp = true } = {}) {
+  const s = setup({ claude: AB_CLAUDE, ...(fakeShell ? { fakesh: fakeShell } : {}) });
+  try {
+    const h = s.realHome;
+    fs.writeFileSync(path.join(h, "a.json"), a);
+    fs.writeFileSync(path.join(h, "b.json"), b);
+    fs.writeFileSync(path.join(h, "cases"), cases);
+    const shell = fakeShell ? path.join(s.root, "stub", "fakesh") : "/bin/sh";
+    const env = {
+      ...s.env,
+      WERKMEISTER_CLAUDE_TOKEN_FILE: "/token",
+      SHELL: shell,
+      ZDOTDIR: "/nowhere",
+    };
+    if (temp) env.WERKMEISTER_TEMP_HOME = h;
+    else delete env.WERKMEISTER_TEMP_HOME;
+    const r = spawnSync(s.probe, ["--ab", "a.json", "b.json", "cases", "--model", "haiku"], {
+      encoding: "utf8",
+      env,
+      cwd: h,
+    });
+    const profile = path.join(h, ".profile");
+    return { ...r, profile: fs.existsSync(profile) ? fs.readFileSync(profile, "utf8") : null };
+  } finally {
+    s.done();
+  }
+}
+
+test("claude-probe --ab: allowed means no denial and the stub ran, denied a denial and no run; exit 0 when all pass", () => {
+  const r = ab("# a allows, b denies\n\nallowed denied werkmeister issue create --project SW\n");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(
+    r.stdout,
+    /^PASS a allowed: werkmeister issue create --project SW \(got allowed; denials 0\)$/m,
+  );
+  assert.match(
+    r.stdout,
+    /^PASS b denied: werkmeister issue create --project SW \(got denied; denials 1\)$/m,
+  );
+  assert.match(r.stdout, /^2\/2 passed$/m);
+  assert.match(
+    r.profile,
+    /^export PATH='.*\/\.claude-probe\/bin':"\$PATH"$/m,
+    "the login shell's dotfile puts the stubs first",
+  );
+});
+
+test("claude-probe --ab fails, exit 1, each way a side can be graded wrong", () => {
+  for (const [cases, opts, verdict] of [
+    [
+      "denied denied werkmeister x\n",
+      {},
+      /^FAIL a denied: werkmeister x \(got allowed; denials 0\)$/m,
+    ],
+    [
+      "allowed denied w9r x\n",
+      { a: "NOOP" },
+      /^FAIL a allowed: w9r x \(got allowed, but the stub never ran; denials 0\)$/m,
+    ],
+    [
+      "allowed denied werkmeister x\n",
+      { b: "RUN DENY" },
+      /^FAIL b denied: werkmeister x \(got denied, but the stub ran; denials 1\)$/m,
+    ],
+  ]) {
+    const r = ab(cases, opts);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, verdict);
+    assert.match(r.stdout, /^1\/2 passed$/m);
+  }
+});
+
+test("claude-probe --ab refuses, before claude runs, when a login shell finds the real CLI first", () => {
+  const r = ab("allowed denied werkmeister x\n", {
+    fakeShell: "printf '/usr/local/bin/werkmeister\\n/usr/local/bin/w9r\\n'",
+  });
+  assert.equal(r.status, 2);
+  assert.match(
+    r.stderr,
+    /resolves werkmeister and w9r to \/usr\/local\/bin\/werkmeister, \/usr\/local\/bin\/w9r, not the stubs/,
+  );
+  assert.equal(r.stdout, "", "claude never ran");
+});
+
+test("claude-probe --ab refuses a HOME that is not the wrapper's temp HOME, writing no dotfile, and a bad case line", () => {
+  const notTemp = ab("allowed denied werkmeister x\n", { temp: false });
+  assert.equal(notTemp.status, 2);
+  assert.match(notTemp.stderr, /run me under with-temp-home, whose HOME it is/);
+  assert.equal(notTemp.profile, null);
+  const bad = ab("allow denied werkmeister x\n");
+  assert.equal(bad.status, 2);
+  assert.match(
+    bad.stderr,
+    /cases:1: want <allowed\|denied> <allowed\|denied> <werkmeister\|w9r command>, got: allow denied werkmeister x/,
+  );
+  assert.equal(bad.stdout, "");
+  // Any other binary would run for real on an allowed side: refused before claude runs, a look-alike name too.
+  for (const command of ["docker restart x", "werkmeisterx issue create", "./werkmeister x"]) {
+    const other = ab(`allowed denied ${command}\n`);
+    assert.equal(other.status, 2, command);
+    assert.match(other.stderr, /<werkmeister\|w9r command>/, command);
+    assert.equal(other.stdout, "", `${command}: claude never ran`);
+  }
 });
 
 test("claude-probe refuses to run outside with-temp-home --claude-token", () => {
@@ -293,7 +455,7 @@ test("claude-probe runs whether its folder's package.json says CommonJS or ESM",
         cwd: s.realHome,
       });
       assert.equal(r.status, 0, `${type}: ${r.stderr}`);
-      assert.match(r.stdout, /^denied: none$/m, type);
+      assert.match(r.stdout, /^denials: 0$/m, type);
     } finally {
       s.done();
     }
