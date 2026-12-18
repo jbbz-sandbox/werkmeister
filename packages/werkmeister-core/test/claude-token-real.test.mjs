@@ -44,7 +44,7 @@ test("claude's Bash tool sees no CLAUDE_CODE_OAUTH_TOKEN under --claude-token", 
     // The path ran: logged in, one Bash call, a number back.
     assert.equal(code, 0, out);
     assert.match(out, /is_error: false/);
-    assert.match(out, /denied: none/);
+    assert.match(out, /^denials: 0$/m);
     assert.match(out, /^result: 0$/m, out);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
