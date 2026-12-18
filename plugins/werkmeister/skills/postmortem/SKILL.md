@@ -37,7 +37,11 @@ Do not rebuild the CLI or run `werkmeister registry sync` at close-out, even aft
 2. **No problems and no `left:` rows:** write `postmortem.md` with
    `Problems: none`, commit it (step 7; `werkmeister workspace close` pushes it), say so, and go on. Ask nothing.
    With `left:` rows but no problems, skip step 3 and still run step 4.
-3. **For each problem** show the problem, its source and its cause, and propose
+3. **For each problem** first search the known-issues file of the folder that
+   holds the workspace (`../KNOWN-ISSUES.md`) for the problem's key words and
+   the file it touches: `grep -n -i -E '<key words>|<file name>' ../KNOWN-ISSUES.md`
+   (no file: no match). A matching row means it has happened before (below).
+   Then show the problem, its source and its cause, and propose
    what could have been done differently plus the action that makes it stick
    (step 6). The person accepts, edits or rejects each. Batch them in one
    question where the asking tool allows. Ask even in an `autonomous` run:
@@ -47,12 +51,14 @@ Do not rebuild the CLI or run `werkmeister registry sync` at close-out, even aft
    run (one extra gate run or more, a fixup, or a person's time) or has
    happened before (`werkmeister issue search` finds it, or a
    `../KNOWN-ISSUES.md` row names it: the ticket then links the first
-   occurrence, and the row is marked filed). Also file when it could lose data
-   or is a security gap. Anything else is one-off friction: a known-issue row
-   (step 4), not a ticket.
+   occurrence, quoting the row in its body, and that row is replaced with the
+   new key). Also file when it
+   could lose data or is a security gap. Anything else is
+   one-off friction: a known-issue row (step 4), not a ticket.
 4. **Triage each `left:` row,** one question per row, in order. Ask even in an
    `autonomous` run. Show the finding, its file and its `left:` reason, then offer
-   these, recommending **file** only when the finding meets step 3's bar, else
+   these, recommending **file** only when the finding meets step 3's bar (run
+   step 3's search for it first: a matching row meets it), else
    **known issue**:
    - **file:** a tracker issue through the workspace's `issues-report.md`
      (search first, as it says). The body names the workspace and the PR URL
@@ -63,7 +69,8 @@ Do not rebuild the CLI or run `werkmeister registry sync` at close-out, even aft
      close-out removes the folder before the issue is worked.
    - **known issue:** a row in the known-issues file of the folder that holds
      the workspace (`../KNOWN-ISSUES.md`, created if missing): the finding,
-     where it came from, and its proposed fix.
+     where it came from, and its proposed fix. Only after step 3's search
+     found no row for it; a match is filed instead.
    - **drop:** with the person's reason.
 
    Do each choice as it is made and record it in the leftovers table (step 5).
@@ -122,7 +129,8 @@ Do not rebuild the CLI or run `werkmeister registry sync` at close-out, even aft
       sees it. Never use it for a lesson about how werkmeister works. Never a
       note inside the workspace: it is removed at close-out.
 
-   **Known issue** (a row in `../KNOWN-ISSUES.md`, as in step 4) is the action
+   **Known issue** (a row in `../KNOWN-ISSUES.md`, as in step 4, after step
+   3's search found no match) is the action
    for one-off friction that misses step 3's bar, in place of the ranks above;
    a real cost or a recurrence is filed and fixed through rank 1.
 
