@@ -2294,7 +2294,7 @@ async function gateChecks(
   // start fields. SW-854's allow rules can't stop it: they are written before the agent edits the fragment.
   // An agent's shell has CLAUDECODE; the daemon (MCP, pane) and wrappers have no TTY. A person's terminal has one.
   const refused = new Set<string>();
-  // SW-627: the repo rows (lint, release_check) the branch rewrites, and the containers that must not run them.
+  // SW-627: the repo rows (format, lint, release_check) the branch rewrites, and the containers that must not run them.
   const rewritten = new Set<string>();
   const hostMounted = new Set<string>();
   const notHere = `it mounts the docker socket, the werkmeister home or a workspaces root, and this gate did not run in a person's terminal — run \`werkmeister pr gate\` yourself, in a terminal outside Claude Code`;
@@ -2319,7 +2319,7 @@ async function gateChecks(
     }
     for (const s of Object.keys(mounted))
       if (hostAccess(mounted[s], ws)) hostMounted.add(containerOf(feature, s));
-    for (const key of ["lint", "release_check"] as const)
+    for (const key of ["format", "lint", "release_check"] as const)
       if (String(repo[key] ?? "") !== String(machineRepo[key] ?? "")) rewritten.add(key);
     changed = changed.filter((s) => !refused.has(s));
   }
@@ -2493,7 +2493,9 @@ async function gateChecks(
   await dropStopped();
 
   const needsContainer =
-    releaseRuns || (Boolean(repo["lint"]) && !reused) || tested.some((s) => !toRendered(s));
+    releaseRuns ||
+    (Boolean(repo["lint"] || repo["format"]) && !reused) ||
+    tested.some((s) => !toRendered(s));
   const serving = needsContainer ? repoServices.map(containerFor).find(Boolean) : null;
   // Not one this run started or recreated for the gate (SW-118): only a container left up counts.
   if (
@@ -2543,6 +2545,49 @@ async function gateChecks(
   }
   if (needsContainer && !repoServices.some(containerFor) && !(await startRepoContainer()))
     return { ...done(), ok: false };
+
+  // SW-1496: the agent runs `format:` once, but review and exercise edits after it failed lint here.
+  const formatFiles = diffed.filter((f) => fs.existsSync(path.join(dir, f)));
+  if (repo["format"] && !reused && formatFiles.length) {
+    const container = repoContainer();
+    if (!container)
+      add("format", false, "no running container for this repo — run `werkmeister feature up`");
+    else if (!refuseRow("format", "format", container)) {
+      // Hashes, not `git status`: a file already dirty that the command rewrites again still counts.
+      const hashes = () => deps.run("git", ["-C", dir, "hash-object", "--", ...formatFiles]);
+      const was = await hashes();
+      const quoted = formatFiles.map(shellQuote).join(" ");
+      await execCheck(
+        "format",
+        container,
+        // A function, so a `$&` or `$'` in a file name is not read as a replacement pattern.
+        String(repo["format"]).replaceAll("{files}", () => quoted),
+        15,
+      );
+      const now = await hashes();
+      const row = checks[checks.length - 1];
+      const after = now.stdout.split("\n");
+      const rewrote =
+        was.code || now.code
+          ? []
+          : was.stdout.split("\n").flatMap((h, i) => (h === after[i] ? [] : [formatFiles[i]]));
+      if (row?.name === "format" && rewrote.length) {
+        const list = rewrote.join(", ");
+        if (testsOnly) {
+          row.detail = `rewrote ${list}: left in the tree, commit them with the change\n${row.detail}`;
+          // The rows below test the rewrite, not HEAD: no SW-1197 pass for HEAD, or a discarded rewrite would ship.
+          if (pass.key) pass.key.clean = false;
+        } else {
+          // The tree must be clean and committed here, so lint and tests on it would test the wrong commit.
+          // shortcut: the row's gate.row event was already recorded ok; record rows after a post-check if the dashboard's per-row counts matter.
+          row.ok = false;
+          row.detail = `rewrote ${list}: amend them into the ticket's commit, then rerun\n${row.detail}`;
+          add("tests", false, "not run — fix the rows above first");
+          return { ...done(), ok: false };
+        }
+      }
+    }
+  }
 
   if (repo["lint"] && !reused) {
     const container = repoContainer();

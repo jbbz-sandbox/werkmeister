@@ -7674,6 +7674,9 @@ async function gateAs({
   running = "feat-api\nfeat-lib\n",
 }) {
   const ws = icmWorkspace({ files: { app: prFile({ extra: prExtra }) } });
+  // On disk, so a branch's format: has a changed file to run on (SW-1496).
+  fs.mkdirSync(path.join(ws, "app", "apps", svc), { recursive: true });
+  fs.writeFileSync(path.join(ws, "app", "apps", svc, "x.ts"), "");
   if (autonomous) fs.appendFileSync(path.join(dotDir(ws), "workspace.yml"), "autonomous: true\n");
   const own = {
     ...(REGISTRY.services[svc] ?? { type: "cli", test: "npm test -w tool" }),
@@ -7786,15 +7789,16 @@ test("gate: each SW-891 condition off, the branch's settings still start the ser
   }
 });
 
-// SW-627: the branch's own test:, lint: and release_check: never run in a host-mounted container from an agent's gate.
+// SW-627: the branch's own test:, format:, lint: and release_check: never run in a host-mounted container from an agent's gate.
 const MARK = "touch /tmp/sw627";
 const BRANCH_ROWS = [
   ["test api", { branch: { test: `npm test -w api && ${MARK}` } }],
+  ["format", { branchRepo: { format: `pnpm fmt {files} && ${MARK}` } }],
   ["lint", { branchRepo: { lint: `pnpm lint && ${MARK}` } }],
   ["release", { branchRepo: { release_check: `npx changeset status && ${MARK}` } }],
 ];
 
-test("gate: an autonomous agent's gate does not run a branch-rewritten test:, lint: or release_check: in a host-mounted container (SW-627)", async () => {
+test("gate: an autonomous agent's gate does not run a branch-rewritten test:, format:, lint: or release_check: in a host-mounted container (SW-627, SW-1496)", async () => {
   for (const [row, opts] of BRANCH_ROWS) {
     const { g, calls } = await gateAs({ mountAll: true, ...opts });
     assert.ok(!calls.some((c) => c.includes(MARK)), `${row}: ${calls.join("\n")}`);
@@ -8053,6 +8057,49 @@ test("openPrs: an agent's pr open reuses a person's pass for a branch-rewritten 
     if (was.cc === undefined) delete process.env.CLAUDECODE;
     else process.env.CLAUDECODE = was.cc;
     process.stdin.isTTY = was.tty;
+    clean(ws);
+  }
+});
+
+test("openPrs: a matching recorded pass skips the format row too (SW-1197, SW-1496)", async () => {
+  const ws = reuseWorkspace();
+  const over = { repos: { app: { ...REGISTRY.repos.app, format: "pnpm fmt {files}" } } };
+  fs.mkdirSync(path.join(ws, "app", "apps", "api"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "app", "apps", "api", "x.ts"), "");
+  try {
+    const first = deps([MERGE_BASE, API_CHANGE, ...keyed()], over);
+    assert.equal((await gateT(ws, first)).ok, true);
+    assert.ok(
+      first.calls.some((c) => c.includes("sh -c pnpm fmt")),
+      "the first gate formatted",
+    );
+    const d = deps([DIFF_API, ...keyed(), CREATED], over);
+    const r = await open(ws, d);
+    assert.ok(r.ok, r.lines.join("\n"));
+    assert.ok(!d.calls.some((c) => c.includes("pnpm fmt")), d.calls.join("\n"));
+  } finally {
+    clean(ws);
+  }
+});
+
+test("gate --tests: a pass whose format rewrote a file records no pass for HEAD (SW-1197, SW-1496)", async () => {
+  const ws = reuseWorkspace();
+  const over = { repos: { app: { ...REGISTRY.repos.app, format: "pnpm fmt {files}" } } };
+  fs.mkdirSync(path.join(ws, "app", "apps", "api"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "app", "apps", "api", "x.ts"), "");
+  try {
+    const d = deps([MERGE_BASE, API_CHANGE, ...keyed()], over);
+    const inner = d.run;
+    d.run = async (bin, args, ...rest) => {
+      const r = await inner(bin, args, ...rest);
+      if (bin !== "git" || !args.includes("hash-object")) return r;
+      return { ...r, stdout: d.calls.some((c) => c.includes("pnpm fmt")) ? "bbb\n" : "aaa\n" };
+    };
+    const g = await gateT(ws, d);
+    assert.equal(g.ok, true, g.lines.join("\n"));
+    assert.ok(g.lines.some((l) => /✓ format: rewrote apps\/api\/x\.ts/.test(l)));
+    assert.equal(fs.existsSync(passFile(ws)), false);
+  } finally {
     clean(ws);
   }
 });
