@@ -21,7 +21,7 @@ Werkmeister keeps team context in git and in the tracker. Machine state stays on
 
 | Scope | What | Where it lives | How a teammate gets it |
 |---|---|---|---|
-| Team | Coding standards | The standards repo, which each machine points at with `overrides.standards_dir` | `git pull` in the standards repo. Each workspace's `_shared/standards.md` points at it and doesn't copy it |
+| Team | Coding standards | The standards repo, which each machine points at with `overrides.standards_dir` | `git pull` in the standards repo at the start of a wave. Each workspace's `_shared/standards.md` points at it and doesn't copy it |
 | Per repo | Services, ports, tests, release rules | The repo's `.werkmeister/services.yaml` fragment ([Registry fragments](registry-fragments.md)) | `git pull`, then `werkmeister registry` merges it into the machine registry |
 | Per repo | Team work types with their own stages | `<repo>/.werkmeister/workflows/<type>/` ([ICM workflows](icm-workflows.md)) | `git pull` |
 | Per workspace | The run's record: stage outputs, PR files, `postmortem.md`, `closeout.md`, `usage.json`, `metrics.jsonl` | The workspace's record branch in the workspace repo | Fetch the branch. Close-out pushes it ([Close-out](workspace-lifecycle.md#close-out)) |
@@ -29,7 +29,7 @@ Werkmeister keeps team context in git and in the tracker. Machine state stays on
 | Per project | Tracker, its scope and statuses | The tracker itself, and `projects:` in each person's `~/.werkmeister/config.yaml` ([Issue trackers](issue-trackers.md)) | The tracker is shared. Each person keeps their own copy of the config entry |
 | Per machine, never shared | Config, secrets, tracker credentials, ports and slots, `services.local.yaml`, the metrics event log (except each closed run's own events, which close-out pushes as `metrics.jsonl` on its record branch), Claude Code transcripts | `~/.werkmeister/` and the harness's own folders | Nothing. Each person sets these up on their own machine |
 
-Post-mortems close the loop: when a run's `postmortem.md` names a change to a standard, the post-mortem edits your standards tree (`werkmeister standards check` prints where it is) after showing you the edit ([Post-mortem](workspace-lifecycle.md#post-mortem)). Workspaces read that tree live, so the next workspace on your machine sees the change right away. Teammates see it only after you commit it to the standards repo and they pull.
+Post-mortems close the loop: when a run's `postmortem.md` names a change to a standard, the post-mortem shows you the edit, then opens a PR to the standards repo ([Post-mortem](workspace-lifecycle.md#post-mortem)). Once the PR merges, the change reaches each machine at its next wave start, when its standards checkout is pulled ([Where standards live](code-style-guide.md#where-standards-live)).
 
 ### A shared dev cluster
 
@@ -100,7 +100,7 @@ Until then, agree waves on the board: assign each ticket before starting it, and
 
 **Status: works today**
 
-Keep the standards in a git repo, so changes to them go through pull requests like code. The post-mortem edits your local standards tree. Commit that edit on a branch and open a PR to the standards repo yourself, rather than leaving it on one machine. Add a `CODEOWNERS` file there to name who must approve. Every workspace reads the standards through pointers, so once teammates pull a merged change, their next workspace has it without anyone copying it.
+Keep the standards in a git repo, so changes to them go through pull requests like code. The post-mortem makes its edit on a branch of the standards repo and opens the PR (by hand, as the postmortem skill says, until [SW-1516](https://jory-group.atlassian.net/browse/SW-1516)), never committing to the checkout's `main`. Add a `CODEOWNERS` file there to name who must approve. Every workspace reads the standards through pointers, so once teammates pull a merged change, their next workspace has it without anyone copying it.
 
 ## Security
 

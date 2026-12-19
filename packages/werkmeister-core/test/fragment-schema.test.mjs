@@ -98,8 +98,8 @@ test("repo: lint takes a command string (SW-133)", () => {
 test("repo: format takes a command string; werkmeister's is biome on the touched files (SW-646)", () => {
   assert.equal(
     fragment.repo.format,
-    "pnpm exec biome check --write {files} && pnpm run format:examples",
-  ); // SW-1294
+    "pnpm exec biome check --write --no-errors-on-unmatched {files} && pnpm run format:examples",
+  ); // SW-1294; the flag lets a docs-only diff pass (biome ignores .md)
   assert.ok(validate({ ...withoutRepo, repo: { format: "uv run ruff format {files}" } }));
   assert.equal(validate({ ...withoutRepo, repo: { format: ["ruff"] } }), false);
 });
