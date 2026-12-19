@@ -20,6 +20,8 @@
  * - `GET`/`POST /rest/api/2/issue/<KEY>/transitions`, `POST …/comment`: status
  *   moves and comments
  * - `POST /rest/api/2/issueLink`: "relates to" links
+ * - `GET /rest/agile/1.0/board?projectKeyOrId=<KEY>`, `GET …/board/<id>/configuration`:
+ *   `project add`'s board and ready-column pick (SW-924), and `issue ready`'s column
  */
 import type { TrackerScope } from "./issue_trackers/types.js";
 import { type JiraCreds, jiraCredsFor } from "./jira_auth.js";
@@ -241,10 +243,7 @@ export async function boardColumnRest(
   const creds = jiraCredsFor(scope);
   if (!creds) return null;
   const board = encodeURIComponent(boardId);
-  const { columnConfig } = await jiraGet<{
-    columnConfig?: { columns?: Array<{ name?: string; statuses?: Array<{ id?: string }> }> };
-  }>(creds, `/rest/agile/1.0/board/${board}/configuration`);
-  const columns = columnConfig?.columns ?? [];
+  const columns = await boardColumns(creds, boardId);
   const col = columns.find((c) => c.name?.toLowerCase() === column.toLowerCase());
   if (!col)
     throw new Error(
@@ -258,6 +257,40 @@ export async function boardColumnRest(
     `/rest/agile/1.0/board/${board}/issue?jql=${jql}&${READY_PAGE}`,
   );
   return data.issues ?? [];
+}
+
+export interface JiraBoard {
+  id: string;
+  name: string;
+  type: string;
+}
+
+/** *projectKey*'s boards (the whole site's when blank), on explicit creds: `project add` asks before saving the token. */
+export async function jiraBoardsAs(creds: JiraCreds, projectKey: string): Promise<JiraBoard[]> {
+  // shortcut: first page of 50 boards only, page on isLast when a project has more.
+  const scope = projectKey ? `&projectKeyOrId=${encodeURIComponent(projectKey)}` : "";
+  const { values } = await jiraGet<{
+    values?: Array<{ id?: number | string; name?: string; type?: string }>;
+  }>(creds, `/rest/agile/1.0/board?maxResults=50${scope}`);
+  return (values ?? []).flatMap((b) =>
+    b.id === undefined ? [] : [{ id: String(b.id), name: b.name ?? "", type: b.type ?? "" }],
+  );
+}
+
+/** A board's columns, left to right, with the status ids each holds. */
+async function boardColumns(
+  creds: JiraCreds,
+  boardId: string,
+): Promise<Array<{ name?: string; statuses?: Array<{ id?: string }> }>> {
+  const { columnConfig } = await jiraGet<{
+    columnConfig?: { columns?: Array<{ name?: string; statuses?: Array<{ id?: string }> }> };
+  }>(creds, `/rest/agile/1.0/board/${encodeURIComponent(boardId)}/configuration`);
+  return columnConfig?.columns ?? [];
+}
+
+/** A board's column names, left to right. */
+export async function jiraBoardColumnsAs(creds: JiraCreds, boardId: string): Promise<string[]> {
+  return (await boardColumns(creds, boardId)).flatMap((c) => (c.name ? [c.name] : []));
 }
 
 /**
