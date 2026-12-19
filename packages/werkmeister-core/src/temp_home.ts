@@ -21,8 +21,12 @@ export const TEMP_HOME_SCRIPT = `#!/bin/sh
 claude_token= claude_bin=
 [ "\${1:-}" != --claude-token ] || {
   claude_token=\${CLAUDE_CODE_OAUTH_TOKEN:-}
+  # Else the macOS Keychain item the host-script rule has the person keep, read only from their own terminal, never an
+  # agent's Bash tool, and never printed; a missing item or a locked keychain falls into the error below (SW-1497).
+  [ -n "$claude_token" ] || [ -n "\${CLAUDECODE:-}" ] || ! command -v security >/dev/null 2>&1 ||
+    claude_token=$(security find-generic-password -a "\${USER:-}" -s claude-code-oauth-token -w 2>/dev/null) || claude_token=
   [ -n "$claude_token" ] || {
-    echo "with-temp-home: --claude-token: export CLAUDE_CODE_OAUTH_TOKEN first (claude setup-token)" >&2
+    echo "with-temp-home: --claude-token: export CLAUDE_CODE_OAUTH_TOKEN first (claude setup-token), or keep it in the macOS Keychain item claude-code-oauth-token: security add-generic-password -a \\"\\$USER\\" -s claude-code-oauth-token -w" >&2
     # A ! command runs in the agent's Claude session (CLAUDECODE set, no token), not the person's terminal (SW-1325).
     [ -z "\${CLAUDECODE:-}" ] || echo "with-temp-home: --claude-token: this runs inside a Claude session (CLAUDECODE is set), which has no token: run it from your own terminal with CLAUDE_CODE_OAUTH_TOKEN exported, not with ! in a Claude session" >&2
     # A person's terminal: an unexported zsh assignment or an empty clipboard cost a probe three tries (SW-1392).

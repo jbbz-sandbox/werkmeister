@@ -26,7 +26,8 @@ function setup(stubs) {
   const realHome = path.join(root, "real-home");
   fs.mkdirSync(stub);
   fs.mkdirSync(realHome);
-  for (const [name, body] of Object.entries(stubs))
+  // No item, as security says when there is none: a no-token test on a mac never reads the real Keychain (SW-1497).
+  for (const [name, body] of Object.entries({ security: "exit 44", ...stubs }))
     fs.writeFileSync(path.join(stub, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   const env = {
     ...process.env,
@@ -536,7 +537,7 @@ test("an autonomous run denies --claude-token; an interactive one does not", () 
 });
 
 const TOKEN_RULE =
-  /A script that runs a real `claude` \(a permission-mode A\/B, the real matcher\) keeps the temp HOME and logs claude in with a token, never the real HOME: claude's tool calls, hooks and MCP servers inherit its HOME\..*`--claude-token` as its first argument, which logs in only the `claude` on PATH.*`\.werkmeister\/bin\/claude-probe`.*The transcripts stay under the temp HOME and go with it.*A token probe runs in the person's own terminal, never as `!`.*`printf '%s' "\$\(pbpaste\)" \| wc -c`.*length only, never the value.*`CLAUDE_CODE_OAUTH_TOKEN="\$\(pbpaste\)" sh <absolute path>`.*Otherwise, give the person one `! sh <absolute path>` line/;
+  /A script that runs a real `claude` \(a permission-mode A\/B, the real matcher\) keeps the temp HOME and logs claude in with a token, never the real HOME: claude's tool calls, hooks and MCP servers inherit its HOME\..*Keychain item `claude-code-oauth-token` \(`security add-generic-password -a "\$USER" -s claude-code-oauth-token -w`.*`--claude-token` as its first argument, which logs in only the `claude` on PATH, with `CLAUDE_CODE_OAUTH_TOKEN` or else that Keychain item.*`\.werkmeister\/bin\/claude-probe`.*The transcripts stay under the temp HOME and go with it.*A token probe runs in the person's own terminal, never as `!`.*Give the person one line to run there: `sh <absolute path>`, which reads the token from the Keychain item\. Only when they keep no Keychain item, give two lines instead: `printf '%s' "\$\(pbpaste\)" \| wc -c`.*length only, never the value.*`CLAUDE_CODE_OAUTH_TOKEN="\$\(pbpaste\)" sh <absolute path>`.*Otherwise, give the person one `! sh <absolute path>` line/;
 
 test("the host-script rule says keep the temp HOME and log in with a token, in the ICM stages that carry it", () => {
   assert.match(HOST_SCRIPT_RULE, TOKEN_RULE);
