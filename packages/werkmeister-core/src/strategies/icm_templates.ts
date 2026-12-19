@@ -258,8 +258,10 @@ const reviewStep = (rerun: string, { group, questionTool }: IcmVars) =>
   // SW-1311: sw-627's review proposed `|| reason(skips[svc])` in a gate refusal loop; it would have let a branch-rewritten `test:` run.
   "Before applying a review fix that adds an exception to a refusal, deny rule or permission check (a new `continue`, an early `return`, a skipped case), write a test that tries to use the exception as a bypass, and apply the fix only if that test shows the guarded action still does not run. Keep that test in the ticket's commit; when the action does run, narrow the exception until the test passes, or leave the finding open with the test's output. " +
   `${generatedFileCheck(questionTool)} ` +
-  "Write `output/review.md`: per worktree, the findings as the review grouped them, each marked `fixed` or `left: <why>`, then " +
-  `${REVIEW_FORMAT}, with one row per worktree (\`PASS\` means no Must fix left open). ` +
+  // SW-1498: sw-1222's session stopped after a round's fixes, before review.md existed; the next session reran the review and the gate.
+  "Record each round in `output/review.md` as soon as that round's fixes land, before any gate or test run: append a `## Round N` section (a list, not a table) with, per worktree, the findings as the review grouped them, each marked `fixed` or `left: <why>`. Create the file with `status: proposed` as its first line on round 1; keep it `proposed` until the stage ends. " +
+  "A session that finds a `review.md` with earlier rounds builds on them: it reviews only what changed since the last recorded round, and never discards or rewrites a recorded round. " +
+  `After the last round, append ${REVIEW_FORMAT}, with one row per worktree (\`PASS\` means no Must fix left open): the final round only, never one table per round, and no pipe-delimited PASS or FAIL cell outside it. ` +
   "The PR gate refuses to open a PR while `review.md` is missing or has a row that is not `PASS`; a file of prose alone fails with `has no PASS row`. " +
   // SW-1146: sw-190's Should fix #1 was a correctness bug the change introduced; the contract would have shipped it.
   `A **Should fix** that is a correctness or security defect in this change's own code is never left without asking: before \`review.md\`'s status flips, ask the person about each one (fix now / file a ticket / leave), ${questionTool ? `through \`${questionTool}\`` : "as one numbered block at the end of your reply"}, and record the answer beside the finding. Style and simplification findings stay as they are.`;
