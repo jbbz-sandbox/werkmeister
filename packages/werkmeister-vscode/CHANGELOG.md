@@ -1,5 +1,14 @@
 # vscode-plugin
 
+## 0.127.2
+
+### Patch Changes
+
+- 4eb4e94: SW-1499: the VS Code Workspaces view shows "Could not find the werkmeister CLI" only when the CLI really cannot be found (the new `CliNotFoundError`, thrown by `resolveSandboxBin()` and `sandboxRoot()`). A Docker failure now reads "Docker not responding", and any other refresh error reads "werkmeister refresh failed: `<first line>`".
+- Updated dependencies [4eb4e94]
+  - werkmeister-core@0.127.2
+  - werkmeister-ui@0.7.143
+
 ## 0.127.1
 
 ### Patch Changes
