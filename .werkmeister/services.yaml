@@ -22,7 +22,7 @@ repo:
   # SW-226: --diagnostic-level=error keeps the exit code but prints only errors, so a format error is not buried under warnings.
   # SW-646: the implement contract runs this on the files it touched before tests (was hard-coded there).
   # SW-1294: biome formats no code in comments; format:examples formats the SDK `@example` blocks docs:sdk checks.
-  format: pnpm exec biome check --write {files} && pnpm run format:examples
+  format: pnpm exec biome check --write --no-errors-on-unmatched {files} && pnpm run format:examples
   # SW-636: werkmeister-context.md runs this ahead of each test command. Measured warm in the werkmeister-core container,
   # a format error fails it in ~7 s (licenses 2.7 s + biome ci 4.4 s), before docs:links (10.9 s) or docs:sdk (9.2 s).
   # SW-1269: lint:workflows is actionlint (WASM, pinned in package.json) on .github/workflows; .github runs no service tests, so this is its only check.

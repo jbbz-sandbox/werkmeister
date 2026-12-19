@@ -405,7 +405,7 @@ Lessons found mid-run (say, a CI failure on a typecheck the listed test commands
 4. **Record** one row per problem: problem, source, cause, agreed change, action; and one row per `left:` row with its decision and link or reason. A run with no problems and no `left:` rows records `Problems: none` and asks nothing.
 5. **Act** on each accepted change, and name it in the row. Rank the actions: pick the highest one that makes the lesson reach every installation of werkmeister.
    1. **Shipped change, through an SW issue** (bug, feature or task): a code, skill or generated-text change. A change to `_shared/` or another generated file belongs here too, since the workspace's copy is regenerated and removed at close-out.
-   2. **Standards edit** in the standards tree.
+   2. **Standards edit**: a property the code must have. It goes by PR to the standards repo, never onto its `main` ([which home a rule gets](code-style-guide.md#standard-skill-contract-or-check)).
    3. **Memory entry, only for one person's own preferences,** such as their PR rules. It lives in Claude Code's auto-memory on one machine (`~/.claude/projects/<project>/memory/`), in no repo, and never ships with werkmeister, so no other developer or machine sees it. Never use it for a lesson about how werkmeister works.
 
    **Already enforced by `<check>`** (for example `name:check`) is also an action when a shipped check already catches the problem: confirm it does, name the check, and file nothing.

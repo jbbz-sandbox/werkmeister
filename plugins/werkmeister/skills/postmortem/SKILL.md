@@ -119,9 +119,16 @@ Do not rebuild the CLI or run `werkmeister registry sync` at close-out, even aft
       feature is new behaviour nothing promised before. A proposed new contract
       rule names the failure it prevents and the run where it happened (record
       branch and file); when it would only restate an existing rule, the ticket
-      sharpens that rule instead of adding one (SW-1399).
-   2. **Standards edit:** in the standards tree (`werkmeister standards check`
-      prints it). Show the person the edit before saving it.
+      sharpens that rule instead of adding one (SW-1399). Where a proposed new
+      rule goes is set by `docs/code-style-guide.md` § Standard, skill,
+      contract or check? in the werkmeister repo.
+   2. **Standards edit:** a property the code must have. Check
+      `docs/code-style-guide.md` § Standard, skill, contract or check? in the
+      werkmeister repo first: a procedure is a skill and a mechanical rule is a
+      check, and both are filed through rank 1. Make the edit on a branch of
+      the standards repo (`werkmeister standards check` prints the tree), never
+      on its `main`, and open a PR there. Show the person the edit before
+      committing it.
    3. **Memory entry, only for one person's own preferences,** such as their PR
       rules. It lives in Claude Code's auto-memory on one machine
       (`~/.claude/projects/<project>/memory/`), in no repo, and never ships with

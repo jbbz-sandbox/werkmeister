@@ -57,8 +57,8 @@ Governing principles (each anchored to an internal measurement; the harnesses ar
 Single source of truth for all standards content, in its own repo
 ([jbbz-sandbox/sandbox-standards](https://github.com/jbbz-sandbox/sandbox-standards)), resolved through `overrides.standards_dir` <!-- name-check: ignore -->
 in `~/.werkmeister/config.yaml` — the CLI is the machinery, the tree is an org's content.
-Defaults to `<werkmeister root>/docs/standards` when unset, which no longer exists in this
-repo, so an unconfigured install resolves zero modules. Loader:
+Defaults to `~/.werkmeister/standards` when unset, which `werkmeister machine setup` creates
+with a README and no modules. Loader:
 `packages/werkmeister-core/src/standards.ts::loadStandardsModules`. Two recognized shapes:
 
 - directory: `<domain>/STANDARD.md` (+ optional `references/*.md`)
