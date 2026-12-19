@@ -63,6 +63,8 @@ export interface FixtureOptions {
   ghMergeable?: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
   /** The fake gh's `pr view` `headRefOid`: a 40-hex sha, or `origin` for the PR branch's head in the first repo's bare origin at each view (default `""`, SW-922). */
   ghHead?: string;
+  /** The fake gh's `pr view` `files` (repo-relative paths), e.g. `[".werkmeister/services.yaml"]`, so a merged PR touches the registry fragment and `pr status` runs the sync on merge (SW-959). Default none. */
+  ghFiles?: string[];
   /** The workspace has a Claude Code session (a transcript under the temp HOME, last written an hour ago so it isn't busy), so `pr open` records it and `pr watch` wakes it, through the failing claude stub (SW-922). */
   session?: boolean;
   /** origin/main gains 2 commits after the branch is cut, so the branch is behind its base (SW-669); with a repo's `conflict`, the first edits its change file (SW-857). */
@@ -141,6 +143,8 @@ const CONFIG_KEYS = ["budget", "workspace_ask_rules"];
 // The fake gh prints these unescaped in its JSON, so only GitHub's mergeable states, a full sha or `origin` pass (SW-922).
 export const GH_MERGEABLE = ["MERGEABLE", "CONFLICTING", "UNKNOWN"];
 export const GH_HEAD = /^([0-9a-f]{40}|origin)$/;
+// A repo-relative path for the fake gh's PR `files` (SW-959).
+export const GH_FILE = /^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)*$/;
 // The only workspace.yml keys --workspace may set (SW-900): text and flags the fixture's own files take, and
 // `repos`, whose names init keeps under repos_root. Tracker refs reach the fake gh or blank/fake Jira creds.
 const WORKSPACE_KEYS = [
@@ -275,6 +279,8 @@ export function fixturePreset({
     throw new Error(`ghMergeable: one of ${GH_MERGEABLE.join(", ")}`);
   if (opts.ghHead !== undefined && !GH_HEAD.test(opts.ghHead))
     throw new Error("ghHead: a 40-hex commit sha, or origin");
+  if (opts.ghFiles?.some((f) => !GH_FILE.test(f)))
+    throw new Error("ghFiles: repo-relative paths of letters, digits, _ . - and /");
   const unlisted = Object.keys(opts.workspace ?? {}).filter((k) => !WORKSPACE_KEYS.includes(k));
   if (unlisted.length)
     throw new Error(
@@ -595,6 +601,7 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
     prState: opts.merged ? "MERGED" : undefined,
     prCreate: opts.createFails ? 1 : undefined,
     mergeable: opts.ghMergeable,
+    prFiles: opts.ghFiles,
     ...(opts.ghHead === "origin"
       ? {
           headOrigin: {

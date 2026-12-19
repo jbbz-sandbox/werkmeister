@@ -235,6 +235,15 @@ test("--gate refuses a registry whose change would map to no service (SW-426)", 
   assert.doesNotThrow(() => fixturePreset({ services: "{bad" }));
 });
 
+test("ghFiles takes only paths the fake gh prints unescaped (SW-959)", async () => {
+  const { fixturePreset } = await import("../dist/fixture_workspace.js");
+  for (const f of ['x"y', "a b", "a\\b", "/abs", ""])
+    assert.throws(() => fixturePreset({ ghFiles: [f] }), /ghFiles: repo-relative paths/, f);
+  assert.deepEqual(fixturePreset({ ghFiles: [".werkmeister/services.yaml"] }).ghFiles, [
+    ".werkmeister/services.yaml",
+  ]);
+});
+
 // SW-1341: a services-only file passed the check above, then the gate mapped packages/lib to no service.
 test("--gate adds repo app's packages/lib mapping when the --services file leaves it out", async () => {
   const { fixturePreset } = await import("../dist/fixture_workspace.js");

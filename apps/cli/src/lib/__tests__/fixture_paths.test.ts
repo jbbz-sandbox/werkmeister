@@ -177,6 +177,39 @@ it("--services outside the worktree is refused before any fixture is made", asyn
   }
 });
 
+it("--tty is off unless given (SW-959)", () => {
+  expect(parse(["pr", "gate"]).opts?.tty).toBe(false);
+  expect(parse(["--tty", "pr", "gate"]).opts?.tty).toBe(true);
+});
+
+it("--tty refuses a stdin that is not a terminal before any step runs: it would hang init (SW-959)", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  try {
+    // vitest's stdin is no TTY.
+    expect(process.stdin.isTTY).toBeFalsy();
+    await run(["--tty", "--version"]);
+    expect(process.exitCode).toBe(2);
+    expect(error.mock.calls[0]?.[0]).toMatch(/^--tty: stdin is not a terminal/);
+    // No fixture was seeded: its gh/docker call logs never print.
+    expect(out.mock.calls.join("")).not.toMatch(/--- gh calls/);
+  } finally {
+    error.mockRestore();
+    out.mockRestore();
+    process.exitCode = 0;
+  }
+});
+
+it("--gh-files takes comma-separated repo-relative paths, repeatable; nothing the fake gh's JSON would need escaped (SW-959)", () => {
+  expect(
+    parse(["--gh-files", ".werkmeister/services.yaml,a/b.ts", "--gh-files", "c", "pr", "status"])
+      .opts?.ghFiles,
+  ).toEqual([".werkmeister/services.yaml", "a/b.ts", "c"]);
+  for (const f of ["", "a,", 'x"y', "a b", "a\\b", "/abs", "a//b", "a\nb"])
+    expect(parse(["--gh-files", f, "pr", "status"])).toEqual({ bad: "--gh-files" });
+  expect(parse(["--gh-files"])).toEqual({ bad: "--gh-files" });
+});
+
 it("--change takes a path inside the code repo, never one out of it or into .git (SW-664)", () => {
   expect(parse(["--gate", "--change", "plugins/x/y.ts", "pr", "gate"]).opts?.change).toBe(
     "plugins/x/y.ts",
