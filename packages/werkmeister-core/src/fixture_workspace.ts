@@ -59,6 +59,12 @@ export interface FixtureOptions {
   merged?: boolean;
   /** The fake gh's `pr create` exits 1, as when GitHub is down (SW-1197). */
   createFails?: boolean;
+  /** The fake gh's `pr view` reports this `mergeable` (default `MERGEABLE`), e.g. `CONFLICTING` for pr watch's conflict wake (SW-922). */
+  ghMergeable?: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
+  /** The fake gh's `pr view` `headRefOid`: a 40-hex sha, or `origin` for the PR branch's head in the first repo's bare origin at each view (default `""`, SW-922). */
+  ghHead?: string;
+  /** The workspace has a Claude Code session (a transcript under the temp HOME, last written an hour ago so it isn't busy), so `pr open` records it and `pr watch` wakes it, through the failing claude stub (SW-922). */
+  session?: boolean;
   /** origin/main gains 2 commits after the branch is cut, so the branch is behind its base (SW-669); with a repo's `conflict`, the first edits its change file (SW-857). */
   behind?: boolean;
   /** The workspace's `issue_id` (`o/<repo>#N`): resolved by the fixture's GitHub project to the fake gh, whose `issue view` answers it (SW-509). */
@@ -132,6 +138,9 @@ const QUEUE_ENTRY =
 
 // The only config.yaml keys --config may add: others (jira, github_ingest, paths…) reach real services or repos from a pre-approved run.
 const CONFIG_KEYS = ["budget", "workspace_ask_rules"];
+// The fake gh prints these unescaped in its JSON, so only GitHub's mergeable states, a full sha or `origin` pass (SW-922).
+export const GH_MERGEABLE = ["MERGEABLE", "CONFLICTING", "UNKNOWN"];
+export const GH_HEAD = /^([0-9a-f]{40}|origin)$/;
 // The only workspace.yml keys --workspace may set (SW-900): text and flags the fixture's own files take, and
 // `repos`, whose names init keeps under repos_root. Tracker refs reach the fake gh or blank/fake Jira creds.
 const WORKSPACE_KEYS = [
@@ -178,6 +187,8 @@ export interface Fixture {
 export const FIXTURE_FEATURE = "demo";
 export const FIXTURE_BRANCH = "me/demo";
 export const FIXTURE_REPO_SLUG = "o/app";
+/** The `session` option's Claude Code session id. */
+export const FIXTURE_SESSION = "00000000-0000-4000-8000-000000000922";
 
 const SERVICES = `services:
   lib:
@@ -260,6 +271,10 @@ export function fixturePreset({
   const refused = Object.keys(opts.config ?? {}).filter((k) => !CONFIG_KEYS.includes(k));
   if (refused.length)
     throw new Error(`--config may not set ${refused.join(", ")}: only ${CONFIG_KEYS.join(", ")}`);
+  if (opts.ghMergeable !== undefined && !GH_MERGEABLE.includes(opts.ghMergeable))
+    throw new Error(`ghMergeable: one of ${GH_MERGEABLE.join(", ")}`);
+  if (opts.ghHead !== undefined && !GH_HEAD.test(opts.ghHead))
+    throw new Error("ghHead: a 40-hex commit sha, or origin");
   const unlisted = Object.keys(opts.workspace ?? {}).filter((k) => !WORKSPACE_KEYS.includes(k));
   if (unlisted.length)
     throw new Error(
@@ -562,12 +577,32 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
   });
 
   fs.mkdirSync(home, { recursive: true });
+  if (opts.session) {
+    // Claude Code's folder for a session started in the workspace: every non-alphanumeric becomes "-".
+    const dir = path.join(home, ".claude", "projects", workspace.replace(/[^a-zA-Z0-9]/g, "-"));
+    const file = path.join(dir, `${FIXTURE_SESSION}.jsonl`);
+    write(
+      file,
+      `${JSON.stringify({ type: "user", cwd: workspace, sessionId: FIXTURE_SESSION })}\n`,
+    );
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(file, hourAgo, hourAgo);
+  }
   const fakes = writeFakes(path.join(root, "bin"), {
     prUrl: `https://github.com/${FIXTURE_REPO_SLUG}/pull/1`,
     running: opts.running ?? [],
     containers,
     prState: opts.merged ? "MERGED" : undefined,
     prCreate: opts.createFails ? 1 : undefined,
+    mergeable: opts.ghMergeable,
+    ...(opts.ghHead === "origin"
+      ? {
+          headOrigin: {
+            gitDir: path.join(root, "remotes", "o", `${(repos[0] as FixtureRepo).name}.git`),
+            branch,
+          },
+        }
+      : { headRefOid: opts.ghHead }),
     issue: yml["issue_id"] ? FIXTURE_ISSUE : undefined,
     // shortcut: every exec runs in the first code repo; map container → repo when a fixture has two.
     execCwd: opts.execRuns ? path.join(workspace, (repos[0] as FixtureRepo).name) : undefined,
