@@ -1,5 +1,16 @@
 # vscode-plugin
 
+## 0.128.0
+
+### Patch Changes
+
+- b612e40: Workspace cards in the VS Code Workspaces view link each stage's output files under the stages bar, and a gate waiting on you shows in the needs-you colour (SW-1508).
+- Updated dependencies [b612e40]
+- Updated dependencies [2b07a1d]
+- Updated dependencies [f9b4651]
+  - werkmeister-core@0.128.0
+  - werkmeister-ui@0.7.145
+
 ## 0.127.3
 
 ### Patch Changes

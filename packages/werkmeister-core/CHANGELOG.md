@@ -1,5 +1,16 @@
 # sandbox-core
 
+## 0.128.0
+
+### Minor Changes
+
+- 2b07a1d: SW-924: `werkmeister project add` (and `machine setup`'s add step) lists a Jira project's boards and the picked board's columns, so `board.id` and `board.ready` are picked from Jira, not looked up by hand. After the write, `project add` prints what `machine config --check` reports. A site the `JIRA_BASE_URL`/`JIRA_EMAIL`/`JIRA_API_TOKEN` variables point at no longer asks for a token.
+- f9b4651: A project in config.yaml takes a `repos:` list of checkouts. A workspace created for those repos with no issue ref or `--project` now records that project instead of leaving it to the default; repos mapped to different projects fail the create, naming each repo's project. The wizard and the /workspaces pane's Create tab ask for the project after the repos and fill it in from the mapping (SW-925).
+
+### Patch Changes
+
+- b612e40: Workspace cards in the VS Code Workspaces view link each stage's output files under the stages bar, and a gate waiting on you shows in the needs-you colour (SW-1508).
+
 ## 0.127.3
 
 ### Patch Changes
