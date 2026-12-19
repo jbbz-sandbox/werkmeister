@@ -254,6 +254,8 @@ const CONNECTING = "(connect)";
 const FORM = { plugin: "werkmeister", key: "formSchema" } as const;
 const DRAFT = { plugin: "werkmeister", key: "draft" } as const;
 const FORM_BUSY = { plugin: "werkmeister", key: "formBusy" } as const;
+/** The project the pane last filled in from the repos, so a later pick may replace it but not a person's choice. */
+const PROJECT_AUTO = { plugin: "werkmeister", key: "projectAuto" } as const;
 const FOCUSED = { plugin: "werkmeister", key: "focusedField" } as const;
 
 /** Mobile draws no Input or Select, so there the Create tab hands the form to the model instead. */
@@ -428,6 +430,7 @@ async function fillFormTool($: EngineInterface, input: Record<string, unknown>):
       ? (input.fields as Record<string, unknown>)
       : {};
   const r = applyFormFields(fields, draft, given);
+  r.draft = await withoutAutoProject($, r.draft);
   await $.state.set(DRAFT, r.draft);
   const missing = await formErrors($, form.bundle, fields, r.draft);
   return [
@@ -458,7 +461,43 @@ async function openCreate($: EngineInterface): Promise<void> {
 
 async function setField($: EngineInterface, key: string, value: Draft[string]): Promise<void> {
   const { value: draft = {} } = await $.state.get(DRAFT);
-  await $.state.set(DRAFT, { ...draft, [key]: value });
+  const next = await withoutAutoProject($, { ...draft, [key]: value });
+  await $.state.set(DRAFT, next);
+  if (key === "repos" || key === "services") await prefillProject($, next);
+}
+
+const csv = (v: Draft[string] | undefined) => (Array.isArray(v) ? v.join(",") : String(v ?? ""));
+const issueOf = (d: Draft) => (typeof d.issue_id === "string" ? d.issue_id.trim() : "");
+
+/** *draft* without the project the pane filled in from the repos once it has an issue: the issue's scope decides then (SW-925). */
+async function withoutAutoProject($: EngineInterface, draft: Draft): Promise<Draft> {
+  const { value: auto = "" } = await $.state.get(PROJECT_AUTO);
+  if (!auto || !issueOf(draft) || draft.project !== auto) return draft;
+  await $.state.set(PROJECT_AUTO, "");
+  return { ...draft, project: "" };
+}
+
+/** SW-925: with no issue, a repo pick defaults the project to the repos' mapped one, never over a project the person chose. */
+async function prefillProject($: EngineInterface, draft: Draft): Promise<void> {
+  const { value: form = null } = await $.state.get(FORM);
+  if (!form || !formFields(form.bundle).some((f) => f.key === "project")) return;
+  const { value: auto = "" } = await $.state.get(PROJECT_AUTO);
+  // Still the pane's to fill: no issue, and the project is empty or what the pane last put there.
+  const ours = (d: Draft) =>
+    !issueOf(d) && (d.project === undefined || d.project === "" || d.project === auto);
+  if (!ours(draft)) return;
+  const sent = { repos: csv(draft.repos), services: csv(draft.services) };
+  let project = "";
+  try {
+    ({ project } = await core<{ project: string }>($, "repo-project", { formData: sent }));
+  } catch {
+    return; // Only the prefill is lost; create still records the mapped project.
+  }
+  // The person may have picked a project, typed an issue or changed the picks while core answered.
+  const { value: now = {} } = await $.state.get(DRAFT);
+  if (!ours(now) || csv(now.repos) !== sent.repos || csv(now.services) !== sent.services) return;
+  await $.state.set(DRAFT, { ...now, project });
+  await $.state.set(PROJECT_AUTO, project);
 }
 
 async function fetchIssue($: EngineInterface): Promise<void> {
@@ -587,6 +626,7 @@ async function submitForm($: EngineInterface): Promise<void> {
       600000,
     );
     await $.state.set(DRAFT, {});
+    await $.state.set(PROJECT_AUTO, "");
     await $.state.set(TAB, "list");
     await $.state.set(NOTE, `Created ${r.workspacePath ?? r.command}`);
     // A failed open must not read as a failed create: the workspace exists either way.

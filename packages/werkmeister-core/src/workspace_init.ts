@@ -66,7 +66,12 @@ import {
   writeIssueCopy,
 } from "./issue_snapshot.js";
 import { claimIssue } from "./issue_status.js";
-import { issueTracker, issueTrackerOrNull, projectForIssue } from "./issue_tracker.js";
+import {
+  issueTracker,
+  issueTrackerOrNull,
+  projectForIssue,
+  projectForRepos,
+} from "./issue_tracker.js";
 import { liveSessions } from "./lifecycle.js";
 import {
   defaultWorkspaceRepo,
@@ -1230,6 +1235,18 @@ export async function provisionWorkspace(
     const repos = await selectRepos(resolved.repos, resolved.services);
     resolved.repos = repos.join(",");
     const codeRepos = repos.filter((r) => r !== WORKSPACE_ROOT_REPO);
+    // SW-925: no issue ref or --project decided, so the repos' mapped project does; with none, nothing is recorded, as before.
+    if (!resolved.issue_id && !resolved.project) {
+      try {
+        const mapped = projectForRepos(codeRepos);
+        if (mapped) {
+          resolved.project = mapped.name;
+          info(`Project: ${mapped.name} (mapped from the repos)`);
+        }
+      } catch (e) {
+        fail((e as Error).message);
+      }
+    }
     checkRepoSources(resolveReposRoot(), codeRepos, codeRepos);
     createWorkspaceRoot(workspaceDir, branch, Boolean(opts.force));
     // A new workspace.yml names its strategy: an absent key reads as jit (pre-field files).

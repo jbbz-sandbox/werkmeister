@@ -511,9 +511,10 @@ as a label.
 #### Projects
 
 A project is where a workspace's tickets come from: a tracker with its scope, and optionally a
-board and its own status names. It holds no repos or services. Every workspace records its
-project, and a machine needs at least one. Add them with `werkmeister project add` or in
-`machine setup` section 5, not by hand.
+board and its own status names, and optionally the repos whose work it tracks. It holds no
+services. Every workspace records its project, and a machine needs at least one. Add them with
+`werkmeister project add` or in `machine setup` section 5, not by hand; `repos:` is the one key you
+add in config.yaml yourself (see [A repo's project](#a-repos-project) below).
 
 ```yaml
 projects:
@@ -521,6 +522,7 @@ projects:
     tracker: { id: jira, site: https://jory.atlassian.net, email: you@jory.org, project: SW }
     board: { id: 42, ready: Selected for Development }   # optional: a board in that tracker
     issue_statuses: { in_review: In Review }         # optional: starts from the tracker's defaults
+    repos: [werkmeister]                             # optional: checkouts whose new workspaces take this project
     default: true                                    # optional: at most one project
   acme:
     tracker: { id: github, org: acme, repos: [acme/web, acme/api] }   # org and repos optional
@@ -582,9 +584,17 @@ A specific scope (a Jira key, or a GitHub `org` / `repos`) beats a catch-all (no
 `org` nor `repos`). Commands that act on an issue throw when no project fits; display-only places
 (issue links, the dashboard pills) show no link instead.
 
+<a id="a-repos-project"></a>**A repo's project.** `repos:` on a project lists checkout names
+(folders under `repos_root`, as `--repos` takes them). It is not GitHub's `tracker.repos`, which is
+the issue scope (`owner/repo`). A workspace created with no issue ref and no `--project` records the
+project its repos are mapped to: the `--repos` repos and the repos of its `--services`. Repos mapped
+to different projects fail the create, naming each repo's project, until `--project` picks one.
+With no mapping, nothing is recorded and the default project applies, as before. An issue ref or
+`--project` always decides first. `werkmeister machine config --check` names a bad `repos:` list.
+
 **Creating a workspace.** `werkmeister workspace new --issue-id <ref> [--project <name>]`; the create
-form and the wizard ask for the project after the issue. The ref is checked with that project's
-tracker.
+form and the wizard ask for the project after the repos, defaulting it to the issue's project, else
+to the chosen repos' mapped project. The ref is checked with that project's tracker.
 
 **What is ready next.** `werkmeister issue ready [--project <name>] [--json]` lists a project's
 open work in priority order. With a board, it is the board's `ready` column in board rank; without

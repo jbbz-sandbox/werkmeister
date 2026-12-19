@@ -33,6 +33,7 @@ import {
   defaultProject,
   issueIdOf,
   issueTrackerOrNull,
+  projectForRepos,
   TRACKER_IDS,
   trackerById,
 } from "./issue_tracker.js";
@@ -49,6 +50,7 @@ import {
   isTrue,
   loadWorkspaceConfig,
 } from "./workspace_fields.js";
+import { resolveRepos } from "./worktrees.js";
 
 export {
   _WORKSPACE_CONFIG_NAMES,
@@ -374,7 +376,8 @@ export const _WIZARD_PROMPTS: readonly PromptSpec[] = [
     label: "Project",
     help:
       "The project whose tracker holds the issue (projects: in ~/.werkmeister/config.yaml). " +
-      "Blank picks the one whose scope holds the issue, else the default project.",
+      "Blank picks the one whose scope holds the issue, else the project the chosen repos are " +
+      "mapped to, else the default project.",
     choicesFn: () => loadProjects().map((p) => p.name),
     defaultFn: () => defaultProject()?.name ?? "",
   },
@@ -711,16 +714,54 @@ export function workspacePromptSpec(
   // workspaceRoot is only consulted for a spec's defaultFn; REPOS_PROMPT has
   // none, so the value passed here is irrelevant.
   const reposEntry = promptEntry(REPOS_PROMPT, "", resolved);
+  const prompts = spec.prompts ?? [];
   if ((reposEntry.choices as string[]).length) {
-    const prompts = spec.prompts ?? [];
     let servicesIdx = prompts.findIndex((p) => p.key === "services");
     if (servicesIdx === -1) {
       servicesIdx = prompts.length - 1;
     }
     prompts.splice(servicesIdx + 1, 0, reposEntry);
-    spec.prompts = prompts;
   }
+  // SW-925: the project is asked once the repos are known, so it can default to their mapped project.
+  const projectIdx = prompts.findIndex((p) => p.key === "project");
+  if (projectIdx !== -1) {
+    const [project] = prompts.splice(projectIdx, 1);
+    const after = prompts.findIndex((p) => p.key === "repos");
+    const at = after !== -1 ? after : prompts.findIndex((p) => p.key === "services");
+    prompts.splice(at !== -1 ? at + 1 : projectIdx, 0, project);
+    const mapped = repoProjectDefault(resolved);
+    if (mapped) project.default = mapped;
+  }
+  spec.prompts = prompts;
   return spec;
+}
+
+/**
+ * The project the chosen repos (`repos` and the services' repos) are mapped to with `repos:` in
+ * `projects:`, as a default for the create form's project field. Empty when an issue
+ * or a project is already given, when no project maps them, or when they map to more than one
+ * (creating the workspace then fails, naming each repo's project).
+ *
+ * @param resolved - The form's answers so far: `repos` and `services` as comma-separated names,
+ *   and `issue_id` / `project` when set.
+ * @returns A project name from `projects:` in config.yaml, or "".
+ *
+ * @example
+ * ```ts
+ * import { repoProjectDefault } from "werkmeister-core/sdk";
+ *
+ * console.log(repoProjectDefault({ repos: "code-practice-test" }) || "the default project");
+ * ```
+ */
+export function repoProjectDefault(resolved: Record<string, string>): string {
+  if (resolved.issue_id || resolved.project) return "";
+  try {
+    const [repos] = resolveRepos(resolved.repos, resolved.services, loadServices());
+    return projectForRepos(repos)?.name ?? "";
+  } catch {
+    // A conflict or an unreadable registry: only the prefill is skipped; create reports a conflict.
+    return "";
+  }
 }
 
 // The .env quoting moved to env_file.ts (SW-221); its importers still find it here.

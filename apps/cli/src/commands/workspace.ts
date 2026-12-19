@@ -48,7 +48,11 @@ import { fetchIssueSnapshot, type IssueSnapshot } from "werkmeister-core/issue_s
 import { issueTracker, projectFor } from "werkmeister-core/issue_tracker";
 import { run as procRun } from "werkmeister-core/proc";
 import { WorkspaceInitError } from "werkmeister-core/workspace_init";
-import { resolveInputs, workspacePromptSpec } from "werkmeister-core/workspace_prompts";
+import {
+  repoProjectDefault,
+  resolveInputs,
+  workspacePromptSpec,
+} from "werkmeister-core/workspace_prompts";
 import { error, getMonorepoRoot, getSandboxRoot, info, warn } from "../lib/config.js";
 import { askField, fieldsOf, runFormWizard } from "../lib/wizard.js";
 // init-workspace owns the piped-stdin reader; the prompt definitions and the
@@ -70,6 +74,12 @@ function insideWorkspacesRoot(dir: string): boolean {
 function wizardRepoError(resolved: Record<string, string>): string | null {
   const list = (v?: string) => (v ?? "").split(",").filter((s) => s.trim());
   return repoSelectionError({ services: list(resolved.services), repos: list(resolved.repos) });
+}
+
+/** SW-925: the project prompt comes after services and repos; with no issue, it defaults to the repos' mapped project. */
+function repoProjectAnswer(resolved: Record<string, string>): Record<string, string> {
+  const project = repoProjectDefault(resolved);
+  return project ? { project } : {};
 }
 
 export async function resolveWorkspaceInputs(
@@ -95,6 +105,7 @@ export async function resolveWorkspaceInputs(
         "Interactive wizard — press Ctrl-C to abort. Defaults shown in [brackets]; leave a field blank to skip it.",
       // Typed in the wizard: read the issue now so later prompts default to it.
       afterField: async (key, r): Promise<Record<string, string>> => {
+        if (key === "services" || key === "repos") return repoProjectAnswer(r);
         // An issue from flag/env/config is createWorkspace's to read.
         if (key !== "issue_id" || !r.issue_id || preset.has("issue_id")) return {};
         const tracker = issueTracker({ text: r.issue_id });
@@ -112,7 +123,7 @@ export async function resolveWorkspaceInputs(
             `couldn't read ${ref} from ${tracker.label}; run \`werkmeister infra connect\` to check the issue tracker.`,
           );
         }
-        // The project prompt comes next: default it to the ref's project (its scope, else the default or only one).
+        // The later project prompt (after the repos): default it to the ref's project (its scope, else the default or only one).
         const project = projectFor({ text: ref })?.name;
         const picked: Record<string, string> = project ? { project } : {};
         if (args.no_distill) return { task: issue.title, ...picked };

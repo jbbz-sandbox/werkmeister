@@ -116,6 +116,8 @@ try {
     // The create form's rules live in werkmeister-core, shared with the browser form.
     'validate-form': () => core.validateFormData(args.bundle, args.formData),
     'merge-form': () => core.mergeFormData(args.current, args.incoming),
+    // A core older than SW-925 has no repo mapping: no prefill.
+    'repo-project': () => ({ project: core.repoProjectDefault?.(args.formData ?? {}) ?? '' }),
   }
     if (!ops[op]) throw new Error('unknown op ' + op)
     return ops[op]()
