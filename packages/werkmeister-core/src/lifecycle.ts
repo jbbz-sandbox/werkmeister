@@ -101,6 +101,7 @@ import {
   loadWorkspaceEnvVars,
   onDemandServices,
   type RegistryConfig,
+  refreshWorkspaceContext,
   writeServiceSecretEnvs,
 } from "./generate.js";
 import { load as loadGlobalConfig } from "./global_config.js";
@@ -462,7 +463,8 @@ async function upUntimed(
 
 /**
  * Allocate *feature*'s slot, preferring the one in `.env`, and write the compose
- * file when it is missing, the slot moved or the file predates the template or registry.
+ * file when it is missing, the slot moved or the file predates the template or registry,
+ * and the context file whenever it differs from a fresh render.
  *
  * Throws `SLOT_ALLOC` when no slot can be allocated.
  */
@@ -510,20 +512,31 @@ async function prepareSlot(
       "werkmeister feature up",
       slot,
     );
-  } else if (isFeatureComposeStale(feature, slot, localServices, config, workspace)) {
-    // Rewritten, not just warned about: the file is fully generated, and a
-    // template change (SW-32's idle containers) must reach existing workspaces
-    // without a re-init. Hand-edits belong in the registry or workspace.yml.
-    staleCompose = true;
-    warn(`${COMPOSE_FILE} predates the current template or registry — regenerating...`);
-    generateFeatureCompose(
-      feature,
-      slot,
-      localServices,
-      config,
-      workspace,
-      "werkmeister feature up",
-    );
+  } else {
+    if (isFeatureComposeStale(feature, slot, localServices, config, workspace)) {
+      // Rewritten, not just warned about: the file is fully generated, and a
+      // template change (SW-32's idle containers) must reach existing workspaces
+      // without a re-init. Hand-edits belong in the registry or workspace.yml.
+      staleCompose = true;
+      warn(`${COMPOSE_FILE} predates the current template or registry — regenerating...`);
+      generateFeatureCompose(
+        feature,
+        slot,
+        localServices,
+        config,
+        workspace,
+        "werkmeister feature up",
+      );
+    }
+    // compose.yml names no hosts, so a changed ingress.local_domain shows only here (SW-1477).
+    const testPath = readEnvValue(workspace, "TEST_PATH");
+    if (refreshWorkspaceContext(feature, slot, localServices.join(","), workspace, testPath)) {
+      warn("werkmeister-context.md was out of date — rewrote it");
+      // Tracked on the record branch, as refreshWorkspaceSettings' files are (SW-356).
+      commitRecord(workspace, "chore: refresh werkmeister-context.md", [
+        ".werkmeister/werkmeister-context.md",
+      ]);
+    }
   }
   return { slot, regenerated, staleCompose };
 }
