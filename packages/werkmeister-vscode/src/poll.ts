@@ -43,3 +43,26 @@ export function pollWhileVisible(
     timer = undefined;
   };
 }
+
+/**
+ * Run a long-lived follow (the daemon's ACP stream) only while the source reports itself
+ * visible: `start` returns its own stop, called when the view hides or on teardown.
+ */
+export function followWhileVisible(source: VisibilitySource, start: () => () => void): () => void {
+  let stop: (() => void) | undefined;
+  const sync = (visible: boolean) => {
+    // Same guard as pollWhileVisible: a repeated visible=true must not start a second follow.
+    if (visible && !stop) stop = start();
+    else if (!visible && stop) {
+      stop();
+      stop = undefined;
+    }
+  };
+  sync(source.visible);
+  const sub = source.onDidChangeVisibility((e) => sync(e.visible));
+  return () => {
+    sub.dispose();
+    stop?.();
+    stop = undefined;
+  };
+}

@@ -161,6 +161,7 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `internal agent-state` | `clearNotice` | a Claude Code hook; `clearNotice` clears what it records |
 | `internal session-end` | | excluded: a Claude Code hook; reads hook JSON on stdin |
 | `internal session-live` | | excluded: a launcher probe for `start-rest.sh`; the core `sessionLive` it calls is internal |
+| `internal acp` | | excluded: an ACP relay an editor launches; speaks ACP on stdio |
 | `internal reap` | | excluded: the daemon's scheduled idle sweep across every workspace |
 | `internal dashboard` | | excluded: runs the dashboard server process |
 | `internal mcp` | | excluded: the stdio transport to the daemon; the SDK calls the daemon with `callTool` |
