@@ -4,9 +4,7 @@
 
 ## Overview
 
-Autonomous where it can be. Human where it must be.
-
-One agent per ticket, each in its own git worktree and containers. Bring your harness (Claude Code, OpenCode or Codex), any OCI container manager, and your tracker (Jira, GitHub Issues, or your own).
+Autonomous where it can be, human where it must be. One agent per ticket, each in its own git worktree and containers. Bring your harness (Claude Code, OpenCode or Codex), any OCI container manager, and your tracker (Jira, GitHub Issues, or your own).
 
 A workspace runs only the services its ticket changes. Every other service comes from a baseline: a Kubernetes cluster, a remote host, or nothing at all (see [Topology](topology.md)). A Caddy reverse proxy routes each request to a workspace's containers or to the baseline, by the `X-Feature` cookie or header.
 
