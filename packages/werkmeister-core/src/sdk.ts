@@ -25,7 +25,7 @@ export {
   type ToolResult,
 } from "./daemon_client.js";
 export { type ContainerStat, containerStats } from "./docker.js";
-export { SandboxError, WorkspaceError } from "./errors.js";
+export { CliNotFoundError, SandboxError, WorkspaceError } from "./errors.js";
 export type { HostLookup } from "./feature_routing.js";
 export type { FormBundle, SchemaProp } from "./form_schema.js";
 export { portsPerSlot } from "./fragment_detect/allocate.js";

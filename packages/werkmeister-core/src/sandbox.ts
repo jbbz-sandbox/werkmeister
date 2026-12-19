@@ -105,7 +105,7 @@ import {
 } from "./config.js";
 import { containerRunning, type ProjectContainer, readProjectContainers } from "./docker.js";
 import { parseEnv } from "./env_file.js";
-import { WorkspaceError } from "./errors.js";
+import { CliNotFoundError, WorkspaceError } from "./errors.js";
 import { buildFormSchema, type FormBundle } from "./form_schema.js";
 import { infraHealth, up as infraUp } from "./infra.js";
 import {
@@ -304,7 +304,7 @@ export async function resolveSandboxBin(opts: { from?: string } = {}): Promise<s
   const local = path.join(os.homedir(), ".local", "bin", "werkmeister");
   if (await isExecutable(local)) return local;
 
-  throw new WorkspaceError(
+  throw new CliNotFoundError(
     "Could not locate the `werkmeister` CLI. Set WERKMEISTER_ROOT to your werkmeister " +
       "checkout (or WERKMEISTER_BIN to the wrapper itself), or ensure the repo with its " +
       "./werkmeister wrapper is reachable.",

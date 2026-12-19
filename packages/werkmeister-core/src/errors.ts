@@ -71,3 +71,28 @@ export class WorkspaceError extends SandboxError {
     this.name = "WorkspaceError";
   }
 }
+
+/**
+ * The `werkmeister` CLI could not be found. A class of its own so a caller (the VS Code view)
+ * can tell it from every other failure without matching the message; the code stays `WORKSPACE`,
+ * so the CLI prints it as before. It extends {@link WorkspaceError}.
+ *
+ * @example
+ * ```ts
+ * import { CliNotFoundError, listWorkspaces } from "werkmeister-core/sdk";
+ *
+ * try {
+ *   await listWorkspaces();
+ * } catch (e) {
+ *   if (e instanceof CliNotFoundError) console.log("set WERKMEISTER_ROOT");
+ *   else throw e;
+ * }
+ * ```
+ */
+export class CliNotFoundError extends WorkspaceError {
+  /** @param message - What went wrong, for a person to read. */
+  constructor(message: string) {
+    super(message);
+    this.name = "CliNotFoundError";
+  }
+}

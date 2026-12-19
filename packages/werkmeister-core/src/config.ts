@@ -30,6 +30,7 @@ import * as path from "node:path";
 import { parse as parseYaml } from "yaml";
 
 import { DOT_DIR, dotDir } from "./dot_dir.js";
+import { CliNotFoundError } from "./errors.js";
 import { error, warn } from "./reporter.js";
 
 /** Expand a leading `~` against the current user's home directory. */
@@ -935,7 +936,7 @@ export function sandboxRoot(): string {
   if (own) return own;
   const installed = installedCliPackage();
   if (installed) return installed;
-  throw new Error(
+  throw new CliNotFoundError(
     "Could not locate the werkmeister CLI package. Install it (npm install -g werkmeister) " +
       "or set WERKMEISTER_ROOT to its package directory (a checkout's apps/cli).",
   );

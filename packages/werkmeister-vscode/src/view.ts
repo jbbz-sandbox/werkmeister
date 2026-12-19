@@ -20,7 +20,7 @@ import {
   type WorkspaceStatus,
 } from "werkmeister-core";
 import { workspacesRoot } from "werkmeister-core/config";
-import { callTool, DaemonUnavailable } from "werkmeister-core/daemon_client";
+import { callTool } from "werkmeister-core/daemon_client";
 import { projectFor } from "werkmeister-core/issue_tracker";
 import type { WorkspaceResources } from "werkmeister-core/resources";
 import type { InterceptsSnapshot } from "werkmeister-core/status";
@@ -29,11 +29,10 @@ import {
   badgeOf,
   boardUrl,
   buildTree,
-  cliNotFoundNode,
-  daemonDownNode,
   inTerminal,
   LEGEND_NODE,
   prFilesKey,
+  refreshErrorNode,
   stripOf,
   type WsNode,
 } from "./build-tree.js";
@@ -254,11 +253,7 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
       );
       this.strip = stripOf(this.roots, statuses.statuses, extra);
     } catch (e) {
-      this.roots = [
-        e instanceof DaemonUnavailable
-          ? daemonDownNode(e.message)
-          : cliNotFoundNode((e as Error).message),
-      ];
+      this.roots = [refreshErrorNode(e)];
       this.strip = stripOf([], [], { host: this.host() });
     } finally {
       this.loading = false;
