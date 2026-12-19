@@ -14,6 +14,10 @@
   height: auto;
   border: 1px solid var(--vp-c-divider);
   border-radius: 12px;
+  /* dashboard.png is a full-page capture (1280×3000): show its top, the first workspace cards. */
+  max-height: 640px;
+  object-fit: cover;
+  object-position: top;
 }
 
 .VPHome .VPHero.has-image .container {

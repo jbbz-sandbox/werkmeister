@@ -1,3 +1,16 @@
+---
+dict:
+  name: Werk|meis|ter
+  ipa: "[ˈvɛʁkˌmaɪ̯stɐ]"
+  said: VAIRK-my-ster
+  grammar: "<i>m</i> -s, -"
+  senses:
+    - foreman; the one who runs the building of the thing, not the one who builds it.
+    - "<i>(Comput)</i> <code>w9r</code>: a human-gated software factory; runs many pieces of work at once, each in its own workspace, and stops at a gate for a person to decide what to build, whether it is right, and when it ships."
+  etymology: "<i>German</i>, from <b>Werk</b> work (<i>Old High German</i> werc, akin to English <i>work</i>) + <b>Meister</b> master (<i>Old High German</i> meistar, from <i>Latin</i> magister)"
+  note: "A foreman runs the building of the thing. They know what every bench is working on, hand out the next job, walk the floor, and step in when a decision needs someone who can see the whole shop. Werkmeister does that for each feature, and the gates are the foreman's walk."
+---
+
 # Why Werkmeister
 
 > I believe the most valuable thing a developer brings is judgment. I built
@@ -112,6 +125,8 @@ A factory with nobody on the floor is called a dark factory: no person reads
 what it makes. This one keeps the lights on. The foreman walks the floor, a
 person stays in the loop at every gate, and nothing ships past one unread. That
 is how the quality stays high.
+
+<DictHero />
 
 The interesting part is the day it gives you back. The tests exist. The
 environment comes up. The branches don't collide. And you spend your time on the

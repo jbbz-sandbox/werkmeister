@@ -11,19 +11,14 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const REPO = "https://github.com/jbbz-sandbox/werkmeister";
 
 /** The sidebar, and the only repo docs the site builds: they stay where they are. */
-const GROUPS = [
+/** Each section's index page comes first; the orphan check needs it to link every page after it. */
+export const GROUPS = [
   [
-    "Start",
+    "Get started",
     [
       ["Overview", "docs/overview.md"],
-      ["Quick Start", "docs/quick-start.md"],
-      ["Tasks", "docs/tasks/index.md"],
-      ["Create a workspace", "docs/tasks/create-workspace.md"],
-      ["Run a workspace", "docs/tasks/run-workspace.md"],
-      ["Close out", "docs/tasks/close-out.md"],
-      ["Run several at once", "docs/tasks/several-at-once.md"],
-      ["Browser tests", "docs/tasks/browser-tests.md"],
-      ["Debug a service", "docs/tasks/debug-a-service.md"],
+      ["Why Werkmeister", "docs/why.md"],
+      ["Quick start", "docs/quick-start.md"],
       ["Concepts", "docs/pillars/index.md"],
       ["Human-in-the-loop gates", "docs/pillars/gates.md"],
       ["Agent workflows", "docs/pillars/workflows.md"],
@@ -31,19 +26,54 @@ const GROUPS = [
       ["SDLC management", "docs/pillars/sdlc.md"],
       ["Metrics and self-improvement loops", "docs/pillars/metrics.md"],
       ["Resource and container management", "docs/concepts.md"],
-      ["Setting up a repo", "docs/repo-setup.md"],
-      ["Registry fragments", "docs/registry-fragments.md"],
-      ["Control surfaces", "docs/surfaces/index.md"],
+    ],
+  ],
+  [
+    "Use it",
+    [
+      ["Tasks", "docs/tasks/index.md"],
+      ["Create a workspace", "docs/tasks/create-workspace.md"],
+      ["Run a workspace", "docs/tasks/run-workspace.md"],
+      ["Close out", "docs/tasks/close-out.md"],
+      ["Run several at once", "docs/tasks/several-at-once.md"],
+      ["Browser tests", "docs/tasks/browser-tests.md"],
+      ["Debug a service", "docs/tasks/debug-a-service.md"],
+      ["Workspace lifecycle", "docs/workspace-lifecycle.md"],
+      ["ICM workflows and stages", "docs/icm-workflows.md"],
+      ["Teams", "docs/teams.md"],
+      ["Logging", "docs/logging.md"],
+    ],
+  ],
+  [
+    "Control surfaces",
+    [
+      ["Overview", "docs/surfaces/index.md"],
       ["CLI", "docs/surfaces/cli.md"],
       ["Dashboard", "docs/surfaces/dashboard.md"],
       ["VS Code extension", "docs/surfaces/vscode.md"],
       ["Claude Code", "docs/surfaces/claude-code.md"],
       ["MCP and Claude Desktop", "docs/surfaces/mcp.md"],
       ["SDK", "docs/surfaces/sdk.md"],
-      ["Workspace lifecycle", "docs/workspace-lifecycle.md"],
-      ["Logging", "docs/logging.md"],
-      ["ICM workflows and stages", "docs/icm-workflows.md"],
-      ["Werkmeister for teams", "docs/teams.md"],
+    ],
+  ],
+  [
+    "Configure",
+    [
+      ["Configure", "docs/configure/index.md"],
+      ["Configuration", "docs/configuration.md"],
+      ["Setting up a repo", "docs/repo-setup.md"],
+      ["Registry fragments", "docs/registry-fragments.md"],
+      ["Issue trackers", "docs/issue-trackers.md"],
+      ["GitHub push events", "docs/github-ingest.md"],
+    ],
+  ],
+  [
+    "Extend",
+    [
+      ["Extensibility", "docs/extend/index.md"],
+      ["Harnesses", "docs/harnesses.md"],
+      ["Container manager", "docs/extend/container-manager.md"],
+      ["Browser", "docs/extend/browser.md"],
     ],
   ],
   [
@@ -51,42 +81,16 @@ const GROUPS = [
     [
       ["Reference", "docs/reference/index.md"],
       ["CLI reference", "docs/cli-reference.md"],
-      ["Configure", "docs/configure/index.md"],
-      ["Configuration", "docs/configuration.md"],
-    ],
-  ],
-  [
-    "How it works",
-    [
       ["Topology", "docs/topology.md"],
       ["Architecture", "docs/werkmeister-architecture.md"],
-      ["Claude Code plugin", "plugins/werkmeister/README.md"],
-      ["Harnesses", "docs/harnesses.md"],
-      ["Extensibility", "docs/extend/index.md"],
-      ["Container manager", "docs/extend/container-manager.md"],
-      ["Browser", "docs/extend/browser.md"],
-    ],
-  ],
-  [
-    "Help",
-    [
       ["Troubleshooting", "docs/troubleshooting-advanced.md"],
       ["Known issues", "docs/known-issues.md"],
-      ["Docker resources", "docs/docker-resource-optimization.md"],
-      ["Issue trackers", "docs/issue-trackers.md"],
-      ["GitHub push events", "docs/github-ingest.md"],
-    ],
-  ],
-  [
-    "Project",
-    [
-      ["Why Werkmeister", "docs/why.md"],
       ["Third-party software", "docs/third-party.md"],
-      ["Contributing", "docs/contributing.md"],
-      ["Test coverage", "docs/coverage.md"],
     ],
   ],
 ];
+/** Site pages left out of the nav: the pages that link them are their way in. */
+const OFF_NAV = ["docs/docker-resource-optimization.md", "plugins/werkmeister/README.md"];
 // The SDK reference: TypeDoc writes it into sdk/ (gitignored) at the start of the build.
 const SDK_DIR = "apps/docs-site/sdk";
 const SDK_SIDEBAR = resolve(ROOT, SDK_DIR, "typedoc-sidebar.json");
@@ -94,6 +98,7 @@ export const PAGES = [
   "apps/docs-site/index.md",
   ...globSync(`${SDK_DIR}/**/*.md`, { cwd: ROOT }),
   ...GROUPS.flatMap(([, items]) => items.map(([, f]) => f)),
+  ...OFF_NAV,
 ];
 const toGroups = () =>
   GROUPS.map(([text, items]) => ({
@@ -143,14 +148,18 @@ export default defineConfig({
   },
   themeConfig: {
     search: { provider: "local" },
-    nav: [...toGroups(), { text: "SDK", link: "/sdk/" }],
+    nav: toGroups(),
+    // The default theme draws the footer only on pages without a sidebar: the home page.
+    footer: {
+      message: `<a href="${REPO}/blob/main/docs/contributing.md">Contributing</a> · <a href="/docs/third-party">Third-party software</a>`,
+    },
     socialLinks: [{ icon: "github", link: REPO }],
     sidebar: {
       "/sdk/": [
         { text: "SDK", link: "/sdk/" },
         ...(existsSync(SDK_SIDEBAR) ? JSON.parse(readFileSync(SDK_SIDEBAR, "utf8")) : []),
       ],
-      // The top bar has its own SDK item; this group is for readers on a docs page (SW-726).
+      // The SDK surface page links the reference too; this group is for readers on any docs page (SW-726).
       "/": [...toGroups(), { text: "SDK", items: [{ text: "SDK reference", link: "/sdk/" }] }],
     },
   },
