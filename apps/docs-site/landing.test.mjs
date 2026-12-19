@@ -26,10 +26,45 @@ test("the hero tagline names the parts (SW-590)", () => {
   }
 });
 
-test("each feature card ends with one concrete line", () => {
+test("the seven pillar cards, in order, each end with one concrete line and link to their page", () => {
+  const titles = [...landing.matchAll(/^ {2}- title: (.*)$/gm)].map((m) => m[1]);
+  assert.deepEqual(titles, [
+    "Human-in-the-loop gates",
+    "Agent workflows",
+    "The right setup for every task",
+    "SDLC management",
+    "Metrics and self-improvement loops",
+    "Resource and container management",
+    "Extensibility",
+  ]);
   const details = landing.match(/^ {4}details: .*$/gm);
-  assert.equal(details.length, 3);
+  assert.equal(details.length, 7);
   for (const d of details) assert.match(d, /<br>/);
+  assert.equal(landing.match(/^ {4}link: \/docs\/.*$/gm).length, 7);
+  assert.match(details.at(-1), /details: Use the tools you already have\./);
+});
+
+test("the dictionary entry is on the Why page, under the foreman paragraph, not the home page", () => {
+  assert.doesNotMatch(landing, /senses:/);
+  const why = readFileSync(join(ROOT, "docs/why.md"), "utf8");
+  assert.match(why, /^dict:$/m);
+  assert.match(
+    why,
+    /The foreman walks the floor[\s\S]*?unread\. That\nis how the quality stays high\.\n\n<DictHero \/>\n/,
+  );
+});
+
+test("a placeholder page holds its one line, the coming-soon line and a Related list", () => {
+  for (const f of [
+    "docs/pillars/gates.md",
+    "docs/pillars/sdlc.md",
+    "docs/pillars/metrics.md",
+    "docs/extend/container-manager.md",
+    "docs/extend/browser.md",
+  ]) {
+    const text = readFileSync(join(ROOT, f), "utf8");
+    assert.match(text, /^# .+\n\n.+\n\nMore on this is coming\.\n\n## Related\n\n- \[/m, f);
+  }
 });
 
 test("why.md has no note-to-self in § The name", () => {

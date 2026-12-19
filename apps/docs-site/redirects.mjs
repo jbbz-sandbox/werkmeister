@@ -6,6 +6,8 @@ const BLOB = "https://github.com/jbbz-sandbox/werkmeister/blob/main";
 export const REDIRECTS = {
   "/docs/uis": "/docs/surfaces/",
   "/docs/users-guide": "/docs/tasks/",
+  "/docs/contributing": `${BLOB}/docs/contributing.md`,
+  "/docs/coverage": `${BLOB}/docs/coverage.md`,
 };
 
 /** For a split page: old section anchor → the page that section became. */
