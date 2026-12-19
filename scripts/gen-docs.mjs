@@ -143,16 +143,24 @@ export function newerThanBuild(main, files) {
   return files.filter((f) => statSync(f).mtimeMs > built);
 }
 
-/** The built CLI's commander model, from its `__reference` mode. */
-export function cliReference() {
-  const main = join(ROOT, "apps/cli/dist/main.js");
-  if (!existsSync(main)) throw new Error(`apps/cli/dist/main.js is missing — ${BUILD_FIRST}`);
+const CLI_MAIN = join(ROOT, "apps/cli/dist/main.js");
+
+/** The `*.help.md` files newer than the CLI build; `null` when there is no build. */
+export function staleHelps(main = CLI_MAIN) {
+  if (!existsSync(main)) return null;
   // shortcut: only *.help.md is compared, not option text in main.ts; widen if that goes stale too.
   const helps = execFileSync("git", ["ls-files", "*.help.md"], { cwd: ROOT, encoding: "utf8" })
     .split("\n")
     .filter(Boolean)
     .map((f) => join(ROOT, f));
-  const stale = newerThanBuild(main, helps);
+  return newerThanBuild(main, helps);
+}
+
+/** The built CLI's commander model, from its `__reference` mode. */
+export function cliReference() {
+  const main = CLI_MAIN;
+  if (!existsSync(main)) throw new Error(`apps/cli/dist/main.js is missing — ${BUILD_FIRST}`);
+  const stale = staleHelps(main);
   if (stale.length)
     throw new Error(
       `apps/cli/dist/main.js is older than ${stale.map((f) => f.slice(ROOT.length + 1)).join(", ")} — ${BUILD_FIRST}`,
@@ -426,6 +434,14 @@ export async function loadRegions() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  // SW-1073: build the input instead of refusing. docs:check keeps refusing (the gate builds first).
+  // A failed build throws (execFileSync), so no doc is written from a stale dist.
+  if (staleHelps()?.length !== 0) {
+    execFileSync("pnpm", ["turbo", "run", "build", "--filter=werkmeister"], {
+      cwd: ROOT,
+      stdio: "inherit",
+    });
+  }
   const regions = await loadRegions();
   const docs = execFileSync("git", ["ls-files", "*.md"], { cwd: ROOT, encoding: "utf8" })
     .split("\n")
