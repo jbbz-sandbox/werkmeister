@@ -55,3 +55,30 @@ test("with no gate running, a proposed item blocks; a fresh last-exec alone does
     /^1 proposed item/,
   );
 });
+
+// SW-1240: a draft PR file does not wait on the gate, so a running gate must not hide it.
+test("while a gate runs, a draft PR file still blocks and a proposed item still does not (SW-1240)", async ($, on) => {
+  mock.clock(on, { now: NOW });
+  on("classic.Stop", () => ({}));
+  on("fs.exists", (_$, e) => ({ value: e.path === `${WS}/.werkmeister/workspace.yml` }));
+  on("fs.list", (_$, e) => ({
+    value:
+      e.path === `${WS}/stages`
+        ? [{ ...file("04_propose"), kind: "dir" as const }]
+        : e.path === `${WS}/stages/04_propose/output`
+          ? [file("review.md"), file("pr-werkmeister.md")]
+          : e.path === `${WS}/.werkmeister`
+            ? [file("gate-running", NOW - 30_000)]
+            : [],
+  }));
+  on("fs.read", (_$, e) => ({
+    value: e.path.endsWith("review.md")
+      ? "status: proposed\n"
+      : e.path.endsWith("pr-werkmeister.md")
+        ? "repo: o/r\nstatus: draft\n"
+        : "",
+  }));
+  const r = await $.classic.Stop({ stop_hook_active: false, cwd: WS });
+  expect(r.block).toMatch(/^Draft PR file stages\/04_propose\/output\/pr-werkmeister\.md: /);
+  expect(r.block).not.toContain("proposed item");
+});
