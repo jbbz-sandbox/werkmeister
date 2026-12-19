@@ -1,5 +1,7 @@
 # Werkmeister Architecture
 
+<SheetCarousel />
+
 ## Overview
 
 Autonomous where it can be. Human where it must be.
