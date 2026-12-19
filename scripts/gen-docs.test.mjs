@@ -12,6 +12,7 @@ import {
   mcpTools,
   newerThanBuild,
   roff,
+  staleHelps,
   withMan,
 } from "./gen-docs.mjs";
 
@@ -129,6 +130,10 @@ test("newerThanBuild names only the files modified after the build", () => {
   utimesSync(main, 2000, 2000);
   utimesSync(edited, 3000, 3000);
   assert.deepEqual(newerThanBuild(main, [old, edited]), [edited]);
+});
+
+test("staleHelps is null when there is no build, so docs:gen builds one", () => {
+  assert.equal(staleHelps(join(tmpdir(), "no-such-dir", "main.js")), null);
 });
 
 test("bundledPackages reads each entry's header, scoped names included", () => {
