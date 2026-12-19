@@ -834,3 +834,35 @@ test("the view badge counts the needs chip and reads `1 needs you` for one", () 
   assert.deepEqual(badgeOf(strip(3)), { value: 3, tooltip: "3 need you" });
   assert.equal(badgeOf(strip(0)), undefined);
 });
+
+// SW-1499: any refresh error used to read "Could not find the werkmeister CLI".
+test("refreshErrorNode: only a CLI-not-found error gets error:cli-not-found", async () => {
+  const { refreshErrorNode } = await import("../out/build-tree.js");
+  const { CliNotFoundError, SandboxError, WorkspaceError } = await import(
+    "werkmeister-core/errors"
+  );
+  const cli = refreshErrorNode(new CliNotFoundError("Could not locate the `werkmeister` CLI."));
+  assert.equal(cli.id, "error:cli-not-found");
+  for (const e of [
+    new SandboxError("Can't reach the Docker engine: timed out", "DOCKER_UNREACHABLE"),
+    new SandboxError("daemon answered HTTP 500 to status", "HTTP_500"),
+    new WorkspaceError("Could not locate the `werkmeister` CLI."), // wording alone is not a match
+    new Error("boom"),
+  ]) {
+    assert.notEqual(refreshErrorNode(e).id, "error:cli-not-found", e.message);
+  }
+});
+
+test("refreshErrorNode: Docker names Docker and OrbStack, other errors show their first line", async () => {
+  const { refreshErrorNode } = await import("../out/build-tree.js");
+  const { SandboxError } = await import("werkmeister-core/errors");
+  const docker = refreshErrorNode(
+    new SandboxError("Can't reach the Docker engine: x", "DOCKER_UNREACHABLE"),
+  );
+  assert.equal(docker.label, "Docker not responding");
+  assert.match(docker.description, /OrbStack/);
+  assert.doesNotMatch(`${docker.label}${docker.description}`, /CLI/);
+  const other = refreshErrorNode(new Error("status blew up\nstack"));
+  assert.equal(other.label, "werkmeister refresh failed: status blew up");
+  assert.equal(other.kind, "error");
+});

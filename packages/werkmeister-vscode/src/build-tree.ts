@@ -9,6 +9,8 @@
  * re-derived here; this file only maps tones to VS Code theme colours.
  */
 
+import { DaemonUnavailable } from "werkmeister-core/daemon_client";
+import { CliNotFoundError, SandboxError } from "werkmeister-core/errors";
 import {
   type DisplayInput,
   type DisplayOptions,
@@ -676,6 +678,35 @@ export function cliNotFoundNode(message: string): WsNode {
     command: "sandbox.configure",
     children: [],
   };
+}
+
+/** Any refresh failure that is not the CLI or the daemon: say what failed, not "CLI not found" (SW-1499). */
+function refreshFailedNode(label: string, description: string, message: string): WsNode {
+  return {
+    kind: "error",
+    id: "error:refresh-failed",
+    label,
+    description,
+    tooltip: message,
+    icon: { id: "error", color: TONE_COLORS.err },
+    contextValue: "error",
+    expanded: false,
+    children: [],
+  };
+}
+
+/** The one node a failed refresh shows, picked by error class or code, never by message text. */
+export function refreshErrorNode(e: unknown): WsNode {
+  const message = e instanceof Error ? e.message : String(e);
+  if (e instanceof CliNotFoundError) return cliNotFoundNode(message);
+  if (e instanceof DaemonUnavailable) return daemonDownNode(message);
+  if (e instanceof SandboxError && e.code === "DOCKER_UNREACHABLE")
+    return refreshFailedNode("Docker not responding", "check OrbStack / Docker", message);
+  return refreshFailedNode(
+    `werkmeister refresh failed: ${message.split("\n")[0]}`,
+    "see the tooltip for the full message",
+    message,
+  );
 }
 
 /** The view's badge: the needs chip's count, worded with the chip's need/needs rule (SW-1022). */
