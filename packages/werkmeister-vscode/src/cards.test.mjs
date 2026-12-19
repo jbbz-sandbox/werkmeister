@@ -8,7 +8,7 @@ import {
   isForemanTerminal,
   stripOf,
 } from "../out/build-tree.js";
-import { CARD_COMMANDS, findNode, renderCards } from "../out/cards.js";
+import { CARD_COMMANDS, findNode, liveLine, renderCards } from "../out/cards.js";
 
 const ws = (name, over = {}) => ({
   name,
@@ -422,4 +422,37 @@ test("hide waiting on release: two merged and one working leave one card, the co
     hiddenReview,
     /<header class="strip"><div class="chips"><a href="#ws-m1" class="c-errorForeground">1 CI failed or conflicts<\/a><div>.*1 hidden · waiting on release/,
   );
+});
+
+// --- ACP relay (spike): the live line, pushed by the daemon instead of polled -----
+
+const NOW = 10 * 60_000;
+const live = (kind, text, agoMs = 0) => ({
+  workspace: "a",
+  sessionId: "s",
+  kind,
+  text,
+  at: NOW - agoMs,
+});
+
+test("a card shows the relay's live line under the activity line", () => {
+  const nodes = buildTree([ws("a")], [st("a")], null, []);
+  const html = renderCards(nodes, {
+    live: new Map([["a", live("tool", "Edit <src>/a.ts")]]),
+    now: NOW,
+  });
+  assert.match(html, /<div class="live">● Edit &#60;src&#62;\/a\.ts<\/div>/);
+  // No line for a workspace the relay has said nothing about.
+  assert.doesNotMatch(renderCards(nodes, { live: new Map(), now: NOW }), /class="live/);
+});
+
+test("liveLine colours needs-you and lets old lines go", () => {
+  assert.deepEqual(liveLine(live("needs-you", "Needs you: Run tests"), NOW), {
+    text: "● Needs you: Run tests",
+    needs: true,
+  });
+  assert.equal(liveLine(live("tool", "Edit a.ts", 16 * 60_000), NOW), null);
+  // A finished turn is news for a minute or two, not for the next quarter hour.
+  assert.notEqual(liveLine(live("turn-end", "Finished its turn", 60_000), NOW), null);
+  assert.equal(liveLine(live("turn-end", "Finished its turn", 3 * 60_000), NOW), null);
 });

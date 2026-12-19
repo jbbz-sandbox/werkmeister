@@ -32,6 +32,7 @@
   "//exports": "SW-714: ./fixture_fakes and ./fixture_workspace are test scaffolding. files leaves them out of the tarball, so they fail to import from the published package; the entries stay because the CLI bundles them from this monorepo. No published module may import them: test/pack-files.test.mjs checks.",
   "exports": {
     ".": "./dist/index.js",
+    "./acp_relay": "./dist/acp_relay.js",
     "./agent_gen": "./dist/agent_gen.js",
     "./archetypes": "./dist/archetypes.js",
     "./browser": "./dist/browser.js",

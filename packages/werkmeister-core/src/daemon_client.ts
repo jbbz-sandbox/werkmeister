@@ -8,6 +8,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import type { AcpActivity } from "./acp_relay.js";
 import type { LogTail } from "./compose.js";
 import { envVar, sandboxHome } from "./config.js";
 import { SandboxError } from "./errors.js";
@@ -458,4 +459,92 @@ function parseEvent(block: string): { name: string; data: string } {
     else if (line.startsWith("data: ")) data.push(line.slice(6));
   }
   return { name, data: data.join("\n") };
+}
+
+/** How often {@link acpActivitySender} posts what it has queued. */
+const ACP_FLUSH_MS = 250;
+/** The most it queues while the daemon is slow or down; the oldest go first. */
+const ACP_QUEUE_MAX = 100;
+
+/**
+ * A fire-and-forget sender for the ACP relay (`werkmeister internal acp`): queues each
+ * {@link AcpActivity} and posts the batch to the daemon's `POST /api/acp/events` every 250 ms.
+ * It never retries and never throws: a daemon that is down just means the UIs miss those lines,
+ * and the relayed session carries on. `flush()` sends what is left, for the relay's exit.
+ */
+export function acpActivitySender(opts: { token?: string | null } = {}): {
+  send: (activity: AcpActivity) => void;
+  flush: () => Promise<void>;
+} {
+  let queue: AcpActivity[] = [];
+  let timer: NodeJS.Timeout | undefined;
+  let inFlight: Promise<void> = Promise.resolve();
+  const post = async (events: AcpActivity[]) => {
+    try {
+      await fetch(`${daemonUrl()}/api/acp/events`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers(opts.token) },
+        body: JSON.stringify({ events }),
+        signal: AbortSignal.timeout(2000),
+      });
+    } catch {
+      // Best-effort by design: see above.
+    }
+  };
+  const flush = () => {
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+    const events = queue;
+    queue = [];
+    if (events.length) inFlight = inFlight.then(() => post(events));
+    return inFlight;
+  };
+  return {
+    send(activity) {
+      queue.push(activity);
+      if (queue.length > ACP_QUEUE_MAX) queue = queue.slice(-ACP_QUEUE_MAX);
+      // unref: a pending flush must never keep the relay's process alive.
+      timer ??= setTimeout(() => void flush(), ACP_FLUSH_MS).unref();
+    },
+    flush,
+  };
+}
+
+/**
+ * Follows the ACP activity of every relayed session (`werkmeister internal acp`) and passes each
+ * {@link AcpActivity} to *onActivity*: first the latest line of every session the daemon knows,
+ * then each new one as it arrives. A workspace token sees only its own workspace. Returns at
+ * once; failures, a daemon that is down included, reject `done` instead of throwing.
+ */
+export function streamAcpActivity(
+  onActivity: (activity: AcpActivity) => void,
+  opts: { token?: string | null } = {},
+): { stop: () => void; done: Promise<void> } {
+  const abort = new AbortController();
+  const done = (async () => {
+    const res = await send(`${daemonUrl()}/api/acp/stream`, {
+      headers: headers(opts.token),
+      signal: abort.signal,
+    });
+    if (!res.ok || !res.body) {
+      throw new SandboxError(`ACP stream refused: HTTP ${res.status}`, `HTTP_${res.status}`);
+    }
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for await (const bytes of res.body) {
+      buffer += decoder.decode(bytes as Uint8Array, { stream: true });
+      let end = buffer.indexOf("\n\n");
+      while (end >= 0) {
+        const event = parseEvent(buffer.slice(0, end));
+        buffer = buffer.slice(end + 2);
+        // A keep-alive is a comment line: no data.
+        if (event.data) onActivity(JSON.parse(event.data) as AcpActivity);
+        end = buffer.indexOf("\n\n");
+      }
+    }
+  })().catch((e: Error) => {
+    if (abort.signal.aborted) return;
+    throw e;
+  });
+  return { stop: () => abort.abort(), done };
 }

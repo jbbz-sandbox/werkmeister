@@ -34,6 +34,8 @@ a:focus-visible,button:focus-visible{outline:1px solid var(--vscode-focusBorder)
 .stages span{flex:1;height:5px;border-radius:3px;background:color-mix(in srgb,var(--vscode-foreground) 18%,transparent)}
 .stages .done{background:var(--vscode-charts-blue)}
 .stages .current{background:color-mix(in srgb,var(--vscode-charts-blue) 40%,transparent)}
+/* ACP relay (spike): the line the daemon pushes while the agent works. */
+.live{font-size:12px}
 /* SW-1508: the row wraps between links, never inside "01 decisions.md". */
 .outputs a{white-space:nowrap}
 /* SW-1009: the strip stays pinned while the cards scroll under it; 2 rows at most: chips scroll sideways rather than wrap. */

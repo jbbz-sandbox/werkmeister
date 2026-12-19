@@ -23,6 +23,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import express, { type NextFunction, type Request, type Response } from "express";
+import type { AcpActivity } from "werkmeister-core/acp_relay";
 import { composeLogsStream } from "werkmeister-core/compose";
 import {
   BUILD_HEADER,
@@ -42,6 +43,7 @@ import { watchPrs } from "werkmeister-core/pr_lifecycle";
 import { ownScheduler } from "werkmeister-core/scheduler_client";
 import { readQueue } from "werkmeister-core/scheduler_state";
 import { DAEMON_LABEL, DAEMON_SUPERVISOR_ENV } from "werkmeister-core/web_servers";
+import { activitiesOf, createAcpHub } from "./acp_hub.js";
 import { sqsBrokerSource, sqsSource, startGithubIngest } from "./github_ingest.js";
 import { resolveFeature, SCOPE_HEADER } from "./lib/feature.js";
 import { restartGuard } from "./lib/self_restart.js";
@@ -293,6 +295,38 @@ async function startHttp(): Promise<void> {
       () => res.end("event: end\ndata: \n\n"),
       (e: Error) => res.end(`event: error\ndata: ${JSON.stringify(e.message)}\n\n`),
     );
+  });
+
+  // ACP activity (spike): `werkmeister internal acp` relays post each session's latest line,
+  // and the UIs follow them as SSE instead of polling. A workspace token posts and sees only
+  // its own workspace. Left out of the restart guard's tracking, like the log follow.
+  const acp = createAcpHub();
+  const acpVisible = (scope: Scope, workspace: string | null) =>
+    scope.scope === "machine" || workspace === scope.name;
+  app.post("/api/acp/events", express.json({ limit: "256kb" }), (req: Request, res: Response) => {
+    const scope = scopeOfReq(res);
+    for (const a of activitiesOf(req.body)) if (acpVisible(scope, a.workspace)) acp.publish(a);
+    res.status(204).end();
+  });
+  app.get("/api/acp/stream", (req: Request, res: Response) => {
+    const scope = scopeOfReq(res);
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+    });
+    res.flushHeaders?.();
+    const write = (a: AcpActivity) => {
+      if (acpVisible(scope, a.workspace)) res.write(`data: ${JSON.stringify(a)}\n\n`);
+    };
+    for (const a of acp.snapshot()) write(a);
+    const leave = acp.subscribe(write);
+    // A comment line: keeps undici's body timeout and any proxy from closing a quiet stream.
+    const beat = setInterval(() => res.write(": keep-alive\n\n"), HEARTBEAT_MS);
+    req.on("close", () => {
+      clearInterval(beat);
+      leave();
+    });
   });
 
   app.all("/mcp", async (req: Request, res: Response) => {

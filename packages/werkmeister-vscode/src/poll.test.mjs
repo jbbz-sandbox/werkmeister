@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pollWhileVisible } from "../out/poll.js";
+import { followWhileVisible, pollWhileVisible } from "../out/poll.js";
 
 /** A stand-in for vscode.TreeView: flip visibility and the listeners fire. */
 function fakeView(visible) {
@@ -109,4 +109,26 @@ test("teardown is safe on a view that was never visible", (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { stop } = poll(fakeView(false));
   assert.doesNotThrow(stop);
+});
+
+// --- followWhileVisible: a stream that runs only while the view shows ---------
+
+test("followWhileVisible starts once while visible and stops when hidden or torn down", () => {
+  const view = fakeView(true);
+  let starts = 0;
+  let stops = 0;
+  const teardown = followWhileVisible(view, () => {
+    starts++;
+    return () => stops++;
+  });
+  assert.equal(starts, 1);
+  view.setVisible(true);
+  assert.equal(starts, 1, "a repeated visible=true must not start a second stream");
+  view.setVisible(false);
+  assert.equal(stops, 1);
+  view.setVisible(true);
+  assert.equal(starts, 2);
+  teardown();
+  assert.equal(stops, 2);
+  assert.ok(view.disposed);
 });
