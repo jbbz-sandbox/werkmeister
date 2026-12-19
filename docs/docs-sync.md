@@ -45,6 +45,8 @@ Changelogs, `docs/superpowers/`, `docs/research/` and the naming, context-manage
 ## Generated regions: `pnpm run docs:gen`
 
 [`scripts/gen-docs.mjs`](../scripts/gen-docs.mjs) (SW-81) rewrites every region marked `<!-- generated:<name> -->` … `<!-- /generated -->` in the tracked Markdown from its source, as plain Markdown. Like `docs:check`, it reads the built core and CLI, so run `pnpm run build` first. A retired name inside a region is the source's own and isn't flagged; every other check still applies.
+The autonomous allow and deny lists it generates are one of the agent guardrails; [Guardrails](guardrails.md) covers them all.
+
 
 | Region | Where | Source |
 | --- | --- | --- |

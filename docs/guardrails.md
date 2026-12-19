@@ -1,0 +1,77 @@
+# Guardrails
+
+What stops an agent in a workspace from doing X? Six things do. This page says, for each, what it blocks, when it applies, which harnesses enforce it, where it leaks and how to get past it legitimately. The detail stays in the feature docs it links to.
+
+**None of them is a security boundary.** They steer an agent that is trying to follow the rules. Most are prefix or pattern matches, and each hook fails open: if it errors, the action goes through. Do not rely on one to contain an agent you do not trust.
+
+| Guardrail | Stops | Claude Code | Codex | OpenCode | MCP |
+|---|---|---|---|---|---|
+| [Autonomous rules](#autonomous-allow-and-deny-rules) | risky commands in an `autonomous` run | yes | yes | deny list only | no hooks |
+| [PR guard](#pr-guard) | opening a PR around `werkmeister pr open` | yes | yes | yes | no hooks |
+| [Standards gate](#standards-gate) | the first edit before standards are loaded | yes | yes | yes | no hooks |
+| [Queued-session deny](#queued-session-deny) | container and CPU commands while queued or paused | yes | yes | yes | no hooks |
+| [Scheduler budget](#scheduler-budget-and-admission) | starting a feature that does not fit the machine | yes | yes | yes | yes |
+| [Stop guard](#stop-guard) | ending a turn with an unasked `status: proposed` item | yes | no | no | no |
+
+The Codex column follows [Harnesses](harnesses.md), which says Codex gets the same hooks; it has not been run against each guardrail here. A generic MCP harness (`harness: mcp`) has no hooks, so no guardrail that is a hook runs there.
+
+## Autonomous allow and deny rules
+
+- **Blocks / lets through.** Blocks, in `permissions.deny`, the commands an unattended run must never run: git options that run code or reach outside the repo (`-c`, `config`, `--exec-path`, `--output`, `--no-index`), `node` and `python3`, the CLI's destructive and shared-infrastructure verbs, `docker stop`/`rm`/`system prune` and friends, global `npm`/`pnpm` installs and `publish`, `gh pr merge`, edits to `.env*`, `workspace.yml`, the permissions record and `.git`, and the werkmeister MCP tools that start, stop or remove things. Lets through, in `permissions.allow`, what a run needs to reach `werkmeister pr open`, scoped to its own feature: git, read-only `gh`, its own containers, local build and test.
+- **When it applies.** `autonomous: true`, in both the JIT and ICM strategies. An interactive workspace gets only the one deny the commit rules need (`git * --pathspec-fr*`).
+- **Harnesses.** Claude Code writes both lists into `.claude/settings.json`. OpenCode translates the deny list's shell rules into its plugin. On Codex the same writer targets `.codex/hooks.json`.
+- **Known gaps.** The rules are prefix matches. `npm install foo -g` (flag last), a test script an agent edited, and a repo's own git hook still run. A bare `claude` from the agent's own shell is not denied.
+- **Get past it.** Set `autonomous` to `false` and rerun `werkmeister workspace init` (or `werkmeister feature up`): both lists are removed from `.claude/settings.json`. A person's broader allow rule does not beat a deny; run the command yourself.
+
+Detail: [Context strategies](context-strategies.md), [Docs sync](docs-sync.md) (the lists are generated into the first from `hooks_gen.ts`).
+
+## PR guard
+
+- **Blocks / lets through.** Denies `gh pr create` in Bash and the GitHub MCP's `create_pull_request`, and points at `werkmeister pr open`, which runs the gate and records the URL. The phrase inside a quoted string, a heredoc body or a grep pattern is allowed.
+- **When it applies.** Every workspace, both strategies, interactive or autonomous.
+- **Harnesses.** Claude Code, Codex and OpenCode. Not MCP.
+- **Known gaps.** `bash -c "gh pr create"` and `eval "…"` are quoted strings, so they pass. The hook fails open.
+- **Get past it.** Write the PR file, have the person set `status: approved`, run `werkmeister pr open`. It runs `gh` itself, outside the Bash tool, so the guard never sees it.
+
+Detail: [Workspace lifecycle, The PR guard](workspace-lifecycle.md#the-pr-guard).
+
+## Standards gate
+
+- **Blocks / lets through.** Denies the first `Edit` or `Write` per session and domain once, with the loading instructions in the deny reason; the retry goes through. When the manifest carries a `phase_gate`, source edits are denied until a matching note exists in `.werkmeister/notes/`; that deny repeats and records no state. Edits under `.werkmeister/` are never gated.
+- **When it applies.** Where `.werkmeister/standards.json` exists, which the JIT strategy writes. An ICM workspace has none, so the gate lets everything through.
+- **Harnesses.** Claude Code (`Edit|Write`), Codex (`apply_patch`) and OpenCode. Not MCP.
+- **Known gaps.** It reads the path of an edit tool call, not a shell `sed -i`. It is deny-once, so after the first retry it steers nothing. Any error lets the edit through.
+- **Get past it.** Retry the edit after reading what the deny says. For a `phase_gate`, write the note it names (`NNN-<note>-<slug>.md` with the status it asks for).
+
+Detail: [JIT context system](jit-context-system.md), sections 2, 5.6 and 6.
+
+## Queued-session deny
+
+- **Blocks / lets through.** While the workspace waits for capacity (`.werkmeister/waiting.json`), denies commands that need its containers or the CPUs: `docker` (not `docker ps`), `pnpm`, `npm`, `npx`, `node`, `turbo`, `vitest`, `with-temp-home`, `werkmeister feature restart` and `pr gate`/`pr open`, and the matching MCP tools. It looks inside `sh -c`, `eval`, `find -exec` and `git -x`. Edits, git, the record, `werkmeister feature stop` and prompts go on. While the workspace is paused (`paused.json`), it blocks every tool call and prompt instead.
+- **When it applies.** Queued: only when the whole feature waits, not for a single service start. Paused: until Resume. Both strategies.
+- **Harnesses.** Claude Code, Codex and OpenCode run it through the agent-state hook. Codex gets the deny without the turn-ending `continue: false`. Not MCP.
+- **Known gaps.** A program not on the held list passes, and so does a script that starts one. A stale queue entry whose containers already run is cleared instead of holding anything.
+- **Get past it.** Wait for the grant (`werkmeister budget status` shows the queue), end the turn (a notice resumes the session), or run `werkmeister feature stop`. For a pause, press Resume.
+
+Detail: [CLI reference, werkmeister feature up](cli-reference.md): "What a queued session can do".
+
+## Scheduler budget and admission
+
+- **Blocks / lets through.** Not a hook on a tool call. It decides whether `werkmeister feature up` starts now or waits (exit 75). A feature that does not fit the memory and CPU budget queues; a start may stop idle or human-check features to make room, never a working one unless a person started it, and a feature that has waited past five minutes stops being passed by later arrivals. A Mac load over its limit holds every start.
+- **When it applies.** Every start with local services, regardless of harness or strategy. `with-temp-home` also waits on the Docker VM's load.
+- **Harnesses.** All of them, MCP included: it lives in the CLI and the daemon.
+- **Known gaps.** It does not limit what a running agent does, only whether its containers start.
+- **Get past it.** Wait, free a slot with `werkmeister feature down` on another feature, or raise the `budget` keys in the machine config.
+
+Detail: [CLI reference, werkmeister budget status](cli-reference.md), [Docker resource optimization](docker-resource-optimization.md).
+
+## Stop guard
+
+- **Blocks / lets through.** Blocks ending a turn while any `stages/*/output/*.md` holds a line that starts `status: proposed`, so a human check cannot go unasked because a question call was interrupted as the session ended. The block names the count and the files. In an interactive workspace it says to walk each item with `AskUserQuestion` (batches of 4, recommended option first) and flip it to `decided` with the approved-in-chat note. In an `autonomous` workspace (`autonomous: true` in `workspace.yml`) it says to flip the items its self-check settles and ask only what a person must answer. It lets the stop through when no item is proposed or when the session is not in a workspace.
+- **When it applies.** Every workspace with `stages/`, both strategies, interactive or autonomous. It waits while a PR gate runs: no block while `.werkmeister/gate-running` is under three minutes old, because a proposed `review.md` is waiting on that gate.
+- **The re-block rule.** It blocks while any item is left, not until one question is answered: a batch of 4 answered no longer lets the other 3 through. When Claude Code reports `stop_hook_active` (the agent was already told once), it blocks again only while the count keeps falling below the count at the last block. A stop with as many items left as before is a gate the person deferred, so it goes through, and the next block starts over from there. Example from the tests: 7 proposed, block; 3 left after a batch, block; 3 still left on the next stop, allowed.
+- **Harnesses.** Claude Code only: it is the werkmeister plugin's `Stop` handler. Codex, OpenCode and MCP have no equivalent.
+- **Known gaps.** An agent can edit the `status:` line itself. Only `.md` files directly in `stages/*/output/` and only a line starting `status: proposed` count. Esc on a question is not covered: Claude Code does not run `Stop` on a user interrupt, so the stage contracts also say to ask again. Any error reading the record lets the stop through.
+- **Get past it.** Answer each question and flip its item to `decided` or `approved`. To defer, stop again without changing anything.
+
+Source: `plugins/werkmeister/hooks/stop-guard.ts` and its tests (`stop-guard.test.ts`, `gate-running.test.ts`). Nothing else documents it.

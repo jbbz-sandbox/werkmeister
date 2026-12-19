@@ -39,6 +39,7 @@ export const GROUPS = [
       ["Browser tests", "docs/tasks/browser-tests.md"],
       ["Debug a service", "docs/tasks/debug-a-service.md"],
       ["Workspace lifecycle", "docs/workspace-lifecycle.md"],
+      ["Guardrails", "docs/guardrails.md"],
       ["ICM workflows and stages", "docs/icm-workflows.md"],
       ["Teams", "docs/teams.md"],
       ["Logging", "docs/logging.md"],
