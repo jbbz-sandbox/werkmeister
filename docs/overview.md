@@ -1,10 +1,8 @@
 # Overview
 
-Autonomous where it can be. Human where it must be.
-
 Werkmeister is a human-gated software factory: agents do the work, and a person decides what to build, whether it is right, and when it ships.
 
-One agent per ticket, each in its own git worktree and containers. Bring your harness (Claude Code, OpenCode or Codex), any OCI container manager, and your tracker (Jira, GitHub Issues, or your own).
+Autonomous where it can be, human where it must be. One agent per ticket, each in its own git worktree and containers. Bring your harness (Claude Code, OpenCode or Codex), any OCI container manager, and your tracker (Jira, GitHub Issues, or your own).
 
 Each ticket gets a workspace: a git worktree on its own branch, containers for the services the ticket changes, and routing through a local proxy that sends your browser to those containers. Each kind of work (a bug, a feature, a spike) has its own stages. The agent works through them on its own and stops at each gate for a person's decision. [The control surfaces](surfaces/index.md) show which workspace is waiting on you.
 

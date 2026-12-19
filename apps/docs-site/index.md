@@ -2,8 +2,8 @@
 layout: home
 hero:
   name: Werkmeister
-  text: Autonomous where it can be. Human where it must be.
-  tagline: "One agent per ticket, each in its own git worktree and containers. Bring your harness (Claude Code, OpenCode or Codex), any OCI container manager, and your tracker (Jira, GitHub Issues, or your own)."
+  text: A foreman for coding agents
+  tagline: "Autonomous where it can be, human where it must be. One agent per ticket, each in its own git worktree and containers. Bring your harness (Claude Code, OpenCode or Codex), any OCI container manager, and your tracker (Jira, GitHub Issues, or your own)."
   actions:
     - theme: brand
       text: Get started

@@ -12,6 +12,11 @@ test("the site description is the hero tagline", () => {
   assert.equal(config.description, tagline);
 });
 
+test("the hero headline says foreman and the slogan opens the tagline (SW-1513)", () => {
+  assert.equal(landing.match(/^ {2}text: (.*)$/m)[1], "A foreman for coding agents");
+  assert.ok(tagline.startsWith("Autonomous where it can be, human where it must be. "));
+});
+
 test("the hero tagline names the parts (SW-590)", () => {
   for (const part of [
     "Claude Code",
