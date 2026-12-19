@@ -1,5 +1,12 @@
 # sandbox-core
 
+## 0.127.3
+
+### Patch Changes
+
+- 7eaaaa0: SW-1498: the generated ICM review step records each review round in `output/review.md` as soon as that round's fixes land (a `## Round N` section, status `proposed`), keeps the `| criterion | result | evidence |` table for the final round, and tells a session that finds earlier rounds to build on them instead of rerunning the review.
+- 226ad3a: `with-fixture-workspace --gh-mergeable <MERGEABLE|CONFLICTING|UNKNOWN>` and `--gh-head <sha|origin>` (in-process `ghMergeable`, `ghHead`) set what the fake gh's `pr view` reports; `origin` is the PR branch's head in the fixture's bare origin at each view. `--session` (`session`) gives the fixture workspace a Claude Code session under its temp HOME, so `pr open` records it and `pr watch` checks the PR, waking the session only through the failing claude stub. Together, `--worktrees --gate --session --gh-mergeable CONFLICTING --gh-head origin workspace init --no-build --then pr open --then pr watch --then pr push` runs `pr watch`'s conflict wake and `pr push`'s lease end to end. A bad `--gh-mergeable` or `--gh-head` value exits 2 (SW-922).
+
 ## 0.127.2
 
 ### Patch Changes
