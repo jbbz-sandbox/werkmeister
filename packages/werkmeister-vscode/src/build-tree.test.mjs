@@ -485,6 +485,20 @@ function sample() {
   return Object.fromEntries(Object.keys(names).map((id, i) => [id, nodes[i]]));
 }
 
+// SW-1508: the poll reads stageOutputs every time, so each rebuild carries what the run wrote since.
+test("card.outputs is the poll's list for that workspace, and grows on the next poll", () => {
+  const spec = { stage: "02_spec", file: "spec.md", proposed: false };
+  const research = { stage: "01_research", file: "decisions.md", proposed: true };
+  const build = (list) =>
+    buildTree([ws("a"), ws("b")], [st("a"), st("b", { phase: "implement" })], null, [], {
+      outputs: new Map([["a", list]]),
+    });
+  const first = build([research]);
+  assert.deepEqual(first[0].card.outputs, [research]);
+  assert.deepEqual(first[1].card.outputs, []);
+  assert.deepEqual(build([research, spec])[0].card.outputs, [research, spec]);
+});
+
 test("the tree matches VSCode Tree.dc.html for the sample data", () => {
   const n = sample();
   // The design's vsDesc, plus the issue ref the ticket's example adds.

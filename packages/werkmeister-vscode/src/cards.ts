@@ -26,6 +26,7 @@ export const CARD_COMMANDS = [
   "sandbox.resume",
   "sandbox.configure",
   "sandbox.showMerged",
+  "sandbox.openStageOutput",
 ];
 
 function esc(s: string): string {
@@ -99,6 +100,28 @@ function stagesBar(pips: WsCard["pips"]): string {
   return `<div class="stages" role="progressbar" aria-label="Stages" aria-valuemin="0" aria-valuemax="${pips.length}" aria-valuenow="${done}" aria-valuetext="${label}" title="${label}">${pips.map((p) => `<span class="${p}"></span>`).join("")}</div>`;
 }
 
+/**
+ * SW-1508: `01 decisions.md · 02 spec.md`, one link per stage output file. A click sends only the
+ * file's index (`data-arg`); the host opens `card.outputs[index]`, so the page never names a path.
+ */
+function outputsRow(n: WsNode): string {
+  const outputs = n.card?.outputs ?? [];
+  if (!outputs.length) return "";
+  const links = outputs.map((o, i) => {
+    const cls = o.proposed ? ` class="${colorClass(TONE_COLORS.needs)}"` : "";
+    const label = `${o.stage.match(/^\d+/)?.[0]} ${o.file}`;
+    const hover = `stages/${o.stage}/output/${o.file}`;
+    return action(
+      "a",
+      "sandbox.openStageOutput",
+      n.id,
+      label,
+      ` data-arg="${i}" title="Open ${esc(hover)}"${cls}`,
+    );
+  });
+  return `<div class="outputs">${links.join(" · ")}</div>`;
+}
+
 /** The run's own verb (build-tree's `sessionAction`); containers are left to the right-click menu. */
 const SESSION_BUTTON = {
   start: ["sandbox.startWork", "▶ Start work"],
@@ -141,6 +164,7 @@ function workspaceCard(n: WsNode, active: boolean): string {
     `<div class="row">${name}<span class="${colorClass(n.icon.color)}">${esc(card.state)}</span>${active ? CHIP : ""}</div>`,
     line("dim", card.meta),
     stagesBar(card.pips),
+    outputsRow(n),
     line("dim", card.phase),
     line(colorClass(card.activity?.color), card.activity?.text),
     ...card.needs.map((n) => line(colorClass(TONE_COLORS.needs), n)),

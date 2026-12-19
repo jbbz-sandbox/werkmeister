@@ -250,6 +250,7 @@ test("the node-only commands are hidden from the palette", () => {
     "sandbox.logs",
     "sandbox.openIssue",
     "sandbox.openPr",
+    "sandbox.openStageOutput",
     "sandbox.toggleIntercept",
   ]);
 });

@@ -46,6 +46,7 @@ export function page(kind) {
     host: s.host,
     infra: s.infra,
     now: s.now,
+    outputs: new Map(Object.entries(s.outputs ?? {})),
   };
   const workspaces = names.map((name) => ({
     name,

@@ -9,6 +9,7 @@
  * re-derived here; this file only maps tones to VS Code theme colours.
  */
 
+import type { StageOutput } from "werkmeister-core";
 import { DaemonUnavailable } from "werkmeister-core/daemon_client";
 import { CliNotFoundError, SandboxError } from "werkmeister-core/errors";
 import {
@@ -70,6 +71,8 @@ export interface TreeExtras {
   host?: HostInput | null;
   /** The shared infra stack, from the same `status` call as the rows. */
   infra?: StripGlobals["infra"];
+  /** Per workspace name, from the poll's `stageOutputs` (SW-1508). */
+  outputs?: Map<string, StageOutput[]>;
 }
 
 export interface WsCard {
@@ -86,6 +89,8 @@ export interface WsCard {
   meta: string;
   /** One entry per ICM stage (SW-961); empty for JIT, unstaged, finished or lifecycle workspaces. */
   pips: WorkspaceDisplay["workflow"]["pips"];
+  /** The stage output files, linked under the stages bar (SW-1508); empty with no stages or no output yet. */
+  outputs: StageOutput[];
   issueId: string | null;
   /** The agent asked something: the strip counts it and the card's button reads Answer in terminal. */
   needsYou: boolean;
@@ -576,6 +581,7 @@ function workspaceNode(
         .filter(Boolean)
         .join(" · "),
       pips: d?.workflow.pips ?? [],
+      outputs: extra.outputs?.get(ws.name) ?? [],
       issueId: ws.issueId,
       needsYou: status?.workspaceState?.agent?.id === "needs-you",
       action: status ? sessionAction(status) : null,

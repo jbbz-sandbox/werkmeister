@@ -17,6 +17,7 @@ import {
   lifecycleOf,
   listWorkspaces,
   type NeedItem,
+  stageOutputs,
   type WorkspaceStatus,
 } from "werkmeister-core";
 import { workspacesRoot } from "werkmeister-core/config";
@@ -64,7 +65,7 @@ root.addEventListener("click", (e) => {
   const el = e.target.closest("[data-cmd]");
   if (!el) return;
   e.preventDefault();
-  vscode.postMessage({ cmd: el.dataset.cmd, id: el.dataset.id });
+  vscode.postMessage({ cmd: el.dataset.cmd, id: el.dataset.id, arg: el.dataset.arg });
 });
 vscode.postMessage({ cmd: "ready" });
 </script>
@@ -170,15 +171,16 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
   }
 
   /** The page reloads whenever the view is shown again, and says so; the rest are clicks. */
-  private onMessage(m: { cmd?: unknown; id?: unknown }): void {
+  private onMessage(m: { cmd?: unknown; id?: unknown; arg?: unknown }): void {
     if (m.cmd === "ready") {
       this.post();
       return;
     }
     if (typeof m.cmd !== "string" || !CARD_COMMANDS.includes(m.cmd)) return;
-    // The node comes from our own tree by id; nothing the page sends is passed on.
+    // The node comes from our own tree by id; of the rest, only an index (SW-1508) is passed on.
     const node = typeof m.id === "string" && m.id ? findNode(this.roots, m.id) : undefined;
-    void vscode.commands.executeCommand(m.cmd, node);
+    const index = typeof m.arg === "string" && /^\d+$/.test(m.arg) ? Number(m.arg) : undefined;
+    void vscode.commands.executeCommand(m.cmd, node, index);
   }
 
   private post(): void {
@@ -236,7 +238,13 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
       const prFiles = prFilesKey(new Map([...life].map(([name, l]) => [name, l.prs])));
       if (this.prFiles !== undefined && prFiles !== this.prFiles) void this.refreshPrs();
       this.prFiles = prFiles;
+      const outputs = new Map(
+        await Promise.all(
+          workspaces.workspaces.map(async (w) => [w.name, await stageOutputs(w.path)] as const),
+        ),
+      );
       const extra = {
+        outputs,
         prs: this.prs,
         prNeeds: this.prNeeds,
         lifecycles: new Map([...life].map(([name, l]) => [name, l.state])),
