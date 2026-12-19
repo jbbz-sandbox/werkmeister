@@ -4,75 +4,315 @@
 }
 
 /*
- * The landing screenshot sits in VPHero's image slot, whose own styles are for a small round logo.
- * Below 1440px it goes under the entry and its buttons at full width; from 1440px the two share the
- * row. `.VPHome` outranks VPHero's scoped rules, which carry an extra attribute selector.
+ * Site by day / Night shift (SW-1500): the layout, type and components of
+ * docs/design/site-theme/README.md over VitePress's default theme. Colours are tokens only.
  */
-.home-hero-shot {
-  display: block;
-  width: 100%;
-  height: auto;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 12px;
-  /* dashboard.png is a full-page capture (1280×3000): show its top, the first workspace cards. */
-  max-height: 640px;
-  object-fit: cover;
-  object-position: top;
+:root {
+  --vp-nav-height: 68px;
+  --vp-home-hero-name-color: var(--vp-c-text-1);
+  --vp-home-hero-name-background: none;
+  /* By day bg-soft is darker than the page and takes Shiki's comment grey (3.9:1) and the brand (4.3:1) under 4.5:1:
+     day code sits on the page ground inside its border; night keeps bg-soft (all pass). */
+  --vp-code-block-bg: var(--vp-c-bg);
+  --vp-code-lang-color: var(--vp-c-text-2);
+  --vp-code-color: var(--vp-c-text-1);
+  --vp-code-bg: var(--vp-c-bg-soft);
+  --vp-code-link-color: var(--vp-c-text-1);
+  --vp-code-link-hover-color: var(--vp-c-text-1);
+}
+.dark {
+  --vp-code-block-bg: var(--vp-c-bg-soft);
+}
+:root {
+  --vp-button-brand-bg: var(--w9r-button-bg);
+  --vp-button-brand-text: var(--w9r-button-ink);
+  --vp-button-brand-border: var(--w9r-button-bg);
+  --vp-button-brand-hover-bg: var(--w9r-button-bg-hover);
+  --vp-button-brand-hover-text: var(--w9r-button-ink);
+  --vp-button-brand-hover-border: var(--w9r-button-bg-hover);
+  --vp-button-brand-active-bg: var(--w9r-button-bg-hover);
+  --vp-button-brand-active-text: var(--w9r-button-ink);
+  --vp-button-brand-active-border: var(--w9r-button-bg-hover);
+  --vp-button-alt-bg: transparent;
+  --vp-button-alt-text: var(--vp-c-text-1);
+  --vp-button-alt-border: var(--vp-c-border);
+  --vp-button-alt-hover-bg: var(--vp-c-bg-alt);
+  --vp-button-alt-hover-text: var(--vp-c-text-1);
+  --vp-button-alt-hover-border: var(--vp-c-text-1);
+  --vp-button-alt-active-bg: var(--vp-c-bg-alt);
+  --vp-button-alt-active-text: var(--vp-c-text-1);
+  --vp-button-alt-active-border: var(--vp-c-text-1);
 }
 
-.VPHome .VPHero.has-image .container {
-  flex-direction: column;
-  text-align: left;
+body {
+  font-size: 16px;
+  line-height: 1.55;
 }
 
-.VPHome .VPHero.has-image .container .actions {
-  justify-content: flex-start;
+/* Buttons: 44px, 18px sides, 5px corners, weight 600. */
+.VPButton.medium,
+.VPButton.big {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 5px;
+  font-weight: 600;
 }
 
-.VPHome .VPHero.has-image .container .main {
-  order: 1;
-  width: auto;
+/* Home hero: the heading at 92px, the crane beside it from 960px, under it below. */
+.VPHome .VPHero .name,
+.VPHome .VPHero .text {
   max-width: none;
+  font-weight: 700;
 }
-
+.VPHome .VPHero .name {
+  font-size: 56px;
+  line-height: 0.92;
+  letter-spacing: -0.08em;
+}
+.VPHome .VPHero .text {
+  margin-top: 16px;
+  font-size: 28px;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+}
+.VPHome .VPHero .tagline {
+  max-width: 480px;
+  font-size: 18px;
+  line-height: 1.55;
+  font-weight: 400;
+}
 .VPHome .VPHero.has-image .image {
   order: 2;
   margin: 40px 0 0;
   min-height: 0;
 }
-
 .VPHome .VPHero.has-image .image-container {
   display: block;
-  margin: 0;
   width: 100%;
   height: auto;
   transform: none;
 }
-
 .VPHome .VPHero.has-image .image-bg {
   display: none;
 }
-
-/*
- * Side by side only where the screenshot stays legible: from 1440px the entry is a narrow column
- * and the image takes the rest of a hero widened to 1600px (about 900px of image at 1440, the
- * width it already gets stacked at 1024). Narrower, a side-by-side image would be smaller than stacked.
- */
-@media (min-width: 1440px) {
-  .VPHome .VPHero.has-image .container {
-    flex-direction: row;
-    align-items: flex-start;
-    gap: 48px;
-    max-width: 1600px;
+/* VPHero pins .main at flex-shrink 0 and 592px, which leaves the crane a 250px sliver: halve the row instead. */
+@media (min-width: 960px) {
+  .VPHome .VPHero .name {
+    font-size: 72px;
   }
-
-  .VPHome .VPHero.has-image .container .main {
-    flex: 0 0 360px;
+  .VPHome .VPHero.has-image .container {
+    align-items: center;
+    gap: 48px;
+  }
+  .VPHome .VPHero.has-image .main {
+    flex: 1 1 0;
+    width: auto;
+    max-width: none;
     min-width: 0;
   }
-
   .VPHome .VPHero.has-image .image {
     flex: 1 1 0;
     margin: 0;
+  }
+}
+/* The guide's 92px fits its half of the row from here (476px of heading). */
+@media (min-width: 1200px) {
+  .VPHome .VPHero .name {
+    font-size: 92px;
+  }
+}
+
+/* Kicker: a 28×3px accent bar, then a mono label. */
+.w9r-kicker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--vp-c-text-2);
+}
+.w9r-kicker::before {
+  content: "";
+  width: 28px;
+  height: 3px;
+  background: var(--vp-c-brand-1);
+}
+
+/* Docs type. */
+.vp-doc h1 {
+  font-size: 40px;
+  line-height: 1;
+  letter-spacing: -0.06em;
+}
+.vp-doc h2 {
+  font-size: 26px;
+  letter-spacing: -0.04em;
+}
+.vp-doc h3 {
+  font-size: 20px;
+  letter-spacing: -0.04em;
+}
+@media (min-width: 760px) {
+  .vp-doc h1 {
+    font-size: 52px;
+  }
+}
+
+/* Links: hover to text colour; visited looks the same as unvisited. */
+.vp-doc a:hover {
+  color: var(--vp-c-text-1);
+}
+
+/* Sidebar: the current page gets the panel, a 3px accent bar and weight 600. */
+.VPSidebarItem.is-link > .item {
+  border-left: 3px solid transparent;
+  padding-left: 9px;
+  margin-left: -12px;
+}
+.VPSidebarItem.is-link > .item:hover {
+  border-left-color: var(--vp-c-divider);
+}
+.VPSidebarItem.is-link > .item:hover .text {
+  color: var(--vp-c-text-1);
+}
+.VPSidebarItem.is-active > .item {
+  border-left-color: var(--vp-c-brand-1);
+  background: var(--vp-c-bg-alt);
+}
+.VPSidebarItem.is-active > .item .text {
+  color: var(--vp-c-text-1);
+  font-weight: 600;
+}
+
+/* Code blocks and insets: 4px corners, a divider border. */
+.vp-doc div[class*="language-"] {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 4px;
+}
+.vp-doc div[class*="language-"] code {
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+/* Tables: a 2px text-colour rule under mono 12px labels; 1px dividers between rows. */
+.vp-doc th {
+  border: 0;
+  border-bottom: 2px solid var(--vp-c-text-1);
+  background: transparent;
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--vp-c-text-1);
+}
+.vp-doc td {
+  border: 0;
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+.vp-doc tr {
+  background: transparent;
+}
+.vp-doc tr:nth-child(2n) {
+  background: transparent;
+}
+
+/* Site notice: warnings and prerequisites get a 2px border and a reversed label. */
+.custom-block {
+  border-radius: 4px;
+}
+.custom-block.warning,
+.custom-block.danger {
+  border: 2px solid var(--vp-c-text-1);
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+}
+.custom-block.warning .custom-block-title,
+.custom-block.danger .custom-block-title {
+  display: inline-block;
+  padding: 2px 8px;
+  background: var(--vp-c-text-1);
+  color: var(--vp-c-bg);
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.custom-block.tip,
+.custom-block.info,
+.custom-block.note,
+.custom-block.details {
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-alt);
+  color: var(--vp-c-text-1);
+}
+.custom-block a {
+  color: var(--vp-c-brand-1);
+}
+/* VitePress tints block code with the block's colour, 4.3:1 by day: plain code like the body. */
+.vp-doc .custom-block code,
+.vp-doc .custom-block a:hover > code {
+  color: var(--vp-code-color);
+  background-color: var(--vp-code-bg);
+}
+
+/* Figure frames: graph paper inside, crop marks 6px outside each corner (SW-1500 decision 9). */
+.w9r-frame {
+  position: relative;
+  background-color: var(--vp-c-bg-alt);
+  background-image:
+    linear-gradient(var(--w9r-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--w9r-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.w9r-frame::after,
+.vp-doc p:has(> img:only-child)::after {
+  content: "";
+  position: absolute;
+  inset: -18px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--w9r-ink-muted), var(--w9r-ink-muted)) top left / 12px 1px,
+    linear-gradient(var(--w9r-ink-muted), var(--w9r-ink-muted)) top left / 1px 12px,
+    linear-gradient(var(--w9r-ink-muted), var(--w9r-ink-muted)) top right / 12px 1px,
+    linear-gradient(var(--w9r-ink-muted), var(--w9r-ink-muted)) top right / 1px 12px,
+    linear-gradient(var(--w9r-ink-muted), var(--w9r-ink-muted)) bottom left / 12px 1px,
+    linear-gradient(var(--w9r-ink-muted), var(--w9r-ink-muted)) bottom left / 1px 12px,
+    linear-gradient(var(--w9r-ink-muted), var(--w9r-ink-muted)) bottom right / 12px 1px,
+    linear-gradient(var(--w9r-ink-muted), var(--w9r-ink-muted)) bottom right / 1px 12px;
+  background-repeat: no-repeat;
+}
+.vp-doc p:has(> img:only-child) {
+  position: relative;
+  margin: 32px 0;
+}
+
+/* VitePress shows the six nav menus from 768px, but they need ~960px (more in Space Grotesk): until then the bar
+   ran up to 232px past the page edge. Keep the hamburger and its screen, which holds the menus and the mode toggle. */
+/* 959.98: a fractional viewport (959.2px at DPR 2.5) would fall between 959 and VitePress's 960. */
+@media (min-width: 768px) and (max-width: 959.98px) {
+  .VPNavBarMenu,
+  .VPNavBarExtra {
+    display: none !important;
+  }
+  .VPNavBarHamburger {
+    display: flex !important;
+  }
+  .VPNavScreen {
+    display: block !important;
+  }
+}
+
+/* Phones: 20px gutters on the home sections. */
+@media (max-width: 760px) {
+  .VPHome .VPHero {
+    padding-left: 20px;
+    padding-right: 20px;
   }
 }

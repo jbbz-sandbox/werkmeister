@@ -314,7 +314,7 @@ function unfenced(text) {
 /** The elements GitHub keeps; any other `<tag …>` it strips without a trace. */
 const HTML_TAGS = new Set(
   // The tail is the docs-site theme's own Vue components (theme/index.mjs) and their slot tag: the site renders them.
-  "a abbr b bdo blockquote br caption cite code dd del details dfn div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p picture pre q rp rt ruby s samp small source span strike strong sub summary sup table tbody td tfoot th thead time tr tt u ul var video wbr dicthero flowdiagram surfacetabs template".split(
+  "a abbr b bdo blockquote br caption cite code dd del details dfn div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p picture pre q rp rt ruby s samp small source span strike strong sub summary sup table tbody td tfoot th thead time tr tt u ul var video wbr dicthero flowdiagram sheetcarousel surfacetabs template".split(
     " ",
   ),
 );

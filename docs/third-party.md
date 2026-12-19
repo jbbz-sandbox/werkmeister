@@ -254,12 +254,14 @@ Transitive dev-only licences outside the usual set: Artistic-2.0 (vsce's `istext
 
 ## Vendored content
 
-Third-party files copied into the repo and shipped in the npm package under `infra/**`. Each folder carries its licence text; `apps/cli/infra/archetype-skills/README.md` and `apps/cli/infra/skills/README.md` record the upstream commit and local edits.
+Third-party files copied into the repo: skills shipped in the npm package under `infra/**`, and the docs site's fonts. Each folder carries its licence text; `apps/cli/infra/archetype-skills/README.md` and `apps/cli/infra/skills/README.md` record the upstream commit and local edits.
 
 | Content | Upstream | Licence | Where |
 |---|---|---|---|
 | vercel-react-best-practices skill | vercel-labs/agent-skills `skills/react-best-practices` | MIT (Vercel) | `apps/cli/infra/archetype-skills/vercel-react-best-practices/`, copied into workspaces whose archetype lists it |
 | ponytail and ponytail-review skills | DietrichGebert/ponytail `skills/ponytail`, `skills/ponytail-review` | MIT (DietrichGebert) | `apps/cli/infra/skills/w9r-ponytail/`, `apps/cli/infra/skills/w9r-ponytail-review/`, copied into every workspace |
+| Space Grotesk font (variable woff2) | [floriankarsten/space-grotesk](https://github.com/floriankarsten/space-grotesk), its variable woff2 | OFL-1.1 (The Space Grotesk Project Authors) | `apps/docs-site/.vitepress/theme/fonts/`, served by werkmeister.io only, not in the npm package |
+| IBM Plex Mono font (Regular, Medium woff2) | [IBM/plex](https://github.com/IBM/plex), Plex Mono's complete woff2 set | OFL-1.1 (IBM Corp.) | `apps/docs-site/.vitepress/theme/fonts/`, served by werkmeister.io only, not in the npm package |
 
 ## Required host software
 

@@ -131,12 +131,30 @@ export default defineConfig({
   base: "/",
   cleanUrls: true,
   vite: {
-    resolve: { alias: [{ find: /^vue(?=$|\/)/, replacement: VUE }] },
+    resolve: {
+      alias: [
+        { find: /^vue(?=$|\/)/, replacement: VUE },
+        // The guide labels the toggle with the current mode; VitePress's own switch is icons only.
+        {
+          find: /^.*\/VPSwitchAppearance\.vue$/,
+          replacement: fileURLToPath(new URL("./theme/ModeToggle.vue", import.meta.url)),
+        },
+      ],
+    },
     // Extra dev-server hosts, comma-separated: the workspace service sets it for
     // its Caddy hostname. Unset keeps Vite's localhost-only default.
     server: { allowedHosts: process.env.DOCS_ALLOWED_HOSTS?.split(",") },
   },
   markdown: {
+    // The default github themes miss 4.5:1 on the theme's code ground (comments 3.7:1 by day): SW-1500.
+    theme: { light: "github-light-high-contrast", dark: "github-dark-high-contrast" },
+    // Its day comment grey is still 4.46:1 on the page ground: give it the muted text token (approved in chat 2026-12-19).
+    codeTransformers: [
+      {
+        postprocess: (html) =>
+          html.replaceAll("--shiki-light:#66707B", "--shiki-light:var(--vp-c-text-2)"),
+      },
+    ],
     // SW-611: one slug rule. docs:check validates #anchors with GitHub's slug(), so the site must build its ids with it.
     anchor: { slugify: slug },
     config: (md) =>
@@ -149,6 +167,8 @@ export default defineConfig({
   },
   themeConfig: {
     search: { provider: "local" },
+    darkModeSwitchTitle: "Switch to Night shift",
+    lightModeSwitchTitle: "Switch to Site by day",
     nav: toGroups(),
     // The default theme draws the footer only on pages without a sidebar: the home page.
     footer: {

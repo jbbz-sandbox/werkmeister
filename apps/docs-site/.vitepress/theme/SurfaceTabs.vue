@@ -58,26 +58,27 @@ onBeforeUnmount(() => window.removeEventListener("werkmeister-surface", onPick))
 /* VitePress styles code-group tabs as label/input pairs; buttons need the label look restated. */
 .tabs button {
   position: relative;
+  min-height: 44px;
   padding: 0 12px;
-  line-height: 48px;
   font-size: 14px;
   font-weight: 500;
-  color: var(--vp-code-tab-text-color);
+  color: var(--vp-c-text-2);
   white-space: nowrap;
   background: none;
   border: 0;
   cursor: pointer;
 }
 .tabs button:hover {
-  color: var(--vp-code-tab-hover-text-color);
+  color: var(--vp-c-text-1);
+  box-shadow: inset 0 -3px var(--vp-c-divider);
 }
 .tabs button.active {
-  color: var(--vp-code-tab-active-text-color);
-  box-shadow: inset 0 -2px var(--vp-code-tab-active-bar-color);
+  color: var(--vp-c-text-1);
+  box-shadow: inset 0 -3px var(--vp-c-brand-1);
 }
 .panel {
   padding: 0 16px;
-  border-radius: 0 0 8px 8px;
+  border-radius: 0 0 4px 4px;
   background: var(--vp-c-bg-soft);
   overflow: hidden;
 }
