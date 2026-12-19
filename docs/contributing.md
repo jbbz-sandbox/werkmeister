@@ -20,7 +20,7 @@ apps/cli/werkmeister --help
 
 After the first build, `apps/cli/werkmeister` is self-contained. Rebuild (`pnpm turbo run build --filter=werkmeister`) after pulling changes to `apps/cli/src/`.
 
-Docs pages name commands, flags, paths and MCP tools the code must still have; `pnpm run docs:check` fails when one drifts, and `pnpm run docs:gen` rewrites the generated regions. See [docs-sync.md](docs-sync.md).
+Docs pages name commands, flags, paths and MCP tools the code must still have; `pnpm run docs:check` fails when one drifts, and `pnpm run docs:gen` rewrites the generated regions. See [docs-sync.md](docs-sync.md). How to write a page: [Writing docs](docs-style.md).
 
 ## The Claude Code plugin from a checkout
 

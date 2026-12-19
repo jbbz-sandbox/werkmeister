@@ -11,6 +11,8 @@
 > graduation pipeline (`decision` note → `werkmeister notes graduate` → `w9r-author`) is the
 > sanctioned path.
 
+For docs prose, see [Writing docs](docs-style.md). This page covers code.
+
 ## Modules
 
 Each domain is `<domain>/STANDARD.md` (+ optional `references/*.md`) in

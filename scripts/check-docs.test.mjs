@@ -11,6 +11,7 @@ import {
   isIgnored,
   jiraKeyLines,
   listFiles,
+  phraseLines,
   slug,
 } from "./check-docs.mjs";
 import { BUILD_FIRST } from "./gen-docs.mjs";
@@ -183,6 +184,23 @@ test("flags a Jira key in prose, not in code, a link or a fence (SW-715)", () =>
   assert.deepEqual(jiraKeyLines("apps/cli/src/commands/pr.help.md", text), [
     "apps/cli/src/commands/pr.help.md:1: Jira key in prose, readers can't open it: Fixed in SW-12.",
   ]);
+});
+
+// SW-420: stock phrases in published prose; code, links, fences and ignored lines pass.
+test("flags a stock phrase in prose only (SW-420)", () => {
+  const text = [
+    "A seamless setup.",
+    "Run `leverage` and see [robust](x.md).",
+    "```",
+    "seamless",
+    "```",
+    "It is seamless. <!-- docs-check: ignore -->",
+    "Not only fast but also cheap.",
+  ].join("\n");
+  assert.deepEqual(
+    phraseLines("docs/x.md", text).map((p) => p.split(":").slice(0, 2).join(":")),
+    ["docs/x.md:1", "docs/x.md:7"],
+  );
 });
 
 const PARITY = [

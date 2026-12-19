@@ -152,6 +152,39 @@ export function jiraKeyLines(rel, text) {
   });
 }
 
+/** Stock phrases that read as machine-written; docs/docs-style.md explains them (SW-420). */
+export const BANNED_PHRASES = [
+  /\bseamless(ly)?\b/i,
+  /\brobust\b/i,
+  /\bleverag(e|es|ed|ing)\b/i,
+  /\bdelve\b/i,
+  /\bgame-?changer\b/i,
+  /\bcutting-edge\b/i,
+  /\bin today's\b/i,
+  /\bempower/i,
+  /\bit's not just\b/i,
+  /\bnot only\b.*\bbut also\b/i,
+];
+
+/** A stock phrase in a published page's prose. Fences, code spans, links and `docs-check: ignore` lines are skipped. */
+export function phraseLines(rel, text) {
+  let fenced = false;
+  return text.split("\n").flatMap((line, i) => {
+    if (/^\s*(```|~~~)/.test(line)) {
+      fenced = !fenced;
+      return [];
+    }
+    if (fenced || line.includes("docs-check: ignore")) return [];
+    const prose = line.replace(/`[^`]*`/g, "").replace(/\[[^\]]*\]\([^)]*\)/g, "");
+    const hit = BANNED_PHRASES.find((re) => re.test(prose));
+    return hit
+      ? [
+          `${rel}:${i + 1}: stock phrase ${hit} (see docs/docs-style.md): ${line.trim().slice(0, 80)}`,
+        ]
+      : [];
+  });
+}
+
 /**
  * SW-1123: a `{{` VitePress would parse as Vue interpolation, which it runs over prose and inline code,
  * caught by lint before the gate's docs-site build fails on it. Fences and `<code v-pre>` are left alone.
@@ -455,6 +488,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       sdk: new Set(Object.keys(sdk)),
     }),
     ...published.flatMap((rel) => jiraKeyLines(rel, readFileSync(join(ROOT, rel), "utf8"))),
+    ...published.flatMap((rel) => phraseLines(rel, readFileSync(join(ROOT, rel), "utf8"))),
     // Every docs/*.md, SKIP's records too, and every site page in a docs/ subfolder.
     ...tracked
       .filter((rel) => /^docs\/[^/]+\.md$/.test(rel) || site.PAGES.includes(rel))
