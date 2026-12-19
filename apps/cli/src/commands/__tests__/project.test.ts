@@ -5,22 +5,39 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import YAML from "yaml";
 
 // `werkmeister project`: real config.yaml and secrets.env in a temp home; prompts and Jira's /myself stubbed.
-const s = vi.hoisted(() => ({ asked: [] as string[], answers: {} as Record<string, string> }));
-vi.mock("../../lib/wizard.js", () => ({
-  prompt: async (label: string, dflt = "", opts: { secret?: boolean } = {}) => {
-    s.asked.push(label);
-    // A token is never echoed: every token question must be a secret prompt.
-    if (/token/i.test(label) && !opts.secret) throw new Error(`${label}: not a secret prompt`);
-    return s.answers[label] ?? dflt;
-  },
-  confirm: async (_label: string, fallback: boolean) => fallback,
+// An answer list is used up in order: a re-asked question gets the next one.
+const s = vi.hoisted(() => ({
+  asked: [] as string[],
+  answers: {} as Record<string, string | string[]>,
+  offered: {} as Record<string, string[]>,
 }));
+vi.mock("../../lib/wizard.js", () => {
+  const answer = (label: string, dflt: string) => {
+    s.asked.push(label);
+    const a = s.answers[label];
+    return (Array.isArray(a) ? a.shift() : a) ?? dflt;
+  };
+  return {
+    prompt: async (label: string, dflt = "", opts: { secret?: boolean } = {}) => {
+      // A token is never echoed: every token question must be a secret prompt.
+      if (/token/i.test(label) && !opts.secret) throw new Error(`${label}: not a secret prompt`);
+      return answer(label, dflt);
+    },
+    promptOne: async (field: { label: string }, dflt: string, choices: string[]) => {
+      s.offered[field.label] = choices;
+      return answer(field.label, dflt);
+    },
+    confirm: async (_label: string, fallback: boolean) => fallback,
+  };
+});
 const { run } = await import("../project.js");
+const { run: configRun } = await import("../config.js");
 const { collectingReporter, withReporter } = await import("werkmeister-core/reporter");
 
 let home: string;
 let out: string[];
 let myself: string[];
+let boardsStatus: number;
 const prev = { ...process.env };
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "project-cmd-"));
@@ -31,18 +48,33 @@ beforeEach(() => {
   process.env.WERKMEISTER_CONFIG_FILE = path.join(home, "config.yaml");
   process.env.HOME = path.join(home, "home");
   for (const k of ["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN"]) delete process.env[k];
-  Object.assign(s, { asked: [], answers: {} });
+  Object.assign(s, { asked: [], answers: {}, offered: {} });
   out = [];
   myself = [];
+  boardsStatus = 200;
   vi.spyOn(console, "log").mockImplementation((m: string) => out.push(m));
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     myself.push(`${url} ${(init.headers as Record<string, string>).Authorization}`);
     const ok = (init.headers as Record<string, string>).Authorization.endsWith(
       Buffer.from("a@acme.com:good").toString("base64"),
     );
-    return new Response(ok ? '{"emailAddress":"a@acme.com"}' : "Unauthorized", {
-      status: ok ? 200 : 401,
-    });
+    if (!ok) return new Response("Unauthorized", { status: 401 });
+    // SW-924's board pick: two boards, and board 9's columns.
+    if (url.includes("/rest/agile/1.0/board?"))
+      return new Response(
+        JSON.stringify({
+          values: [
+            { id: 7, name: "PS board", type: "kanban" },
+            { id: 9, name: "PS sprints", type: "scrum" },
+          ],
+        }),
+        { status: boardsStatus },
+      );
+    if (url.endsWith("/rest/agile/1.0/board/9/configuration"))
+      return new Response(
+        JSON.stringify({ columnConfig: { columns: [{ name: "To Do" }, { name: "Ready" }] } }),
+      );
+    return new Response('{"emailAddress":"a@acme.com"}');
   });
 });
 afterEach(() => {
@@ -268,4 +300,97 @@ it("remove and default work on an incomplete project (a migrated main)", async (
   await withReporter(reporter, () => run({ action: "remove", name: "main" }));
   expect(config()).not.toMatch(/main:/);
   expect(reporter.text()).toMatch(/No project is the default now.*werkmeister project default web/);
+});
+
+// SW-924: the interactive Jira add picks the board and ready column from what Jira lists.
+const PS_ANSWERS = () => ({
+  "Jira site, e.g. acme.atlassian.net": "acme.atlassian.net",
+  "Jira account email": "a@acme.com",
+  "Jira project key, e.g. SW (blank: the whole site)": "PS",
+  [TOKEN]: "good",
+  "Board id (blank: none)": "9",
+  "Board column that means ready to start": ["Doing", "ready"],
+});
+
+it("an interactive Jira add offers the project's boards and columns and writes the picks", async () => {
+  s.answers = PS_ANSWERS();
+  await run({ action: "add", name: "ps", repo: [] });
+  expect(s.offered["Board id (blank: none)"]).toEqual(["7", "9", "none"]);
+  expect(s.offered["Board column that means ready to start"]).toEqual(["To Do", "Ready"]);
+  expect(myself.map((m) => m.split(" ")[0])).toEqual([
+    "https://acme.atlassian.net/rest/api/3/myself",
+    "https://acme.atlassian.net/rest/agile/1.0/board?maxResults=50&projectKeyOrId=PS",
+    "https://acme.atlassian.net/rest/agile/1.0/board/9/configuration",
+  ]);
+  // "Doing" is no column: refused and asked again; "ready" is stored as Jira spells it.
+  expect(s.asked.filter((l) => l === "Board column that means ready to start")).toHaveLength(2);
+  const file = process.env.WERKMEISTER_CONFIG_FILE as string;
+  expect(file.startsWith(home)).toBe(true);
+  expect(YAML.parse(fs.readFileSync(file, "utf8")).projects.ps).toMatchObject({
+    tracker: { id: "jira", site: "https://acme.atlassian.net", email: "a@acme.com", project: "PS" },
+    board: { id: "9", ready: "Ready" },
+  });
+});
+
+it("when Jira can't list the boards it warns and asks for the id and column instead", async () => {
+  boardsStatus = 500;
+  s.answers = {
+    ...PS_ANSWERS(),
+    "Board id (blank: none)": "12",
+    "Board column that means ready to start": "Next",
+  };
+  const reporter = collectingReporter();
+  await withReporter(reporter, () => run({ action: "add", name: "ps", repo: [] }));
+  expect(reporter.text()).toMatch(/Could not list the boards on https:\/\/acme.atlassian.net/);
+  expect(s.offered).toEqual({});
+  expect(YAML.parse(config()).projects.ps.board).toEqual({ id: "12", ready: "Next" });
+});
+
+it("a site the JIRA_* variables point at asks no token", async () => {
+  Object.assign(process.env, {
+    JIRA_BASE_URL: "https://acme.atlassian.net",
+    JIRA_EMAIL: "a@acme.com",
+    JIRA_API_TOKEN: "good",
+  });
+  s.answers = PS_ANSWERS();
+  await run({ action: "add", name: "ps", repo: [] });
+  expect(s.asked.filter((l) => TOKEN_LABEL.test(l))).toEqual([]);
+  expect(YAML.parse(config()).projects.ps.board).toEqual({ id: "9", ready: "Ready" });
+});
+
+it("the add keeps hand-set sections (SW-852) and its entry passes machine config --check", async () => {
+  const dirs = Object.fromEntries(["repos", "ws", "standards"].map((d) => [d, path.join(home, d)]));
+  for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(
+    path.join(home, "config.yaml"),
+    YAML.stringify({
+      version: 1,
+      overrides: { standards_dir: dirs.standards },
+      ingress: { local_domain: "keep.me.test" },
+      custom: { keep: 1 },
+    }),
+  );
+  await configRun({ repos_root: dirs.repos, workspaces_root: dirs.ws });
+  s.answers = PS_ANSWERS();
+  const added = collectingReporter();
+  await withReporter(added, () => run({ action: "add", name: "ps", repo: [] }));
+  expect(added.text()).toContain("config.yaml passes `werkmeister machine config --check`");
+  const saved = YAML.parse(config());
+  expect(saved).toMatchObject({ ingress: { local_domain: "keep.me.test" }, custom: { keep: 1 } });
+  expect(saved.projects.ps.board).toEqual({ id: "9", ready: "Ready" });
+  const exit = vi.spyOn(process, "exit").mockImplementation(((code: number) => {
+    throw new Error(`exit ${code}`);
+  }) as never);
+  const checked = collectingReporter();
+  await withReporter(checked, () => configRun({ check: true }));
+  expect(exit).not.toHaveBeenCalled();
+  expect(checked.text()).toContain("Global werkmeister config is in order.");
+});
+
+it("a blank ready column saves nothing and names the command", async () => {
+  s.answers = { ...PS_ANSWERS(), "Board column that means ready to start": "" };
+  await expect(run({ action: "add", name: "ps", repo: [] })).rejects.toThrow(
+    /no ready column picked for board 9, nothing saved; run: werkmeister project add ps/,
+  );
+  expect(config()).not.toContain("ps:");
 });

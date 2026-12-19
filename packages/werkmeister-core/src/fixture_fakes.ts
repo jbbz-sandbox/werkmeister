@@ -337,6 +337,24 @@ export async function startFakeJira(): Promise<FakeDaemon> {
         .filter(Boolean);
       return reply(200, { issues: found.map(issue) });
     }
+    // SW-924: `project add` lists the boards, then the picked one's columns.
+    if (req.method === "GET" && url.pathname === "/rest/agile/1.0/board")
+      return reply(200, {
+        isLast: true,
+        values: [
+          { id: 7, name: "SW board", type: "kanban" },
+          { id: 9, name: "SW sprints", type: "scrum" },
+        ],
+      });
+    const board = /^\/rest\/agile\/1\.0\/board\/(\d+)\/configuration$/.exec(url.pathname)?.[1];
+    if (board && req.method === "GET")
+      return ["7", "9"].includes(board)
+        ? reply(200, {
+            columnConfig: {
+              columns: ["Backlog", "Ready", "In Progress", "Done"].map((name) => ({ name })),
+            },
+          })
+        : reply(404, { errorMessages: [`fake jira: no board ${board}`] });
     reply(501, { errorMessages: [`fake jira: unhandled ${req.method} ${url.pathname}`] });
   });
   return listening(server, calls);

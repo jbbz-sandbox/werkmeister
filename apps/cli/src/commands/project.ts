@@ -12,10 +12,15 @@
  * GET /rest/api/3/myself, and only then saved, to secrets.env.
  */
 
-import { writeSecret } from "werkmeister-core/global_config";
+import { load, writeSecret } from "werkmeister-core/global_config";
 import { ProjectError } from "werkmeister-core/issue_tracker";
-import { jiraCredsFor, missingJiraAuth } from "werkmeister-core/jira_auth";
-import { jiraMyselfAs } from "werkmeister-core/jira-rest";
+import { type JiraCreds, jiraCredsFor, missingJiraAuth } from "werkmeister-core/jira_auth";
+import {
+  type JiraBoard,
+  jiraBoardColumnsAs,
+  jiraBoardsAs,
+  jiraMyselfAs,
+} from "werkmeister-core/jira-rest";
 import {
   jiraTokenName,
   loadProjects,
@@ -34,8 +39,73 @@ import {
   siteEmail,
   siteHasToken,
 } from "werkmeister-core/projects_write";
-import { success, warn } from "../lib/config.js";
-import { prompt } from "../lib/wizard.js";
+import { Colors, info, success, warn } from "../lib/config.js";
+import { prompt, promptOne } from "../lib/wizard.js";
+import { configProblems } from "./config.js";
+
+const READY_LABEL = "Board column that means ready to start";
+const NO_BOARD = "none";
+
+type BoardFields = Pick<ProjectFields, "boardId" | "ready">;
+
+/** Today's typed questions: the fallback when Jira can't list the boards, and GitHub's only form. */
+async function typedBoard(): Promise<BoardFields> {
+  const boardId = await prompt("Board id (blank: none)");
+  return boardId ? { boardId, ready: await prompt(READY_LABEL) } : {};
+}
+
+/** Pick a board and its ready column from what Jira lists for *key* (SW-924), so nobody looks up ids. */
+async function pickBoard(
+  name: string,
+  creds: JiraCreds,
+  site: string,
+  key: string,
+): Promise<BoardFields> {
+  let boards: JiraBoard[];
+  try {
+    boards = await jiraBoardsAs(creds, key);
+  } catch (e) {
+    warn(`Could not list the boards on ${site} (${(e as Error).message}); type the id instead.`);
+    return typedBoard();
+  }
+  if (!boards.length) {
+    info(`No boards on ${site}${key ? ` for ${key}` : ""}.`);
+    return typedBoard();
+  }
+  const labels = Object.fromEntries(boards.map((b) => [b.id, `${b.id}  ${b.name} (${b.type})`]));
+  // Printed as well as offered: piped stdin gets no picker, only a typed answer.
+  for (const l of Object.values(labels)) info(`  ${l}`);
+  const boardId = await promptOne(
+    {
+      key: "board",
+      label: "Board id (blank: none)",
+      labels: { ...labels, [NO_BOARD]: "No board" },
+    },
+    "",
+    [...Object.keys(labels), NO_BOARD],
+  );
+  if (!boardId || boardId === NO_BOARD) return {};
+  let columns: string[] = [];
+  try {
+    columns = await jiraBoardColumnsAs(creds, boardId);
+  } catch (e) {
+    warn(`Could not read board ${boardId}'s columns (${(e as Error).message}); type it instead.`);
+  }
+  if (!columns.length) return { boardId, ready: await prompt(READY_LABEL) };
+  info(`  columns: ${columns.join(", ")}`);
+  for (;;) {
+    const answer = await promptOne({ key: "ready", label: READY_LABEL }, "", columns);
+    // Blank ends the loop: piped stdin at EOF answers blank forever.
+    if (!answer)
+      throw new ProjectError(
+        `no ready column picked for board ${boardId}, nothing saved; run: werkmeister project add ${name}`,
+      );
+    // `issue ready` matches the column case-insensitively; store Jira's spelling.
+    const ready = columns.find((c) => c.toLowerCase() === answer.toLowerCase());
+    if (ready) return { boardId, ready };
+    warn(`${answer} is not a column of board ${boardId} (it has: ${columns.join(", ")})`);
+  }
+}
 
 function find(name: string) {
   const p = loadProjects().find((x) => x.name === name);
@@ -62,7 +132,7 @@ async function checkToken(name: string, site: string, email: string, token: stri
 }
 
 /** Add a project from *a*'s flags, asking for the rest. Its name, or null when no name is given. */
-async function add(a: Record<string, unknown>): Promise<string | null> {
+async function add(a: Record<string, unknown>, { check = true } = {}): Promise<string | null> {
   const name = (a.name as string) || (await prompt("Project name, e.g. acme (blank to cancel)"));
   if (!name) return null;
   const existing = loadProjects().find((p) => p.name === name);
@@ -107,7 +177,8 @@ async function add(a: Record<string, unknown>): Promise<string | null> {
     f.key =
       (a.key as string) ??
       (flagged ? "" : await prompt("Jira project key, e.g. SW (blank: the whole site)"));
-    if (!siteHasToken(site))
+    // Creds, not only a stored token: a JIRA_BASE_URL override for the site counts, as on every other Jira call.
+    if (!jiraCredsFor({ site, email: f.email }))
       token = await prompt(`Jira API token for ${site}`, "", { secret: true });
   } else if (tracker === "github") {
     f.githubOrg =
@@ -121,21 +192,48 @@ async function add(a: Record<string, unknown>): Promise<string | null> {
   } else {
     throw new ProjectError(`no tracker ${tracker}; run: werkmeister project add ${name}`);
   }
-  if (!flagged && !f.boardId) {
-    f.boardId = await prompt("Board id (blank: none)");
-    if (f.boardId) f.ready = await prompt("Board column that means ready to start");
-  }
-  const raw = projectRaw(f);
   // Checked before the token goes to Jira, so a typo doesn't cost a sign-in.
-  const bad = parse(name, raw);
-  if (typeof bad === "string")
-    throw new ProjectError(`projects.${name}: ${bad}; run: werkmeister project add ${name}`);
-  if (tracker === "jira" && !siteHasToken(f.jiraSite as string))
-    await checkToken(name, f.jiraSite as string, f.email as string, token);
-  const p = addProject(name, raw, { token });
+  const validate = () => {
+    const bad = parse(name, projectRaw(f));
+    if (typeof bad === "string")
+      throw new ProjectError(`projects.${name}: ${bad}; run: werkmeister project add ${name}`);
+  };
+  const site = f.jiraSite as string;
+  const email = f.email as string;
+  let signedIn = false;
+  if (!flagged && !f.boardId) {
+    if (tracker === "jira") {
+      validate();
+      // The board lookup needs a working sign-in, so the token is checked first here.
+      if (!jiraCredsFor({ site, email })) {
+        await checkToken(name, site, email, token);
+        signedIn = true;
+      }
+      const creds = jiraCredsFor({ site, email }) ?? { baseUrl: site, email, token: token ?? "" };
+      Object.assign(f, await pickBoard(name, creds, site, f.key ?? ""));
+    } else Object.assign(f, await typedBoard());
+  }
+  validate();
+  if (tracker === "jira" && !signedIn && !jiraCredsFor({ site, email }))
+    await checkToken(name, site, email, token);
+  const p = addProject(name, projectRaw(f), { token });
   if (a.default) setDefaultProject(name);
   success(`Added project ${name}${p.default || a.default ? " (the default)" : ""}.`);
+  if (check) reportCheck(name);
   return name;
+}
+
+/** Print what `machine config --check` reports after *name* is written; the project stays saved either way. */
+function reportCheck(name: string): void {
+  const problems = configProblems(load());
+  if (!problems.length) {
+    success("config.yaml passes `werkmeister machine config --check`.");
+    return;
+  }
+  for (const problem of problems) console.log(`${Colors.RED}✗ ${problem}${Colors.RESET}`);
+  warn(
+    `Project ${name} is saved; \`werkmeister machine config --check\` reports the problems above.`,
+  );
 }
 
 /**
@@ -181,8 +279,11 @@ async function complete(
   return name;
 }
 
-/** The interactive `project add`, for `machine setup`: the added project's name, or null when cancelled. */
-export const interactiveAdd = (): Promise<string | null> => add({});
+/**
+ * The interactive `project add`, for `machine setup`: the added project's name, or null when cancelled.
+ * No config check: setup writes env.sh and the rest at its end, which the check would flag mid-setup.
+ */
+export const interactiveAdd = (): Promise<string | null> => add({}, { check: false });
 
 export async function run(a: Record<string, unknown>): Promise<void> {
   const name = a.name as string;

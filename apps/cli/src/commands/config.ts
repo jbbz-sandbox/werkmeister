@@ -91,21 +91,27 @@ function show(cfg: ReturnType<typeof gc.load>): void {
   }
 }
 
+/** What `--check` fails on; `project add` prints it after a write too (SW-924). */
+export function configProblems(cfg: ReturnType<typeof gc.load>): string[] {
+  const problems = gc.check(cfg);
+  const projects = projectsStep(true);
+  // A note for the person (tokens that differ) shows, but only something --write writes fails the check.
+  if (!projects.ok) problems.push(`${projects.label}: ${projects.detail}`);
+  else if (projects.changed)
+    problems.push(
+      `${projects.label}: ${projects.detail} — run \`werkmeister machine config --write\``,
+    );
+  else if (projects.detail !== PROJECTS_UP_TO_DATE) warn(`${projects.label}: ${projects.detail}`);
+  const repo = gc.loadWorkspaceRepo(cfg);
+  if (repo) problems.push(...workspaceRepoProblems(getReposRoot(), repo));
+  return problems;
+}
+
 export async function run(args: Record<string, unknown>): Promise<void> {
   let cfg = gc.load();
 
   if (args.check) {
-    const problems = gc.check(cfg);
-    const projects = projectsStep(true);
-    // A note for the person (tokens that differ) shows, but only something --write writes fails the check.
-    if (!projects.ok) problems.push(`${projects.label}: ${projects.detail}`);
-    else if (projects.changed)
-      problems.push(
-        `${projects.label}: ${projects.detail} — run \`werkmeister machine config --write\``,
-      );
-    else if (projects.detail !== PROJECTS_UP_TO_DATE) warn(`${projects.label}: ${projects.detail}`);
-    const repo = gc.loadWorkspaceRepo(cfg);
-    if (repo) problems.push(...workspaceRepoProblems(getReposRoot(), repo));
+    const problems = configProblems(cfg);
     if (problems.length) {
       for (const p of problems) {
         console.log(`${Colors.RED}✗ ${p}${Colors.RESET}`);
