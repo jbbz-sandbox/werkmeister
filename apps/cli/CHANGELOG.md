@@ -1,5 +1,11 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.127.1
+
+### Patch Changes
+
+- 7e1bb14: SW-1477: `werkmeister feature up` rewrites `.werkmeister/werkmeister-context.md` when it no longer matches what it would generate now, so after `ingress.local_domain` (or the registry) changes the file names the hosts `feature up` serves, without `werkmeister workspace init`. An unchanged file is left alone.
+
 ## 0.127.0
 
 ### Minor Changes

@@ -1,5 +1,14 @@
 # sandbox-core
 
+## 0.127.1
+
+### Patch Changes
+
+- cdfd93a: The PR gate now runs the repo's `format:` command on the branch's changed files before its lint row, so a file edited after the last manual format run no longer fails lint and costs a full gate rerun (SW-1496). `pr gate --tests` names the files it rewrote and leaves them in the tree for the commit. `pr gate` and `pr open` fail the `format` row with that list and stop before lint and the tests, so the rewrite gets amended into the ticket's commit. A repo with no `format:` gets no format step, as before.
+- 7e1bb14: SW-1477: `werkmeister feature up` rewrites `.werkmeister/werkmeister-context.md` when it no longer matches what it would generate now, so after `ingress.local_domain` (or the registry) changes the file names the hosts `feature up` serves, without `werkmeister workspace init`. An unchanged file is left alone.
+- d031cd6: SW-1494: `with-temp-home --claude-token` now unsets the caller's `ZDOTDIR`, so a probe's Bash tool runs its login zsh on the temp HOME's dotfiles and not the real HOME's. `claude-probe --ab` no longer drops `ZDOTDIR` itself.
+- c7620d1: SW-1497: when `CLAUDE_CODE_OAUTH_TOKEN` is empty, `with-temp-home --claude-token` now reads the token from the macOS Keychain item `claude-code-oauth-token` for `$USER`. It does this only from the person's own terminal, never inside a Claude session, and never prints the token. When neither has a token, the error now also names the item and the command that stores it. The host-script rule's real-claude hand-off is now one `sh <absolute path>` line, with the `pbpaste` lines kept as the fallback.
+
 ## 0.127.0
 
 ### Patch Changes
