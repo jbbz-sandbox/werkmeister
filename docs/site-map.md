@@ -13,7 +13,7 @@ How werkmeister.io is organised, for contributors. The site serves the repo's do
   - [Tasks](tasks/index.md) (section index)
   - [Create a workspace](tasks/create-workspace.md), [Run a workspace](tasks/run-workspace.md), [Close out](tasks/close-out.md): steps in surface tabs
   - [Run several at once](tasks/several-at-once.md), [Browser tests](tasks/browser-tests.md), [Debug a service](tasks/debug-a-service.md)
-  - [Workspace lifecycle](workspace-lifecycle.md), [ICM workflows and stages](icm-workflows.md), [Teams](teams.md), [Logging](logging.md)
+  - [Workspace lifecycle](workspace-lifecycle.md), [Guardrails](guardrails.md), [ICM workflows and stages](icm-workflows.md), [Teams](teams.md), [Logging](logging.md)
 - **Control surfaces**
   - [Overview](surfaces/index.md) (which surface does what)
   - [CLI](surfaces/cli.md), [Dashboard](surfaces/dashboard.md), [VS Code extension](surfaces/vscode.md), [Claude Code](surfaces/claude-code.md), [MCP and Claude Desktop](surfaces/mcp.md), [SDK](surfaces/sdk.md)

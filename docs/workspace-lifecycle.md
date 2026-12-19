@@ -371,7 +371,7 @@ A key left out takes its default (table above). The flat keys `issue_progress_st
 
 ## The PR guard
 
-Inside a workspace, `gh pr create` and the GitHub MCP's `create_pull_request` are refused with a pointer to `werkmeister pr open`, so no PR skips the gate.
+Inside a workspace, `gh pr create` and the GitHub MCP's `create_pull_request` are refused with a pointer to `werkmeister pr open`, so no PR skips the gate. [Guardrails](guardrails.md) compares it with the other agent guardrails.
 
 <details>
 <summary>How it works</summary>

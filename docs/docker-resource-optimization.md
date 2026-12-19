@@ -4,6 +4,7 @@ How much memory and CPU Werkmeister asks Docker for, how many features fit, and 
 
 ## Default budget
 
+This is the scheduler guardrail; [Guardrails](guardrails.md) lists it beside the other agent guardrails.
 `werkmeister feature up` admits a feature only when the budget has room for it.
 A feature's cost is what its compose file asks Docker for: the sum of each
 service's `memory_reservation` and `cpus` limit, leaving out services behind the
