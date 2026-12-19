@@ -84,3 +84,19 @@ To check whether a change makes the gate cheaper, measure in this workspace's we
 `<feature>` is `feature:` in the workspace's `.werkmeister/workspace.yml`, `<ws>` the workspace folder's full path, and `<dir>` a path inside it whose parent exists. Each TSV row is `suite file rc wall_s cpu_s others_s`, where `others_s` is the CPU other workspaces used during that row; a high value means the row is noisy. A per-file run gives every file its own process, so the files' totals rank files but don't add up to the suite: the core suite runs the files in `packages/werkmeister-core/test/shared-process.list` in one process.
 
 A single run can be about 30 % off when other workspaces load the host, so compare a change by its `ab-row.sh` medians, with at least 3 pairs. `ab-row.sh` reruns a run in which other workspaces used more than `ROW_OTHERS_LIMIT` CPU-s (default 30). For example, `-- pnpm --filter werkmeister-core test` compares the core suite, and `-- sh -c 'cd packages/werkmeister-core && node --test test/a.test.mjs test/b.test.mjs'` compares a set of files.
+
+## Docs screenshots
+
+Every screenshot in the docs shows demo data. To make them, run `scripts/docs-demo-home.sh [features root]`: it seeds three demo workspaces in a throwaway home and prints the env to export before starting the dashboard. The Claude Code pane has its own: `node plugins/werkmeister/scripts/render-pane.mjs docs/images/uis/claude-code-pane.png` draws the pane from the same three demo workspaces with no Claude session and no daemon. It needs the `claude` CLI on PATH, not a login.
+
+### Retaking the screenshots
+
+Follow this and a refresh needs no retakes for size, width, theme or browser chrome.
+
+- Render the dashboard in headless Chrome (Playwright's `chrome-headless-shell`) with `--window-size=640,1500 --force-device-scale-factor=2`, light theme. That gives a full-page image 1280 px wide, around 300 KB.
+- Every image in the docs is 1280 px wide and under 400 KB.
+- The home page hero is `dashboard.png` itself, cropped in CSS (`.home-hero-shot` in `apps/docs-site/.vitepress/theme/custom.css`), so it needs no separate cut.
+- To resample a capture to 1280 px, render it in an `<img>` through the same headless Chrome. Do not re-encode it with `sips`: that made a PNG larger (412 KB to 427 KB), and no PNG optimizer is installed.
+- The pane render's `.png` needs Chrome. It takes `CHROME` if set, else Playwright's chrome-headless-shell from `PLAYWRIGHT_BROWSERS_PATH`, else from the Playwright cache in your real home (`~/Library/Caches/ms-playwright` or `~/.cache/ms-playwright`), even under a workspace's `.werkmeister/bin/with-temp-home`, whose temporary HOME would hide it. Its `.ans` writes the same pane as ANSI text anywhere.
+- A PR that changes what the Claude Code pane draws re-renders `claude-code-pane.png` in the same PR, with the `render-pane.mjs` command above. The werkmeister-core container has no Chrome, so render it on the host.
+- Never screenshot a live session that lists real workspaces. Capture only the demo seed above.

@@ -1,10 +1,23 @@
 import { join } from "node:path";
 
+const BLOB = "https://github.com/jbbz-sandbox/werkmeister/blob/main";
+
 /** Old route → new route or URL. GitHub Pages has no server redirects, so each gets a stub page. */
-export const REDIRECTS = {};
+export const REDIRECTS = {
+  "/docs/uis": "/docs/surfaces/",
+  "/docs/users-guide": "/docs/tasks/",
+};
 
 /** For a split page: old section anchor → the page that section became. */
-export const ANCHORS = {};
+export const ANCHORS = {
+  "/docs/uis": {
+    "workspaces-dashboard": "/docs/surfaces/dashboard",
+    "claude-code-workspaces-pane": "/docs/surfaces/claude-code",
+    "vs-code-extension": "/docs/surfaces/vscode",
+    "mcp-app-uis-in-claude-desktop": "/docs/surfaces/mcp",
+    "retaking-the-screenshots": `${BLOB}/docs/contributing.md#docs-screenshots`,
+  },
+};
 
 const attr = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 

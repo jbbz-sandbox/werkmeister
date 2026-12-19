@@ -6,7 +6,7 @@ Werkmeister is a human-gated software factory: agents do the work, and a person 
 
 One agent per ticket, each in its own git worktree and containers. Bring your harness (Claude Code, OpenCode or Codex), any OCI container manager, and your tracker (Jira, GitHub Issues, or your own).
 
-Each ticket gets a workspace: a git worktree on its own branch, containers for the services the ticket changes, and routing through a local proxy that sends your browser to those containers. Each kind of work (a bug, a feature, a spike) has its own stages. The agent works through them on its own and stops at each gate for a person's decision. [The UIs](uis.md) show which workspace is waiting on you.
+Each ticket gets a workspace: a git worktree on its own branch, containers for the services the ticket changes, and routing through a local proxy that sends your browser to those containers. Each kind of work (a bug, a feature, a spike) has its own stages. The agent works through them on its own and stops at each gate for a person's decision. [The control surfaces](surfaces/index.md) show which workspace is waiting on you.
 
 ## What it runs on
 
@@ -30,7 +30,7 @@ It installs werkmeister from npm, then asks for your repo and workspace folders,
 | Page | Read it for |
 |---|---|
 | [Quick Start](quick-start.md) | your first workspace, start to finish |
-| [Users guide](users-guide.md) | day-to-day workflows |
+| [Use it](tasks/index.md) | day-to-day tasks |
 | [Concepts](concepts.md) | features, workspaces, the proxy and the baseline |
 | [Architecture](werkmeister-architecture.md) | how the pieces fit |
 | [Why Werkmeister](why.md) | why it exists |

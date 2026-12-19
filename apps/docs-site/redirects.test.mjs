@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { PAGES } from "./.vitepress/config.mjs";
 import { ANCHORS, REDIRECTS, redirectHtml, writeRedirects } from "./redirects.mjs";
 import { contentLinks } from "./site-graph.mjs";
+import { slug } from "./slug.mjs";
 
 test("a stub refreshes to its target and names it canonical", () => {
   const html = redirectHtml("/docs/surfaces/");
@@ -37,4 +38,15 @@ test("every redirect lands on a live page or a GitHub URL", () => {
       to.startsWith("https://") || PAGES.includes(contentLinks(`[x](${to})`, "x.md")[0]),
       to,
     );
+});
+
+test("the old UIs anchors are the slugs of its old section headings", () => {
+  const headings = [
+    "Workspaces dashboard",
+    "Claude Code workspaces pane",
+    "VS Code extension",
+    "MCP App UIs in Claude Desktop",
+    "Retaking the screenshots",
+  ];
+  assert.deepEqual(Object.keys(ANCHORS["/docs/uis"]), headings.map(slug));
 });

@@ -345,7 +345,7 @@ Caddy routing, the `X-Feature` cookie, the proxy health checks and the Playwrigh
 ├── apps/cli/infra/proxy/ui/            # Feature selector web UI
 │   └── index.html
 └── docs/
-    ├── users-guide.md, concepts.md, cli-reference.md, configuration.md
+    ├── concepts.md, cli-reference.md, configuration.md, tasks/, surfaces/
     └── known-issues.md
 
 ~/.werkmeister/                         # machine config + generated state

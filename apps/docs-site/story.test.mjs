@@ -20,6 +20,6 @@ test("no site page keeps the old product framing (SW-591)", () => {
 });
 
 test("the pages that open with the product story quote the landing tagline (SW-591)", () => {
-  for (const f of ["docs/overview.md", "docs/users-guide.md", "docs/werkmeister-architecture.md"])
+  for (const f of ["docs/overview.md", "docs/werkmeister-architecture.md"])
     assert.ok(readFileSync(join(ROOT, f), "utf8").includes(config.description), f);
 });

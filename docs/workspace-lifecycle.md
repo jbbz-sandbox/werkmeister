@@ -2,6 +2,8 @@
 
 Every workspace follows one process, whichever context strategy (`icm` or `jit`) it uses and whichever skill or command was asked to "make a PR".
 
+Step by step, on each surface: [Create a workspace](tasks/create-workspace.md), [Run a workspace](tasks/run-workspace.md), [Close out](tasks/close-out.md).
+
 ## Words
 
 Each term means one thing here.
