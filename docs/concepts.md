@@ -1,6 +1,6 @@
-# Concepts
+# Resource and container management
 
-How Werkmeister runs many features at once: what a feature and a workspace are, and how slots, the proxy and the baseline fit together. To get going first, see the [Quick Start](quick-start.md).
+How Werkmeister runs many features at once: what a feature and a workspace are, and how slots, the proxy and the baseline fit together. Each ticket gets its own workspace, git worktree, containers and routing, side by side without collisions. To get going first, see the [Quick Start](quick-start.md). For memory and CPU tuning, see [Docker resources](docker-resource-optimization.md).
 
 ## Overview
 

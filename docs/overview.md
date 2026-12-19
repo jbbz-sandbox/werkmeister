@@ -29,8 +29,7 @@ It installs werkmeister from npm, then asks for your repo and workspace folders,
 
 | Page | Read it for |
 |---|---|
-| [Quick Start](quick-start.md) | your first workspace, start to finish |
-| [Use it](tasks/index.md) | day-to-day tasks |
-| [Concepts](concepts.md) | features, workspaces, the proxy and the baseline |
-| [Architecture](werkmeister-architecture.md) | how the pieces fit |
 | [Why Werkmeister](why.md) | why it exists |
+| [Quick Start](quick-start.md) | your first workspace, start to finish |
+| [Concepts](pillars/index.md) | the seven pillars of the software factory |
+| [Use it](tasks/index.md) | day-to-day tasks |
