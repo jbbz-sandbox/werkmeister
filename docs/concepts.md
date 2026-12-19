@@ -243,3 +243,39 @@ docker inspect --format='{{.State.Health.Status}}' w9r-k8s-forwards
 ### How It Works
 
 The container runs a single entrypoint script that starts all `kubectl port-forward` processes internally. If a port-forward process dies, the script restarts it. Docker health checks verify that all expected ports are listening inside the container.
+
+## Cleanup & Disk Usage
+
+Running multiple features concurrently creates per-feature Docker volumes for `node_modules` and build caches. They stay after `werkmeister feature down` so the next `werkmeister feature up` starts faster.
+
+To clean up one feature:
+```bash
+# Stop a feature and keep volumes (faster next startup)
+werkmeister feature down my-feature
+
+# Stop a feature and remove its volumes
+werkmeister feature down my-feature --volumes
+```
+
+To clean up in bulk:
+```bash
+# See what's orphaned (safe — no changes)
+werkmeister machine clean --dry-run
+
+# Remove orphaned volumes and generated files from stopped features
+werkmeister machine clean
+
+# Nuclear option: tear down everything
+werkmeister machine clean --all
+```
+
+To inspect volumes by hand:
+```bash
+# List all Werkmeister-related Docker volumes
+docker volume ls | grep -E '^\S+-(backend|frontend)'
+
+# Remove a specific volume
+docker volume rm my-feature-frontend_node_modules
+```
+
+Each feature's volumes are named `<feature>-<volume_name>` (e.g., `my-feature-frontend_node_modules`), so concurrent features never share mutable Docker state.

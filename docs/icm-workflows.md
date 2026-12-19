@@ -114,6 +114,25 @@ A spike has no propose stage. The recommendation in `findings.md` becomes the br
 
 Use it for a declarative werkmeister extension: a skill, an ICM workflow or a services.yaml fragment. Design names the kind, where it lives (the werkmeister repo or an app repo's `.werkmeister/`) and the proof, a `with-fixture-workspace` run for a workflow or a fragment; build writes the extension and runs that proof. Code extensions (pane mods, hooks, MCP tools, CLI commands, harness adapters, issue-tracker backends, archetypes) use `feature`.
 
+## Giving agents app-specific stage steps
+
+The ICM stages are the same for every app. For the steps your app needs that they can't know, add `stages:` to the service in its repo's `.werkmeister/services.yaml`. Every ICM workspace that covers the service then shows that text in the matching stage contract. For a GraphQL subgraph behind a router:
+
+```yaml
+services:
+  products:
+    path: services/products
+    type: api
+    validate: "Query the changed field through the local router and check the response."
+    stages:
+      research: "List the entities and @key fields this subgraph owns or extends; note which other subgraphs resolve them."
+      spec: "State the schema diff and whether it is additive."
+      implement: "Run supergraph composition (rover supergraph compose) and fix composition errors before the tests."
+      exercise: "Query the changed field through the local router, not the subgraph directly."
+```
+
+A shipped archetype can carry the same `stages:` as a default for its services, and a service's own text wins, per role. Roles, the 600-character limit and how the text is shown: [Registry fragments § Stage text](registry-fragments.md#stage-text). The next `werkmeister workspace init` after `werkmeister registry sync` picks up a change.
+
 ## Adding your own workflow
 
 A team can add its own work type, with its own stages, without changing werkmeister. A workflow is a folder named after the type:

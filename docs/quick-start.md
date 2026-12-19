@@ -30,7 +30,7 @@ cd ~
 npx werkmeister machine setup
 ```
 
-It installs werkmeister globally from npm, then runs the setup wizard. The wizard asks for your repo and workspace folders, the browser, the ingress domains, your repos' services and your issue tracker. Then it sets up the rest: the Claude Code plugins, a TLS certificate and the `/etc/hosts` entries (it asks for your password for those two).
+It installs werkmeister globally from npm, then runs the setup wizard. The wizard asks for your repo and workspace folders, the browser, the ingress domains, your repos' services and your issue tracker. Then it sets up the rest: the Claude Code plugins, a TLS certificate and the `/etc/hosts` entries (it asks for your password for those two). To build it from source, see [Contributing](contributing.md).
 
 It is safe to re-run. `werkmeister machine setup --check` reports what drifted without changing anything.
 
@@ -54,7 +54,7 @@ To add your own repos, see [Setting up a repo](repo-setup.md).
 werkmeister workspace new my-feature --issue-id SW-123
 ```
 
-With no flags it runs an interactive wizard, or you can use the Create tab in the `/workspaces` pane (see [The UIs](uis.md)). Either way you get a folder with its own git worktrees on a new branch and the issue copied in.
+With no flags it runs an interactive wizard, or you can use the Create tab in the `/workspaces` pane (see [Control surfaces](surfaces/index.md)). Either way you get a folder with its own git worktrees on a new branch and the issue copied in.
 
 ## 3. Start a session
 

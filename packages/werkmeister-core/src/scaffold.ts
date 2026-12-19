@@ -198,7 +198,7 @@ export const REGISTRY_DEFAULTS: Record<string, any> = {
     },
     // No mcp_servers (SW-115): .mcp.json is shared with host sessions, where the
     // werkmeister entry's host.docker.internal never resolves. A container opts in
-    // with an archetype of its own (docs/users-guide.md, edit 3).
+    // with an archetype of its own (`mcp_servers`, docs/configuration.md).
     "mcp-client": {
       standards: ["engineering", "testing"],
       validate:

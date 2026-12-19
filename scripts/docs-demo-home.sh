@@ -1,11 +1,11 @@
 #!/bin/sh
-# Seed a throwaway werkmeister home with the three demo workspaces every UIs-page
+# Seed a throwaway werkmeister home with the three demo workspaces every docs
 # screenshot shares (SW-98 seed; SW-599: Jira tracker; SW-624: committed here).
 # The printed env points a dashboard at the demo config, and WERKMEISTER_HOST at a dead port so
 # its buttons cannot reach the real daemon. Capture only: click nothing.
 #   sh scripts/docs-demo-home.sh [features root]
 # A short features root (SW-628) keeps /var/folders/... out of the dashboard header.
-# How to capture (headless Chrome, 1280 px, under 400 KB): docs/uis.md § Retaking the screenshots.
+# How to capture (headless Chrome, 1280 px, under 400 KB): docs/contributing.md § Docs screenshots.
 set -e
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 FIX="$REPO/apps/cli/src/lib/__tests__/fixtures"
