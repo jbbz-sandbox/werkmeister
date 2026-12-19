@@ -7,12 +7,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { FIXTURE_BRANCH, fixturePreset } from "../dist/fixture_workspace.js";
+import { FIXTURE_BRANCH, FIXTURE_SESSION, fixturePreset } from "../dist/fixture_workspace.js";
 import { startIssue } from "../dist/issue_status.js";
 import { createLogger, machineLogPath } from "../dist/logger.js";
 import { metricsPath, recordEvent, runTag } from "../dist/metrics.js";
 import {
   autosquash,
+  claimCallbacks,
   closeOut,
   openPrs,
   pushPrs,
@@ -74,6 +75,64 @@ test("worktrees: pr open, then pr push sends a new commit to the fixture's bare 
     },
     { gate: true, worktrees: true },
   );
+});
+
+test("SW-922: ghMergeable CONFLICTING + ghHead origin: the conflict wake records origin's head and pr push leases on it", async () => {
+  await withFixtureWorkspace(
+    async (fx) => {
+      const branch = `${os.userInfo().username}/demo`;
+      const remote = path.join(fx.root, "remotes/o/app.git");
+      await withReporter(collectingReporter(), () =>
+        initWorkspace({}, fx.workspace, { build: false }),
+      );
+      const open = await openPrs(fx.workspace, undefined, undefined, { wait: false });
+      assert.equal(open.ok, true, open.lines.join("\n"));
+      // pr watch checks only a PR whose file names the session that opened it.
+      assert.equal(readPrFiles(fx.workspace)[0].fm.session, FIXTURE_SESSION);
+      const { claimed } = await claimCallbacks(
+        [fx.workspace],
+        { desktop: false },
+        undefined,
+        path.join(fx.root, "watch.lock"),
+      );
+      assert.match(claimed[0]?.message ?? "", /conflict/i);
+      const seen = git(remote, "rev-parse", branch);
+      assert.equal(readPrFiles(fx.workspace)[0].fm.conflict_head, seen);
+      fs.writeFileSync(path.join(fx.repo, "packages/lib/index.js"), "rebased\n");
+      git(fx.repo, "commit", "-qam", "rebased");
+      const push = await pushPrs(fx.workspace);
+      assert.equal(push.ok, true, push.lines.join("\n"));
+      assert.match(push.lines.join("\n"), new RegExp(`lease ${seen.slice(0, 12)}`));
+      assert.equal(git(remote, "rev-parse", branch), git(fx.repo, "rev-parse", "HEAD"));
+    },
+    { gate: true, worktrees: true, session: true, ghMergeable: "CONFLICTING", ghHead: "origin" },
+  );
+});
+
+test("SW-922: the fake gh's pr view defaults to MERGEABLE and an empty head, echoes a ghHead sha, and refuses other values", async () => {
+  const view = (fx) =>
+    JSON.parse(
+      execFileSync(fx.env.WERKMEISTER_GH_BIN, ["pr", "view", "1", "--json", "mergeable"], {
+        encoding: "utf8",
+      }),
+    );
+  await withFixtureWorkspace(async (fx) => {
+    const v = view(fx);
+    assert.equal(v.mergeable, "MERGEABLE");
+    assert.equal(v.headRefOid, "");
+  });
+  const sha = "a".repeat(40);
+  await withFixtureWorkspace(
+    async (fx) => {
+      const v = view(fx);
+      assert.equal(v.mergeable, "UNKNOWN");
+      assert.equal(v.headRefOid, sha);
+    },
+    { ghMergeable: "UNKNOWN", ghHead: sha },
+  );
+  assert.throws(() => fixturePreset({ ghMergeable: "conflicting" }), /ghMergeable: one of/);
+  assert.throws(() => fixturePreset({ ghHead: "abc123" }), /ghHead: a 40-hex/);
+  assert.throws(() => fixturePreset({ ghHead: '"},"x":"' }), /ghHead: a 40-hex/);
 });
 
 test("postmortem and jira: abandon runs without --skip-postmortem and moves the Jira issue through the fake", async () => {
