@@ -1,8 +1,9 @@
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
+import { ANCHORS, REDIRECTS, writeRedirects } from "../redirects.mjs";
 import { repoLinks } from "../repo-links.mjs";
 import { slug } from "../slug.mjs";
 
@@ -66,7 +67,7 @@ const GROUPS = [
 // The SDK reference: TypeDoc writes it into sdk/ (gitignored) at the start of the build.
 const SDK_DIR = "apps/docs-site/sdk";
 const SDK_SIDEBAR = resolve(ROOT, SDK_DIR, "typedoc-sidebar.json");
-const PAGES = [
+export const PAGES = [
   "apps/docs-site/index.md",
   ...globSync(`${SDK_DIR}/**/*.md`, { cwd: ROOT }),
   ...GROUPS.flatMap(([, items]) => items.map(([, f]) => f)),
@@ -74,7 +75,7 @@ const PAGES = [
 const toGroups = () =>
   GROUPS.map(([text, items]) => ({
     text,
-    items: items.map(([t, f]) => ({ text: t, link: `/${f.replace(/\.md$/, "")}` })),
+    items: items.map(([t, f]) => ({ text: t, link: `/${f.replace(/(index)?\.md$/, "")}` })),
   }));
 
 // Docs outside this package would resolve `vue` from their own folder, where there is none.
@@ -93,6 +94,11 @@ export default defineConfig({
     [`${SDK_DIR}/:page*`]: "sdk/:page*",
   },
   outDir: "dist",
+  buildEnd: (site) =>
+    writeRedirects(site.outDir, REDIRECTS, ANCHORS, (path, html) => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, html);
+    }),
   base: "/",
   cleanUrls: true,
   vite: {

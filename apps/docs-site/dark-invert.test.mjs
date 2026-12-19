@@ -12,11 +12,11 @@ const attrs = rule ? [...rule[1].matchAll(/\[src([*$]?)=["']([^"']+)["']\]/g)] :
 const inverted = (src) =>
   attrs.length > 0 && attrs.every(([, op, v]) => (op === "$" ? src.endsWith(v) : src.includes(v)));
 
-// VitePress serves docs/images/x as /images/x.
-const srcs = globSync("docs/*.md", { cwd: ROOT }).flatMap((f) =>
-  [...readFileSync(join(ROOT, f), "utf8").matchAll(/!\[[^\]]*\]\((images\/[^)\s]+)\)/g)].map(
-    (m) => `/${m[1]}`,
-  ),
+// VitePress serves docs/images/x as /images/x; a page in a docs/ subfolder reaches it as ../images/x.
+const srcs = globSync("docs/**/*.md", { cwd: ROOT }).flatMap((f) =>
+  [
+    ...readFileSync(join(ROOT, f), "utf8").matchAll(/!\[[^\]]*\]\((?:\.\.\/)*(images\/[^)\s]+)\)/g),
+  ].map((m) => `/${m[1]}`),
 );
 
 test("dark theme inverts every mermaid SVG under /images/", () => {

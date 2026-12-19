@@ -2,12 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import config from "./.vitepress/config.mjs";
+import config, { PAGES } from "./.vitepress/config.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
-const pages = config.themeConfig.sidebar["/"].flatMap((g) =>
-  g.items.filter((i) => !i.link.endsWith("/")).map((i) => `${i.link.slice(1)}.md`),
-);
+const pages = PAGES.filter((f) => !f.startsWith("apps/docs-site/"));
 // The pre-SW-591 framing: the original company app, the old subtitle, the stale Node floor, one tracker.
 const OLD = /~15 services|Multi-Feature Concurrent Development|must be 20\+|tickets from Jira/;
 
