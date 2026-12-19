@@ -1,11 +1,14 @@
 // Split from fixture-workspace.test.mjs so the slow end-to-end runs share the cores: gate rows, merge and issue flows.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 
+import { servicesYamlPath } from "../dist/config.js";
 import { closeOut, gatePrs, gateTests, openPrs, refreshPrStatus } from "../dist/pr_lifecycle.js";
+import { syncRegistry } from "../dist/registry_sync.js";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { initWorkspace } from "../dist/workspace_init.js";
 import { pinWerkmeisterRoot, withFixtureWorkspace } from "./fixtures.mjs";
@@ -67,6 +70,8 @@ test("with merged the fake gh reports the PR merged, so a run reaches workspace 
       assert.equal(open.ok, true, open.lines.join("\n"));
       const status = await refreshPrStatus(fx.workspace);
       assert.match(status.lines.join("\n"), /app: shipped https:\/\/github\.com\/o\/app\/pull\/1/);
+      // SW-959: without ghFiles the fake gh's PR touches no fragment, as before.
+      assert.doesNotMatch(status.lines.join("\n"), /registry sync/);
       await withReporter(collectingReporter(), () =>
         closeOut("demo", { skipPostmortem: "fixture" }),
       );
@@ -74,6 +79,63 @@ test("with merged the fake gh reports the PR merged, so a run reaches workspace 
       assert.match(fs.readFileSync(fx.dockerLog, "utf8"), /^compose .* down /m);
     },
     { gate: true, merged: true },
+  );
+});
+
+test("with ghFiles naming the fragment, pr status on the merged PR flags the registry sync (SW-959)", async () => {
+  await withFixtureWorkspace(
+    async (fx) => {
+      await withReporter(collectingReporter(), () =>
+        initWorkspace({}, fx.workspace, { build: false }),
+      );
+      assert.equal((await openPrs(fx.workspace)).ok, true);
+      const out = (await refreshPrStatus(fx.workspace)).lines.join("\n");
+      assert.match(
+        out,
+        /^registry sync needed: app fragment changed in https:\/\/github\.com\/o\/app\/pull\/1$/m,
+      );
+      assert.match(out, /app: shipped/);
+    },
+    { gate: true, merged: true, ghFiles: [".werkmeister/services.yaml"] },
+  );
+});
+
+// SW-959: sync_on_merge auto with the source checkout on main reaches the real sync; its write stays in the fixture.
+test("with ghFiles and sync_on_merge auto, pr status syncs the registry under the fixture, not the caller's HOME", async () => {
+  const fragment =
+    'services:\n  lib:\n    type: cli\n    path: packages/lib\n    test: "true"\nrepo:\n  sync_on_merge: auto\n  path_mappings:\n    packages/lib: lib\n';
+  await withFixtureWorkspace(
+    async (fx) => {
+      // Before any write: the registry and HOME the sync uses are inside the fixture, never the caller's.
+      const target = servicesYamlPath();
+      assert.ok(target.startsWith(fx.root + path.sep), target);
+      assert.ok(fx.env.HOME.startsWith(fx.root + path.sep), fx.env.HOME);
+      // The fixture's registry is hand-written; the sync on merge only rewrites a generated one.
+      assert.equal(
+        syncRegistry().every((s) => s.ok),
+        true,
+      );
+      await withReporter(collectingReporter(), () =>
+        initWorkspace({}, fx.workspace, { build: false }),
+      );
+      assert.equal((await openPrs(fx.workspace)).ok, true);
+      // The source clone waits on fixture-source (SW-234); the sync pulls only on the PR's base.
+      const source = path.join(fx.root, "repos", "app");
+      execFileSync("git", ["-C", source, "switch", "-q", "main"]);
+      execFileSync("git", ["-C", source, "branch", "-q", "-u", "origin/main"]);
+      // A trailing comment the rewrite drops, so the test sees the write land at target.
+      fs.appendFileSync(target, "# before the sync on merge\n");
+      const out = (await refreshPrStatus(fx.workspace)).lines.join("\n");
+      assert.match(out, /^registry synced for app \(https:\/\/github\.com\/o\/app\/pull\/1\)/m);
+      assert.doesNotMatch(fs.readFileSync(target, "utf8"), /# before the sync on merge/);
+    },
+    {
+      gate: true,
+      merged: true,
+      worktrees: true,
+      fragment,
+      ghFiles: [".werkmeister/services.yaml"],
+    },
   );
 });
 

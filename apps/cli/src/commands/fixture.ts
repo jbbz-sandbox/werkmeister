@@ -1,5 +1,5 @@
 /**
- * werkmeister internal fixture [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <args> [--then <args> | --then-append <path> <text> | --then-write <path> <text>]...
+ * werkmeister internal fixture [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--tty] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--gh-files <path>[,<path>]...] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <args> [--then <args> | --then-append <path> <text> | --then-write <path> <text>]...
  *
  * What `.werkmeister/bin/with-fixture-workspace` runs (SW-292): seeds a fixture in a temp folder,
  * runs this same build with each `<args>` from the fixture workspace (stopping at the first
@@ -25,6 +25,7 @@ import {
   type FixtureOptions,
   type FixtureWorkflow,
   fixturePreset,
+  GH_FILE,
   GH_HEAD,
   GH_MERGEABLE,
   seedFixture,
@@ -32,7 +33,7 @@ import {
 import YAML from "yaml";
 
 const USAGE =
-  "usage: with-fixture-workspace [--no-wait] [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <werkmeister args> [--then <werkmeister args> | --then-append <path> <text> | --then-write <path> <text>]...\n(fixture options come first: the first other argument starts the werkmeister args)";
+  "usage: with-fixture-workspace [--no-wait] [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--tty] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--gh-files <path>[,<path>]...] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <werkmeister args> [--then <werkmeister args> | --then-append <path> <text> | --then-write <path> <text>]...\n(fixture options come first: the first other argument starts the werkmeister args)";
 
 /** PR-file keys the pre-approved wrapper may set: none reaches a git or Claude call (SW-514). */
 const PR_KEYS = "skip_release|skip_exercise|skip_review|release|status|url";
@@ -86,6 +87,8 @@ export function parse(argv: string[], base = cliWorktree()) {
     execRuns: false,
     merged: false,
     createFails: false,
+    tty: false,
+    ghFiles: undefined as string[] | undefined,
     session: false,
     ghMergeable: undefined as FixtureOptions["ghMergeable"],
     ghHead: undefined as string | undefined,
@@ -124,6 +127,7 @@ export function parse(argv: string[], base = cliWorktree()) {
     else if (a === "--exec-runs" && i === 0) opts.execRuns = true;
     else if (a === "--merged") opts.merged = true;
     else if (a === "--create-fails") opts.createFails = true;
+    else if (a === "--tty") opts.tty = true;
     else if (a === "--session") opts.session = true;
     else if (a === "--gh-mergeable") {
       const v = argv[++i] ?? "";
@@ -133,6 +137,10 @@ export function parse(argv: string[], base = cliWorktree()) {
       const v = argv[++i] ?? "";
       if (!GH_HEAD.test(v)) return { bad: a };
       opts.ghHead = v;
+    } else if (a === "--gh-files") {
+      const v = (argv[++i] ?? "").split(",");
+      if (v.some((f) => !GH_FILE.test(f))) return { bad: a };
+      opts.ghFiles = [...(opts.ghFiles ?? []), ...v];
     } else if (a === "--behind") opts.behind = true;
     else if (a === "--slots-full") opts.slotsFull = true;
     else if (a === "--postmortem") opts.postmortem = true;
@@ -311,13 +319,13 @@ function appendable(target: string): boolean {
   );
 }
 
-const runStep = (args: string[], cwd: string, env: NodeJS.ProcessEnv) =>
+const runStep = (args: string[], cwd: string, env: NodeJS.ProcessEnv, tty: boolean) =>
   new Promise<number>((resolve) => {
     const child = spawn(process.execPath, [process.argv[1] as string, ...args], {
       cwd,
       env,
-      // A non-TTY stdin makes `workspace init` read fd 0 and hang (SW-323).
-      stdio: ["ignore", "inherit", "inherit"],
+      // A non-TTY stdin makes `workspace init` read fd 0 and hang (SW-323); --tty passes only a real terminal (SW-959).
+      stdio: [tty ? "inherit" : "ignore", "inherit", "inherit"],
     });
     child.on("error", () => resolve(1));
     child.on("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0)));
@@ -388,29 +396,33 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
                   ? "--gh-mergeable: MERGEABLE, CONFLICTING or UNKNOWN"
                   : parsed.bad === "--gh-head"
                     ? "--gh-head: a 40-hex commit sha, or origin (the PR branch's head in the fixture's bare origin)"
-                    : parsed.bad === "--pr-field"
-                      ? "--pr-field: skip_release, skip_exercise, skip_review, release, status (one line) or url (https://github.com/o/<repo>/pull/<n>) =<value>"
-                      : parsed.bad === "--pr-line"
-                        ? '--pr-line: one raw line "<key>: <value>", key skip_release, skip_exercise, skip_review or release (status: --pr-field)'
-                        : parsed.bad === "--issue"
-                          ? "--issue: a GitHub issue as owner/repo#number, e.g. o/app#1"
-                          : parsed.bad === "--change"
-                            ? "--change: a path inside the code repo, e.g. plugins/x/y.ts"
-                            : parsed.bad === "--running"
-                              ? "--running: a file under the worktree, one feature<TAB>workspace<TAB>startedAt<TAB>memoryBytes<TAB>nanoCpus[<TAB>execs[<TAB>asking 0|1]] line per container"
-                              : `${parsed.bad}: a file under the worktree${parsed.bad === "--workspace" || parsed.bad === "--config" ? ", holding a YAML mapping" : ""}`,
+                    : parsed.bad === "--gh-files"
+                      ? "--gh-files: repo-relative paths, comma-separated, e.g. .werkmeister/services.yaml"
+                      : parsed.bad === "--pr-field"
+                        ? "--pr-field: skip_release, skip_exercise, skip_review, release, status (one line) or url (https://github.com/o/<repo>/pull/<n>) =<value>"
+                        : parsed.bad === "--pr-line"
+                          ? '--pr-line: one raw line "<key>: <value>", key skip_release, skip_exercise, skip_review or release (status: --pr-field)'
+                          : parsed.bad === "--issue"
+                            ? "--issue: a GitHub issue as owner/repo#number, e.g. o/app#1"
+                            : parsed.bad === "--change"
+                              ? "--change: a path inside the code repo, e.g. plugins/x/y.ts"
+                              : parsed.bad === "--running"
+                                ? "--running: a file under the worktree, one feature<TAB>workspace<TAB>startedAt<TAB>memoryBytes<TAB>nanoCpus[<TAB>execs[<TAB>asking 0|1]] line per container"
+                                : `${parsed.bad}: a file under the worktree${parsed.bad === "--workspace" || parsed.bad === "--config" ? ", holding a YAML mapping" : ""}`,
       );
     console.error(`${USAGE}\n${INIT_FIRST}`);
     process.exitCode = 2;
     return;
   }
   const {
-    opts: { workflowIn, ...opts },
+    opts: { workflowIn, tty, ...opts },
     print,
     steps,
   } = parsed;
   let seed: ReturnType<typeof fixturePreset>;
   try {
+    if (tty && !process.stdin.isTTY)
+      throw new Error("--tty: stdin is not a terminal (in a container: `docker exec -it`)");
     if (workflowIn && !opts.workflow) throw new Error("--workflow-in needs --workflow");
     if (!opts.workflow && steps.some((s) => "append" in s && s.append.startsWith("workflow:")))
       throw new Error("--then-append workflow:<path> needs --workflow");
@@ -466,14 +478,14 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
       (first[0] === "workspace" || first[0] === "ws") &&
       first[1] === "init";
     if (fx.applyFragmentChange || (opts.gate && !initFirst)) {
-      code = await runStep(["workspace", "init", "--no-build"], fx.workspace, env);
+      code = await runStep(["workspace", "init", "--no-build"], fx.workspace, env, tty);
       if (code === 0) fx.applyFragmentChange?.();
     }
     for (const step of code === 0 ? steps : []) {
       // Close-out deletes the workspace folder; a later step runs from the fixture root (SW-1126).
       const cwd = fs.existsSync(fx.workspace) ? fx.workspace : fx.root;
       code = Array.isArray(step)
-        ? await runStep(step, cwd, env)
+        ? await runStep(step, cwd, env, tty)
         : "append" in step
           ? append(step, fx)
           : write(step, fx);

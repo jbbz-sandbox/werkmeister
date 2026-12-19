@@ -35,6 +35,8 @@ export interface FakeWorld {
   prState?: string;
   /** `gh pr view`'s `mergeable` (default `MERGEABLE`), e.g. `CONFLICTING` for pr watch's conflict wake (SW-922). */
   mergeable?: string;
+  /** `gh pr view`'s `files`, as paths (default none) (SW-959). */
+  prFiles?: string[];
   /** `gh pr view`'s `headRefOid` (default `""`). */
   headRefOid?: string;
   /** Set: `headRefOid` is this bare repo's branch head at each view, so it follows `pr open`'s and `pr push`'s pushes (SW-922). */
@@ -94,13 +96,14 @@ if [ "$tool" = gh ]; then
       state=$(get prState OPEN)
       mergeable=$(get mergeable MERGEABLE)
       head=$(get headRefOid "")
+      files=$(get prFiles.json '[]')
       [ -f "$dir/headGitDir" ] && head=$(git -C "$(get headGitDir)" rev-parse --verify -q "refs/heads/$(get headBranch)")
       merge=null
       merged=null
       [ "$state" = MERGED ] && merge='{"oid":"0000000000000000000000000000000000000000"}' && merged='"2026-01-02T04:05:06Z"'
       url=
       [ $# -ge 3 ] && url=$(printf '%s' "$3" | sed 's/\\\\/\\\\\\\\/g; s/"/\\\\"/g; s/^/"url":"/; s/$/",/')
-      out "{\${url}\\"number\\":1,\\"title\\":\\"fixture\\",\\"state\\":\\"$state\\",\\"headRefName\\":\\"me/demo\\",\\"baseRefName\\":\\"main\\",\\"headRefOid\\":\\"$head\\",\\"mergeCommit\\":$merge,\\"createdAt\\":\\"2026-01-02T03:04:05Z\\",\\"mergedAt\\":$merged,\\"mergeable\\":\\"$mergeable\\",\\"reviewDecision\\":\\"\\",\\"latestReviews\\":[],\\"reviews\\":[],\\"comments\\":[],\\"files\\":[],\\"statusCheckRollup\\":[]}" ;;
+      out "{\${url}\\"number\\":1,\\"title\\":\\"fixture\\",\\"state\\":\\"$state\\",\\"headRefName\\":\\"me/demo\\",\\"baseRefName\\":\\"main\\",\\"headRefOid\\":\\"$head\\",\\"mergeCommit\\":$merge,\\"createdAt\\":\\"2026-01-02T03:04:05Z\\",\\"mergedAt\\":$merged,\\"mergeable\\":\\"$mergeable\\",\\"reviewDecision\\":\\"\\",\\"latestReviews\\":[],\\"reviews\\":[],\\"comments\\":[],\\"files\\":$files,\\"statusCheckRollup\\":[]}" ;;
     "repo view") exit "$(get repoView 0)" ;;
     "label create") grep -Fxq -- "$3" "$dir/labels" || printf '%s\\n' "$3" >> "$dir/labels" ;;
     "issue edit")
@@ -156,6 +159,7 @@ export function writeFakes(dir: string, world: FakeWorld = {}): Fakes {
   if (world.prState !== undefined) put("prState", world.prState);
   if (world.mergeable !== undefined) put("mergeable", world.mergeable);
   if (world.headRefOid !== undefined) put("headRefOid", world.headRefOid);
+  if (world.prFiles) put("prFiles.json", JSON.stringify(world.prFiles.map((p) => ({ path: p }))));
   if (world.headOrigin) {
     put("headGitDir", world.headOrigin.gitDir);
     put("headBranch", world.headOrigin.branch);
