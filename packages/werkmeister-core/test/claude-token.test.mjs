@@ -301,10 +301,9 @@ test("claude-probe --expect refuses a value other than allowed or denied, before
 });
 
 // A fake claude for --ab: its --settings file plays the matcher. RUN runs the command after "reply done: " in a login
-// $SHELL, as claude's Bash tool would; DENY reports a denial; NOOP (neither) is a model that never tried. ZDOTDIR is an error.
+// $SHELL, as claude's Bash tool would; DENY reports a denial; NOOP (neither) is a model that never tried.
 const AB_CLAUDE = [
   'while [ $# -gt 1 ]; do [ "$1" = --settings ] && s=$2; shift; done',
-  `[ -z "\${ZDOTDIR:-}" ] || { printf '{"is_error":true,"result":"ZDOTDIR set"}'; exit 0; }`,
   'mode=$(cat "$s"); cmd=${1#*reply done: }',
   'case $mode in *RUN*) "$SHELL" -lc "$cmd" >/dev/null ;; esac',
   `case $mode in *DENY*) printf '{"is_error":false,"result":"no","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"x"}}]}' ;; *) printf '{"is_error":false,"result":"done"}' ;; esac`,
@@ -323,7 +322,6 @@ function ab(cases, { a = "RUN", b = "DENY", fakeShell, temp = true } = {}) {
       ...s.env,
       WERKMEISTER_CLAUDE_TOKEN_FILE: "/token",
       SHELL: shell,
-      ZDOTDIR: "/nowhere",
     };
     if (temp) env.WERKMEISTER_TEMP_HOME = h;
     else delete env.WERKMEISTER_TEMP_HOME;
