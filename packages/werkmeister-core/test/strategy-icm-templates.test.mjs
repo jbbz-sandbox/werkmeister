@@ -692,6 +692,19 @@ test("each template renders with no undefined and a route per stage", async () =
             /and any \*\*Should fix\*\* finding that shows the change's own docs, comments, help text or release entry state something false \(fix the code, or reword that text so it is true\)/,
             `${wt}/${d}`,
           );
+          // SW-1498: each round is recorded as its fixes land; the table is the final round's only.
+          assert.match(
+            c,
+            /Record each round in `output\/review\.md` as soon as that round's fixes land, before any gate or test run: append a `## Round N` section/,
+            `${wt}/${d}`,
+          );
+          assert.match(c, /keep it `proposed` until the stage ends/, `${wt}/${d}`);
+          assert.match(c, /finds a `review\.md` with earlier rounds builds on them/, `${wt}/${d}`);
+          assert.match(
+            c,
+            /After the last round, append a `\| criterion \| result \| evidence \|` table[^.]*the final round only/,
+            `${wt}/${d}`,
+          );
           assert.match(
             c,
             /## Outputs[\s\S]*^- `output\/review\.md`: a `\| criterion \| result \| evidence \|` table, result exactly `PASS` or `FAIL`, its first line `status: proposed`$/m,
