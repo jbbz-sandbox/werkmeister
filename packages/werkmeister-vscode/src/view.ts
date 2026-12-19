@@ -20,8 +20,9 @@ import {
   stageOutputs,
   type WorkspaceStatus,
 } from "werkmeister-core";
+import type { AcpActivity } from "werkmeister-core/acp_relay";
 import { workspacesRoot } from "werkmeister-core/config";
-import { callTool } from "werkmeister-core/daemon_client";
+import { callTool, streamAcpActivity } from "werkmeister-core/daemon_client";
 import { projectFor } from "werkmeister-core/issue_tracker";
 import type { WorkspaceResources } from "werkmeister-core/resources";
 import type { InterceptsSnapshot } from "werkmeister-core/status";
@@ -38,12 +39,14 @@ import {
   type WsNode,
 } from "./build-tree.js";
 import { CARD_COMMANDS, findNode, renderCards } from "./cards.js";
-import { pollWhileVisible } from "./poll.js";
+import { followWhileVisible, pollWhileVisible } from "./poll.js";
 import { VIEW_CSS } from "./view-css.js";
 
 const POLL_MS = 5000;
 /** The stats sweep costs the daemon about a second per run, so CPU/memory refresh on a slower clock (SW-41). */
 const RESOURCE_POLL_MS = 30000;
+/** How long to wait before following the ACP stream again after it dropped (daemon restart or down). */
+const ACP_RETRY_MS = 5000;
 
 /** The page is a shell: the host posts the cards, a click posts back a command id and a node id. */
 function shell(): string {
@@ -82,6 +85,8 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
   private roots: WsNode[] = [];
   private strip: StatusStrip = { chips: [], host: null };
+  /** ACP relay (spike): the latest pushed activity per workspace name. */
+  private live = new Map<string, AcpActivity>();
   private loading = false;
   /** Undefined until the first fetch lands; null when it failed (the card's "PRs unavailable"). */
   private prs: Map<string, PrInput[]> | null | undefined;
@@ -158,6 +163,7 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
     const stops = [
       pollWhileVisible(visibility, () => this.refresh(), POLL_MS),
       pollWhileVisible(visibility, () => void this.sweep(), RESOURCE_POLL_MS),
+      followWhileVisible(visibility, () => this.followAcp()),
     ];
     const messages = view.webview.onDidReceiveMessage((m) => this.onMessage(m));
     // The cue moves on a tab switch at once, from the cached cards: no fetch (SW-864).
@@ -168,6 +174,39 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
       terminal.dispose();
       this.view = undefined;
     });
+  }
+
+  /**
+   * ACP relay (spike): follow the daemon's pushed activity while the view shows, so a card's
+   * live line moves the moment the agent does, not on the next poll. A dropped stream (daemon
+   * restart, or down) is followed again after a pause. Returns the stop.
+   */
+  private followAcp(): () => void {
+    let stopped = false;
+    let tail: { stop: () => void } | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const follow = () => {
+      const t = streamAcpActivity((a) => this.onAcp(a));
+      tail = t;
+      const again = () => {
+        if (!stopped) retry = setTimeout(follow, ACP_RETRY_MS);
+      };
+      t.done.then(again, again);
+    };
+    follow();
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      tail?.stop();
+    };
+  }
+
+  private onAcp(a: AcpActivity): void {
+    if (!a.workspace) return;
+    this.live.set(a.workspace, a);
+    this.post();
+    // These change the card's state row too, which comes from the status poll: fetch it now.
+    if (a.kind === "needs-you" || a.kind === "turn-end") this.refresh();
   }
 
   /** The page reloads whenever the view is shown again, and says so; the rest are clicks. */
@@ -194,6 +233,7 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
       ),
       strip: this.strip,
       hideMerged: this.hideMerged,
+      live: this.live,
     });
     void this.view?.webview.postMessage({ html });
     // The board icon's `when` clause; a config edit shows or hides it on the next post.

@@ -2238,6 +2238,18 @@ async function cli(): Promise<void> {
     }
   }
 
+  // Listed for --help and the docs check only: main() hands `internal acp` raw argv before
+  // commander parses, so its agent's own flags never meet commander.
+  nounCommand("internal", "Internal:")
+    .command("acp")
+    .description(
+      "ACP relay (experimental): run an ACP agent (claude-agent-acp, or the one after --) for an " +
+        "ACP chat panel such as Zed or Multicoder, and send each step to the daemon for the views",
+    )
+    .allowUnknownOption()
+    .allowExcessArguments()
+    .action(() => {});
+
   program.commandsGroup("Internal:").helpCommand(true);
 
   if (process.argv[2] === "__complete") {
@@ -2292,6 +2304,11 @@ async function cli(): Promise<void> {
   // SW-292: raw argv, so the werkmeister args it runs (`--services`, `--then`…) never meet commander.
   if (process.argv[2] === "internal" && process.argv[3] === "fixture") {
     await (await import("./commands/fixture.js")).run(process.argv.slice(4));
+    return;
+  }
+  // Raw argv too: the agent's own flags follow `--`. stdout is the ACP channel, so nothing above prints there.
+  if (process.argv[2] === "internal" && process.argv[3] === "acp") {
+    await (await import("./commands/acp.js")).run(process.argv.slice(4));
     return;
   }
   if (process.argv[2] === "internal" && process.argv[3] === "branch-cli") {

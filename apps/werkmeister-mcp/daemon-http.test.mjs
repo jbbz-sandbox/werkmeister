@@ -505,3 +505,85 @@ test("grant-later answers at once with the queue length and drains it in the dae
     await sleep(100);
   }
 });
+
+// ACP activity (spike): the relay posts, the stream pushes; a workspace token is held to its own.
+const acpLine = (over = {}) => ({
+  workspace: "a",
+  sessionId: "acp-s1",
+  kind: "tool",
+  text: "Edit src/a.ts",
+  at: 1,
+  ...over,
+});
+
+function postAcp(token, events) {
+  return fetchFresh(`${base}/api/acp/events`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ events }),
+  });
+}
+
+/** Reads the ACP stream until *count* activities arrived, then hangs up. */
+async function readAcp(token, count, whileOpen = async () => {}) {
+  const abort = new AbortController();
+  const res = await fetchFresh(`${base}/api/acp/stream`, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: abort.signal,
+  });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /text\/event-stream/);
+  const got = [];
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const reading = (async () => {
+    for await (const bytes of res.body) {
+      buffer += decoder.decode(bytes, { stream: true });
+      for (const m of buffer.matchAll(/^data: (.*)$/gm)) got.push(JSON.parse(m[1]));
+      buffer = buffer.slice(buffer.lastIndexOf("\n\n") + 2);
+      if (got.length >= count) return;
+    }
+  })();
+  await whileOpen();
+  await Promise.race([reading, sleep(3000)]);
+  abort.abort();
+  return got;
+}
+
+test("/api/acp/stream sends the snapshot, then each line the relay posts", async () => {
+  assert.equal((await postAcp(machineToken, [acpLine()])).status, 204);
+  const got = await readAcp(machineToken, 2, async () => {
+    await sleep(50);
+    await postAcp(machineToken, [
+      acpLine({ kind: "needs-you", text: "Needs you: Run tests", at: 2 }),
+    ]);
+  });
+  assert.deepEqual(
+    got.map((a) => a.text),
+    ["Edit src/a.ts", "Needs you: Run tests"],
+  );
+});
+
+test("/api/acp a workspace token posts and sees only its own workspace", async () => {
+  await postAcp(tokenA, [
+    acpLine({ workspace: "b", sessionId: "acp-b", text: "sneaky" }),
+    acpLine({ sessionId: "acp-a2", text: "mine", at: 3 }),
+  ]);
+  await postAcp(machineToken, [
+    acpLine({ workspace: "b", sessionId: "acp-b2", text: "theirs", at: 4 }),
+  ]);
+  const got = await readAcp(tokenA, 99);
+  assert.ok(got.length > 0);
+  assert.ok(
+    got.every((a) => a.workspace === "a"),
+    JSON.stringify(got),
+  );
+  assert.ok(got.some((a) => a.text === "mine"));
+  const all = await readAcp(machineToken, 99);
+  assert.ok(!all.some((a) => a.text === "sneaky"));
+  assert.ok(all.some((a) => a.text === "theirs"));
+});
+
+test("/api/acp refuses a request with no token", async () => {
+  assert.equal((await postAcp("nope", [acpLine()])).status, 401);
+});

@@ -7,6 +7,7 @@
  * a colour is the class `colorClass` names.
  */
 
+import type { AcpActivity } from "werkmeister-core/acp_relay";
 import type { StatusStrip } from "werkmeister-ui";
 import {
   type InTerminal,
@@ -122,6 +123,20 @@ function outputsRow(n: WsNode): string {
   return `<div class="outputs">${links.join(" · ")}</div>`;
 }
 
+/** How long a relayed line stays on the card; a finished turn is news for less. */
+const LIVE_MS = 15 * 60_000;
+const TURN_END_MS = 2 * 60_000;
+
+/**
+ * ACP relay (spike): the card's live line from the latest activity the daemon pushed, or null
+ * once it is stale. `needs` asks for the needs-you colour.
+ */
+export function liveLine(a: AcpActivity, now: number): { text: string; needs: boolean } | null {
+  const age = now - a.at;
+  if (age > (a.kind === "turn-end" ? TURN_END_MS : LIVE_MS)) return null;
+  return { text: `● ${a.text}`, needs: a.kind === "needs-you" };
+}
+
 /** The run's own verb (build-tree's `sessionAction`); containers are left to the right-click menu. */
 const SESSION_BUTTON = {
   start: ["sandbox.startWork", "▶ Start work"],
@@ -129,9 +144,11 @@ const SESSION_BUTTON = {
   resume: ["sandbox.resume", "▶ Resume"],
 } as const;
 
-function workspaceCard(n: WsNode, active: boolean): string {
+function workspaceCard(n: WsNode, active: boolean, o: RenderOptions = {}): string {
   const card = n.card;
   if (!card) return "";
+  const activity = n.workspace ? o.live?.get(n.workspace.name) : undefined;
+  const live = activity ? liveLine(activity, o.now ?? Date.now()) : null;
   const services = n.children.filter((c) => c.kind === "service");
   const prs = n.children.filter((c) => c.kind === "pr");
   const url = n.workspace?.issueUrl;
@@ -167,6 +184,7 @@ function workspaceCard(n: WsNode, active: boolean): string {
     outputsRow(n),
     line("dim", card.phase),
     line(colorClass(card.activity?.color), card.activity?.text),
+    live ? line(live.needs ? `live ${colorClass(TONE_COLORS.needs)}` : "live", live.text) : "",
     ...card.needs.map((n) => line(colorClass(TONE_COLORS.needs), n)),
     line(colorClass(TONE_COLORS.err), card.crash),
     links.map((l) => `<div>${l}</div>`).join(""),
@@ -210,6 +228,10 @@ export interface RenderOptions {
   strip?: StatusStrip;
   /** The title-bar toggle (SW-1003): leave out the cards {@link hiddenByToggle} picks. */
   hideMerged?: boolean;
+  /** ACP relay (spike): the latest activity the daemon pushed, by workspace name. */
+  live?: ReadonlyMap<string, AcpActivity>;
+  /** The clock {@link liveLine} ages lines against; tests pin it. */
+  now?: number;
 }
 
 /** Merged and waiting on a release with nothing asked but notices; a release or a need brings it back on the next poll. */
@@ -253,7 +275,7 @@ export function renderCards(nodes: WsNode[], o: RenderOptions = {}): string {
     strip(o.strip, nodes.length - shown.length),
     ...shown.map((n) =>
       n.kind === "workspace"
-        ? workspaceCard(n, t?.kind === "workspace" && t.name === n.workspace?.name)
+        ? workspaceCard(n, t?.kind === "workspace" && t.name === n.workspace?.name, o)
         : plainCard(n),
     ),
   ].join("");
