@@ -227,6 +227,11 @@
         "icon": "$(git-pull-request)"
       },
       {
+        "command": "sandbox.openStageOutput",
+        "title": "Open Stage Output",
+        "category": "Werkmeister"
+      },
+      {
         "command": "sandbox.connect",
         "title": "⚡ Connect infra",
         "category": "Werkmeister",
@@ -382,6 +387,10 @@
         },
         {
           "command": "sandbox.openPr",
+          "when": "false"
+        },
+        {
+          "command": "sandbox.openStageOutput",
           "when": "false"
         }
       ]

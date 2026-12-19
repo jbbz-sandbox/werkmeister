@@ -58,6 +58,8 @@ const pr = (n, over = {}) => ({
   ...over,
 });
 
+const out = (stage, file, proposed = false) => ({ stage, file, proposed });
+
 const QUIET = {
   statuses: [
     status("sw-101-login", { ...up(2), agent: "working", activity: "testing" }),
@@ -107,6 +109,22 @@ const BUSY = {
     "sw-201-checkout-flow-rewrite": [pr(301, { ci: "fail", failingChecks: 3 })],
     "sw-204-mobile-auth": [pr(302, { mergeable: "CONFLICTING" }), pr(303, { state: "MERGED" })],
     "sw-205-notifications": [pr(304, { ci: "pending" })],
+  },
+  // SW-1508: the poll's stageOutputs, a long run and a short one, each with a gate waiting.
+  outputs: {
+    "sw-201-checkout-flow-rewrite": [
+      out("01_research", "decisions.md"),
+      out("01_research", "inventory.md"),
+      out("02_spec", "spec.md"),
+      out("03_implement", "exercise.md"),
+      out("03_implement", "review.md"),
+      out("04_propose", "pr-api.md", true),
+      out("04_propose", "pr-web.md", true),
+    ],
+    "sw-203-billing": [
+      out("01_research", "decisions.md", true),
+      out("01_research", "inventory.md"),
+    ],
   },
   host: { load: [14.5, 12.1, 9.8], cores: 10, featureCpuPercent: 85 },
 };

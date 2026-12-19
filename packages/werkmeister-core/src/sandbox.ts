@@ -2220,6 +2220,34 @@ export async function proposedGates(dir: string): Promise<string[]> {
   return out;
 }
 
+/** One file a stage wrote, for the VS Code card's links (SW-1508). */
+export interface StageOutput {
+  /** The stage folder, `01_research`. */
+  stage: string;
+  /** The file name in its `output/`, `decisions.md`. */
+  file: string;
+  /** A gate waiting on the person: one of the files {@link proposedGates} returns. */
+  proposed: boolean;
+}
+
+/** Every visible `.md` file in each `stages/NN_<name>/output/`, stage order then name order; [] with no `stages/`. */
+export async function stageOutputs(dir: string): Promise<StageOutput[]> {
+  const stages = await fs.readdir(path.join(dir, "stages")).catch(() => [] as string[]);
+  const gates = new Set(await proposedGates(dir));
+  const out: StageOutput[] = [];
+  for (const stage of stages.filter((n) => /^\d+_/.test(n)).sort()) {
+    const rel = path.join("stages", stage, "output");
+    const entries = await fs.readdir(path.join(dir, rel), { withFileTypes: true }).catch(() => []);
+    for (const e of entries
+      // Markdown only: runs commit their gate and test logs into output/ too (SW-1508 review).
+      .filter((e) => e.isFile() && e.name.endsWith(".md") && !e.name.startsWith("."))
+      .map((e) => e.name)
+      .sort())
+      out.push({ stage, file: e, proposed: gates.has(path.join(rel, e)) });
+  }
+  return out;
+}
+
 // Step 1 of the check-in skill in one call.
 // `InterceptRow` is declared once, in status.ts, next to the code that builds it.
 export type { InterceptRow };

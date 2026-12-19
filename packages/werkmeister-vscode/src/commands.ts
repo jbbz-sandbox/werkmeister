@@ -432,6 +432,19 @@ export function registerCommands(provider: WorkspacesView): vscode.Disposable[] 
       if (pick) await vscode.env.openExternal(vscode.Uri.parse(pick.url));
     }),
 
+    // SW-1508: a card link sends only an index; stage and file come from the host's own readdir.
+    vscode.commands.registerCommand(
+      "sandbox.openStageOutput",
+      async (node?: WsNode, index?: number) => {
+        const o = index === undefined ? undefined : node?.card?.outputs[index];
+        if (!o || !node?.workspace) return;
+        await vscode.commands.executeCommand(
+          "vscode.open",
+          vscode.Uri.file(join(node.workspace.path, "stages", o.stage, "output", o.file)),
+        );
+      },
+    ),
+
     vscode.commands.registerCommand("sandbox.legend", () => provider.toggleLegend()),
     vscode.commands.registerCommand("sandbox.hideMerged", () => provider.setHideMerged(true)),
     vscode.commands.registerCommand("sandbox.showMerged", () => provider.setHideMerged(false)),

@@ -112,6 +112,73 @@ test("a staged workspace's card shows one segment per stage, the done ones fille
   assert.doesNotMatch(card({ phase: "implement" }), /class="stages"/);
 });
 
+// --- SW-1508: links to the stage output files, under the stages bar ---------
+
+const out = (stage, file, proposed = false) => ({ stage, file, proposed });
+const withOutputs = (outputs, over = {}) => {
+  const nodes = buildTree([ws("a")], [st("a", over)], null, [], {
+    outputs: new Map([["a", outputs]]),
+  });
+  return { nodes, html: renderCards(nodes) };
+};
+
+test("a card links each stage output file right under the stages bar, before the phase line", () => {
+  const { nodes, html } = withOutputs(
+    [
+      out("01_research", "decisions.md"),
+      out("01_research", "inventory.md"),
+      out("02_spec", "spec.md"),
+    ],
+    {
+      stage: { index: 3, total: 4, name: "implement" },
+      workspaceState: {
+        ...ag("working").workspaceState,
+        phase: { id: "pr-open", label: "PR open", stage: null },
+      },
+    },
+  );
+  assert.match(
+    html,
+    /<span class="next"><\/span><\/div><div class="outputs"><a href="#" data-cmd="sandbox.openStageOutput" data-id="a" data-arg="0" title="Open stages\/01_research\/output\/decisions.md">01 decisions.md<\/a> · <a [^>]*data-arg="1"[^>]*>01 inventory.md<\/a> · <a [^>]*data-arg="2" title="Open stages\/02_spec\/output\/spec.md">02 spec.md<\/a><\/div><div class="dim">PR open<\/div>/,
+  );
+  // The host finds the node by id and reads the file by index; the page sends no path.
+  for (const [, cmd, id] of html.matchAll(/data-cmd="([^"]+)" data-id="([^"]*)"/g)) {
+    assert.ok(CARD_COMMANDS.includes(cmd), cmd);
+    assert.ok(findNode(nodes, id), id);
+  }
+  assert.deepEqual(findNode(nodes, "a").card.outputs[2], out("02_spec", "spec.md"));
+});
+
+test("no stages, empty outputs or a JIT workspace: no outputs row", () => {
+  assert.doesNotMatch(withOutputs([]).html, /class="outputs"/);
+  assert.doesNotMatch(withOutputs([], { phase: "implement" }).html, /class="outputs"/);
+  // No map at all (the first poll before it lands): no row, and an empty field.
+  const nodes = buildTree([ws("a")], [st("a")], null, []);
+  assert.deepEqual(nodes[0].card.outputs, []);
+  assert.doesNotMatch(renderCards(nodes), /class="outputs"/);
+});
+
+test("the row stays once the stages bar is gone (finished run, lifecycle step)", () => {
+  const { html } = withOutputs([out("04_propose", "pr-werkmeister.md")]);
+  assert.doesNotMatch(html, /class="stages"/);
+  assert.match(html, /<div class="outputs"><a [^>]*>04 pr-werkmeister.md<\/a><\/div>/);
+});
+
+test("a gate waiting on the person is in the needs-you colour; a decided file is not", () => {
+  const { html } = withOutputs([
+    out("01_research", "decisions.md", true),
+    out("02_spec", "spec.md"),
+  ]);
+  assert.match(html, /data-arg="0" title="[^"]+" class="c-charts-yellow">01 decisions.md/);
+  assert.match(html, /data-arg="1" title="[^"]+">02 spec.md/);
+});
+
+test("an output file name is escaped", () => {
+  const { html } = withOutputs([out("01_research", '<img src=x onerror="1">.md')]);
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /01 &#60;img src=x onerror=&#34;1&#34;&#62;.md<\/a>/);
+});
+
 test("the card's one button acts on the run: start it, hold it, or pick it back up", () => {
   const card = (over) => renderCards(buildTree([ws("a")], [st("a", over)], null, []));
   const button = (html) =>

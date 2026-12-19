@@ -34,6 +34,8 @@ a:focus-visible,button:focus-visible{outline:1px solid var(--vscode-focusBorder)
 .stages span{flex:1;height:5px;border-radius:3px;background:color-mix(in srgb,var(--vscode-foreground) 18%,transparent)}
 .stages .done{background:var(--vscode-charts-blue)}
 .stages .current{background:color-mix(in srgb,var(--vscode-charts-blue) 40%,transparent)}
+/* SW-1508: the row wraps between links, never inside "01 decisions.md". */
+.outputs a{white-space:nowrap}
 /* SW-1009: the strip stays pinned while the cards scroll under it; 2 rows at most: chips scroll sideways rather than wrap. */
 .strip{position:sticky;top:0;z-index:1;margin:0 0 8px;padding:4px 12px;background:var(--vscode-sideBar-background);display:flex;flex-direction:column;gap:2px}
 .strip .host{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}
