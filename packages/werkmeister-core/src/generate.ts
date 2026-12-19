@@ -1872,7 +1872,133 @@ export async function generateWorkspaceCompose(
   const servicesConfig = workspaceServices(loadServices(), workspaceRoot);
   const portsConfig = loadPorts();
   const config = { services: servicesConfig, ports: portsConfig };
+  const [localServices, unknown] = resolveRequestedServices(servicesConfig, servicesStr);
+  if (unknown.length > 0) {
+    warn(`Unknown services (skipped): ${unknown.join(", ")}`);
+  }
 
+  let slot: number | null = heldSlot ?? null;
+  try {
+    if (slot === null) slot = await allocateSlot(feature, null, workspaceRoot);
+  } catch (exc) {
+    const msg = exc instanceof Error ? exc.message : String(exc);
+    warn(`Could not allocate slot: ${msg}`);
+    // The lock has no distinct timeout error type — it signals one in the message.
+    warn(
+      msg.startsWith("Timed out")
+        ? "Retry `werkmeister feature up`, or remove the stale lock file if no werkmeister process is running."
+        : "Run `werkmeister feature down <feature>` on another feature to free a slot, then `werkmeister feature up` here: it writes compose.yml and the ports.",
+    );
+  }
+
+  if (slot !== null) {
+    generateFeatureCompose(feature, slot, localServices, config, workspaceRoot, generator);
+    generateFeatureEnv(feature, slot, localServices, config, workspaceRoot);
+    generateSupergraphConfig(feature, slot, localServices, config, workspaceRoot);
+    const [portStart, portEnd] = getPortRange(slot);
+    success(`Compose ready (slot ${slot}, ports ${portStart}-${portEnd})`);
+  }
+
+  // Written with no slot too: only the ports need one, and every stage contract reads this file (SW-1155).
+  const contextPath = workspaceContextPath(workspaceRoot);
+  fs.mkdirSync(path.dirname(contextPath), { recursive: true });
+  fs.writeFileSync(
+    contextPath,
+    renderWorkspaceContext(
+      feature,
+      slot,
+      localServices,
+      servicesConfig,
+      workspaceRoot,
+      testPath,
+      repoNames,
+    ),
+  );
+  // Its pre-SW-106 name, so agents reading the old path don't act on stale ports.
+  fs.rmSync(path.join(path.dirname(contextPath), "sandbox-context.md"), { force: true }); // name-check: ignore
+  success(`Wrote ${path.basename(path.dirname(contextPath))}/werkmeister-context.md`);
+
+  return slot;
+}
+
+/**
+ * Rewrite `.werkmeister/werkmeister-context.md` when it differs from what
+ * {@link generateWorkspaceCompose} would write for *slot* now, or is missing:
+ * `feature up` calls it when it does not regenerate compose, so a changed
+ * `ingress.local_domain` or registry reaches the file without a re-init (SW-1477).
+ * Returns true when it wrote the file.
+ */
+export function refreshWorkspaceContext(
+  feature: string,
+  slot: number,
+  servicesStr: string,
+  workspaceRoot: string,
+  testPath = "",
+): boolean {
+  const servicesConfig = workspaceServices(loadServices(), workspaceRoot);
+  const [localServices] = resolveRequestedServices(servicesConfig, servicesStr);
+  const content = renderWorkspaceContext(
+    feature,
+    slot,
+    localServices,
+    servicesConfig,
+    workspaceRoot,
+    testPath,
+    repoDirs(workspaceRoot).map((d) => path.basename(d)),
+  );
+  const contextPath = workspaceContextPath(workspaceRoot);
+  try {
+    if (fs.readFileSync(contextPath, "utf8") === content) return false;
+  } catch {
+    // Missing: written below.
+  }
+  fs.mkdirSync(path.dirname(contextPath), { recursive: true });
+  fs.writeFileSync(contextPath, content);
+  return true;
+}
+
+function workspaceContextPath(workspaceRoot: string): string {
+  return path.join(dotDir(workspaceRoot), "werkmeister-context.md");
+}
+
+/** The context file {@link generateWorkspaceCompose} writes, rendered without writing it. */
+function renderWorkspaceContext(
+  feature: string,
+  slot: number | null,
+  localServices: string[],
+  servicesConfig: ServicesConfig,
+  workspaceRoot: string,
+  testPath: string,
+  repoNames: string[],
+): string {
+  const [portStart, portEnd] = slot === null ? [null, null] : getPortRange(slot);
+  const reposConfig = loadReposConfig();
+  return buildSandboxContextMd(
+    feature,
+    slot,
+    portStart,
+    portEnd,
+    localServices,
+    // SW-872: the mounts compose gives (fragment, dev_links), as the allow rules count them.
+    withComposeMounts(
+      servicesConfig,
+      workspaceRoot,
+      workspaceServices(servicesConfig, workspaceRoot),
+    ),
+    testPath,
+    null,
+    candidateServiceNames(repoNames, reposConfig, localServices),
+    readAutoStop(workspaceRoot),
+    tempHomeWrapper(workspaceRoot),
+    reposConfig,
+  );
+}
+
+/** *servicesStr*'s registry names, then the ones it names that are not in the registry. */
+function resolveRequestedServices(
+  servicesConfig: ServicesConfig,
+  servicesStr: string,
+): [string[], string[]] {
   // Build alias map: path basename → canonical service name.
   // Handles a SERVICES entry naming a container/alias that maps to a
   // differently-keyed registry entry.
@@ -1912,60 +2038,5 @@ export async function generateWorkspaceCompose(
   }
   const localServices = [...resolvedMap.values()].filter((r): r is string => r !== null);
   const unknown = [...resolvedMap.entries()].filter(([, r]) => r === null).map(([s]) => s);
-  if (unknown.length > 0) {
-    warn(`Unknown services (skipped): ${unknown.join(", ")}`);
-  }
-
-  let slot: number | null = heldSlot ?? null;
-  try {
-    if (slot === null) slot = await allocateSlot(feature, null, workspaceRoot);
-  } catch (exc) {
-    const msg = exc instanceof Error ? exc.message : String(exc);
-    warn(`Could not allocate slot: ${msg}`);
-    // The lock has no distinct timeout error type — it signals one in the message.
-    warn(
-      msg.startsWith("Timed out")
-        ? "Retry `werkmeister feature up`, or remove the stale lock file if no werkmeister process is running."
-        : "Run `werkmeister feature down <feature>` on another feature to free a slot, then `werkmeister feature up` here: it writes compose.yml and the ports.",
-    );
-  }
-
-  if (slot !== null) {
-    generateFeatureCompose(feature, slot, localServices, config, workspaceRoot, generator);
-    generateFeatureEnv(feature, slot, localServices, config, workspaceRoot);
-    generateSupergraphConfig(feature, slot, localServices, config, workspaceRoot);
-    const [portStart, portEnd] = getPortRange(slot);
-    success(`Compose ready (slot ${slot}, ports ${portStart}-${portEnd})`);
-  }
-
-  // Written with no slot too: only the ports need one, and every stage contract reads this file (SW-1155).
-  const [portStart, portEnd] = slot === null ? [null, null] : getPortRange(slot);
-  const reposConfig = loadReposConfig();
-  const contextMd = buildSandboxContextMd(
-    feature,
-    slot,
-    portStart,
-    portEnd,
-    localServices,
-    // SW-872: the mounts compose gives (fragment, dev_links), as the allow rules count them.
-    withComposeMounts(
-      servicesConfig,
-      workspaceRoot,
-      workspaceServices(servicesConfig, workspaceRoot),
-    ),
-    testPath,
-    null,
-    candidateServiceNames(repoNames, reposConfig, localServices),
-    readAutoStop(workspaceRoot),
-    tempHomeWrapper(workspaceRoot),
-    reposConfig,
-  );
-  const sandboxDir = dotDir(workspaceRoot);
-  fs.mkdirSync(sandboxDir, { recursive: true });
-  fs.writeFileSync(path.join(sandboxDir, "werkmeister-context.md"), contextMd);
-  // Its pre-SW-106 name, so agents reading the old path don't act on stale ports.
-  fs.rmSync(path.join(sandboxDir, "sandbox-context.md"), { force: true }); // name-check: ignore
-  success(`Wrote ${path.basename(sandboxDir)}/werkmeister-context.md`);
-
-  return slot;
+  return [localServices, unknown];
 }

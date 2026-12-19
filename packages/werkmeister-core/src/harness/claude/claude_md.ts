@@ -800,7 +800,7 @@ docker compose logs -f    # watch startup if something crashes
   Source:    ~/.werkmeister/services.yaml + ports.yaml
              + .werkmeister/workspace.yml (feature, services, slot)
   Generator: packages/werkmeister-core/src/harness/claude/claude_md.ts :: buildSandboxContextMd
-  Regen:     werkmeister workspace init  (or \`werkmeister feature up\` after slot changes)
+  Regen:     werkmeister workspace init  (or \`werkmeister feature up\`, which rewrites it when out of date)
   To change ports/health endpoints/services, edit services.yaml / ports.yaml.
   To change which services run locally, edit .werkmeister/workspace.yml and rerun.
 -->

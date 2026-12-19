@@ -38,6 +38,7 @@ vi.mock("werkmeister-core/generate", () => ({
   isFeatureComposeStale: () => false,
   loadWorkspaceEnvVars: () => ({}),
   onDemandServices: () => [],
+  refreshWorkspaceContext: () => false,
   writeServiceSecretEnvs: () => {},
 }));
 vi.mock("werkmeister-core/k8s", () => ({ ensurePortForwardsHealthy: () => "healthy" }));
