@@ -21,6 +21,7 @@ covers what now catches them automatically and what is still open.
 | `#anchor` links, in the same doc or another `.md` | that doc's headings, as GitHub slugs them |
 | MCP tool names (`` `x` tool ``, `MCP tool `x``, `mcp__plugin_werkmeister_werkmeister__x`) | `registerTool` / `registerAppTool` in `apps/werkmeister-mcp/src`, plus the plugin's `*_TOOL` constants <!-- docs-check: ignore --> |
 | Generated regions that `docs:gen` would rewrite (hand-edited, or the source moved on), unknown region names, unclosed markers | `scripts/gen-docs.mjs` |
+| A stock phrase in a published page's prose (see [Writing docs](docs-style.md)) | `BANNED_PHRASES` in the script |
 
 It runs in CI after the build. Locally, run `pnpm run build` first.
 
