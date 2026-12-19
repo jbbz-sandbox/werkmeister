@@ -3,10 +3,14 @@ import { globSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { PAGES } from "./.vitepress/config.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const FILES = [
-  ...globSync("docs/*.md", { cwd: ROOT }),
+  ...new Set([
+    ...globSync("docs/*.md", { cwd: ROOT }),
+    ...PAGES.filter((f) => f.startsWith("docs/")),
+  ]),
   "apps/cli/README.md",
   "apps/cli/src/main.ts",
   "README.md",

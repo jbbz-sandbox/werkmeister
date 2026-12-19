@@ -14,6 +14,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, normalize, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { route } from "../apps/docs-site/site-graph.mjs";
 import { slug } from "../apps/docs-site/slug.mjs";
 import {
   BUILD_FIRST,
@@ -194,8 +195,10 @@ export function checkDoc(rel, text, { cli, tools, regions, exists, read }) {
         report(i + 1, `retired \`${l.match(re)[0]}\` — use ${use}`);
     for (const m of l.matchAll(/\]\(([^)\s]+)\)/g)) {
       const target = m[1].split("#")[0];
-      if (!target || /^[a-z]+:/i.test(target)) continue;
-      if (!exists(join(dirname(rel), target))) report(i + 1, `broken link ${m[1]}`);
+      if (!target || /^[a-z]+:/i.test(target) || target.startsWith("/sdk/")) continue;
+      // A leading `/` is a site route (`/docs/tasks/`), not a path from this doc's folder.
+      const path = target.startsWith("/") ? route(target) : join(dirname(rel), target);
+      if (!exists(path)) report(i + 1, `broken link ${m[1]}`);
     }
     for (const m of l.matchAll(/mcp__plugin_werkmeister_werkmeister__([a-z][\w-]*)/g))
       if (!tools.has(m[1])) report(i + 1, `unknown MCP tool ${m[1]}`);
@@ -277,7 +280,8 @@ function unfenced(text) {
 
 /** The elements GitHub keeps; any other `<tag …>` it strips without a trace. */
 const HTML_TAGS = new Set(
-  "a abbr b bdo blockquote br caption cite code dd del details dfn div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p picture pre q rp rt ruby s samp small source span strike strong sub summary sup table tbody td tfoot th thead time tr tt u ul var video wbr".split(
+  // The tail is the docs-site theme's own Vue components (theme/index.mjs) and their slot tag: the site renders them.
+  "a abbr b bdo blockquote br caption cite code dd del details dfn div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p picture pre q rp rt ruby s samp small source span strike strong sub summary sup table tbody td tfoot th thead time tr tt u ul var video wbr dicthero flowdiagram surfacetabs template".split(
     " ",
   ),
 );
@@ -437,10 +441,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const pages = manPages(cliReference().filter((c) => !c.hidden));
   // Imported here, not at the top: the config pulls in vitepress, which only this run needs.
   // A *.help.md key lands in docs/cli-reference.md (a sidebar page) via docs:gen, which checkDoc keeps current.
-  const { default: site } = await import("../apps/docs-site/.vitepress/config.mjs");
-  // A link ending in `/` is the generated SDK index, not a source page; docs-site's test checks the SDK pages.
-  const published = site.themeConfig.sidebar["/"].flatMap((g) =>
-    g.items.filter((i) => !i.link.endsWith("/")).map((i) => `${i.link.slice(1)}.md`),
+  const site = await import("../apps/docs-site/.vitepress/config.mjs");
+  // The generated SDK pages aren't source pages; docs-site's test checks them.
+  const published = site.PAGES.filter(
+    (f) => f !== "apps/docs-site/index.md" && !f.startsWith("apps/docs-site/sdk/"),
   );
   const sdk = await import(pathToFileURL(join(ROOT, "packages/werkmeister-core/dist/sdk.js")).href);
   const problems = [
@@ -451,9 +455,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       sdk: new Set(Object.keys(sdk)),
     }),
     ...published.flatMap((rel) => jiraKeyLines(rel, readFileSync(join(ROOT, rel), "utf8"))),
-    // Every docs/*.md, SKIP's records too: VitePress builds them all, as the docs-site test checks.
+    // Every docs/*.md, SKIP's records too, and every site page in a docs/ subfolder.
     ...tracked
-      .filter((rel) => /^docs\/[^/]+\.md$/.test(rel))
+      .filter((rel) => /^docs\/[^/]+\.md$/.test(rel) || site.PAGES.includes(rel))
       .flatMap((rel) => braceLines(rel, readFileSync(join(ROOT, rel), "utf8"))),
     ...checkMan(pages, MAN_DIR),
     ...(withMan(readFileSync(CLI_PACKAGE, "utf8"), pages) === readFileSync(CLI_PACKAGE, "utf8")

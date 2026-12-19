@@ -4,10 +4,16 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { braceLines } from "../../scripts/check-docs.mjs";
-import config from "./.vitepress/config.mjs";
+import config, { PAGES } from "./.vitepress/config.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const FILES = globSync("docs/*.md", { cwd: ROOT });
+// Top-level docs plus the site pages in docs/ subfolders (surfaces/, tasks/, …).
+const FILES = [
+  ...new Set([
+    ...globSync("docs/*.md", { cwd: ROOT }),
+    ...PAGES.filter((f) => f.startsWith("docs/")),
+  ]),
+];
 
 /** The generated SDK pages matching `pattern`; fails when the build hasn't written them, so a scan is never skipped. */
 function sdkPages(pattern) {

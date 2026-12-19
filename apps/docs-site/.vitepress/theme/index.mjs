@@ -3,6 +3,7 @@ import { h } from "vue";
 import hero from "../../../../docs/images/uis/vscode-hero.png";
 import DictHero from "./DictHero.vue";
 import FlowDiagram from "./FlowDiagram.vue";
+import SurfaceTabs from "./SurfaceTabs.vue";
 import "./custom.css";
 
 // The landing hero reads as a dictionary entry (SW-98): the entry replaces the
@@ -22,5 +23,6 @@ export default {
     }),
   enhanceApp({ app }) {
     app.component("FlowDiagram", FlowDiagram);
+    app.component("SurfaceTabs", SurfaceTabs);
   },
 };
