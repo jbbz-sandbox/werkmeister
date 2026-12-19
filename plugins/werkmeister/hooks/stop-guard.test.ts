@@ -112,3 +112,68 @@ test("with stop_hook_active it blocks again while the count falls, not when it h
   // Once a stop went through, the next block starts over.
   expect((await stop(false)).block).toMatch(/^3 proposed items/);
 });
+
+// SW-1240: SW-955 wrote pr-werkmeister.md at status: draft and ended the turn without asking.
+const PR = `${WS}/stages/04_propose/output/pr-werkmeister.md`;
+const PR_REL = "stages/04_propose/output/pr-werkmeister.md";
+function seedPr(on: On, status: () => string) {
+  on("classic.Stop", () => ({}));
+  on("fs.exists", (_$, e) => ({ value: e.path === `${WS}/.werkmeister/workspace.yml` }));
+  on("fs.list", (_$, e) => ({
+    value:
+      e.path === `${WS}/stages`
+        ? [{ name: "04_propose", kind: "dir" as const, size: 0, mtimeMs: 0, isLink: false }]
+        : e.path === `${WS}/stages/04_propose/output`
+          ? [
+              {
+                name: "pr-werkmeister.md",
+                kind: "file" as const,
+                size: 1,
+                mtimeMs: 0,
+                isLink: false,
+              },
+            ]
+          : [],
+  }));
+  on("fs.read", (_$, e) => ({
+    value: e.path === PR ? `---\nrepo: o/r\n---\nstatus: ${status()}\n` : "",
+  }));
+}
+
+test("a draft PR file blocks the stop and the message names it (SW-1240)", async ($, on) => {
+  seedPr(on, () => "draft");
+  const r = await $.classic.Stop({ stop_hook_active: false, cwd: WS });
+  expect(r.block).toMatch(
+    new RegExp(`^Draft PR file ${PR_REL}: ask its approval with AskUserQuestion`),
+  );
+  expect(r.block).toContain("even while `pr gate --tests` still runs");
+});
+
+test("once the question is answered and the file reads approved, the stop goes through (SW-1240)", async ($, on) => {
+  let status = "draft";
+  seedPr(on, () => status);
+  expect((await $.classic.Stop({ stop_hook_active: false, cwd: WS })).block).toBeDefined();
+  status = "approved";
+  expect((await $.classic.Stop({ stop_hook_active: true, cwd: WS })).block).toBeUndefined();
+});
+
+test("a draft PR file the person deferred does not trap the session (SW-1240)", async ($, on) => {
+  seedPr(on, () => "draft");
+  expect((await $.classic.Stop({ stop_hook_active: false, cwd: WS })).block).toBeDefined();
+  expect((await $.classic.Stop({ stop_hook_active: true, cwd: WS })).block).toBeUndefined();
+});
+
+test("a pr-*.md with no PR-file frontmatter is an ordinary output and does not block (SW-1240)", async ($, on) => {
+  on("classic.Stop", () => ({}));
+  on("fs.exists", (_$, e) => ({ value: e.path === `${WS}/.werkmeister/workspace.yml` }));
+  on("fs.list", (_$, e) => ({
+    value:
+      e.path === `${WS}/stages`
+        ? [{ name: "04_propose", kind: "dir" as const, size: 0, mtimeMs: 0, isLink: false }]
+        : e.path === `${WS}/stages/04_propose/output`
+          ? [{ name: "pr-notes.md", kind: "file" as const, size: 1, mtimeMs: 0, isLink: false }]
+          : [],
+  }));
+  on("fs.read", (_$, e) => ({ value: e.path.endsWith("pr-notes.md") ? "status: draft\n" : "" }));
+  expect((await $.classic.Stop({ stop_hook_active: false, cwd: WS })).block).toBeUndefined();
+});

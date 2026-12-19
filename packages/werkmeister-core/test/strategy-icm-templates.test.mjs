@@ -999,6 +999,11 @@ test("human checks ask through the harness's question tool, or a numbered block 
     const handoffFirst = (call) =>
       `When a decision rests on a hand-off, ask that hand-off first, alone, ${call} that gives the exact command or check, and ask the decisions that depend on it only after its result is in; the other decisions may stay in one batch.`;
     assert.match(claude.contracts[0], /^# 01_research/);
+    // SW-1240: the PR file's approval is asked in the turn it is written, even while the gate runs.
+    assert.match(
+      human(claude.contracts.at(-1)),
+      /Ask it in the same turn you write the file, even while `werkmeister pr gate --tests` still runs, and say so in the question \(`pr open` runs the gate again anyway\)/,
+    );
     for (const c of claude.contracts)
       assert.ok(c.includes(handoffFirst("in its own `AskUserQuestion` call")), c.split("\n")[0]);
 

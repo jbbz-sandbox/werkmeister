@@ -1971,7 +1971,7 @@ export const register: Register = (on) => {
   // A guard that fails lets the stop through: it must never trap a session.
   on("classic.Stop", async ($, e, next) => {
     const root = await workspaceRoot($, e.cwd);
-    const block = root && (await gateRunning($, root)) ? null : await stopGuard($, e, root);
+    const block = await stopGuard($, e, root, !!root && (await gateRunning($, root)));
     return block ? { block } : next(e);
   }).catch(() => ({}));
   on("tool.call", { tool: WRAP_UP_TOOL }, async ($, e, next) => {
