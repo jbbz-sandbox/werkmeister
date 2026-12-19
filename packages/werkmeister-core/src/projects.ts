@@ -11,6 +11,7 @@
  *       tracker: { id: jira, site: acme.atlassian.net, email: me@acme.dev, project: SW }
  *       board: { id: 42, ready: Selected for Development }
  *       issue_statuses: { in_review: In Review }
+ *       repos: [werkmeister]
  *       default: true
  *     acme:
  *       tracker: { id: github, org: acme, repos: [acme/web] }
@@ -35,12 +36,16 @@ export interface Project {
   /** Raw `issue_statuses` map; issue_status.ts resolves it against the tracker's defaults. */
   issueStatuses: Record<string, unknown>;
   default: boolean;
+  /** SW-925: checkout names whose new workspaces take this project when no issue ref or --project decides. */
+  repos: string[];
 }
 
 /** Same as workspace.schema.json's `project`. */
 const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const JIRA_KEY_RE = /^[A-Z][A-Z0-9]+$/;
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+/** A checkout under repos_root: one path segment. */
+const CHECKOUT_RE = /^[A-Za-z0-9_.-]+$/;
 
 const isDict = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -139,6 +144,17 @@ export function parse(name: string, raw: unknown): Project | string {
       scope.repos = repos;
     }
   }
+  // Not tracker.repos (GitHub's owner/repo issue scope): local checkouts, on any tracker.
+  let repos: string[] = [];
+  if (raw.repos !== undefined) {
+    repos = Array.isArray(raw.repos) ? raw.repos.map(str) : [];
+    // `repos: []` maps nothing; rejecting it would drop the whole project.
+    if (
+      !Array.isArray(raw.repos) ||
+      !repos.every((r) => CHECKOUT_RE.test(r) && r !== "." && r !== "..")
+    )
+      return "repos must be a list of repo names (checkouts under repos_root)";
+  }
   let board: Board | undefined;
   if (raw.board !== undefined) {
     const b = isDict(raw.board) ? raw.board : {};
@@ -156,6 +172,7 @@ export function parse(name: string, raw: unknown): Project | string {
     ...(board ? { board } : {}),
     issueStatuses: isDict(raw.issue_statuses) ? raw.issue_statuses : {},
     default: raw.default === true,
+    repos,
   };
 }
 

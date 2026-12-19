@@ -16,6 +16,7 @@ projects:
     tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: sw }
     board: { id: 42, ready: Selected for Development }
     issue_statuses: { in_review: In Review }
+    repos: [werkmeister]
     default: true
   acme:
     tracker: { id: github, org: acme, repos: [acme/web, acme/api] }
@@ -28,6 +29,7 @@ projects:
       scope: { org: "acme", repos: ["acme/web", "acme/api"] },
       issueStatuses: {},
       default: false,
+      repos: [],
     },
     {
       name: "werkmeister",
@@ -36,6 +38,7 @@ projects:
       board: { id: "42", ready: "Selected for Development" },
       issueStatuses: { in_review: "In Review" },
       default: true,
+      repos: ["werkmeister"],
     },
   ]);
 });
@@ -70,4 +73,36 @@ projects:
     loadProjects(c).map((p) => p.name),
     ["ok", "ok2"],
   );
+});
+
+// SW-925: `repos:` on a project (not tracker.repos) names checkouts, on any tracker.
+test("repos: a list of checkout names on Jira and GitHub; anything else is named", () => {
+  const c = cfg(`
+projects:
+  ps:
+    tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: PS }
+    repos: [code-practice-test, a.b_c]
+  gh:
+    tracker: { id: github, org: acme }
+    repos: [web]
+  none:
+    tracker: { id: github }
+  empty: { tracker: { id: github }, repos: [] }
+  scalar: { tracker: { id: github }, repos: web }
+  slash: { tracker: { id: github }, repos: [acme/web] }
+  dots: { tracker: { id: github }, repos: [".."] }
+`);
+  const byName = Object.fromEntries(loadProjects(c).map((p) => [p.name, p.repos]));
+  assert.deepEqual(byName, {
+    empty: [],
+    gh: ["web"],
+    none: [],
+    ps: ["code-practice-test", "a.b_c"],
+  });
+  const why = "repos must be a list of repo names (checkouts under repos_root)";
+  assert.deepEqual(projectProblems(c), [
+    `projects.dots: ${why}`,
+    `projects.scalar: ${why}`,
+    `projects.slash: ${why}`,
+  ]);
 });

@@ -252,3 +252,64 @@ test("prompts: a project choice after the issue only when projects exist", async
     { config: "" },
   );
 });
+
+// SW-925: `repos:` maps checkouts to a project for a workspace no issue ref decides.
+const MAPPED = `projects:
+  ps:
+    tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: PS }
+    repos: [code-practice-test, demo-repo]
+  werkmeister:
+    tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c, project: SW }
+    repos: [werkmeister]
+    default: true
+  twice:
+    tracker: { id: github, org: acme }
+    repos: [shared]
+  also:
+    tracker: { id: github, org: other }
+    repos: [shared]
+`;
+
+test("projectForRepos: the mapped project; none when unmapped; more than one is an error naming each", () =>
+  withSandboxHome(
+    () => {
+      assert.equal(it.projectForRepos([]), null);
+      assert.equal(it.projectForRepos(["unmapped"]), null);
+      assert.equal(it.projectForRepos(["code-practice-test"]).name, "ps");
+      assert.equal(it.projectForRepos(["unmapped", "code-practice-test", "demo-repo"]).name, "ps");
+      assert.throws(
+        () => it.projectForRepos(["code-practice-test", "werkmeister", "unmapped"]),
+        (e) =>
+          e instanceof it.ProjectError &&
+          e.message ===
+            "repos map to more than one project (code-practice-test → ps, werkmeister → werkmeister); pass --project <name>",
+      );
+      assert.throws(
+        () => it.projectForRepos(["shared"]),
+        /\(shared → also\/twice\); pass --project/,
+      );
+    },
+    { config: MAPPED },
+  ));
+
+test("create spec: project after repos, defaulting to the repos' mapped project unless an issue or project is given", async () => {
+  const { workspacePromptSpec, repoProjectDefault } = await import("../dist/workspace_prompts.js");
+  await withSandboxHome(
+    () => {
+      const keyOrder = (r) => workspacePromptSpec(tmpdir(), r).prompts.map((p) => p.key);
+      const projectOf = (r) =>
+        workspacePromptSpec(tmpdir(), r).prompts.find((p) => p.key === "project").default;
+      const keys = keyOrder({});
+      const after = keys.includes("repos") ? "repos" : "services";
+      assert.equal(keys.indexOf("project"), keys.indexOf(after) + 1);
+      assert.equal(projectOf({ repos: "code-practice-test" }), "ps");
+      // The services' repos count: frontend lives in demo-repo.
+      assert.equal(repoProjectDefault({ services: "frontend" }), "ps");
+      assert.equal(projectOf({}), "werkmeister", "unmapped: the default project");
+      assert.equal(repoProjectDefault({ repos: "code-practice-test", issue_id: "SW-1" }), "");
+      assert.equal(repoProjectDefault({ repos: "code-practice-test", project: "werkmeister" }), "");
+      assert.equal(repoProjectDefault({ repos: "shared" }), "", "a conflict is create's to report");
+    },
+    { config: MAPPED },
+  );
+});

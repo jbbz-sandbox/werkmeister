@@ -2024,6 +2024,61 @@ test("the multi-line field types across lines and its text reaches the create ca
   await ui.unmount();
 });
 
+test("picking services fills the project from the repos' mapping, never over a project the person chose (SW-925)", async ($, on) => {
+  const WITH_PROJECT = {
+    ...BUNDLE,
+    schema: {
+      ...BUNDLE.schema,
+      properties: {
+        ...BUNDLE.schema.properties,
+        project: { type: "string", title: "Project", enum: ["ps", "werkmeister"] },
+      },
+    },
+    uiSchema: { ...BUNDLE.uiSchema, "ui:order": [...BUNDLE.uiSchema["ui:order"], "project"] },
+  };
+  const w = world(
+    on,
+    formStubs({
+      [`${WS}/form-schema`]: () => ok({ bundle: WITH_PROJECT, trackerLabel: "GitHub" }),
+      [`${WS}/repo-project`]: (a) =>
+        ok({
+          project: String((a.formData as { services: string }).services).includes("api")
+            ? "ps"
+            : "",
+        }),
+    }),
+  );
+  await openPane($);
+  const ui = await $.ui.mount({
+    plugin: "werkmeister",
+    surface: "desktop",
+    component: "Pane",
+    props: PANE_PROPS,
+    requestId: "workspaces",
+  });
+  await ui.press({ key: "tab:create" });
+  const project = async () => (await ui.find({ key: "f:project" }))?.props.value;
+  await ui.press({ key: "f:services:api" });
+  expect(w.calls.find((c) => c.key === `${WS}/repo-project`)?.args).toEqual({
+    formData: { repos: "", services: "api" },
+  });
+  expect(await project()).toBe("ps");
+  // An issue typed afterwards decides by its scope: the filled-in project goes.
+  await ui.post({ value: "acme/api#7" }, { in: "f:issue_id" });
+  expect(await project()).toBe("");
+  await ui.post({ value: "" }, { in: "f:issue_id" });
+  await ui.press({ key: "f:services:api" });
+  await ui.press({ key: "f:services:api" });
+  expect(await project()).toBe("ps");
+  // Unpicking clears what the pane filled in itself.
+  await ui.press({ key: "f:services:api" });
+  expect(await project()).toBe("");
+  await ui.select({ key: "f:project", value: "werkmeister" });
+  await ui.press({ key: "f:services:api" });
+  expect(await project()).toBe("werkmeister");
+  await ui.unmount();
+});
+
 // SW-492: 30 s, not the 5 s default: a loaded host (load 40-143 on 12 cores) timed this one out.
 test(
   "text fields are plugin-drawn editors: a click draws the cursor in that field alone; Enter in the issue field fills from the issue",

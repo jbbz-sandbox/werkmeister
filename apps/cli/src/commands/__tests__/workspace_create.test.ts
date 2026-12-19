@@ -14,6 +14,8 @@ let wizardServices = "api";
 let reasked: string[] = [];
 let specOpts: unknown = null;
 let refProject: string | null = null;
+let repoProject = "";
+const repoProjectArgs: Record<string, string>[] = [];
 const fetched: string[] = [];
 
 class FakeWorkspaceError extends Error {}
@@ -36,6 +38,10 @@ vi.mock("werkmeister-core/workspace_prompts", () => ({
   workspacePromptSpec: (_b: string, _r: unknown, o: unknown) => {
     specOpts = o;
     return {};
+  },
+  repoProjectDefault: (r: Record<string, string>) => {
+    repoProjectArgs.push({ ...r });
+    return r.issue_id ? "" : repoProject;
   },
 }));
 vi.mock("werkmeister-core/workspace_init", () => ({ WorkspaceInitError: FakeInitError }));
@@ -99,6 +105,8 @@ describe("sandbox workspace", () => {
     calls.length = errors.length = warns.length = fetched.length = 0;
     createError = fetchError = null;
     refProject = null;
+    repoProject = "";
+    repoProjectArgs.length = 0;
     wizardKeys = [];
     wizardResolved = {};
     afterFieldResults = [];
@@ -192,6 +200,29 @@ describe("sandbox workspace", () => {
       await run({ feature: "f" });
       wsRoot = "/ws-root";
       expect(specOpts).toEqual({ defaults: true });
+    });
+  });
+
+  describe("wizard project from repos (SW-925)", () => {
+    beforeEach(() => {
+      tty(true);
+      wizardKeys = ["services", "repos"];
+    });
+
+    it("defaults the later project prompt to the chosen repos' mapped project", async () => {
+      wizardResolved = { repos: "code-practice-test" };
+      repoProject = "ps";
+      await run({ feature: "f" });
+      expect(afterFieldResults).toEqual([{ project: "ps" }, { project: "ps" }]);
+      expect(repoProjectArgs.at(-1)).toMatchObject({
+        services: "api",
+        repos: "code-practice-test",
+      });
+    });
+
+    it("leaves the default alone when the repos map to no project", async () => {
+      await run({ feature: "f" });
+      expect(afterFieldResults).toEqual([{}, {}]);
     });
   });
 

@@ -286,6 +286,7 @@ export {
 export { runFeatureTests, type TestRunArgs, type TestRunResult } from "./test_run.js";
 export type { WebServerStatus } from "./web_servers.js";
 export { type InitWorkspaceOptions, initWorkspace } from "./workspace_init.js";
+export { repoProjectDefault } from "./workspace_prompts.js";
 export type {
   Activity,
   ActivityId,

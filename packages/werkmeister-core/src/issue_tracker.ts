@@ -229,6 +229,23 @@ export function projectForIssue(issueId: string, named = ""): Project | null {
   return project;
 }
 
+/**
+ * SW-925: the project whose `repos:` lists these checkouts; null when none does. Throws
+ * {@link ProjectError} naming each mapped repo's project when they map to more than one.
+ */
+export function projectForRepos(repos: readonly string[], cfg?: GlobalConfig): Project | null {
+  const projects = loadProjects(cfg);
+  const owners = repos
+    .map((repo) => ({ repo, of: projects.filter((p) => p.repos.includes(repo)) }))
+    .filter((r) => r.of.length);
+  const picked = [...new Set(owners.flatMap((r) => r.of))];
+  if (picked.length <= 1) return picked[0] ?? null;
+  const each = owners.map((r) => `${r.repo} → ${r.of.map((p) => p.name).join("/")}`);
+  throw new ProjectError(
+    `repos map to more than one project (${each.join(", ")}); pass --project <name>`,
+  );
+}
+
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
 /** A workspace.yml's project; "" when none. */

@@ -234,6 +234,8 @@ declare module "claude-code" {
       formBusy: "" | "fetch" | "create" | "refine";
       /** The Create tab's last-clicked text field, by key: the one drawn with a cursor. */
       focusedField: string;
+      /** The project the Create tab last filled in from the repos (SW-925); a person's pick differs from it and is kept. */
+      projectAuto: string;
       /** A main-loop model turn is running, from turn.start to turn.complete (SW-463). */
       turnRunning: boolean;
       /** Desktop's wrap_up box asked the person something; their next prompt answers it. It outlives its turn. */
