@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { wrappedTestCommand } from "../dist/archetypes.js";
+import { withComposeMounts, wrappedTestCommand } from "../dist/archetypes.js";
 import { generateFeatureCompose, onDemandServices } from "../dist/generate.js";
 import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
 
@@ -65,4 +65,11 @@ test("ownWorktree finds a PR file's worktree under code/", () =>
     fs.writeFileSync(path.join(ws, "code", "app", ".git"), `gitdir: ${gitdir}\n`);
     assert.equal(ownWorktree(ws, "app"), path.join(ws, "code", "app"));
     assert.equal(ownWorktree(ws, "../app"), null);
+  }));
+
+test("a service with no repo expands ${REPO} to the workspace, not <ws>/code", () =>
+  withWs(true, (ws) => {
+    const registry = { tool: { image: "x", extra_volumes: ["${REPO}/data:/data"] } };
+    const out = withComposeMounts(registry, ws, {});
+    assert.deepEqual(out.tool.extra_volumes, [`${ws}/data:/data`]);
   }));

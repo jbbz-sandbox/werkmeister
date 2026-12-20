@@ -45,3 +45,17 @@ test("listRepoWorktrees matches repoDirs in the new layout", async () => {
     repoDirs(ws).map((dir) => ({ repo: path.basename(dir), dir })),
   );
 });
+
+test("old workspace whose repo is named code keeps the old layout", () => {
+  const ws = mkws("code", "api");
+  assert.equal(repoDir(ws, "code"), path.join(ws, "code"));
+  assert.equal(repoRel(ws, "api"), "api");
+  assert.deepEqual(repoDirs(ws), [path.join(ws, "api"), path.join(ws, "code")]);
+});
+
+test("a file named code is not the new layout", () => {
+  const ws = mkws("api");
+  fs.writeFileSync(path.join(ws, "code"), "");
+  assert.equal(repoDir(ws, "api"), path.join(ws, "api"));
+  assert.deepEqual(repoDirs(ws), [path.join(ws, "api")]);
+});

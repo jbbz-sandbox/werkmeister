@@ -8,9 +8,12 @@ import * as path from "node:path";
 
 export const REPOS_DIR = "code";
 
-/** `<ws>/code` is a directory (symlinks followed). */
+/** `<ws>/code` is a directory (symlinks followed) and not itself a repo (an old workspace's repo named `code`). */
 export function usesCodeDir(ws: string): boolean {
-  return isDirFollowingLinks(path.join(ws, REPOS_DIR));
+  return (
+    isDirFollowingLinks(path.join(ws, REPOS_DIR)) &&
+    !fs.existsSync(path.join(ws, REPOS_DIR, ".git"))
+  );
 }
 
 /** Absolute path of *repo*'s worktree. Does not check that it exists. */

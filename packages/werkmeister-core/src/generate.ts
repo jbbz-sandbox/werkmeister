@@ -813,7 +813,7 @@ function renderFeatureCompose(
       // The template's host paths are <workspace_path>/<repo_rel>: code/<repo> or <repo>.
       svcObj["repo_rel"] = svcObj["repo"] ? repoRel(workspaceRoot, svcObj["repo"]) : "";
       svcObj["worktree_gitdir"] = resolveWorktreeGitdir(
-        repoDir(workspaceRoot, svcObj["repo"] ?? ""),
+        svcObj["repo"] ? repoDir(workspaceRoot, svcObj["repo"]) : workspaceRoot,
       );
       svcObjects.push(svcObj);
     }
@@ -838,7 +838,9 @@ function renderFeatureCompose(
           healthcheck: "true",
           ...cfg,
           repo_rel: cfg["repo"] ? repoRel(workspaceRoot, cfg["repo"]) : "",
-          worktree_gitdir: resolveWorktreeGitdir(repoDir(workspaceRoot, cfg["repo"] ?? "")),
+          worktree_gitdir: resolveWorktreeGitdir(
+            cfg["repo"] ? repoDir(workspaceRoot, cfg["repo"]) : workspaceRoot,
+          ),
         },
       ]),
     );
