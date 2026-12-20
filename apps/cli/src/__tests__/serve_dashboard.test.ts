@@ -32,8 +32,10 @@ const homesLeft = () =>
 /** A workspace with one built werkmeister worktree: all findDashboardBundle wants. */
 function workspace(): string {
   const root = fs.mkdtempSync(path.join(tmp, "ws-"));
-  const cli = path.join(root, "werkmeister", "apps", "cli");
+  const worktree = path.join(root, "code", "werkmeister");
+  const cli = path.join(worktree, "apps", "cli");
   fs.mkdirSync(path.join(cli, "dist"), { recursive: true });
+  fs.writeFileSync(path.join(worktree, ".git"), "gitdir: elsewhere\n");
   fs.writeFileSync(path.join(cli, "package.json"), JSON.stringify({ name: "werkmeister" }));
   for (const f of ["dashboard.js", "browser.html", "dashboard-seed.js"])
     fs.writeFileSync(path.join(cli, "dist", f), "");
