@@ -1,10 +1,11 @@
-<!-- Every page but the home page: a barricade over the docs while they are reworked. Visual only, clicks pass through. -->
+<!-- Every page not yet approved (`approved: true` in its frontmatter), never the home page: a barricade while the docs are reworked. Visual only, clicks pass through. -->
 <script setup>
 import { useData } from "vitepress";
 import { computed } from "vue";
+import { showsBarricade } from "../../under-construction.mjs";
 
 const { frontmatter } = useData();
-const show = computed(() => frontmatter.value.layout !== "home");
+const show = computed(() => showsBarricade(frontmatter.value));
 const stripes = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 </script>
 
