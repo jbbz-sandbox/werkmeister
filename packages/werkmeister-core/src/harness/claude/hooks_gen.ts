@@ -607,6 +607,8 @@ export function buildAllowRules(
   // Services whose tests run on the host only (no container): wrapped rules, no container form.
   hostServices: string[] = [],
   reposConfig: ReposConfig = {},
+  // Where a repo's worktree is found, for the wrapped form's --cwd.
+  workspaceRoot = "",
 ): string[] {
   const rules: string[] = [];
   for (const svc of [...services, ...hostServices]) {
@@ -619,7 +621,13 @@ export function buildAllowRules(
     if (!tempHome) continue;
     const repo = servicesConfig[svc]?.["repo"];
     const lint = reposConfig[String(repo ?? "")]?.lint;
-    const wrapped = wrappedTestCommand(tempHome, cmd, lint, repo ? String(repo) : undefined);
+    const wrapped = wrappedTestCommand(
+      tempHome,
+      cmd,
+      lint,
+      repo ? String(repo) : undefined,
+      workspaceRoot,
+    );
     // Exact for an `sh -c` line: a prefix would let `; <anything>` ride after the quote. Past any --cwd (SW-652).
     const shC = wrapped
       .slice(tempHome.length)
@@ -692,6 +700,7 @@ export function workspaceAllowRules(
     builtClis,
     extra,
     reposConfig,
+    workspaceRoot,
   );
   rules.push(...readGrants(workspaceRoot).flatMap(cli));
   // SW-626: `-C` only into the workspace's own repos, by absolute path or by name from the workspace root.

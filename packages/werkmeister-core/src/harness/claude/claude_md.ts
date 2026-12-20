@@ -42,6 +42,7 @@ import { getServicePort } from "../../slots.js";
 import { universalStandards } from "../../standards.js";
 import { renderIssueRef } from "../../strategies/issue_section.js";
 import type { IssueRef } from "../../strategies/types.js";
+import { repoDir } from "../../workspace_layout.js";
 import { DEFAULT_PLAN, type Phase, planFor, type WorkTypePlan } from "../../workspace_prompts.js";
 
 /**
@@ -102,7 +103,7 @@ export function buildRoutingTable(
   for (const [name] of repos) {
     let isFile = false;
     try {
-      isFile = fs.statSync(path.join(workspaceRoot, name, "CLAUDE.md")).isFile();
+      isFile = fs.statSync(path.join(repoDir(workspaceRoot, name), "CLAUDE.md")).isFile();
     } catch {
       /* missing — no row */
     }
@@ -390,6 +391,7 @@ export function buildSandboxContextMd(
   tempHome = "",
   reposConfig: ReposConfig = {},
   caches: CacheRegistry = loadCaches(),
+  workspaceRoot = "",
 ): string {
   // Routed hosts come from the ingress config + `feature_router:` blocks — the
   // same source Caddy's site blocks are generated from — so this file can never
@@ -446,7 +448,7 @@ export function buildSandboxContextMd(
   const lintOf = (repo: string) => reposConfig[repo]?.lint;
   const testCell = (r: ValidationRow) => {
     if (!r.test) return "—";
-    return `\`${wrappedTestCommand(tempHome, r.test, lintOf(r.repo), r.repo)}\``;
+    return `\`${wrappedTestCommand(tempHome, r.test, lintOf(r.repo), r.repo, workspaceRoot)}\``;
   };
   // SW-705: the gate tests every service a change reaches, so the table lists the candidates' whole repos.
   // Each service's own `repo:`, not repos.<repo>.services: only registry sync fills that list.

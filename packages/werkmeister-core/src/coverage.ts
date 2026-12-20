@@ -9,6 +9,7 @@ import * as path from "node:path";
 
 import { type MetricsEvent, recordEvent } from "./metrics.js";
 import { warn } from "./reporter.js";
+import { repoDir } from "./workspace_layout.js";
 
 const METRICS = ["lines", "branches", "functions", "statements"] as const;
 type Metric = (typeof METRICS)[number];
@@ -209,7 +210,7 @@ export function writeCoverageSnapshot(
     const sum = zero();
     let measuredAt = 0;
     for (const { dir, base } of prs) {
-      const wt = path.join(ws, dir);
+      const wt = repoDir(ws, dir);
       const [commit = "", time = "0"] = (git(wt, "log", "-1", "--format=%H %ct") ?? "").split(" ");
       const reports = findCoverageReports(wt).filter((r) => r.mtimeMs >= Number(time) * 1000);
       if (!commit || !reports.length || repos[dir]) continue;

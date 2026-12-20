@@ -61,6 +61,7 @@ import {
 } from "./slots.js";
 import { repoDirs } from "./standards.js";
 import { tempHomeWrapper } from "./temp_home.js";
+import { repoDir, repoRel } from "./workspace_layout.js";
 import { quoteEnvValue, readAutoStop } from "./workspace_prompts.js";
 import { ensureGeneratedIgnored } from "./worktrees.js";
 
@@ -584,7 +585,7 @@ export function onDemandServices(
         !localServices.includes(name) &&
         isDict(def) &&
         Boolean(def["repo"]) &&
-        fs.existsSync(path.join(workspaceRoot, String(def["repo"]))),
+        fs.existsSync(repoDir(workspaceRoot, String(def["repo"]))),
     )
     .map(([name]) => name)
     .sort();
@@ -624,7 +625,7 @@ export function repoScopedNodeModules(
     isDict(def) &&
     Boolean(def["repo"]) &&
     Boolean(def["node_modules_volume"]) &&
-    fs.existsSync(path.join(workspaceRoot, String(def["repo"])));
+    fs.existsSync(repoDir(workspaceRoot, String(def["repo"])));
   const reposOf = new Map<string, Set<string>>();
   for (const def of [...Object.values(services), ...Object.values(setups)]) {
     if (!here(def)) continue;
@@ -809,8 +810,10 @@ function renderFeatureCompose(
       ]);
       setdefault(svcObj, "extra_services", null);
       setdefault(svcObj, "depends_on", []);
+      // The template's host paths are <workspace_path>/<repo_rel>: code/<repo> or <repo>.
+      svcObj["repo_rel"] = svcObj["repo"] ? repoRel(workspaceRoot, svcObj["repo"]) : "";
       svcObj["worktree_gitdir"] = resolveWorktreeGitdir(
-        path.join(workspaceRoot, svcObj["repo"] ?? ""),
+        repoDir(workspaceRoot, svcObj["repo"] ?? ""),
       );
       svcObjects.push(svcObj);
     }
@@ -834,7 +837,8 @@ function renderFeatureCompose(
           // on health, but the template emits the healthcheck unconditionally.
           healthcheck: "true",
           ...cfg,
-          worktree_gitdir: resolveWorktreeGitdir(path.join(workspaceRoot, cfg["repo"] ?? "")),
+          repo_rel: cfg["repo"] ? repoRel(workspaceRoot, cfg["repo"]) : "",
+          worktree_gitdir: resolveWorktreeGitdir(repoDir(workspaceRoot, cfg["repo"] ?? "")),
         },
       ]),
     );
@@ -905,7 +909,8 @@ function renderFeatureCompose(
     const internalPort = svcDef["internal_port"] ?? 3000;
     const hostPort = getServicePort(slot, portOffset);
 
-    const contextPath = repo ? path.join(workspaceRoot, repo) : workspaceRoot;
+    const repoPath = repo ? repoDir(workspaceRoot, repo) : workspaceRoot;
+    const contextPath = repoPath;
     let dockerfile = svcDef["dockerfile"] ?? "Dockerfile";
     if (svcPath && svcPath !== "." && svcPath !== "/") {
       dockerfile = `${svcPath}/${dockerfile}`;
@@ -977,7 +982,7 @@ function renderFeatureCompose(
       if (volName.includes("/")) {
         // Host bind mount (e.g., "${REPO}/.git:/app/.git:ro") — resolve variables
         let resolved = (volSpec as string).split("${WORKSPACE}").join(workspaceRoot);
-        resolved = resolved.split("${REPO}").join(path.join(workspaceRoot, repo));
+        resolved = resolved.split("${REPO}").join(repoPath);
         resolved = resolved.split("${WERKMEISTER_ROOT}").join(sandboxRoot());
         volumes.push(resolved);
       } else if (volName.startsWith(SHARED_VOLUME_MARKER)) {
@@ -1000,17 +1005,17 @@ function renderFeatureCompose(
     // so only variable substitution applies — no named-volume branch.
     for (const volSpec of devLinks[svcName] ?? []) {
       let resolved = volSpec.split("${WORKSPACE}").join(workspaceRoot);
-      resolved = resolved.split("${REPO}").join(path.join(workspaceRoot, repo));
+      resolved = resolved.split("${REPO}").join(repoPath);
       resolved = resolved.split("${WERKMEISTER_ROOT}").join(sandboxRoot());
       volumes.push(resolved);
     }
 
     // Source code bind mount for hot-reload
     if (svcPath && svcPath !== "." && svcPath !== "/") {
-      const srcMount = path.join(workspaceRoot, repo, svcPath, "src");
+      const srcMount = path.join(repoPath, svcPath, "src");
       volumes.push(`${srcMount}:/app/src`);
     } else if (repo) {
-      const srcMount = path.join(workspaceRoot, repo, "src");
+      const srcMount = path.join(repoPath, "src");
       volumes.push(`${srcMount}:/app/src`);
     }
 
@@ -1991,6 +1996,8 @@ function renderWorkspaceContext(
     readAutoStop(workspaceRoot),
     tempHomeWrapper(workspaceRoot),
     reposConfig,
+    loadCaches(),
+    workspaceRoot,
   );
 }
 

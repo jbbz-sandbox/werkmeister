@@ -105,7 +105,7 @@ services:{% if not local_services | length %} {}{% endif %}
       com.werkmeister.role: "setup"
     working_dir: /app
     volumes:
-      - {{ workspace_path }}/{{ setup.repo }}:/app
+      - {{ workspace_path }}/{{ setup.repo_rel }}:/app
 {% if setup.worktree_gitdir %}
       - {{ setup.worktree_gitdir }}:{{ setup.worktree_gitdir }}
 {% endif %}
@@ -113,7 +113,7 @@ services:{% if not local_services | length %} {}{% endif %}
       - {{ feature_name }}-{{ setup.node_modules_volume }}:/app/node_modules
 {% endif %}
 {% for vol in setup.extra_volumes %}
-{{ render_volume(vol, setup.repo) }}
+{{ render_volume(vol, setup.repo_rel) }}
 {% endfor %}
 {# Opt-in: no `*-startup.sh` ships in infra/compose/scripts/, and bind-mounting #}
 {# a host path that does not exist makes Docker silently create an empty        #}
@@ -158,7 +158,7 @@ services:{% if not local_services | length %} {}{% endif %}
 {# in its dir (tagged `image`), instead of installing them by hand in the container.  #}
 {% if svc.dockerfile %}
     build:
-      context: {{ workspace_path }}/{{ svc.repo }}/{{ svc.path }}
+      context: {{ workspace_path }}/{{ svc.repo_rel }}/{{ svc.path }}
       dockerfile: {{ svc.dockerfile }}
 {% endif %}
     container_name: {{ container_of(feature_name, svc.name) }}
@@ -188,7 +188,7 @@ services:{% if not local_services | length %} {}{% endif %}
     volumes:
 {% endif %}
 {% if svc.repo %}
-      - {{ workspace_path }}/{{ svc.repo }}:/app
+      - {{ workspace_path }}/{{ svc.repo_rel }}:/app
 {% endif %}
 {% if svc.repo and svc.worktree_gitdir %}
       - {{ svc.worktree_gitdir }}:{{ svc.worktree_gitdir }}
@@ -197,11 +197,11 @@ services:{% if not local_services | length %} {}{% endif %}
       - {{ feature_name }}-{{ svc.node_modules_volume }}:/app/node_modules
 {% endif %}
 {% for vol in svc.get('extra_volumes', []) %}
-{{ render_volume(vol, svc.repo) }}
+{{ render_volume(vol, svc.repo_rel) }}
 {% endfor %}
 {# Per-workspace dev-links (note 008): always host bind mounts, so no named-volume branch #}
 {% for vol in svc.get('dev_links', []) %}
-      - {{ vol | replace('${WORKSPACE}', workspace_path) | replace('${REPO}', workspace_path + '/' + svc.repo) | replace('${WERKMEISTER_ROOT}', werkmeister_root) }}
+      - {{ vol | replace('${WORKSPACE}', workspace_path) | replace('${REPO}', workspace_path + '/' + svc.repo_rel) | replace('${WERKMEISTER_ROOT}', werkmeister_root) }}
 {% endfor %}
     ports:
       - "{{ base_port + svc.port_offset }}:{{ svc.internal_port }}"
@@ -322,7 +322,7 @@ services:{% if not local_services | length %} {}{% endif %}
 {% if extra.extra_volumes %}
     volumes:
 {% for vol in extra.extra_volumes %}
-{{ render_volume(vol, svc.repo) }}
+{{ render_volume(vol, svc.repo_rel) }}
 {% endfor %}
 {% endif %}
     restart: unless-stopped

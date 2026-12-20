@@ -153,6 +153,7 @@ import { TEMP_HOME_SCRIPT } from "./temp_home.js";
 import { readTurboTasks, recordTestRuns } from "./test_runs.js";
 import { childEnv, shellQuote, toolBin } from "./tool_bins.js";
 import { writeUsageSnapshot } from "./usage_snapshot.js";
+import { repoDir } from "./workspace_layout.js";
 import { loadConfigFile, readAutonomous } from "./workspace_prompts.js";
 
 export {
@@ -976,7 +977,7 @@ export async function runGate(
   recordEvent({ event: "gate.start", workspace, run, retry: nextGateRun(ws, file.stem), ...tag });
   const pass: PassState = {};
   // Before any row: `pr open` may rebase, and a long test row is when the most work sits only on disk.
-  const snapshot = await snapshotWip(path.join(ws, file.dir), workspace, deps);
+  const snapshot = await snapshotWip(repoDir(ws, file.dir), workspace, deps);
   try {
     result = await gateChecks(
       ws,
@@ -1032,7 +1033,7 @@ export async function runGate(
       });
     }
     // SW-405: the test rows' `test:coverage` reports, pass or fail; one written before this run measured other code.
-    recordGateCoverage(path.join(ws, file.dir), workspace, run, startedMs, tag.run_id);
+    recordGateCoverage(repoDir(ws, file.dir), workspace, run, startedMs, tag.run_id);
     // The CLI's exit codes (pr.ts exitOf): 75 retry later; no result means gateChecks threw.
     const exit = result?.ok ? 0 : result?.retry ? 75 : 1;
     fs.rmSync(gateRunningMarker(ws), { force: true });
@@ -1630,7 +1631,7 @@ async function gateChecks(
     // --clean-home: a row that writes its HOME's .werkmeister fails here as in CI (SW-1177).
     // TURBO_RUN_SUMMARY: turbo writes each task's time to .turbo/runs, read into test.run events (SW-1101).
     // The container's /app, where turbo writes .turbo/runs.
-    const repoDir = path.join(ws, file.dir);
+    const wt = repoDir(ws, file.dir);
     // Killing the host's docker exec leaves the test running in the container, so `timeout` runs in there (SW-1338).
     const execBare = () =>
       deps.run(
@@ -1703,7 +1704,7 @@ async function gateChecks(
       const { note: waited } = await waitForHostLoadNow(deps, undefined, "the gate's retry");
       rowWaitMs += Date.now() - waitStart;
       // The first attempt's summaries are dropped unread: only the counted attempt's tasks are its test time.
-      readTurboTasks(repoDir, attemptStart);
+      readTurboTasks(wt, attemptStart);
       attemptStart = Date.now();
       res = await exec();
       lines[0] = `${cmd} → exit ${res.code}, retried once after ${why}${waited ? `; ${waited}` : ""}`;
@@ -1711,7 +1712,7 @@ async function gateChecks(
     const timedOut = ranOut();
     if (timedOut && limit)
       lines[0] = `${cmd} → timed out after ${limit.s} s and was killed (${limit.from})`;
-    recordTestRuns(repoDir, attemptStart, { workspace: path.basename(ws), run, row: name, ...tag });
+    recordTestRuns(wt, attemptStart, { workspace: path.basename(ws), run, row: name, ...tag });
     // Written on a pass too, so a fixed row never leaves its old failing log behind (SW-317).
     const log = path.join(logsDir(ws), `gate-${file.dir}-${name.replace(/\s+/g, "-")}.log`);
     let saved = `full log: ${log}`;
@@ -1806,7 +1807,7 @@ async function gateChecks(
     );
   };
 
-  const dir = path.join(ws, file.dir);
+  const dir = repoDir(ws, file.dir);
   const base = String(file.fm["base"] ?? "main");
   if (!testsOnly) {
     const manual: TableRow[] = [];
@@ -1819,7 +1820,7 @@ async function gateChecks(
         : `all PASS${manual.length ? `; MANUAL, for the reviewer: ${manual.map((r) => cellsOf(r.row)[0]).join("; ")}` : ""}`,
     );
     add("approved", statusOf(file) === "approved", `status: ${statusOf(file)}`);
-    add("repo", ...(await repoCheck(path.join(ws, file.dir), file, deps)));
+    add("repo", ...(await repoCheck(repoDir(ws, file.dir), file, deps)));
     const wsCfg = loadConfigFile(ws, null);
     if (groupOf(wsCfg).length) {
       add("merge", true, await mergeCheck(dir, file, deps));
@@ -2923,7 +2924,7 @@ export async function gateRevertOnly(
   for (const dir of dirs) {
     const file = all.filter((f) => f.dir === dir && !superseded(f, all)).at(-1);
     const base = String(file?.fm["base"] ?? "main");
-    const [pass, detail] = await revertAloneCheck(path.join(ws, dir), base, deps);
+    const [pass, detail] = await revertAloneCheck(repoDir(ws, dir), base, deps);
     ok &&= pass;
     lines.push(...formatGate(dir, { ok: pass, checks: [{ name: "revert", ok: pass, detail }] }));
   }
@@ -3043,7 +3044,7 @@ export async function openPrs(
       if (!g.retry) retryOnly = false;
       continue;
     }
-    const dir = path.join(ws, f.dir);
+    const dir = repoDir(ws, f.dir);
     const push = (await fixtureSkipsPush(dir, deps))
       ? null
       : await pushWithRetry(dir, branch, deps);
@@ -3341,7 +3342,7 @@ async function refreshPrStatusLocked(
         recordCiResult(ws, String(f.fm["url"]), view);
       }
       const ahead =
-        view.state === "OPEN" ? await aheadOfPr(path.join(ws, f.dir), f, view.headRefOid, deps) : 0;
+        view.state === "OPEN" ? await aheadOfPr(repoDir(ws, f.dir), f, view.headRefOid, deps) : 0;
       if (ahead)
         lines.push(
           `${f.stem}: warning: ${f.fm["branch"]} has ${ahead} local commits PR head ${view.headRefOid?.slice(0, 7)} lacks; push them before it merges: git -C ${f.dir} push --force-with-lease=${f.fm["branch"]}:${view.headRefOid} origin ${f.fm["branch"]}`,
@@ -3353,12 +3354,7 @@ async function refreshPrStatusLocked(
         (view.latestReviews ?? []).some((r) => r.state === "CHANGES_REQUESTED");
       const url = String(f.fm["url"]);
       if (view.state === "MERGED") {
-        const pkgs = await releasePackages(
-          path.join(ws, f.dir),
-          deps.repos[f.dir] ?? {},
-          view,
-          deps,
-        );
+        const pkgs = await releasePackages(repoDir(ws, f.dir), deps.repos[f.dir] ?? {}, view, deps);
         writePrFields(f, {
           status: "merged",
           merge_sha: view.mergeCommit?.oid ?? "",
@@ -3389,7 +3385,7 @@ async function refreshPrStatusLocked(
     lines.push(...(await syncRegistryOnMerge(ws, f, deps)));
     if (statusOf(f) === "merged") {
       const repo = deps.repos[f.dir] ?? {};
-      const dir = path.join(ws, f.dir);
+      const dir = repoDir(ws, f.dir);
       const head = String(f.fm["head_sha"] ?? "");
       const unsent = await aheadOfPr(dir, f, head, deps);
       // skip_release only skips the gate's release check; a ship: tag repo still ships with its tag (#145).
@@ -3735,7 +3731,7 @@ async function syncRegistryOnMerge(ws: string, f: PrFile, deps: Deps): Promise<s
   };
   if (!auto) return fail();
   try {
-    const src = await deps.sourceOf(path.join(ws, f.dir));
+    const src = await deps.sourceOf(repoDir(ws, f.dir));
     if (!src) return fail("no source checkout");
     const base = String(f.fm["base"] ?? "");
     const branch = (
@@ -3818,7 +3814,7 @@ async function overlapNotice(
     for (const f of shipped) {
       const r = await deps.run("git", [
         "-C",
-        path.join(ws, f.dir),
+        repoDir(ws, f.dir),
         "diff",
         "--name-only",
         `origin/${String(f.fm["base"] ?? "main")}...HEAD`,
@@ -4551,7 +4547,7 @@ async function wakeEvents(
   const headless = !reason(f.fm["conflict_head"]) && !!view.headRefOid;
   if (view.mergeable === "CONFLICTING" && (!flagged || headless)) {
     const base = view.baseRefName ?? String(f.fm["base"] ?? "main");
-    const dir = path.join(ws, f.dir);
+    const dir = repoDir(ws, f.dir);
     const fetched = await deps.run("git", ["-C", dir, "fetch", "-q", "origin", base]);
     const log =
       fetched.code === 0
@@ -5090,7 +5086,7 @@ export async function adoptPr(
         "--json",
         "url,headRefName,baseRefName,title,state,mergeCommit,files",
       ],
-      path.join(ws, repo),
+      repoDir(ws, repo),
     );
     if (v.code !== 0) throw new WorkspaceError(`gh pr view ${opts.pr} failed — ${v.stderr.trim()}`);
     const pr = JSON.parse(v.stdout) as PrView & {
@@ -5348,7 +5344,7 @@ export async function pushPrs(
 
 /** The worktree named *name* when it is one of this workspace's own worktrees of a repo, else null. */
 function ownWorktree(ws: string, name: string): string | null {
-  return notOwnWorktree(ws, name, true) ? null : path.join(ws, name);
+  return notOwnWorktree(ws, name, true) ? null : repoDir(ws, name);
 }
 
 async function pushOne(ws: string, all: PrFile[], f: PrFile, deps: Deps): Promise<string> {
@@ -6167,7 +6163,7 @@ async function closeOutLocked(
     : files.filter(
         (x) => (statusOf(x) === "merged" || statusOf(x) === "shipped") && !x.fm["adopted"],
       )) {
-    const src = await deps.sourceOf(path.join(ws, f.dir));
+    const src = await deps.sourceOf(repoDir(ws, f.dir));
     if (src && f.fm["branch"]) branches.push({ src, branch: String(f.fm["branch"]) });
   }
 
