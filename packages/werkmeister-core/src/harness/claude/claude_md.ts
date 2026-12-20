@@ -42,7 +42,7 @@ import { getServicePort } from "../../slots.js";
 import { universalStandards } from "../../standards.js";
 import { renderIssueRef } from "../../strategies/issue_section.js";
 import type { IssueRef } from "../../strategies/types.js";
-import { repoDir } from "../../workspace_layout.js";
+import { repoDir, repoRel } from "../../workspace_layout.js";
 import { DEFAULT_PLAN, type Phase, planFor, type WorkTypePlan } from "../../workspace_prompts.js";
 
 /**
@@ -108,7 +108,7 @@ export function buildRoutingTable(
       /* missing — no row */
     }
     if (isFile) {
-      rows.push(`| Working in ${name} | ${name}/CLAUDE.md |`);
+      rows.push(`| Working in ${name} | ${repoRel(workspaceRoot, name)}/CLAUDE.md |`);
     }
   }
 
@@ -244,7 +244,9 @@ export function buildClaudeMd(
   standardsSection: string | null = null,
   issue: IssueRef | null = null,
 ): string {
-  const layoutLines = repos.map(([name, branch]) => `- ${name}/ — branch: ${branch}`).join("\n");
+  const layoutLines = repos
+    .map(([name, branch]) => `- ${repoRel(workspaceRoot, name)}/ — branch: ${branch}`)
+    .join("\n");
 
   const hasFeature = Boolean((meta["FEATURE"] ?? "").trim());
   const routingTable = buildRoutingTable(repos, workspaceRoot, hasFeature);

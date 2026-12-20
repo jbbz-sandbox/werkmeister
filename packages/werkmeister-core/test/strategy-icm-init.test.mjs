@@ -8,6 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { generatedFileCheck } from "../dist/generated_file_check.js";
+import { buildClaudeMd } from "../dist/harness/claude/claude_md.js";
 import {
   buildPrGuardEntry,
   workspaceAllowRules,
@@ -38,7 +39,12 @@ function walk(root, rel = "") {
 /** A workspace with one repo and a two-module standards tree; returns [root, ctx]. */
 async function withIcmWorkspace(
   fn,
-  { inputs = {}, meta = { FEATURE: "demo", SERVICES: "backend" }, dot = ".werkmeister" } = {},
+  {
+    inputs = {},
+    meta = { FEATURE: "demo", SERVICES: "backend" },
+    dot = ".werkmeister",
+    codeDir = false,
+  } = {},
 ) {
   const std = fs.mkdtempSync(path.join(os.tmpdir(), "icm-std-"));
   fs.mkdirSync(path.join(std, "comments"));
@@ -52,7 +58,7 @@ async function withIcmWorkspace(
     '---\ndomain: ui\napplies_to:\n  - "**/*.tsx"\nsummary: ui\n---\n\n# UI\n',
   );
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "icm-ws-"));
-  fs.mkdirSync(path.join(root, "demo-repo", ".git"), { recursive: true });
+  fs.mkdirSync(path.join(root, codeDir ? "code" : "", "demo-repo", ".git"), { recursive: true });
   fs.mkdirSync(path.join(root, dot));
   const allInputs = {
     context_strategy: "icm",
@@ -91,6 +97,26 @@ async function withIcmWorkspace(
 }
 
 const icm = strategyById("icm");
+
+for (const [codeDir, rel] of [
+  [true, "code/demo-repo"],
+  [false, "demo-repo"],
+]) {
+  test(`generated text names ${rel}/ in a ${codeDir ? "code/" : "root"} layout`, async () => {
+    await withIcmWorkspace(
+      async (root, ctx) => {
+        icm.init(ctx);
+        const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
+        assert.ok(read("stages/01_research/CONTEXT.md").includes(`../../${rel}/`));
+        assert.ok(read("AGENTS.md").includes(`| \`${rel}/\` | code worktree`));
+        const claude = buildClaudeMd("ws", root, ctx.repos, "t", ctx.meta);
+        assert.ok(claude.includes(`\n- ${rel}/ — branch`));
+        assert.ok(read("_shared/pr-rules.md").includes("`code/<worktree>`"));
+      },
+      { codeDir },
+    );
+  });
+}
 
 test("init writes the icm layer and nothing of jit's", async () => {
   await withIcmWorkspace(async (root, ctx) => {
