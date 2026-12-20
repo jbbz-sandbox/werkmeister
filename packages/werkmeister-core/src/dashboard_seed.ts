@@ -15,6 +15,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { gateRowKind } from "./metrics.js";
 import type { Lifecycle } from "./pr_lifecycle.js";
+import { repoDirs } from "./workspace_layout.js";
 
 /** One seeded workspace per state, so every column and badge has a card. */
 export const SEEDED_STATES: readonly Lifecycle[] = [
@@ -625,20 +626,16 @@ export function deadDashboardRuns(labels: string, isAlive: (pid: number) => bool
  * main's dashboard, not the branch's.
  */
 export function findDashboardBundle(workspaceRoot: string): { entry: string } | { error: string } {
-  const worktrees = fs
-    .readdirSync(workspaceRoot, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && !d.name.startsWith("."))
-    .map((d) => path.join(workspaceRoot, d.name))
-    .filter((dir) => {
-      try {
-        const pkg = JSON.parse(
-          fs.readFileSync(path.join(dir, "apps", "cli", "package.json"), "utf8"),
-        );
-        return pkg.name === "werkmeister";
-      } catch {
-        return false;
-      }
-    });
+  const worktrees = repoDirs(workspaceRoot).filter((dir) => {
+    try {
+      const pkg = JSON.parse(
+        fs.readFileSync(path.join(dir, "apps", "cli", "package.json"), "utf8"),
+      );
+      return pkg.name === "werkmeister";
+    } catch {
+      return false;
+    }
+  });
   if (!worktrees.length)
     return {
       error:

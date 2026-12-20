@@ -35,7 +35,10 @@ import {
 } from "./config.js";
 import { standardsDirPath, standardsDirProblem } from "./global_config.js";
 import { run } from "./proc.js";
+import { repoDirs } from "./workspace_layout.js";
 import type { PhaseGate } from "./workspace_prompts.js";
+
+export { repoDirs };
 
 /** A standards module's frontmatter, plus the `path` / `references_dir` the loader adds. */
 export interface StandardModule {
@@ -147,37 +150,6 @@ export function fnmatch(name: string, pat: string): boolean {
     }
   }
   return new RegExp(`^(?:${res})$`, "s").test(name);
-}
-
-/**
- * Immediate subdirectories of *workspace* that are git repos/worktrees.
- *
- * The one owner of this rule — `discoverRepos` builds on it so init and icm
- * check never disagree (#110). Dot dirs (`.werkmeister/`, `.claude/`) are tool
- * dirs, never repos; symlinked dirs count. Worktrees carry a `.git` file,
- * standalone clones a `.git` dir — `existsSync` covers both. Not `rev-parse`:
- * it succeeds in any plain subdir of a git-tracked workspace root (#96). Never
- * throws: an unreadable workspace yields no repos.
- */
-export function repoDirs(workspace: string): string[] {
-  try {
-    return fs
-      .readdirSync(workspace)
-      .filter((name) => !name.startsWith("."))
-      .map((name) => path.join(workspace, name))
-      .filter((p) => isDirFollowingLinks(p) && fs.existsSync(path.join(p, ".git")))
-      .sort();
-  } catch {
-    return [];
-  }
-}
-
-function isDirFollowingLinks(p: string): boolean {
-  try {
-    return fs.statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 /**
