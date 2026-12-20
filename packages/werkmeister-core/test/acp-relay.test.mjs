@@ -248,3 +248,59 @@ test("runAcpRelay exits 127 with a hint when the agent command is missing", asyn
   assert.equal(code, 127);
   assert.match(errors.join(""), /werkmeister-no-such-agent/);
 });
+
+// A client that advertises `plan` gets plan_update / plan_removed instead of plan (protocol v1, Plan operations).
+
+test("an item plan_update reads like a plan", () => {
+  const { r, seen } = reader();
+  open(r);
+  r.agent(
+    update({
+      sessionUpdate: "plan_update",
+      plan: {
+        type: "items",
+        planId: "p1",
+        entries: [
+          { content: "Read the spec", status: "completed", priority: "high" },
+          { content: "Write the test", status: "in_progress", priority: "high" },
+        ],
+      },
+    }),
+  );
+  assert.deepEqual([seen[0].kind, seen[0].text], ["plan", "Plan 1 of 2 · Write the test"]);
+});
+
+test("a markdown plan_update counts its checkboxes and names the next open one", () => {
+  const { r, seen } = reader();
+  open(r);
+  const md = (content) =>
+    update({ sessionUpdate: "plan_update", plan: { type: "markdown", planId: "p2", content } });
+  r.agent(md("## Steps\n- [x] Refactor module\n* [X] Rename it\n- [ ] Add tests\n- [ ] Ship"));
+  r.agent(md("Just prose, no boxes."));
+  assert.deepEqual(
+    seen.map((a) => a.text),
+    ["Plan 2 of 4 · Add tests", "Updated its plan"],
+  );
+});
+
+test("plan_removed reads only for a plan the agent sent", () => {
+  const { r, seen } = reader();
+  open(r);
+  r.agent(update({ sessionUpdate: "plan_removed", planId: "never-sent" }));
+  r.agent(
+    update({
+      sessionUpdate: "plan_update",
+      plan: {
+        type: "items",
+        planId: "p1",
+        entries: [{ content: "A", status: "pending", priority: "low" }],
+      },
+    }),
+  );
+  r.agent(update({ sessionUpdate: "plan_removed", planId: "p1" }));
+  r.agent(update({ sessionUpdate: "plan_removed", planId: "p1" }));
+  assert.deepEqual(
+    seen.map((a) => a.text),
+    ["Plan 0 of 1", "Dropped its plan"],
+  );
+});

@@ -112,6 +112,18 @@ function planLine(entries: unknown): string | null {
   return `Plan ${done} of ${list.length}${current ? ` · ${current}` : ""}`;
 }
 
+/** A Markdown checkbox line: `- [ ] Add tests`, `* [x] Refactor`. */
+const CHECKBOX = /^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/gm;
+
+/** `Plan 2 of 4 · Add tests` from a Markdown plan's checkboxes; null when it has none. */
+function markdownPlanLine(content: unknown): string | null {
+  const boxes = typeof content === "string" ? [...content.matchAll(CHECKBOX)] : [];
+  if (!boxes.length) return null;
+  const done = boxes.filter((b) => b[1] !== " ").length;
+  const next = boxes.find((b) => b[1] === " ")?.[2]?.trim();
+  return `Plan ${done} of ${boxes.length}${next ? ` · ${next}` : ""}`;
+}
+
 /** One ACP connection's state: which session each request and cwd belongs to. */
 class AcpStreamReader implements AcpReader {
   /** Client request id → the cwd its session/new asked for. */
@@ -122,6 +134,8 @@ class AcpStreamReader implements AcpReader {
   private readonly pendingPermission = new Map<string, string>();
   private readonly sessionCwd = new Map<string, string>();
   private readonly toolTitles = new Map<string, string>();
+  /** `<sessionId>\0<planId>` of each plan_update seen, so plan_removed reads only for those. */
+  private readonly plans = new Set<string>();
   private readonly last = new Map<string, string>();
   private readonly workspaces = new Map<string, string | null>();
   private readonly now: () => number;
@@ -218,11 +232,11 @@ class AcpStreamReader implements AcpReader {
             `Failed: ${(toolId && this.toolTitles.get(toolId)) ?? "a tool"}`,
           );
         return;
-      case "plan": {
-        const line = planLine(update["entries"]);
-        if (line) this.emit(sessionId, "plan", line);
+      case "plan":
+      case "plan_update":
+      case "plan_removed":
+        this.onPlan(sessionId, update);
         return;
-      }
       case "agent_message_chunk":
         this.emit(sessionId, "message", "Writing a reply");
         return;
@@ -230,6 +244,30 @@ class AcpStreamReader implements AcpReader {
         this.emit(sessionId, "thinking", "Thinking");
         return;
     }
+  }
+
+  /**
+   * `plan` for a client that did not advertise `plan`; `plan_update` (items or Markdown) and
+   * `plan_removed` for one that did, as Zed or Multicoder may (protocol v1, Plan operations).
+   */
+  private onPlan(sessionId: string, update: Fields): void {
+    if (update["sessionUpdate"] === "plan") {
+      const line = planLine(update["entries"]);
+      if (line) this.emit(sessionId, "plan", line);
+      return;
+    }
+    if (update["sessionUpdate"] === "plan_removed") {
+      // The spec has clients ignore a planId they don't know; so does this.
+      if (this.plans.delete(`${sessionId}\0${str(update["planId"])}`))
+        this.emit(sessionId, "plan", "Dropped its plan");
+      return;
+    }
+    const plan = (update["plan"] ?? {}) as Fields;
+    const planId = str(plan["planId"]);
+    if (planId) this.plans.add(`${sessionId}\0${planId}`);
+    const line =
+      plan["type"] === "items" ? planLine(plan["entries"]) : markdownPlanLine(plan["content"]);
+    this.emit(sessionId, "plan", line ?? "Updated its plan");
   }
 
   private workspaceFor(sessionId: string): string | null {
