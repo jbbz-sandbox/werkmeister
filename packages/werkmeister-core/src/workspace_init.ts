@@ -129,6 +129,7 @@ import {
   repoSourceProblem,
   resolveRepos,
   worktreeIsDirty,
+  writeCodeWorkspace,
   writeWorkspaceGitignore,
 } from "./worktrees.js";
 
@@ -927,10 +928,9 @@ async function initWorkspaceUntimed(
     for (const [name, branch] of repos) {
       info(`  ${repoRel(workspaceRoot, name)}/ → ${branch}`);
     }
-    writeWorkspaceGitignore(
-      workspaceRoot,
-      repos.map(([name]) => name),
-    );
+    const repoNames = repos.map(([name]) => name);
+    writeWorkspaceGitignore(workspaceRoot, repoNames);
+    writeCodeWorkspace(workspaceRoot, repoNames);
   }
 
   const [task, meta] = resolveTask(inputs["task"], workspaceName, opts.readStdinTask);
