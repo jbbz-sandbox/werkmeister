@@ -79,6 +79,7 @@ import {
   readModel,
   readWorkspaceField,
 } from "../../workspace_fields.js";
+import { repoRel } from "../../workspace_layout.js";
 import { AUTONOMOUS_DENY, CLI_NAMES, cli, PATHSPEC_DENY, pluginTool } from "../autonomous_deny.js";
 import { CODEX_HOOKS_FILE, CODEX_LAUNCH, writeCodexConfig } from "../codex/index.js";
 import { parseHarnessId } from "../types.js";
@@ -704,9 +705,9 @@ export function workspaceAllowRules(
   );
   rules.push(...readGrants(workspaceRoot).flatMap(cli));
   // SW-626: `-C` only into the workspace's own repos, by absolute path or by name from the workspace root.
-  const repoGit = gitRules(repoDirs(workspaceRoot).flatMap((d) => [d, path.basename(d)])).filter(
-    (r) => r.startsWith("Bash(git -C "),
-  );
+  const repoGit = gitRules(
+    repoDirs(workspaceRoot).flatMap((d) => [d, repoRel(workspaceRoot, path.basename(d))]),
+  ).filter((r) => r.startsWith("Bash(git -C "));
   if (!autonomous) return [...rules, ...repoGit.filter(isCommit)];
   // Exact: `--prefix`, `--dir`/`-C` reach another workspace, `--script-shell` runs any file.
   // Read from the main checkout, not the worktree: an agent-written `yarn.lock` + `.yarnrc.yml`
