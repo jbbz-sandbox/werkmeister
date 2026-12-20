@@ -3335,6 +3335,32 @@ test("refreshPrStatus: a single-package changesets repo (v* tags) ships on its v
   }
 });
 
+test("refreshPrStatus: the unpushed-commits warning names code/<repo> in a code/ workspace", async () => {
+  const ws = icmWorkspace({
+    files: { app: prFile({ status: "open", extra: "url: https://x/pr/9\n" }) },
+    codeDir: true,
+  });
+  try {
+    const open = await refreshPrStatus(
+      ws,
+      deps(
+        [
+          [/^gh pr view/, { stdout: JSON.stringify({ state: "OPEN", headRefOid: "h1" }) }],
+          [/symbolic-ref --short HEAD$/, { stdout: "me/ws\n" }],
+          [/rev-list --count --no-merges h1\.\.HEAD \^origin\/main$/, { stdout: "2\n" }],
+        ],
+        { repos: { app: { ...REGISTRY.repos.app, ship: "merge" } } },
+      ),
+    );
+    assert.ok(
+      open.lines.some((l) => /: git -C code\/app push /.test(l)),
+      open.lines.join("\n"),
+    );
+  } finally {
+    clean(ws);
+  }
+});
+
 // SW-943: a fixup the person never force-pushed must not ship as done.
 test("refreshPrStatus: local commits the PR head lacks warn while open and hold shipped after merge (SW-943)", async () => {
   const ws = icmWorkspace({
@@ -7140,13 +7166,17 @@ test("runGate: a skipped idle service loses the lint/release pick to a non-skipp
 });
 
 /** An open PR on this workspace's own branch, me/<ws>; `pushDeps` answers git as a pushable rebased branch. */
-function pushWorkspace() {
-  const ws = icmWorkspace({ files: { app: prFile({ status: "open", extra: "url: u\n" }) } });
+function pushWorkspace(codeDir = false) {
+  const ws = icmWorkspace({
+    files: { app: prFile({ status: "open", extra: "url: u\n" }) },
+    codeDir,
+  });
+  const wt = path.join(ws, codeDir ? "code" : "", "app");
   const own = `${os.userInfo().username}/${path.basename(ws)}`;
   // A worktree of the registered repo `app`, as init makes it: a .git file, not icmWorkspace's folder.
-  fs.rmSync(path.join(ws, "app", ".git"), { recursive: true });
+  fs.rmSync(path.join(wt, ".git"), { recursive: true });
   fs.writeFileSync(
-    path.join(ws, "app", ".git"),
+    path.join(wt, ".git"),
     `gitdir: ${path.join(getReposRoot(), "app", ".git", "worktrees", "app")}\n`,
   );
   const f = path.join(ws, "stages", "03_propose", "output", "pr-app.md");
@@ -7520,6 +7550,28 @@ test("pr push refuses another branch, a dirty tree, a merged-in base and a stale
     }
   } finally {
     clean(ws);
+  }
+});
+
+test("pr push refusal names the worktree by its real path in a code/ workspace (SW-1300)", async () => {
+  for (const [codeDir, rel] of [
+    [false, "app"],
+    [true, "code/app"],
+  ]) {
+    const { ws, own } = pushWorkspace(codeDir);
+    try {
+      const r = await pushPrs(
+        ws,
+        undefined,
+        pushDeps(own, [[/rev-list --merges/, { stdout: "1\n" }]]),
+      );
+      assert.ok(
+        r.lines[0].endsWith(`rebase instead: git -C ${rel} rebase origin/main`),
+        r.lines[0],
+      );
+    } finally {
+      clean(ws);
+    }
   }
 });
 

@@ -1092,7 +1092,12 @@ async function pushWithRetry(dir: string, branch: string, deps: Deps) {
   return r;
 }
 
-async function repoCheck(dir: string, file: PrFile, deps: Deps): Promise<[boolean, string]> {
+async function repoCheck(
+  ws: string,
+  dir: string,
+  file: PrFile,
+  deps: Deps,
+): Promise<[boolean, string]> {
   const got = String(file.fm["repo"] ?? "");
   const r = await deps.run("git", ["-C", dir, "remote", "get-url", "origin"]);
   const want = r.code === 0 ? originSlug(r.stdout) : null;
@@ -1105,7 +1110,7 @@ async function repoCheck(dir: string, file: PrFile, deps: Deps): Promise<[boolea
     ? [true, `repo: ${got}`]
     : [
         false,
-        `PR file repo: is ${got || "missing"}, but ${file.dir}'s origin is ${want} — set repo: to ${want} (git -C ${file.dir} remote get-url origin)`,
+        `PR file repo: is ${got || "missing"}, but ${file.dir}'s origin is ${want} — set repo: to ${want} (git -C ${repoRel(ws, file.dir)} remote get-url origin)`,
       ];
 }
 
@@ -1820,7 +1825,7 @@ async function gateChecks(
         : `all PASS${manual.length ? `; MANUAL, for the reviewer: ${manual.map((r) => cellsOf(r.row)[0]).join("; ")}` : ""}`,
     );
     add("approved", statusOf(file) === "approved", `status: ${statusOf(file)}`);
-    add("repo", ...(await repoCheck(repoDir(ws, file.dir), file, deps)));
+    add("repo", ...(await repoCheck(ws, repoDir(ws, file.dir), file, deps)));
     const wsCfg = loadConfigFile(ws, null);
     if (groupOf(wsCfg).length) {
       add("merge", true, await mergeCheck(dir, file, deps));
@@ -1946,8 +1951,8 @@ async function gateChecks(
           ? `conflicts in ${unmerged.join(", ")}`
           : `failed: ${(rebased.stderr || rebased.stdout).trim()}`) +
         (abort.code
-          ? `; rebase --abort failed (${abort.stderr.trim()}) — run \`git -C ${file.dir} rebase --abort\``
-          : ` — aborted, branch unchanged. Rebase by hand: \`git -C ${file.dir} rebase origin/${base}\`, resolve, rerun the tests, then rerun`);
+          ? `; rebase --abort failed (${abort.stderr.trim()}) — run \`git -C ${repoRel(ws, file.dir)} rebase --abort\``
+          : ` — aborted, branch unchanged. Rebase by hand: \`git -C ${repoRel(ws, file.dir)} rebase origin/${base}\`, resolve, rerun the tests, then rerun`);
     }
     add(
       "base",
@@ -1958,14 +1963,14 @@ async function gateChecks(
         : pushed
           ? `${commits}; ${branch} is already pushed, so \`pr watch\` flags a conflict; after a rebase \`werkmeister pr push\` force-pushes it with a lease (rule 5)${also}`
           : generated.length
-            ? `${rebased ? `rebased onto origin/${base} (was ${commits})` : `${commits} — \`git -C ${file.dir} rebase origin/${base}\``}; both sides changed generated ${generated.join(", ")}: regenerate it with the repo's generator (\`.werkmeister/werkmeister-context.md\` names it), amend it into its ticket's commit, then rerun (rule 5)`
+            ? `${rebased ? `rebased onto origin/${base} (was ${commits})` : `${commits} — \`git -C ${repoRel(ws, file.dir)} rebase origin/${base}\``}; both sides changed generated ${generated.join(", ")}: regenerate it with the repo's generator (\`.werkmeister/werkmeister-context.md\` names it), amend it into its ticket's commit, then rerun (rule 5)`
             : rebased?.code === 0
               ? `rebased onto origin/${base} (was ${commits}); the tests below run on the rebased branch${changedToo && `${changedToo}recheck the spec and tests that name them`}${relocked(theirs, base)}`
               : clean
                 ? `${commits}; it rebases with no conflict, so \`werkmeister pr open\` rebases it and reruns the tests on the result; the tests below run on HEAD as is${changedToo && `${changedToo}recheck the spec and tests that name them`}`
                 : conflict ||
                   (count
-                    ? `${commits} — \`git -C ${file.dir} rebase origin/${base}\` (keeps one commit per ticket), rerun the tests, then rerun; \`werkmeister pr open\` does this rebase by itself when it applies cleanly${also}`
+                    ? `${commits} — \`git -C ${repoRel(ws, file.dir)} rebase origin/${base}\` (keeps one commit per ticket), rerun the tests, then rerun; \`werkmeister pr open\` does this rebase by itself when it applies cleanly${also}`
                     : `up to date with origin/${base}`),
     );
     if (behind.code === 0) {
@@ -1977,7 +1982,7 @@ async function gateChecks(
           ? `cannot count merge commits in origin/${base}..HEAD`
           : merges
             ? `${merges} merge commit${merges === 1 ? "" : "s"} in origin/${base}..HEAD — a rebase merge queue replays only non-merge commits, so a conflict a merge resolved comes back. ` +
-              `Rebase instead: \`git -C ${file.dir} rebase origin/${base}\` (rule 5), rerun the tests, then rerun`
+              `Rebase instead: \`git -C ${repoRel(ws, file.dir)} rebase origin/${base}\` (rule 5), rerun the tests, then rerun`
             : "no merge commits",
       );
     }
@@ -4324,7 +4329,7 @@ export async function threadVerdict(
     const has = await deps.run("git", ["-C", dir, "cat-file", "-e", `${read.head}^{commit}`]);
     if (has.code !== 0)
       return refuse(
-        `the PR head ${read.head.slice(0, 7)} is not in ${f.dir}: git -C ${f.dir} fetch origin ${read.branch}, then run this again`,
+        `the PR head ${read.head.slice(0, 7)} is not in ${repoRel(ws, f.dir)}: git -C ${repoRel(ws, f.dir)} fetch origin ${read.branch}, then run this again`,
       );
   }
 
@@ -5369,7 +5374,7 @@ async function pushOne(ws: string, all: PrFile[], f: PrFile, deps: Deps): Promis
     return `refused: ${f.dir} is not clean — commit first:\n${status.stdout.trimEnd() || status.stderr.trim()}`;
   const merges = await mergesFromBase(dir, base, deps.run);
   if (merges !== 0)
-    return `refused: ${merges === null ? "cannot count" : merges} merge commit(s) from origin/${base} — rebase instead: git -C ${f.dir} rebase origin/${base}`;
+    return `refused: ${merges === null ? "cannot count" : merges} merge commit(s) from origin/${base} — rebase instead: git -C ${repoRel(ws, f.dir)} rebase origin/${base}`;
   // SW-890: never origin/<branch>: a full fetch moves it onto a reviewer's commit, and the lease then drops it.
   const flagged = reason(f.fm["conflict_head"]);
   const remote = await git("ls-remote", "origin", `refs/heads/${branch}`);
@@ -5389,13 +5394,13 @@ async function pushOne(ws: string, all: PrFile[], f: PrFile, deps: Deps): Promis
   // left behind, which a later `git push` of this branch's own commits moved past, takes that path too.
   const stale = !!flagged && !remote.code && !!live && live !== flagged && (await held(live));
   if (flagged && !stale && (remote.code || live !== flagged))
-    return `refused: origin's ${branch} is ${live || "unreadable"}, not ${flagged}, the head the conflict wake saw — someone pushed to the PR since. \`git -C ${f.dir} fetch origin ${branch}\`, rebase keeping their commits (\`git -C ${f.dir} log ${flagged}..origin/${branch}\` lists them), then ask the person to push: \`git -C ${f.dir} push --force-with-lease=${branch}:${live || "<origin's head>"} origin ${branch}\``;
+    return `refused: origin's ${branch} is ${live || "unreadable"}, not ${flagged}, the head the conflict wake saw — someone pushed to the PR since. \`git -C ${repoRel(ws, f.dir)} fetch origin ${branch}\`, rebase keeping their commits (\`git -C ${repoRel(ws, f.dir)} log ${flagged}..origin/${branch}\` lists them), then ask the person to push: \`git -C ${repoRel(ws, f.dir)} push --force-with-lease=${branch}:${live || "<origin's head>"} origin ${branch}\``;
   if (!flagged && (remote.code || !live))
     return `refused: cannot read origin's ${branch}${remote.code ? `: ${(remote.stderr || remote.stdout).trim()}` : " (not pushed: use werkmeister pr open)"}`;
   const check = !flagged || stale;
   const lease = check ? live : flagged;
   if (!(await held(lease)))
-    return `refused: origin's ${branch} is ${lease}, which ${f.dir}'s ${branch} never held — someone pushed to the PR before the conflict, and your rebase would drop it. \`git -C ${f.dir} fetch origin ${branch} && git -C ${f.dir} rebase origin/${branch}\` (keeps their commits), rebase onto origin/${base} again, then rerun`;
+    return `refused: origin's ${branch} is ${lease}, which ${f.dir}'s ${branch} never held — someone pushed to the PR before the conflict, and your rebase would drop it. \`git -C ${repoRel(ws, f.dir)} fetch origin ${branch} && git -C ${repoRel(ws, f.dir)} rebase origin/${branch}\` (keeps their commits), rebase onto origin/${base} again, then rerun`;
   if (check) {
     const odd = await rewriteOutsidePr(dir, base, lease, deps);
     if (odd !== null)
@@ -5481,7 +5486,7 @@ async function autosquashOne(ws: string, name: string, deps: Deps): Promise<stri
   if (status.code || status.stdout.trim())
     return `refused: not clean — commit first:\n${status.stdout.trimEnd() || status.stderr.trim()}`;
   const base = String(readPrFiles(ws).find((f) => f.dir === name)?.fm["base"] ?? "main");
-  const range = await foldRange(dir, name, branch, base, deps);
+  const range = await foldRange(ws, dir, name, branch, base, deps);
   if (typeof range === "string") return range;
   const { onto, n } = range;
   // SW-1346: regenerate: runs the branch's own build, which this pre-approved command never does;
@@ -5516,9 +5521,10 @@ async function autosquashOne(ws: string, name: string, deps: Deps): Promise<stri
     await git("rebase", "--abort");
     return `failed: the rebase stopped and was aborted, so the branch is as it was:\n${(rebase.stderr || rebase.stdout).trim()}`;
   }
-  if (await folds()) return `failed: a fixup! commit is still there: git -C ${name} log --oneline`;
+  if (await folds())
+    return `failed: a fixup! commit is still there: git -C ${repoRel(ws, name)} log --oneline`;
   if ((await git("rev-parse", "HEAD^{tree}")).stdout.trim() !== tree)
-    return `failed: the tree changed — check git -C ${name} reflog`;
+    return `failed: the tree changed — check git -C ${repoRel(ws, name)} reflog`;
   const log = (await git("log", "--oneline", `origin/${base}..HEAD`)).stdout.trimEnd();
   // The tracking ref `pr open`'s push left: no network call from this pre-approved command.
   const pushed = (
@@ -5612,14 +5618,14 @@ async function rebaseOne(
   let onto = `origin/${base}`;
   if (autosquash) {
     // SW-1346: `pr autosquash`'s fold, onto the merge-base, with the regenerate step below.
-    const range = await foldRange(dir, name, branch, base, deps);
+    const range = await foldRange(ws, dir, name, branch, base, deps);
     if (typeof range === "string") return range;
     onto = range.onto;
   } else {
     const behind = await git("rev-list", "--count", `HEAD..${onto}`);
     if (behind.code) return `failed: cannot read ${onto}: ${behind.stderr.trim()}`;
     if (behind.stdout.trim() === "0")
-      return `nothing to rebase: HEAD already holds ${onto} (fetch it first: git -C ${name} fetch origin ${base})`;
+      return `nothing to rebase: HEAD already holds ${onto} (fetch it first: git -C ${repoRel(ws, name)} fetch origin ${base})`;
   }
   const { generated, entry } = await regenerateNeed(dir, name, onto, deps);
   let exec: string[] = [];
@@ -5703,10 +5709,10 @@ async function rebaseOne(
   if (rebase.code) {
     const conflicts = (await git("diff", "--name-only", "--diff-filter=U")).stdout.trim();
     await git("rebase", "--abort");
-    return `failed: the rebase stopped and was aborted, so the branch is as it was:\n${(conflicts ? `conflicts: ${conflicts.split("\n").join(", ")}\n` : "") + (rebase.stderr || rebase.stdout).trim()}\nResolve by hand: git -C ${name} rebase ${onto}`;
+    return `failed: the rebase stopped and was aborted, so the branch is as it was:\n${(conflicts ? `conflicts: ${conflicts.split("\n").join(", ")}\n` : "") + (rebase.stderr || rebase.stdout).trim()}\nResolve by hand: git -C ${repoRel(ws, name)} rebase ${onto}`;
   }
   if (autosquash && (await countFolds(dir, onto, deps)))
-    return `failed: a fixup! commit is still there: git -C ${name} log --oneline`;
+    return `failed: a fixup! commit is still there: git -C ${repoRel(ws, name)} log --oneline`;
   const pushed = (
     await git("rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}`)
   ).stdout.trim();
@@ -5720,6 +5726,7 @@ async function rebaseOne(
  * A pushed branch folds too: `pr push` takes the rewrite when it only modifies the PR's commits (SW-1062).
  */
 async function foldRange(
+  ws: string,
   dir: string,
   name: string,
   branch: string,
@@ -5729,7 +5736,7 @@ async function foldRange(
   const git = (...args: string[]) => deps.run("git", ["-C", dir, ...args]);
   const merges = await mergesFromBase(dir, base, deps.run);
   if (merges !== 0)
-    return `refused: ${merges === null ? "cannot count" : merges} merge commit(s) from origin/${base} — rebase instead: git -C ${name} rebase origin/${base}`;
+    return `refused: ${merges === null ? "cannot count" : merges} merge commit(s) from origin/${base} — rebase instead: git -C ${repoRel(ws, name)} rebase origin/${base}`;
   const mb = await git("merge-base", "HEAD", `origin/${base}`);
   if (mb.code) return `failed: no merge-base with origin/${base}: ${mb.stderr.trim()}`;
   const onto = mb.stdout.trim();
