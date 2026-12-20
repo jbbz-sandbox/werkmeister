@@ -238,7 +238,7 @@ export function mergeRegistry(fragments: Fragment[], opts: MergeOptions): Merged
             );
           }
           entry = { repo: fragment.repo, ...raw };
-          // SW-891: compose mounts `<ws>/<repo>/<path>/src` read-write, so `..` would reach another workspace.
+          // SW-891: compose mounts `<ws>/code/<repo>/<path>/src` (`<ws>/<repo>/...` in an older workspace) read-write, so `..` would reach another workspace.
           if (
             String(entry["path"] ?? "")
               .split(/[\\/]/)

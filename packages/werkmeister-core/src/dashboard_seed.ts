@@ -621,7 +621,7 @@ export function deadDashboardRuns(labels: string, isAlive: (pid: number) => bool
 }
 
 /**
- * The built, bundled dashboard of the one werkmeister worktree directly under *workspaceRoot*:
+ * The built, bundled dashboard of the one werkmeister worktree in *workspaceRoot* (in `code/`, or at the root in an older workspace):
  * `apps/cli/dist/dashboard.js` needs no `node_modules`. Never the running CLI's own copy, which is
  * main's dashboard, not the branch's.
  */

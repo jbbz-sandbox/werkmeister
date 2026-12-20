@@ -86,7 +86,7 @@ the host's `apps/werkmeister-mcp` over HTTP, which needs no mount at all.
 
 ### 3. Dogfood and dashboard tools on the host
 
-The worktree is already on the host (`~/features/<ws>/<repo>`). What the host lacks is a
+The worktree is already on the host (`~/features/<ws>/code/<repo>`; `~/features/<ws>/<repo>` in a workspace created before the `code/` folder). What the host lacks is a
 `node_modules` for it: the container's tree lives in a docker volume, and the nested
 `node_modules` on the bind mount hold linux binaries (for example
 `apps/cli/node_modules/@esbuild/linux-x64`). A host `pnpm install` would replace those and break the <!-- docs-check: ignore -->

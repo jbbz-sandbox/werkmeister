@@ -5,7 +5,7 @@ werkmeister\-pr \- Open and track this workspace's PRs from its PR files (docs/w
 \fBwerkmeister pr\fR [command]
 .SH DESCRIPTION
 .PP
-Opens PRs from a workspace and tracks them to a release. Each action:
+Opens PRs from a workspace and tracks them to a release. \fB<worktree path>\fR is \fBcode/<worktree>\fR; in workspaces created before the \fBcode/\fR folder, \fB<worktree>\fR. Each action:
 .IP \(bu 3
 \fBgate\fR runs the pre\-PR gate for each PR file and changes nothing. A branch not yet pushed that is behind its base but would rebase with no conflict and no generated file changed on both sides passes the base row with a note; \fBopen\fR does the rebase and reruns the tests.
 .IP \(bu 3

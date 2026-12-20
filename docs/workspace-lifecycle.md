@@ -107,6 +107,8 @@ Code that comes after a worktree's PR merged (a problem found while cutting or d
 
 `werkmeister pr gate [repo]` runs the checks and changes nothing. `werkmeister pr open` runs them again before opening. The PR-file checks (stages, acceptance, approved) and the exercise.md check run first. If one fails, the gate stops there and reports `tests: not run`, so a malformed PR file never waits on the test commands.
 
+Below, `<worktree path>` is `code/<worktree>`; in workspaces created before the `code/` folder, `<worktree>`.
+
 | Check | Passes when |
 |---|---|
 | stages | ICM: every stage before the one holding PR files has output. JIT: no open decision notes. |
