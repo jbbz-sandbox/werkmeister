@@ -57,3 +57,56 @@ test("worktree: must name a direct child of the workspace that holds a .git", as
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+// New layout: worktrees live under <ws>/code/.
+function codeWorkspace() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pr-bounds-code-"));
+  const ws = path.join(root, "ws");
+  fs.mkdirSync(path.join(ws, "stages", "04_propose", "output"), { recursive: true });
+  fs.mkdirSync(path.join(ws, "code", "app"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "code", "app", ".git"), "gitdir: /x/.git/worktrees/app\n");
+  fs.mkdirSync(path.join(root, "other", "app"), { recursive: true });
+  fs.writeFileSync(path.join(root, "other", "app", ".git"), "gitdir: /y/.git/worktrees/app\n");
+  fs.symlinkSync(path.join(root, "other", "app"), path.join(ws, "code", "out"));
+  return { root, ws };
+}
+
+test("readPrFiles reads a PR file whose worktree is under code/", () => {
+  const { root, ws } = codeWorkspace();
+  try {
+    prFile(ws, undefined);
+    assert.equal(readPrFiles(ws).length, 1);
+    prFile(ws, "app");
+    assert.equal(readPrFiles(ws)[0].dir, "app");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('still refuses worktree "../x", "a/b", and a code/<name> symlink out of the workspace', async () => {
+  const { root, ws } = codeWorkspace();
+  try {
+    for (const bad of ["../x", "a/b", "../other/app", "out", "code/app", "missing"]) {
+      prFile(ws, bad);
+      assert.deepEqual(
+        await withReporter(collectingReporter(), async () => readPrFiles(ws)),
+        [],
+        bad,
+      );
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("refuses a code/ that is itself a symlink out of the workspace", async () => {
+  const { root, ws } = codeWorkspace();
+  try {
+    fs.renameSync(path.join(ws, "code"), path.join(root, "elsewhere"));
+    fs.symlinkSync(path.join(root, "elsewhere"), path.join(ws, "code"));
+    prFile(ws, "app");
+    assert.deepEqual(await withReporter(collectingReporter(), async () => readPrFiles(ws)), []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

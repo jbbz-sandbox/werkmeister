@@ -5343,7 +5343,7 @@ export async function pushPrs(
 }
 
 /** The worktree named *name* when it is one of this workspace's own worktrees of a repo, else null. */
-function ownWorktree(ws: string, name: string): string | null {
+export function ownWorktree(ws: string, name: string): string | null {
   return notOwnWorktree(ws, name, true) ? null : repoDir(ws, name);
 }
 

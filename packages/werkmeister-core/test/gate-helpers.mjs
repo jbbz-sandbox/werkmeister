@@ -28,6 +28,7 @@ export function icmWorkspace({
   exercise = "| smoke | PASS |\n",
   researchDone = true,
   postmortem = "Problems: none\n",
+  codeDir = false,
 } = {}) {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), "pr-life-"));
   // The workspace root is a record worktree; the gate fails a folder with no .git (SW-1309).
@@ -42,7 +43,7 @@ export function icmWorkspace({
     // A PR file must name one of the workspace's worktrees: a folder directly in it holding a .git (SW-1300).
     const worktree = /^worktree: *(\S+)$/m.exec(text)?.[1] ?? dir;
     if (worktree === path.basename(worktree) && worktree !== "..")
-      fs.mkdirSync(path.join(ws, worktree, ".git"), { recursive: true });
+      fs.mkdirSync(path.join(ws, codeDir ? "code" : "", worktree, ".git"), { recursive: true });
   }
   fs.mkdirSync(dotDir(ws), { recursive: true });
   fs.writeFileSync(

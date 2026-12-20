@@ -57,3 +57,12 @@ test("wrappedTestCommand keeps <ws>/<repo> in an old workspace", () =>
     const cmd = wrappedTestCommand(home, "npm test", undefined, "app", ws);
     assert.ok(cmd.includes(`--cwd ${path.join(ws, "app")} `), cmd);
   }));
+
+test("ownWorktree finds a PR file's worktree under code/", () =>
+  withWs(true, async (ws) => {
+    const { ownWorktree } = await import("../dist/pr_lifecycle.js");
+    const gitdir = path.join(os.homedir(), "workspace", "app", ".git", "worktrees", "app");
+    fs.writeFileSync(path.join(ws, "code", "app", ".git"), `gitdir: ${gitdir}\n`);
+    assert.equal(ownWorktree(ws, "app"), path.join(ws, "code", "app"));
+    assert.equal(ownWorktree(ws, "../app"), null);
+  }));

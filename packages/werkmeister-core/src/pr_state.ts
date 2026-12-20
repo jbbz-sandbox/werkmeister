@@ -13,6 +13,7 @@ import { WorkspaceError } from "./errors.js";
 import { updateNoteStatus } from "./graduate.js";
 import { warn } from "./reporter.js";
 import { childEnv, toolBin } from "./tool_bins.js";
+import { repoDir } from "./workspace_layout.js";
 
 /**
  * Where a workspace stands, from first commit to close-out, as
@@ -145,7 +146,7 @@ export function readPrFiles(ws: string): PrFile[] {
     const why = notOwnWorktree(ws, f.dir);
     if (why)
       warn(
-        `${f.path}: worktree: ${f.dir} is not one of this workspace's worktrees (${why}); skipped until it names a code worktree folder directly in it.`,
+        `${f.path}: worktree: ${f.dir} is not one of this workspace's worktrees (${why}); skipped until it names a code worktree folder in the workspace.`,
       );
     return !why;
   });
@@ -218,7 +219,7 @@ export function listPrFiles(ws: string): PrFile[] {
 /**
  * Why *name* is not one of this workspace's own worktrees, or null when it is. Every pr step runs git
  * (fetch, push, `push origin --delete` at close-out) in `path.join(ws, name)`, and an agent can write
- * `worktree:`, so it must be a folder directly in the workspace, after symlinks, holding a `.git` (SW-1300).
+ * `worktree:`, so it must be a folder directly in the workspace (or its `code/`), after symlinks, holding a `.git` (SW-1300).
  * With *ofRepo*, as the steps that rewrite refs need (push, autosquash, rebase), its `.git` must also be a
  * file pointing into a repo under the repos root: a clone keeps its git config in the workspace (SW-717).
  * Plain fs, so no git runs on a folder or git config the agent chose: git can run commands from config
@@ -227,10 +228,11 @@ export function listPrFiles(ws: string): PrFile[] {
 export function notOwnWorktree(ws: string, name: string, ofRepo = false): string | null {
   if (!name || path.isAbsolute(name) || name !== path.basename(name) || name.startsWith("."))
     return "not a folder name";
-  const dir = path.join(ws, name);
+  const dir = repoDir(ws, name);
   if (!fs.existsSync(path.join(dir, ".git"))) return "no .git in it";
-  if (path.dirname(fs.realpathSync(dir)) !== fs.realpathSync(ws))
-    return "it leads out of the workspace";
+  // The parent is `<ws>` or `<ws>/code`, resolved from the real workspace, so a symlinked `code/` is out too.
+  const parent = path.join(fs.realpathSync(ws), path.relative(ws, path.dirname(dir)));
+  if (path.dirname(fs.realpathSync(dir)) !== parent) return "it leads out of the workspace";
   if (!ofRepo) return null;
   let gitdir: string;
   try {
