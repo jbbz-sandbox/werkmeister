@@ -708,7 +708,7 @@ test("SW-660: the repo's lint the context file joins is allowed with the test, a
   const services = { svc: { repo: "r", test: "pnpm test" } };
   const repos = { r: { lint: "pnpm lint && pnpm run docs:check" } };
   const rules = buildAllowRules("", [], services, {}, W660, [], ["svc"], repos);
-  const printed = wrappedTestCommand(W660, "pnpm test", repos.r.lint, "r");
+  const printed = wrappedTestCommand(W660, "pnpm test", repos.r.lint, "r", "/ws/w");
   assert.equal(
     printed,
     `${W660} --cwd /ws/w/r sh -c 'pnpm lint && pnpm run docs:check && pnpm test'`,
@@ -729,9 +729,9 @@ test("SW-652: the wrapped test command runs from its repo's worktree via --cwd, 
   const { wrappedTestCommand } = await import("../dist/archetypes.js");
   const services = { svc: { repo: "r", test: "pnpm test" }, chain: { repo: "r", test: "a && b" } };
   const rules = buildAllowRules("", [], services, {}, W660, [], ["svc", "chain"]);
-  const simple = wrappedTestCommand(W660, "pnpm test", undefined, "r");
+  const simple = wrappedTestCommand(W660, "pnpm test", undefined, "r", "/ws/w");
   assert.equal(simple, `${W660} --cwd /ws/w/r pnpm test`);
-  const chained = wrappedTestCommand(W660, "a && b", undefined, "r");
+  const chained = wrappedTestCommand(W660, "a && b", undefined, "r", "/ws/w");
   assert.equal(chained, `${W660} --cwd /ws/w/r sh -c 'a && b'`);
   for (const cmd of [simple, chained]) {
     assert.ok(allowed(rules, cmd), `${cmd}\n${rules.join("\n")}`);
@@ -751,7 +751,7 @@ test("SW-660: a { …; } / || test command is printed and allowed as one exact s
   const services = { svc: { repo: "r", test: BRACE } };
   const repos = { r: { lint: "pnpm lint" } };
   const rules = buildAllowRules("feat", ["svc"], services, {}, W660, [], [], repos);
-  const printed = wrappedTestCommand(W660, BRACE, "pnpm lint", "r");
+  const printed = wrappedTestCommand(W660, BRACE, "pnpm lint", "r", "/ws/w");
   assert.equal(printed, `${W660} --cwd /ws/w/r sh -c 'pnpm lint && ${BRACE}'`);
   assert.equal(spawnSync("sh", ["-n", "-c", printed]).status, 0, "printed command is valid shell");
   assert.ok(rules.includes(`Bash(${printed})`), rules.join("\n"));

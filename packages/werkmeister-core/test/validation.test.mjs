@@ -201,6 +201,8 @@ test("a repo with a gate lint: its test commands start with the lint; a repo wit
           false,
           "/ws/.werkmeister/bin/with-temp-home",
           repos,
+          undefined,
+          "/ws",
         );
       const out = build({ demo: { lint: "npx biome ci ." } });
       assert.match(

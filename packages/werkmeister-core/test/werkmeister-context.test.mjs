@@ -262,7 +262,13 @@ test("the host test command is stated through the temp-HOME wrapper; the contain
         ["frontend"],
         false,
       ];
-      const wrapped = buildSandboxContextMd(...args, "/ws/.werkmeister/bin/with-temp-home");
+      const wrapped = buildSandboxContextMd(
+        ...args,
+        "/ws/.werkmeister/bin/with-temp-home",
+        {},
+        undefined,
+        "/ws",
+      );
       assert.match(
         wrapped,
         /\| `\/ws\/\.werkmeister\/bin\/with-temp-home --cwd \/ws\/demo-repo npm test -w frontend` \|/,

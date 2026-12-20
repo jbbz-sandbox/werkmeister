@@ -47,6 +47,7 @@ function fixture() {
     [],
     ["svc"],
     { r: { lint: "pnpm lint" } },
+    path.resolve(tempHome, "../../.."),
   ).filter((r) => r.startsWith(`Bash(${tempHome} `));
   const settings = path.join(dir, "settings.json");
   fs.writeFileSync(

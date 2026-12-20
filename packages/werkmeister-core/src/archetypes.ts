@@ -38,6 +38,7 @@ import {
   workspacesRoot,
 } from "./config.js";
 import { SandboxError } from "./errors.js";
+import { repoDir } from "./workspace_layout.js";
 
 const realPath = (p: string) => {
   try {
@@ -213,13 +214,14 @@ export function isPlainChain(cmd: string): boolean {
 export function wrappedTestCommand(
   tempHome: string,
   test: string,
-  lint?: string,
-  repo?: string,
+  lint: string | undefined,
+  repo: string | undefined,
+  workspaceRoot: string,
 ): string {
   const full = lint ? `${lint} && ${test}` : test;
   if (!tempHome) return full;
-  // SW-652: from *repo*'s worktree (<ws>/<repo>; tempHome is <ws>/.werkmeister/bin/…), whatever the shell's cwd.
-  const wrapper = repo ? `${tempHome} --cwd ${path.resolve(tempHome, "../../..", repo)}` : tempHome;
+  // SW-652: from *repo*'s worktree, whatever the shell's cwd.
+  const wrapper = repo ? `${tempHome} --cwd ${repoDir(workspaceRoot, repo)}` : tempHome;
   if (isPlainChain(full) && !full.includes("&&")) return `${wrapper} ${full}`;
   return `${wrapper} sh -c '${full.split("'").join(`'\\''`)}'`;
 }
@@ -509,7 +511,7 @@ export function withComposeMounts(
   }
   return Object.fromEntries(
     Object.entries(registry).map(([id, entry]) => {
-      const repo = path.join(workspaceRoot, String(branch[id]?.["repo"] ?? entry["repo"] ?? ""));
+      const repo = repoDir(workspaceRoot, String(branch[id]?.["repo"] ?? entry["repo"] ?? ""));
       const specs = [
         ...(entry.extra_volumes ?? []),
         ...(branch[id]?.extra_volumes ?? []),

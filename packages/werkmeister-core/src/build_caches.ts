@@ -21,6 +21,7 @@ import {
 } from "./config.js";
 import { runningContainersMounting, type VolumeUsage, volumeUsage } from "./docker.js";
 import { type RunResult, run } from "./proc.js";
+import { repoDir } from "./workspace_layout.js";
 
 export interface CacheSource {
   kind: "volume" | "host";
@@ -116,8 +117,8 @@ export function applyCaches(
   const outServices: ServicesConfig = {};
   const setupKeys = new Map<string, Set<string>>();
   for (const [name, svc] of Object.entries(services)) {
-    const repoDir = svc.repo ? path.join(workspaceRoot, svc.repo) : null;
-    const keys = serviceCaches(name, svc, archetypes, caches, repoDir);
+    const checkout = svc.repo ? repoDir(workspaceRoot, svc.repo) : null;
+    const keys = serviceCaches(name, svc, archetypes, caches, checkout);
     outServices[name] = keys.length ? withCaches(svc, keys, caches) : svc;
     if (svc.setup_service && keys.length) {
       const union = setupKeys.get(svc.setup_service) ?? new Set<string>();
