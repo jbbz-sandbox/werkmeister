@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { writeCodeWorkspace, writeWorkspaceGitignore } from "../dist/worktrees.js";
+import { editorTarget, writeCodeWorkspace, writeWorkspaceGitignore } from "../dist/worktrees.js";
 
 function mkws(newLayout) {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), "cws-"));
@@ -63,6 +63,17 @@ test("the file is not git-ignored", () => {
       cwd: ws,
     });
     assert.equal(r.status, 1);
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+test("editorTarget: the .code-workspace file when present, else the folder", () => {
+  const ws = mkws(true);
+  try {
+    assert.equal(editorTarget(ws), ws);
+    writeCodeWorkspace(ws, ["api"]);
+    assert.equal(editorTarget(ws), path.join(ws, `${path.basename(ws)}.code-workspace`));
   } finally {
     fs.rmSync(ws, { recursive: true, force: true });
   }
