@@ -10,6 +10,7 @@ import GateStrip from "./GateStrip.vue";
 import SheetCarousel from "./SheetCarousel.vue";
 import SurfaceTabs from "./SurfaceTabs.vue";
 import TapeMeasure from "./TapeMeasure.vue";
+import UnderConstruction from "./UnderConstruction.vue";
 import "./fonts.css";
 import "./custom.css";
 
@@ -21,7 +22,7 @@ export default {
       "home-hero-image": () => h(CraneHero),
       "home-hero-after": () => h(GateStrip),
       "home-features-after": () => h(FieldManual),
-      "layout-bottom": () => h(TapeMeasure),
+      "layout-bottom": () => [h(TapeMeasure), h(UnderConstruction)],
     }),
   enhanceApp({ app }) {
     app.component("DictHero", DictHero);
