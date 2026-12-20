@@ -13,7 +13,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { ProcError, run } from "./proc.js";
 import { info, warn } from "./reporter.js";
-import { repoDirs } from "./workspace_layout.js";
+import { REPOS_DIR, repoDirs, usesCodeDir } from "./workspace_layout.js";
 
 // ---------------------------------------------------------------------------
 // Workspace .gitignore (managed section)
@@ -104,7 +104,11 @@ export function ensureGeneratedIgnored(workspaceDir: string): void {
  * so a changed repo set is reflected on every reconcile.
  */
 export function writeWorkspaceGitignore(workspaceDir: string, repos: string[]): void {
-  const lines = [...repos.map((repo) => `/${repo}/`), ..._GITIGNORE_GENERATED];
+  // One rule for the whole `code/` folder, so a repo added later needs no rewrite.
+  const repoLines = usesCodeDir(workspaceDir)
+    ? [`/${REPOS_DIR}/`]
+    : repos.map((repo) => `/${repo}/`);
+  const lines = [...repoLines, ..._GITIGNORE_GENERATED];
   const section = _GITIGNORE_HEADER + lines.join("\n") + "\n";
   const gitignorePath = path.join(workspaceDir, ".gitignore");
   let existing =

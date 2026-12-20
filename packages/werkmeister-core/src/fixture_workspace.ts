@@ -21,6 +21,7 @@ import { WORKSPACE_ROOT_REPO } from "./machine_setup.js";
 import { gitEnv } from "./proc.js";
 import { expandPlaceholders } from "./registry_sync.js";
 import { prDir, stageDirs, templateFor } from "./strategies/icm_templates.js";
+import { REPOS_DIR, repoDir, repoRel } from "./workspace_layout.js";
 
 export interface FixtureRepo {
   /** Folder in the workspace and under repos_root; its origin is a local bare `o/<name>.git`. */
@@ -37,6 +38,8 @@ export interface FixtureOptions {
   services?: string;
   /** Default: one repo `app` with no change. */
   repos?: FixtureRepo[];
+  /** The workspace keeps its repos under `code/`, as a new workspace does. Default: at the root, as older ones do. */
+  codeDir?: boolean;
   /** An approved PR file for each repo with a change, and a passing exercise.md. */
   prFile?: boolean;
   /** Containers the fake docker shows the gate as running. */
@@ -415,6 +418,7 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
       ? seedWorkflow(path.join(dotDir(home), "workflows", wf.type))
       : undefined;
   write(path.join(dotDir(workspace), "workspace.yml"), YAML.stringify(yml));
+  if (opts.codeDir) fs.mkdirSync(path.join(workspace, REPOS_DIR), { recursive: true });
   // The gate reads the PR file and exercise.md where the strategy keeps them (SW-464): jit's notes,
   // or icm's propose output, with every earlier stage's output non-empty for the stages row.
   let notes = path.join(dotDir(workspace), "notes");
@@ -452,10 +456,10 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
     if (opts.fragment && name === repos[0]?.name)
       write(path.join(source, FRAGMENT_FILE), opts.fragment);
 
-    const repo = path.join(workspace, name);
+    const repo = repoDir(workspace, name);
     // Detached: the source still has main checked out until it moves to fixture-source below.
     if (opts.worktrees) git(source, "worktree", "add", "-q", "--detach", repo);
-    else git(workspace, "clone", "-q", remote, name);
+    else git(workspace, "clone", "-q", remote, repoRel(workspace, name));
     const frag = name === repos[0]?.name ? opts.fragmentChange : undefined;
     const changed = [change, frag === undefined ? undefined : FRAGMENT_FILE].filter(Boolean);
     const wfHere = wf?.in === "repo" && name === repos[0]?.name;
@@ -514,7 +518,10 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
   const record = path.join(root, "remotes", "o", "ws.git");
   fs.mkdirSync(record, { recursive: true });
   git(record, "init", "-q", "--bare", "-b", "main");
-  write(path.join(workspace, ".gitignore"), repos.map((r) => `/${r.name}/\n`).join(""));
+  write(
+    path.join(workspace, ".gitignore"),
+    opts.codeDir ? `/${REPOS_DIR}/\n` : repos.map((r) => `/${r.name}/\n`).join(""),
+  );
   git(workspace, "init", "-q", "-b", FIXTURE_BRANCH);
   git(workspace, "add", "-A");
   git(workspace, "commit", "-q", "-m", "record");
@@ -612,7 +619,7 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
       : { headRefOid: opts.ghHead }),
     issue: yml["issue_id"] ? FIXTURE_ISSUE : undefined,
     // shortcut: every exec runs in the first code repo; map container → repo when a fixture has two.
-    execCwd: opts.execRuns ? path.join(workspace, (repos[0] as FixtureRepo).name) : undefined,
+    execCwd: opts.execRuns ? repoDir(workspace, (repos[0] as FixtureRepo).name) : undefined,
   });
 
   return {
@@ -621,7 +628,7 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
     workflowDir,
     configFile,
     workspace,
-    repo: path.join(workspace, (repos[0] as FixtureRepo).name),
+    repo: repoDir(workspace, (repos[0] as FixtureRepo).name),
     ghLog: fakes.ghLog,
     dockerLog: fakes.dockerLog,
     env: {

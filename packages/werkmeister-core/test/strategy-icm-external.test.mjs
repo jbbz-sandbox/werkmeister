@@ -412,7 +412,7 @@ test("an invalid workflow fails init with one [err] line before .env or .werkmei
     assert.doesNotMatch(err.message, /Error:/);
     const ws = path.join(tmp, "ws", "demo");
     assert.ok(
-      fs.existsSync(path.join(ws, "demo-repo")),
+      fs.existsSync(path.join(ws, "code", "demo-repo")),
       "the worktree exists: repo workflows live in it",
     );
     assert.ok(!fs.existsSync(path.join(ws, ".env")), "no .env");

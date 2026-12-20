@@ -120,6 +120,7 @@ import {
 } from "./workspace_prompts.js";
 import { validateArchetypeSkills, writeArchetypeSkills } from "./workspace_skills.js";
 import { mintWorkspaceToken, workspaceTokenFile } from "./workspace_token.js";
+import { REPOS_DIR, repoDir, repoRel } from "./workspace_layout.js";
 import {
   commitRecord,
   createWorktree,
@@ -449,6 +450,8 @@ function createWorkspaceRoot(workspaceDir: string, branch: string, force: boolea
   } catch (exc) {
     fail(`Failed to create workspace root worktree: ${(exc as Error).message}`);
   }
+  // A new workspace's repos live here; its presence is what picks the layout (workspace_layout.ts).
+  fs.mkdirSync(path.join(workspaceDir, REPOS_DIR), { recursive: true });
   success(`Created workspace root (worktree of ${WORKSPACE_ROOT_REPO}) at ${workspaceDir}`);
 }
 
@@ -622,7 +625,7 @@ function reconcileWorktrees(
 
   // Pre-flight: a dirty removal aborts the whole run without changes.
   if (toRemove.length && !force) {
-    const dirty = toRemove.filter((r) => worktreeIsDirty(path.join(workspaceRoot, r)));
+    const dirty = toRemove.filter((r) => worktreeIsDirty(repoDir(workspaceRoot, r)));
     if (dirty.length) {
       fail(
         `Refusing to remove worktree(s) with uncommitted changes: ${dirty.join(", ")}. ` +
@@ -640,7 +643,7 @@ function reconcileWorktrees(
   for (const repo of toRemove) {
     const [ok, message] = removeWorktree(
       path.join(reposRoot, repo),
-      path.join(workspaceRoot, repo),
+      repoDir(workspaceRoot, repo),
       branch,
     );
     if (ok) {
@@ -657,7 +660,7 @@ function reconcileWorktrees(
   try {
     for (const repo of toCreate) {
       const src = path.join(reposRoot, repo);
-      const dest = path.join(workspaceRoot, repo);
+      const dest = repoDir(workspaceRoot, repo);
       // checkRepoSources above (or create's preflight) has fetched src.
       createWorktree(src, dest, branch, { force, fetch: false });
       created.push([dest, src]);
@@ -916,7 +919,7 @@ async function initWorkspaceUntimed(
     warn("No git repos found in workspace. AGENTS.md will have an empty layout.");
   } else {
     for (const [name, branch] of repos) {
-      info(`  ${name}/ → ${branch}`);
+      info(`  ${repoRel(workspaceRoot, name)}/ → ${branch}`);
     }
     writeWorkspaceGitignore(
       workspaceRoot,
