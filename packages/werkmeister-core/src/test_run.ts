@@ -35,7 +35,7 @@ const TEST_TIMEOUT_SECONDS = 600;
 
 const CONFIG_NAMES = ["playwright.config.ts", "playwright.config.js", "playwright.config.mjs"];
 
-/** The workspace root plus each repo worktree directly under it. */
+/** The workspace root plus each repo worktree (in `code/`, or at the root in an older workspace). */
 export function playwrightSearchDirs(workspace: string): string[] {
   return [workspace, ...repoDirs(workspace)];
 }
@@ -125,7 +125,7 @@ export function installedPlaywrightVersion(cwd: string): string | null {
 export interface TestRunArgs {
   /** The feature the suite's requests route to, through the `X-Feature` cookie. */
   feature: string;
-  /** The workspace folder; it and each repo worktree directly under it are searched for a Playwright config. */
+  /** The workspace folder; it and each repo worktree (in `code/`, or at the root in an older workspace) are searched for a Playwright config. */
   workspace: string;
   /** Extra arguments passed through to `playwright test`, e.g. `["--grep", "login"]`. */
   extraArgs?: string[];
