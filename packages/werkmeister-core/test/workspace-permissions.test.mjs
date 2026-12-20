@@ -1442,6 +1442,24 @@ test("SW-828: the core fast route asks under no generated rule; the container --
     assert.ok(asks(cmd), cmd);
 });
 
+test("workspace-code-dir: `git -C code/<repo>` is allowed by relative and absolute path", async () => {
+  const { withSandboxHome } = await import("./fixtures.mjs");
+  await withSandboxHome(async () => {
+    const root = workspace();
+    fs.mkdirSync(dotDir(root), { recursive: true });
+    fs.mkdirSync(path.join(root, "code", "repo", ".git"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".env"), "FEATURE=feat\n");
+    const allow = workspaceAllowRules(root, true);
+    for (const cmd of [
+      "git -C code/repo status",
+      `git -C ${path.join(root, "code", "repo")} status`,
+    ])
+      assert.ok(claudeAllows(allow, cmd), cmd);
+    for (const cmd of ["git -C repo status", "git -C code/other status"])
+      assert.ok(!claudeAllows(allow, cmd), cmd);
+  });
+});
+
 test("SW-626: git is an allow-list; `-C` reaches only the workspace's own repos", async () => {
   const { withSandboxHome } = await import("./fixtures.mjs");
   await withSandboxHome(async () => {
