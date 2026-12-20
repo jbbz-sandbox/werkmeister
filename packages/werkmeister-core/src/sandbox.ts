@@ -184,7 +184,7 @@ import {
   workspaceState,
 } from "./workspace_state.js";
 import { revokeWorkspaceToken } from "./workspace_token.js";
-import { hasGit, listRepoWorktrees } from "./worktrees.js";
+import { editorTarget, hasGit, listRepoWorktrees } from "./worktrees.js";
 
 export type {
   Activity,
@@ -1080,7 +1080,7 @@ export async function listWorkspaces(): Promise<{
         name,
         path: p,
         // vscode://file + an absolute path (already leading-slash) → single slash.
-        vscodeUri: `vscode://file${p.split(path.sep).map(encodeURIComponent).join("/")}`,
+        vscodeUri: `vscode://file${editorTarget(p).split(path.sep).map(encodeURIComponent).join("/")}`,
         issueId,
         issueUrl: issueId
           ? (issueTrackerOrNull({ project, text: issueId })?.url(issueId) ?? null)
@@ -1213,7 +1213,7 @@ async function findCodeBin(): Promise<string | null> {
   return null;
 }
 
-/** Launch VS Code on a folder, detached. Returns a non-fatal note on failure. */
+/** Launch VS Code on a folder or .code-workspace file, detached. Returns a non-fatal note on failure. */
 async function openInVscode(target: string): Promise<{ opened: boolean; note?: string }> {
   const bin = await findCodeBin();
   if (!bin) {
@@ -1577,7 +1577,7 @@ export async function createWorkspace(
   let opened = false;
   let openNote: string | undefined;
   if ((opts.open ?? true) && workspacePath && (await isDir(workspacePath))) {
-    ({ opened, note: openNote } = await openInVscode(workspacePath));
+    ({ opened, note: openNote } = await openInVscode(editorTarget(workspacePath)));
   } else if (opts.open ?? true) {
     openNote = "Could not determine the workspace path to open.";
   }
@@ -1667,7 +1667,7 @@ export async function openWorkspace(name: string): Promise<{
   path: string;
 }> {
   const target = await resolveWorkspaceDir(name);
-  const { opened, note } = await openInVscode(target);
+  const { opened, note } = await openInVscode(editorTarget(target));
   if (!opened) throw new WorkspaceError(note ?? "Could not launch VS Code.");
   return { path: target };
 }

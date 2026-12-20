@@ -23,8 +23,9 @@ const _GITIGNORE_MARKER = "# --- sandbox workspace (managed section)"; // name-c
 
 const _GITIGNORE_HEADER =
   `${_GITIGNORE_MARKER} -----------------------------------\n` +
-  "# Repo worktrees nested in this workspace, ignored by name. Rewritten by\n" +
-  "# `werkmeister workspace init` on each run; rules above come from the repo's main.\n";
+  "# Repo worktrees in this workspace (the code/ folder, or each repo by name in older\n" +
+  "# workspaces). Rewritten by `werkmeister workspace init` on each run; rules above\n" +
+  "# come from the repo's main.\n";
 
 // Ignored besides the repo worktree dirs: secrets (.env.<svc> holds each
 // service's resolved secrets) and files `up`, the PR gate and the agent-state hook
@@ -124,6 +125,16 @@ export function writeWorkspaceGitignore(workspaceDir: string, repos: string[]): 
   untrackRuntimeFiles(workspaceDir);
 }
 
+function codeWorkspacePath(workspaceDir: string): string {
+  return path.join(workspaceDir, `${path.basename(workspaceDir)}.code-workspace`);
+}
+
+/** What an editor should open for the workspace: its .code-workspace file when it has one, else the folder. */
+export function editorTarget(workspaceDir: string): string {
+  const file = codeWorkspacePath(workspaceDir);
+  return fs.existsSync(file) ? file : workspaceDir;
+}
+
 /**
  * Write `<ws>/<ws name>.code-workspace`: the root plus each repo as its own
  * folder, so editors show every repo's changes even though the root repo
@@ -134,10 +145,7 @@ export function writeCodeWorkspace(workspaceDir: string, repos: string[]): void 
     { name: "workspace", path: "." },
     ...repos.map((repo) => ({ name: repo, path: repoRel(workspaceDir, repo) })),
   ];
-  fs.writeFileSync(
-    path.join(workspaceDir, `${path.basename(workspaceDir)}.code-workspace`),
-    `${JSON.stringify({ folders }, null, 2)}\n`,
-  );
+  fs.writeFileSync(codeWorkspacePath(workspaceDir), `${JSON.stringify({ folders }, null, 2)}\n`);
 }
 
 // ---------------------------------------------------------------------------
