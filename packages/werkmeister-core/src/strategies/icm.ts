@@ -28,6 +28,7 @@ import { buildPrRulesMd, CHAT_APPROVAL } from "../pr_rules.js";
 import { info, success, warn } from "../reporter.js";
 import { deferMachineSteps, RUN_LIMITS } from "../run_start.js";
 import { loadStandardsModules, repoDirs, resolveActiveStandards } from "../standards.js";
+import { repoRel } from "../workspace_layout.js";
 import {
   _INPUT_FIELDS,
   isTrue,
@@ -127,7 +128,7 @@ function vars(ctx: InitContext, stages: Stage[]): IcmVars {
   return {
     at: (name) => `../${dirs[stages.findIndex((s) => s.name === name)]}`,
     repos: repos.length
-      ? repos.map((r) => `\`../../${r}/\``).join(", ")
+      ? repos.map((r) => `\`../../${repoRel(ctx.workspaceRoot, r)}/\``).join(", ")
       : "the code worktrees in this workspace",
     restart:
       feature && services.length
@@ -331,7 +332,7 @@ function renderClaudeMd(ctx: InitContext, stages: Stage[]): string {
     "| `_shared/` | factory: the coding standards and `issues-report.md` (fix a bug here or file an issue — bug, feature or task — and how), same every run |",
     ...ctx.repos.map(
       ([name, branch]) =>
-        `| \`${name}/\` | code worktree${branch ? `, branch \`${branch}\`` : ""} |`,
+        `| \`${repoRel(ctx.workspaceRoot, name)}/\` | code worktree${branch ? `, branch \`${branch}\`` : ""} |`,
     ),
     "| this folder's git branch | the run's record (contracts + stage outputs): commit it; `werkmeister pr open` and `werkmeister workspace close` push it; never open a PR from it or merge it |",
     "| `.werkmeister/werkmeister-context.md` | generated infra facts: how to validate, test command, ports, container names |",

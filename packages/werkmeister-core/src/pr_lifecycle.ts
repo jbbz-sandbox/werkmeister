@@ -153,7 +153,7 @@ import { TEMP_HOME_SCRIPT } from "./temp_home.js";
 import { readTurboTasks, recordTestRuns } from "./test_runs.js";
 import { childEnv, shellQuote, toolBin } from "./tool_bins.js";
 import { writeUsageSnapshot } from "./usage_snapshot.js";
-import { repoDir } from "./workspace_layout.js";
+import { repoDir, repoRel } from "./workspace_layout.js";
 import { loadConfigFile, readAutonomous } from "./workspace_prompts.js";
 
 export {
@@ -3345,7 +3345,7 @@ async function refreshPrStatusLocked(
         view.state === "OPEN" ? await aheadOfPr(repoDir(ws, f.dir), f, view.headRefOid, deps) : 0;
       if (ahead)
         lines.push(
-          `${f.stem}: warning: ${f.fm["branch"]} has ${ahead} local commits PR head ${view.headRefOid?.slice(0, 7)} lacks; push them before it merges: git -C ${f.dir} push --force-with-lease=${f.fm["branch"]}:${view.headRefOid} origin ${f.fm["branch"]}`,
+          `${f.stem}: warning: ${f.fm["branch"]} has ${ahead} local commits PR head ${view.headRefOid?.slice(0, 7)} lacks; push them before it merges: git -C ${repoRel(ws, f.dir)} push --force-with-lease=${f.fm["branch"]}:${view.headRefOid} origin ${f.fm["branch"]}`,
         );
       if (opts.threads && view.state === "OPEN") lines.push(...(await threadLines(f, deps)));
       // reviewDecision stays empty on a repo that requires no review; latestReviews still says it.

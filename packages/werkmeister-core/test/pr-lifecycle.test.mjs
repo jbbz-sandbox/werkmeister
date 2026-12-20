@@ -3359,7 +3359,9 @@ test("refreshPrStatus: local commits the PR head lacks warn while open and hold 
       ),
     );
     assert.ok(
-      open.lines.some((l) => /^app: warning: me\/ws has 2 local commits PR head h1 lacks/.test(l)),
+      open.lines.some((l) =>
+        /^app: warning: me\/ws has 2 local commits PR head h1 lacks.*: git -C app push /.test(l),
+      ),
       open.lines.join("\n"),
     );
     const merged = await refreshPrStatus(
