@@ -516,7 +516,8 @@ export function withComposeMounts(
   }
   return Object.fromEntries(
     Object.entries(registry).map(([id, entry]) => {
-      const repo = repoDir(workspaceRoot, String(branch[id]?.["repo"] ?? entry["repo"] ?? ""));
+      const repoName = String(branch[id]?.["repo"] ?? entry["repo"] ?? "");
+      const repo = repoName ? repoDir(workspaceRoot, repoName) : workspaceRoot;
       const specs = [
         ...(entry.extra_volumes ?? []),
         ...(branch[id]?.extra_volumes ?? []),
