@@ -19,7 +19,7 @@ How werkmeister.io is organised, for contributors. The site serves the repo's do
   - [CLI](surfaces/cli.md), [Dashboard](surfaces/dashboard.md), [VS Code extension](surfaces/vscode.md), [Claude Code](surfaces/claude-code.md), [MCP and Claude Desktop](surfaces/mcp.md), [SDK](surfaces/sdk.md)
 - **Configure**
   - [Configure](configure/index.md) (section index)
-  - [Configuration](configuration.md), [Setting up a repo](repo-setup.md), [Registry fragments](registry-fragments.md), [Issue trackers](issue-trackers.md), [GitHub push events](github-ingest.md)
+  - [Configuration](configuration.md), [Add a repo and a project](onboarding.md), [Setting up a repo](repo-setup.md), [Registry fragments](registry-fragments.md), [Issue trackers](issue-trackers.md), [GitHub push events](github-ingest.md)
 - **Extend**
   - [Extensibility](extend/index.md) (section index, and the Extensibility pillar)
   - [Harnesses](harnesses.md), [Container manager](extend/container-manager.md), [Browser](extend/browser.md)

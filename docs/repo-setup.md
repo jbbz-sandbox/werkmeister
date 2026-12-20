@@ -7,6 +7,9 @@ A repo works with Werkmeister once it has a registry fragment,
 [Writing a fragment](registry-fragments.md#writing-a-fragment) and
 [Test commands and validation guidance](registry-fragments.md#test-commands-and-validation-guidance).
 
+For the whole path from a new repo and tracker project to a first workspace, see
+[Add a repo and a project](onboarding.md).
+
 ## Steps
 
 1. **Clone the repo under `paths.repos_root`** (`~/repos` by default). The sync step only

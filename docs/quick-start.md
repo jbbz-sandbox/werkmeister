@@ -45,7 +45,7 @@ Don't run the `npx` line inside a checkout of the werkmeister repo. npx runs the
 :::
 
 ::: tip
-To add your own repos, see [Setting up a repo](repo-setup.md).
+To add your own repo and tracker project, follow [Add a repo and a project](onboarding.md). [Setting up a repo](repo-setup.md) has the fragment checklist.
 :::
 
 ## 2. Create a workspace
@@ -76,6 +76,7 @@ Once the change ships, the agent writes a short post-mortem, then `werkmeister w
 
 ## Next
 
+- [Add a repo and a project](onboarding.md): your own repo and tracker project, end to end.
 - [Setting up a repo](repo-setup.md): register your own repos and their services.
 - [Workspace lifecycle](workspace-lifecycle.md): every state from first commit to close-out.
 - [Concepts](concepts.md), [CLI reference](cli-reference.md) and [Configuration](configuration.md): how it works, every command, and every config file.

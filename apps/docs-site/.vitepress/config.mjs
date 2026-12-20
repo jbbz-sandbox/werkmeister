@@ -62,6 +62,7 @@ export const GROUPS = [
     [
       ["Configure", "docs/configure/index.md"],
       ["Configuration", "docs/configuration.md"],
+      ["Add a repo and a project", "docs/onboarding.md"],
       ["Setting up a repo", "docs/repo-setup.md"],
       ["Registry fragments", "docs/registry-fragments.md"],
       ["Issue trackers", "docs/issue-trackers.md"],
