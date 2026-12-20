@@ -348,21 +348,30 @@ export function getReposRoot(): string {
 }
 
 /**
- * Walk up from cwd to find the nearest git repo root, return its parent.
- *
- * The parent of the git repo root is the workspace — the directory that
- * contains one or more worktrees checked out for a feature.
- *
- * Also handles the case where cwd itself is the workspace (i.e. the user
- * is sitting in the workspace directory rather than inside a worktree).
- *
+ * The nearest ancestor of *start* (itself included) holding `.werkmeister/workspace.yml`.
+ * The workspace root is itself a git worktree, and in the code/ layout repos sit one
+ * level deeper, so the nearest `.git` is not a reliable marker.
+ */
+export function findWorkspaceByManifest(start: string): string | null {
+  let dir = path.resolve(start);
+  while (true) {
+    if (fs.existsSync(path.join(dotDir(dir), "workspace.yml"))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+/**
+ * The workspace holding the cwd: the nearest ancestor with `.werkmeister/workspace.yml`.
  * Exported because worker.ts imports it.
  */
 export function detectWorkspaceFromCwd(): string | null {
   const cwd = process.cwd();
+  const byManifest = findWorkspaceByManifest(cwd);
+  if (byManifest !== null) return byManifest;
 
-  // First check: cwd itself is a workspace if any immediate subdirectory
-  // contains a .git entry (worktrees or repos live directly inside).
+  // Fallback for a workspace with no manifest: a child holding .git, else the parent of the nearest .git.
   try {
     for (const entry of fs.readdirSync(cwd, { withFileTypes: true })) {
       if (entry.isDirectory() && fs.existsSync(path.join(cwd, entry.name, ".git"))) {
@@ -370,10 +379,8 @@ export function detectWorkspaceFromCwd(): string | null {
       }
     }
   } catch {
-    // PermissionError equivalent — fall through to the upward walk.
+    // unreadable cwd — fall through to the upward walk.
   }
-
-  // Second check: walk upward to find a .git boundary, return its parent.
   let dir = cwd;
   while (true) {
     if (fs.existsSync(path.join(dir, ".git"))) {

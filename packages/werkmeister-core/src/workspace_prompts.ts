@@ -50,6 +50,7 @@ import {
   isTrue,
   loadWorkspaceConfig,
 } from "./workspace_fields.js";
+import { repoDirs } from "./workspace_layout.js";
 import { resolveRepos } from "./worktrees.js";
 
 export {
@@ -63,14 +64,6 @@ export {
   readModel,
   readWorkspaceField,
 } from "./workspace_fields.js";
-
-function isDir(p: string): boolean {
-  try {
-    return fs.statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Workspace config parsing
@@ -259,12 +252,8 @@ function defaultFeatureFromDir(workspaceName: string): string {
 }
 
 /** Best-effort: scan each immediate-child repo's branch for an issue ref the tracker recognises. */
-function scrapeIssueId(workspaceRoot: string): string {
-  for (const name of fs.readdirSync(workspaceRoot).sort()) {
-    const entry = path.join(workspaceRoot, name);
-    if (!isDir(entry) || name.startsWith(".")) {
-      continue;
-    }
+export function scrapeIssueId(workspaceRoot: string): string {
+  for (const entry of repoDirs(workspaceRoot)) {
     let result;
     try {
       result = procRun(["git", "-C", entry, "branch", "--show-current"], {
