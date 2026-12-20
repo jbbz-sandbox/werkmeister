@@ -6535,6 +6535,20 @@ test("newPr: cuts <branch>-<slug> from base and writes a draft follow-up (SW-103
   }
 });
 
+test("newPr: works for a worktree under code/ (final review)", async () => {
+  const ws = icmWorkspace({ files: { app: prFile({ status: "shipped" }) }, codeDir: true });
+  try {
+    const d = deps([], { commitRecord: async () => ({ ok: true, message: "record pushed" }) });
+    const r = await newPr(ws, "app", "fix", d);
+    assert.ok(r.ok);
+    const wt = path.join(ws, "code", "app");
+    assert.ok(d.calls.includes(`git -C ${wt} status --porcelain`));
+    assert.ok(d.calls.includes(`git -C ${wt} switch --no-track -c me/ws-fix origin/main`));
+  } finally {
+    clean(ws);
+  }
+});
+
 test("newPr: refuses while the worktree's branch is in use, and on bad input (SW-103)", async () => {
   const refused = async (files, args, re, table = []) => {
     const ws = icmWorkspace({ files });

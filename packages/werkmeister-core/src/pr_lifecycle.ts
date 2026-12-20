@@ -5200,7 +5200,7 @@ export async function newPr(
     );
   const file = path.join(dir, `pr-${worktree}-${slug}.md`);
   if (fs.existsSync(file)) throw new WorkspaceError(`${file} already exists.`);
-  const wt = path.join(ws, worktree);
+  const wt = repoDir(ws, worktree);
   const dirty = await deps.run("git", ["-C", wt, "status", "--porcelain"]);
   if (dirty.code !== 0 || dirty.stdout.trim())
     throw new WorkspaceError(
