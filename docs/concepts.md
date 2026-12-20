@@ -45,18 +45,24 @@ The **standalone layout** (the default) checks repos out flat in `~/workspace/`:
 
 Feature names are arbitrary labels (not directory names). Override the default path with `--workspace` or `paths.workspaces_root` in `~/.werkmeister/config.yaml`.
 
-The **multi-feature layout** nests one workspace per feature: one parent dir, one subdir per feature, and repo worktrees under each. To use it, set `paths.workspaces_root` and lay out subdirectories like this:
+The **multi-feature layout** nests one workspace per feature: one parent dir, one subdir per feature. To use it, set `paths.workspaces_root`. A workspace created by `werkmeister workspace new` keeps each repo's git worktree in a `code/` folder:
 
-```
-~/workspace/         # set paths.workspaces_root to this
-├── feature-abc/
-│   └── werkmeister/    # git worktree of the werkmeister repo
-├── feature-xyz/
-│   └── werkmeister/
-└── ...
+```mermaid
+flowchart TD
+  root["~/workspace (paths.workspaces_root)"] --> ws["feature-abc/"]
+  root --> other["feature-xyz/ ..."]
+  ws --> meta[".werkmeister/ (workspace record)"]
+  ws --> cw["feature-abc.code-workspace"]
+  ws --> code["code/ (ignored by the record branch)"]
+  code --> r1["werkmeister/ (git worktree)"]
+  code --> r2["other-repo/ (git worktree)"]
 ```
 
-In this layout each feature maps to a subdirectory containing its repo worktrees. Werkmeister doesn't depend on the layout: any directory with worktrees under `<workspaces_root>/<feature>/` works.
+One `/code/` rule in the workspace's `.gitignore` keeps the worktrees out of the record branch. A workspace created before the `code/` folder keeps its worktrees at `feature-abc/<repo>`: a workspace uses one layout or the other, picked by whether it has a `code/` folder, and werkmeister never moves one.
+
+To see every repo's uncommitted changes at once, open `feature-abc/feature-abc.code-workspace` in VS Code, Cursor or Windsurf. It lists the workspace root and each repo, so Source Control shows one section per repo. The Claude Code desktop Changes pane shows only the repo of the session's folder, so it cannot follow a workspace that spans several repos; use the editor's Source Control view or `git -C code/<repo> status`.
+
+Werkmeister doesn't depend on the layout otherwise: any directory with worktrees under `<workspaces_root>/<feature>/` works.
 
 ## Features & Workspaces
 
