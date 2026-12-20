@@ -135,6 +135,7 @@ test("findDashboardBundle wants exactly one built werkmeister worktree", () => {
   assert.match(findDashboardBundle(ws).error, /No werkmeister worktree/);
   const worktree = (name, pkg = "werkmeister") => {
     fs.mkdirSync(path.join(ws, name, "apps", "cli"), { recursive: true });
+    fs.mkdirSync(path.join(ws, name, ".git"));
     fs.writeFileSync(
       path.join(ws, name, "apps", "cli", "package.json"),
       JSON.stringify({ name: pkg }),

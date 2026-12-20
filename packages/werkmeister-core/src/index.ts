@@ -28,3 +28,4 @@ export {
   watchPrs,
 } from "./pr_lifecycle.js";
 export * from "./sandbox.js";
+export * from "./workspace_layout.js";

@@ -13,6 +13,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { ProcError, run } from "./proc.js";
 import { info, warn } from "./reporter.js";
+import { repoDirs } from "./workspace_layout.js";
 
 // ---------------------------------------------------------------------------
 // Workspace .gitignore (managed section)
@@ -292,20 +293,11 @@ export async function hasGit(dir: string): Promise<boolean> {
   }
 }
 
-/** Immediate subdirectories of a workspace that are git worktrees (the repo checkouts). */
+/** The workspace's git worktrees (the repo checkouts). */
 export async function listRepoWorktrees(
   workspaceDir: string,
 ): Promise<Array<{ repo: string; dir: string }>> {
-  const entries = await fs.promises
-    .readdir(workspaceDir, { withFileTypes: true })
-    .catch((): fs.Dirent[] => []);
-  const out: Array<{ repo: string; dir: string }> = [];
-  for (const e of entries) {
-    if (!e.isDirectory() || e.name.startsWith(".")) continue;
-    const dir = path.join(workspaceDir, e.name);
-    if (await hasGit(dir)) out.push({ repo: e.name, dir });
-  }
-  return out;
+  return repoDirs(workspaceDir).map((dir) => ({ repo: path.basename(dir), dir }));
 }
 
 const firstLine = (s: string) => s.trim().split("\n")[0] ?? "";

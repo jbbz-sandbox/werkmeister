@@ -21,6 +21,7 @@ import { loadFeatureRouters } from "./feature_routing.js";
 import { ProcError, run, runAsync } from "./proc.js";
 import { info, passthrough, raw, success, warn } from "./reporter.js";
 import { getSlot } from "./slots.js";
+import { repoDirs } from "./workspace_layout.js";
 
 /**
  * The Playwright release `werkmeister machine setup` downloads Chromium for. Each release
@@ -36,17 +37,7 @@ const CONFIG_NAMES = ["playwright.config.ts", "playwright.config.js", "playwrigh
 
 /** The workspace root plus each repo worktree directly under it. */
 export function playwrightSearchDirs(workspace: string): string[] {
-  const dirs = [workspace];
-  try {
-    for (const entry of fs.readdirSync(workspace, { withFileTypes: true })) {
-      if (entry.isDirectory() && fs.existsSync(path.join(workspace, entry.name, ".git"))) {
-        dirs.push(path.join(workspace, entry.name));
-      }
-    }
-  } catch {
-    // An unreadable workspace has no suite; the caller reports that.
-  }
-  return dirs;
+  return [workspace, ...repoDirs(workspace)];
 }
 
 /**
