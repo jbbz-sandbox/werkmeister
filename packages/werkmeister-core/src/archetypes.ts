@@ -220,6 +220,11 @@ export function wrappedTestCommand(
 ): string {
   const full = lint ? `${lint} && ${test}` : test;
   if (!tempHome) return full;
+  if (repo && !workspaceRoot)
+    throw new SandboxError(
+      `wrappedTestCommand: no workspace root for repo ${repo}`,
+      "NO_WORKSPACE_ROOT",
+    );
   // SW-652: from *repo*'s worktree, whatever the shell's cwd.
   const wrapper = repo ? `${tempHome} --cwd ${repoDir(workspaceRoot, repo)}` : tempHome;
   if (isPlainChain(full) && !full.includes("&&")) return `${wrapper} ${full}`;

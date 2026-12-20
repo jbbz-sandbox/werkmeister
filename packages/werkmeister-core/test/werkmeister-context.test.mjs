@@ -157,6 +157,9 @@ test("a host-access container that sees the workspace prints its test under with
         ["core", "sock", "frontend"],
         false,
         "/ws/.werkmeister/bin/with-temp-home",
+        {},
+        undefined,
+        "/ws",
       );
       assert.match(
         out,
@@ -203,6 +206,9 @@ test("a with-temp-home test line passes its container and CPUs so another contai
         ["core"],
         false,
         "/ws/.werkmeister/bin/with-temp-home",
+        {},
+        undefined,
+        "/ws",
       );
       assert.match(
         out,
@@ -391,6 +397,9 @@ test("SW-872: a host-access mount from dev_links alone still prints the test und
           ["core"],
           false,
           tempHome,
+          {},
+          undefined,
+          ws,
         );
       const line = (out) => out.split("\n").find((l) => l.startsWith("- `core`: "));
       assert.ok(
@@ -470,6 +479,7 @@ test("How to validate names the probe's load-time temp-HOME guard (SW-1049)", as
           "/ws/.werkmeister/bin/with-temp-home",
           {},
           {},
+          "/ws",
         ),
         /if \(process\.env\.WERKMEISTER_TEMP_HOME !== process\.env\.HOME\) throw[^\n]*never a `test\(\)`/,
       ),
@@ -495,6 +505,7 @@ test("Repo commands print the repo's lint chain as its own Lint: line, and none 
           "/ws/.werkmeister/bin/with-temp-home",
           repos,
           {},
+          "/ws",
         );
       assert.match(
         ctx({ "demo-repo": { lint: "pnpm lint", format: "pnpm fmt {files}" } }),

@@ -564,10 +564,13 @@ test("SW-398: every allow rule werkmeister-context.md names is generated", async
         ["cli"],
         false,
         wrapper,
+        {},
+        undefined,
+        "/ws/w",
       );
       const named = [...doc.matchAll(/`(Bash\([^`]+\))`/g)].map((m) => m[1]);
       assert.ok(named.length, "the doc names an allow rule");
-      const rules = buildAllowRules("", [], loadServices(), {}, wrapper, [], ["cli"]);
+      const rules = buildAllowRules("", [], loadServices(), {}, wrapper, [], ["cli"], {}, "/ws/w");
       const generic = named.map((r) =>
         r.replace("<worktree>", "/ws/w/demo").replace("<test command>", "pnpm test"),
       );
@@ -707,7 +710,7 @@ test("SW-660: the repo's lint the context file joins is allowed with the test, a
   const { wrappedTestCommand } = await import("../dist/archetypes.js");
   const services = { svc: { repo: "r", test: "pnpm test" } };
   const repos = { r: { lint: "pnpm lint && pnpm run docs:check" } };
-  const rules = buildAllowRules("", [], services, {}, W660, [], ["svc"], repos);
+  const rules = buildAllowRules("", [], services, {}, W660, [], ["svc"], repos, "/ws/w");
   const printed = wrappedTestCommand(W660, "pnpm test", repos.r.lint, "r", "/ws/w");
   assert.equal(
     printed,
@@ -728,7 +731,7 @@ test("SW-660: the repo's lint the context file joins is allowed with the test, a
 test("SW-652: the wrapped test command runs from its repo's worktree via --cwd, printed and allowed alike", async () => {
   const { wrappedTestCommand } = await import("../dist/archetypes.js");
   const services = { svc: { repo: "r", test: "pnpm test" }, chain: { repo: "r", test: "a && b" } };
-  const rules = buildAllowRules("", [], services, {}, W660, [], ["svc", "chain"]);
+  const rules = buildAllowRules("", [], services, {}, W660, [], ["svc", "chain"], {}, "/ws/w");
   const simple = wrappedTestCommand(W660, "pnpm test", undefined, "r", "/ws/w");
   assert.equal(simple, `${W660} --cwd /ws/w/r pnpm test`);
   const chained = wrappedTestCommand(W660, "a && b", undefined, "r", "/ws/w");
@@ -750,7 +753,7 @@ test("SW-660: a { …; } / || test command is printed and allowed as one exact s
   const { wrappedTestCommand } = await import("../dist/archetypes.js");
   const services = { svc: { repo: "r", test: BRACE } };
   const repos = { r: { lint: "pnpm lint" } };
-  const rules = buildAllowRules("feat", ["svc"], services, {}, W660, [], [], repos);
+  const rules = buildAllowRules("feat", ["svc"], services, {}, W660, [], [], repos, "/ws/w");
   const printed = wrappedTestCommand(W660, BRACE, "pnpm lint", "r", "/ws/w");
   assert.equal(printed, `${W660} --cwd /ws/w/r sh -c 'pnpm lint && ${BRACE}'`);
   assert.equal(spawnSync("sh", ["-n", "-c", printed]).status, 0, "printed command is valid shell");
@@ -794,7 +797,17 @@ test("SW-660: only services.yaml's commands run through the wrapper; validate: a
     brace: { repo: "r", test: BRACE },
     prose: { repo: "r", validate: "pnpm test" },
   };
-  const rules = buildAllowRules("", [], services, {}, W660, [], ["svc", "brace", "prose"]);
+  const rules = buildAllowRules(
+    "",
+    [],
+    services,
+    {},
+    W660,
+    [],
+    ["svc", "brace", "prose"],
+    {},
+    "/ws/w",
+  );
   for (const probe of [
     `${W660} rm -rf x`,
     `${W660} node --test x.mjs`,
