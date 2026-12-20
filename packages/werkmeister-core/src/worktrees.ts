@@ -13,7 +13,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { ProcError, run } from "./proc.js";
 import { info, warn } from "./reporter.js";
-import { REPOS_DIR, repoDirs, usesCodeDir } from "./workspace_layout.js";
+import { REPOS_DIR, repoDirs, repoRel, usesCodeDir } from "./workspace_layout.js";
 
 // ---------------------------------------------------------------------------
 // Workspace .gitignore (managed section)
@@ -122,6 +122,22 @@ export function writeWorkspaceGitignore(workspaceDir: string, repos: string[]): 
   const joiner = existing && !existing.endsWith("\n") ? "\n" : "";
   fs.writeFileSync(gitignorePath, existing + joiner + (existing ? "\n" : "") + section);
   untrackRuntimeFiles(workspaceDir);
+}
+
+/**
+ * Write `<ws>/<ws name>.code-workspace`: the root plus each repo as its own
+ * folder, so editors show every repo's changes even though the root repo
+ * ignores `code/`. Overwritten whole each time; the file is werkmeister's.
+ */
+export function writeCodeWorkspace(workspaceDir: string, repos: string[]): void {
+  const folders = [
+    { name: "workspace", path: "." },
+    ...repos.map((repo) => ({ name: repo, path: repoRel(workspaceDir, repo) })),
+  ];
+  fs.writeFileSync(
+    path.join(workspaceDir, `${path.basename(workspaceDir)}.code-workspace`),
+    `${JSON.stringify({ folders }, null, 2)}\n`,
+  );
 }
 
 // ---------------------------------------------------------------------------
