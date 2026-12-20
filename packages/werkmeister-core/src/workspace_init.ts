@@ -40,6 +40,7 @@ import {
   dotDir,
   envVar,
   expandUser,
+  findWorkspaceByManifest,
   getReposRoot,
   loadArchetypes,
   loadMcpServers,
@@ -107,6 +108,7 @@ import {
   writeFixtureWrapper,
   writeTempHomeWrapper,
 } from "./temp_home.js";
+import { REPOS_DIR, repoDir, repoRel } from "./workspace_layout.js";
 import {
   _INPUT_FIELDS,
   _WORKSPACE_CONFIG_NAMES,
@@ -120,7 +122,6 @@ import {
 } from "./workspace_prompts.js";
 import { validateArchetypeSkills, writeArchetypeSkills } from "./workspace_skills.js";
 import { mintWorkspaceToken, workspaceTokenFile } from "./workspace_token.js";
-import { REPOS_DIR, repoDir, repoRel } from "./workspace_layout.js";
 import {
   commitRecord,
   createWorktree,
@@ -511,6 +512,11 @@ export function findWorkspaceRoot(): string {
   const workspace = workspaceUnder(cwd, candidateWorkspaceRoots());
   if (workspace !== null) {
     return workspace;
+  }
+
+  const byManifest = findWorkspaceByManifest(cwd);
+  if (byManifest !== null) {
+    return byManifest;
   }
 
   for (const directory of [cwd, ...ancestors(cwd)]) {
