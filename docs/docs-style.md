@@ -25,6 +25,10 @@ These read as machine-written. Cut them:
 
 If a section walks the reader through more than two or three steps that a werkmeister skill already runs (setup, diagnose, routing-test, workspace-pr, postmortem …), say "run `/werkmeister:<skill>`" and one line on what it does. Keep the manual steps only as a fallback for readers without the plugin.
 
+## Approving a page
+
+Every page on werkmeister.io but the home page shows an "Under construction" sign until it is approved. To approve a page, add `approved: true` to its frontmatter, in the same PR as the text fix. Set it only once a person has reviewed the page's text. Leave it out, or set `approved: false`, to keep the sign.
+
 ## What the check catches
 
 `pnpm run docs:check` flags a stock phrase in the prose of a published page (the `BANNED_PHRASES` list in [`scripts/check-docs.mjs`](../scripts/check-docs.mjs)). Code spans, fences and links are skipped. A published line that has to quote one carries `<!-- docs-check: ignore -->`. Sentence length is not checked yet. A person reads every changed page before it merges.
