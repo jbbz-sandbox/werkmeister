@@ -2,50 +2,58 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { harness } from "werkmeister-core/harness";
 import { claudeLaunchUri, reconcileLaunchUri } from "werkmeister-core/launcher";
-import {
-  parseLaunchUri,
-  sessionCommand,
-  sessionTabName,
-  shellQuote,
-} from "../out/harness/claude/uri.js";
+import { parseLaunchUri, sessionTabName, shellQuote } from "../out/harness/claude/uri.js";
 
 const parts = (uri) => {
   const u = new URL(uri);
   return [u.pathname, u.search.slice(1)];
 };
+// The machine-level adapter (Claude Code), as the handler passes it when no workspace matched.
+const claude = (id, prompt, opts) => harness().resumeCommand(id, null, prompt, opts);
+const parse = (uriPath, query, matched) => parseLaunchUri(uriPath, query, claude, matched);
 
 test("each mode builds its claude command", () => {
-  assert.deepEqual(parseLaunchUri("/claude", "workspace=ws&mode=new"), {
+  assert.deepEqual(parse("/claude", "workspace=ws&mode=new"), {
     kind: "claude",
     workspace: "ws",
     command: "claude",
   });
+  assert.equal(parse("/claude", "workspace=ws&mode=continue").command, "claude --continue");
   assert.equal(
-    parseLaunchUri("/claude", "workspace=ws&mode=continue").command,
-    "claude --continue",
-  );
-  assert.equal(
-    parseLaunchUri("/claude", "workspace=ws&mode=resume&session=abc-1").command,
+    parse("/claude", "workspace=ws&mode=resume&session=abc-1").command,
     "claude --resume abc-1",
   );
 });
 
-// SW-384: a codex workspace gets codex commands behind the same /claude URI.
-test("each mode builds its codex command for a codex workspace", () => {
-  const launch = "WERKMEISTER_MCP_TOKEN=$(cat .werkmeister/token) codex";
-  const cmd = (q) => parseLaunchUri("/claude", q, "codex", launch).command;
-  assert.equal(cmd("workspace=ws&mode=new"), launch);
-  assert.equal(cmd("workspace=ws&mode=continue"), `${launch} resume --last`);
-  assert.equal(cmd("workspace=ws&mode=resume&session=019a-ff"), `${launch} resume 019a-ff`);
-  assert.equal(cmd("workspace=ws&mode=new&prompt=hi"), `${launch} 'hi'`);
-  assert.equal(sessionCommand("codex", "continue"), "codex resume --last");
-  assert.equal(sessionCommand("mcp", "continue"), "claude --continue");
+// SW-1465: the handler hands each mode to the workspace's adapter; core pins each harness's flags.
+test("each mode reaches the workspace's command builder with its session, prompt and options", () => {
+  const calls = [];
+  const record = (...args) => {
+    calls.push(args);
+    return "cmd";
+  };
+  for (const q of [
+    "workspace=ws&mode=new",
+    "workspace=ws&mode=continue",
+    "workspace=ws&mode=resume&session=019a-ff",
+    "workspace=ws&mode=new&prompt=hi",
+    "workspace=ws&mode=resume&session=s1&remote_control=1",
+  ])
+    assert.equal(parseLaunchUri("/claude", q, record, "ws").command, "cmd");
+  assert.deepEqual(calls, [
+    [null, undefined, { last: false }],
+    [null, undefined, { last: true }],
+    ["019a-ff", undefined, { last: false }],
+    [null, "hi", { last: false }],
+    ["s1", undefined, { last: false, remoteControl: "ws" }],
+  ]);
 });
 
 test("the prompt is one single-quoted argv, whatever it holds", () => {
   const prompt = 'it\'s $(id) `x` "y" && rm';
-  const { command } = parseLaunchUri(
+  const { command } = parse(
     "/claude",
     new URLSearchParams({ workspace: "ws", mode: "new", prompt }).toString(),
   );
@@ -54,42 +62,33 @@ test("the prompt is one single-quoted argv, whatever it holds", () => {
 });
 
 test("bad input throws instead of running anything", () => {
-  assert.throws(() => parseLaunchUri("/run", "cmd=ls"), /Unknown werkmeister URI path/);
-  assert.throws(() => parseLaunchUri("/claude", "mode=new"), /Missing workspace/);
-  assert.throws(() => parseLaunchUri("/claude", "workspace=ws&mode=open"), /Unknown mode/);
-  assert.throws(() => parseLaunchUri("/claude", "workspace=ws&mode=resume"), /Bad session id/);
-  assert.throws(
-    () => parseLaunchUri("/claude", "workspace=ws&mode=resume&session=a;rm"),
-    /Bad session id/,
-  );
-  assert.throws(() => parseLaunchUri("/reconcile", "slug=../etc"), /Bad reconcile slug/);
-  assert.throws(() => parseLaunchUri("/reconcile", "slug=repo"), /Bad reconcile slug/);
+  assert.throws(() => parse("/run", "cmd=ls"), /Unknown werkmeister URI path/);
+  assert.throws(() => parse("/claude", "mode=new"), /Missing workspace/);
+  assert.throws(() => parse("/claude", "workspace=ws&mode=open"), /Unknown mode/);
+  assert.throws(() => parse("/claude", "workspace=ws&mode=resume"), /Bad session id/);
+  assert.throws(() => parse("/claude", "workspace=ws&mode=resume&session=a;rm"), /Bad session id/);
+  assert.throws(() => parse("/reconcile", "slug=../etc"), /Bad reconcile slug/);
+  assert.throws(() => parse("/reconcile", "slug=repo"), /Bad reconcile slug/);
 });
 
 test("round-trips the URIs werkmeister-core builds", () => {
   assert.deepEqual(
-    parseLaunchUri(
-      ...parts(claudeLaunchUri({ workspace: "ws-1", sessionId: "s-1", prompt: "go" })),
-    ),
+    parse(...parts(claudeLaunchUri({ workspace: "ws-1", sessionId: "s-1", prompt: "go" }))),
     { kind: "claude", workspace: "ws-1", command: "claude --resume s-1 'go'" },
   );
-  assert.deepEqual(
-    parseLaunchUri(...parts(claudeLaunchUri({ workspace: "ws-1", sessionId: null }))),
-    {
-      kind: "claude",
-      workspace: "ws-1",
-      command: "claude",
-    },
-  );
-  assert.deepEqual(parseLaunchUri(...parts(reconcileLaunchUri("my-repo-42"))), {
+  assert.deepEqual(parse(...parts(claudeLaunchUri({ workspace: "ws-1", sessionId: null }))), {
+    kind: "claude",
+    workspace: "ws-1",
+    command: "claude",
+  });
+  assert.deepEqual(parse(...parts(reconcileLaunchUri("my-repo-42"))), {
     kind: "reconcile",
     slug: "my-repo-42",
   });
 });
 
 test("SW-499: remote_control=1 names the matched workspace, never the query", () => {
-  const rc = (query, matched, harness = "claude") =>
-    parseLaunchUri("/claude", query, harness, "codex", matched).command;
+  const rc = (query, matched) => parse("/claude", query, matched).command;
   assert.equal(rc("workspace=ws&mode=new&remote_control=1", "ws"), "claude --remote-control 'ws'");
   assert.equal(
     rc("workspace=ws&mode=new&remote_control=1&prompt=hi", "ws"),
@@ -104,7 +103,6 @@ test("SW-499: remote_control=1 names the matched workspace, never the query", ()
   assert.equal(named, "claude --remote-control 'ws'");
   assert.doesNotMatch(named, /evil/);
   assert.throws(() => rc("workspace=ws&mode=new&remote_control=yes", "ws"), /Bad remote_control/);
-  assert.equal(rc("workspace=ws&mode=new&remote_control=1", "ws", "codex"), "codex");
 });
 
 test("a session tab leads with the issue key so it matches the card (SW-864)", () => {

@@ -46,32 +46,23 @@ const SLUG_RE = /^[\w.-]+-\d+$/;
 export type SessionMode = "new" | "continue" | "resume";
 
 /**
- * The terminal command that opens a session of *harness* (SW-384). *codexLaunch* is core's
- * `CODEX_LAUNCH`, passed in so this file stays free of werkmeister-core for its tests.
+ * Builds the terminal command for the workspace's harness: core's `HarnessAdapter.resumeCommand`
+ * without the model, passed in so this file stays free of werkmeister-core for its tests (SW-1465).
  */
-export function sessionCommand(
-  harness: string,
-  mode: SessionMode,
-  session = "",
-  codexLaunch = "codex",
-): string {
-  if (harness === "codex") {
-    if (mode === "new") return codexLaunch;
-    return `${codexLaunch} resume ${mode === "continue" ? "--last" : session}`;
-  }
-  if (mode === "new") return "claude";
-  return mode === "continue" ? "claude --continue" : `claude --resume ${session}`;
-}
+export type SessionCommand = (
+  sessionId: string | null,
+  prompt: string | undefined,
+  opts: { last?: boolean; remoteControl?: string },
+) => string;
 
 /**
- * *harness* is the workspace's, looked up by the caller (the URI path stays `/claude` for every harness).
+ * *command* is the workspace's harness, looked up by the caller (the URI path stays `/claude` for every harness).
  * *matchedName* is the name of the workspace the caller found for the query, if any.
  */
 export function parseLaunchUri(
   uriPath: string,
   query: string,
-  harness = "claude",
-  codexLaunch = "codex",
+  command: SessionCommand,
   matchedName?: string,
 ): Launch {
   const q = new URLSearchParams(query);
@@ -89,15 +80,17 @@ export function parseLaunchUri(
     throw new Error(`Unknown mode: ${JSON.stringify(mode)}`);
   if (mode === "resume" && !SESSION_RE.test(session))
     throw new Error(`Bad session id: ${JSON.stringify(session)}`);
-  let command = sessionCommand(harness, mode, session, codexLaunch);
+  const opts: { last?: boolean; remoteControl?: string } = { last: mode === "continue" };
   const rc = q.get("remote_control");
   if (rc !== null) {
     if (rc !== "1") throw new Error(`Bad remote_control: ${JSON.stringify(rc)}`);
     if (!matchedName) throw new Error("remote_control needs an existing workspace");
-    // Codex has no Remote Control.
-    if (harness === "claude") command += ` --remote-control ${shellQuote(matchedName)}`;
+    opts.remoteControl = matchedName;
   }
-  const prompt = q.get("prompt");
-  if (prompt) command += ` ${shellQuote(prompt)}`;
-  return { kind: "claude", workspace, command };
+  const sessionId = mode === "resume" ? session : null;
+  return {
+    kind: "claude",
+    workspace,
+    command: command(sessionId, q.get("prompt") || undefined, opts),
+  };
 }

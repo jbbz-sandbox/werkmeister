@@ -55,7 +55,7 @@ import {
   writeWorkspaceModel,
   writeWorkspaceSettings,
 } from "./harness/claude/hooks_gen.js";
-import { HARNESS_IDS } from "./harness/types.js";
+import { harnessLayoutById, parseHarnessId } from "./harness/layout.js";
 import { issueIdOf, ProjectError, projectTracker, resolveProject } from "./issue_tracker.js";
 import { TRACKER_IDS } from "./issue_trackers/types.js";
 import { isJiraPlaceholder } from "./jira_auth.js";
@@ -511,15 +511,16 @@ function modelStep(wsRoot: string, checkOnly: boolean): Step {
   const failed: string[] = [];
   for (const dir of workspaceDirs(wsRoot).filter((d) => fs.existsSync(path.join(d, DOT_DIR)))) {
     if (readModel(dir)) continue;
-    const harness = String(readWorkspaceField(dir, "harness") || HARNESS_IDS[0]);
     try {
+      const harness = parseHarnessId(readWorkspaceField(dir, "harness"));
       const { model, tier } = resolveModel(null, harness);
       if (!model) continue; // a harness that takes no model (mcp)
       if (!checkOnly) {
         writeWorkspaceConfig(dir, { model });
         // Only the model, and only into a settings.json init already wrote: regenerating the rest would
         // rewrite rules and hooks of workspaces in use; a workspace with none gets it from its next init.
-        if (harness === "claude" && fs.existsSync(path.join(dir, ".claude", "settings.json")))
+        const { settingsFile } = harnessLayoutById(harness);
+        if (settingsFile && fs.existsSync(path.join(dir, settingsFile)))
           writeWorkspaceModel(dir, model);
       }
       wrote.push(`${path.basename(dir)}: ${model} (${tier})`);

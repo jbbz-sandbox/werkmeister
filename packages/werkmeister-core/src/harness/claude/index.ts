@@ -2,10 +2,11 @@
 import { turnStatus } from "../turn.js";
 import type { HarnessAdapter } from "../types.js";
 import { askClaude, askClaudeJson, askClaudeStrict, reconcileCommand } from "./cli.js";
-import { claudeResumeCommand, sessionSignal, startTurn } from "./session.js";
+import { claudeOpenIn, claudeResumeCommand, sessionSignal, startTurn } from "./session.js";
 import {
   listSessionsIn,
   parseSessionLines,
+  sessionPermissionMode,
   sessionSourceIn,
   sessionStartDir,
   transcriptIn,
@@ -28,4 +29,6 @@ export const claudeAdapter: HarnessAdapter = {
   usage: usageForDir,
   resumeCommand: claudeResumeCommand,
   reconcileCommand,
+  openIn: claudeOpenIn,
+  permissionMode: sessionPermissionMode,
 };

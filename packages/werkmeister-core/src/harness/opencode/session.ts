@@ -3,9 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { isFixture } from "../../config.js";
 import { fixtureOpencodeBin, isExecutable, shellQuote } from "../../tool_bins.js";
-import { signalFrom } from "../sessions.js";
+import { processOpenIn, signalFrom } from "../sessions.js";
 import { runTurn } from "../turn.js";
-import type { SessionSignal, TurnOptions, TurnResult } from "../types.js";
+import type { ResumeOptions, SessionSignal, TurnOptions, TurnResult } from "../types.js";
 
 /** $OPENCODE_BIN → the usual install locations → bare `opencode` (resolved on childEnv's PATH). */
 export async function resolveOpencodeBin(): Promise<string> {
@@ -73,11 +73,17 @@ export function opencodeResumeCommand(
   sessionId: string | null,
   model: string | null,
   prompt?: string,
+  // OpenCode has no Remote Control, so it is ignored.
+  opts: ResumeOptions = {},
 ): string {
   return [
     "opencode",
     ...modelArgs(model).map(shellQuote),
-    ...(sessionId ? ["--session", shellQuote(sessionId)] : []),
+    ...(opts.last ? ["--continue"] : sessionId ? ["--session", shellQuote(sessionId)] : []),
     ...(prompt ? ["--prompt", shellQuote(prompt)] : []),
   ].join(" ");
 }
+
+/** An interactive `opencode` (not an `opencode run` turn) with its cwd inside *ws*. */
+export const opencodeOpenIn = (ws: string): Promise<boolean> =>
+  processOpenIn(ws, "opencode", /^ run( |$)/);

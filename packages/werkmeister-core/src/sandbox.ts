@@ -38,8 +38,7 @@ import {
 } from "./agent_state.js";
 import { cacheGet, cacheSet, runBatchOnce, withCache } from "./cache.js";
 import { extractJson, extractResult } from "./harness/claude/cli.js";
-import { type ClaudeSessionSignal, claudeOpenIn } from "./harness/claude/session.js";
-import { sessionPermissionMode } from "./harness/claude/transcript.js";
+import type { ClaudeSessionSignal } from "./harness/claude/session.js";
 import type { WorkspaceUsage } from "./harness/claude/usage.js";
 import { type HarnessAdapter, type HarnessId, harness } from "./harness/index.js";
 import { harnessFor, harnessIdOf } from "./harness/layout.js";
@@ -2166,7 +2165,11 @@ async function stateFor(
     signal: s.claude,
     turnRunning: s.claude.state === "running",
     // Only when it decides something: it costs a `ps` and an `lsof`.
-    processOpen: gone ? await claudeOpenIn(dir, s.harness).catch(() => null) : null,
+    processOpen: gone
+      ? await harnessFor(dir)
+          .openIn(dir)
+          .catch(() => null)
+      : null,
     paused: s.paused,
     waiting: liveWaiting(dir),
     services: s.services,
@@ -3676,7 +3679,9 @@ export async function getDockerUi(): Promise<{
 export async function sessionLive(ws: string): Promise<string | null> {
   const holder = sessionHolder(ws, null);
   if (holder) return `session ${holder.id} (pid ${holder.pid})`;
-  return (await claudeOpenIn(ws, harnessIdOf(ws)).catch(() => false))
+  return (await harnessFor(ws)
+    .openIn(ws)
+    .catch(() => false))
     ? "a harness process in the workspace"
     : null;
 }
@@ -3729,7 +3734,8 @@ export async function resumeAndNudge(
     info("Session: it was not mid-turn, so nothing to continue");
     return { ...result, nudge: "none" };
   }
-  if (liveSessions(ws).length || (await claudeOpenIn(ws, harnessIdOf(ws)))) {
+  const adapter = harnessFor(ws);
+  if (liveSessions(ws).length || (await adapter.openIn(ws))) {
     writeNudge(ws, RESUME_NUDGE);
     info(
       'Session: a live session will get "continue" (Desktop via the pane; in a terminal, say it)',
@@ -3737,18 +3743,18 @@ export async function resumeAndNudge(
     return { ...result, nudge: "pending" };
   }
   // SW-1156: a headless turn can't ask, so only an auto-mode session keeps its approvals there.
-  if (harnessIdOf(ws) === "claude") {
+  if (adapter.permissionMode) {
     // The containers are already back: a session we can't find waits as "not recorded", never fails the resume.
     const { sessionId, sessionFile } = await resolveSessionSource(name).catch(() => ({
       sessionId: null,
       sessionFile: null,
     }));
-    const mode = await sessionPermissionMode(sessionFile);
+    const mode = await adapter.permissionMode(sessionFile);
     if (mode !== "auto") {
       writeNudge(ws, RESUME_NUDGE);
       info(
         `Session: its last mode was ${mode ?? "not recorded"}; a headless turn can't ask for approval, ` +
-          `so open the session to continue (claude --resume ${sessionId ?? "<session>"})`,
+          `so open the session to continue (${adapter.resumeCommand(sessionId ?? "<session>", null)})`,
       );
       return { ...result, nudge: "pending" };
     }

@@ -4,9 +4,9 @@
  * resume command.
  */
 import { shellQuote } from "../../tool_bins.js";
-import { signalFrom } from "../sessions.js";
+import { processOpenIn, signalFrom } from "../sessions.js";
 import { runTurn } from "../turn.js";
-import type { SessionSignal, TurnOptions, TurnResult } from "../types.js";
+import type { ResumeOptions, SessionSignal, TurnOptions, TurnResult } from "../types.js";
 import { resolveCodexBin } from "./cli.js";
 import { CODEX_LAUNCH } from "./index.js";
 import { parseCodexLines } from "./transcript.js";
@@ -66,14 +66,21 @@ export function codexResumeCommand(
   sessionId: string | null,
   model: string | null,
   prompt?: string,
+  // Codex has no Remote Control on a session (`remote-control` is a daemon subcommand), so it is ignored.
+  opts: ResumeOptions = {},
 ): string {
+  const resume = opts.last || sessionId;
   return [
     CODEX_LAUNCH,
     // `-m` after `resume`: the subcommand reads its own options.
-    ...(sessionId ? ["resume"] : []),
+    ...(resume ? ["resume"] : []),
     ...(model ? ["-m", shellQuote(model)] : []),
     // The id comes from a session file's contents, not a checked file name.
-    ...(sessionId ? [shellQuote(sessionId)] : []),
+    ...(opts.last ? ["--last"] : sessionId ? [shellQuote(sessionId)] : []),
     ...(prompt ? [shellQuote(prompt)] : []),
   ].join(" ");
 }
+
+/** An interactive `codex` with its cwd inside *ws*; one with flags before `exec` counts as open (a pending nudge, never a fork). */
+export const codexOpenIn = (ws: string): Promise<boolean> =>
+  processOpenIn(ws, "codex", /^ (exec|e)( |$)/);

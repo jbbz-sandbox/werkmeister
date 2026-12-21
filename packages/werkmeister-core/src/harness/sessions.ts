@@ -4,6 +4,7 @@
  * its session lines parse.
  */
 import fs from "node:fs/promises";
+import path from "node:path";
 import {
   type AgentState,
   agentOf,
@@ -11,6 +12,7 @@ import {
   questionOf,
   readSessions,
 } from "../agent_state.js";
+import { runCapture } from "../tool_bins.js";
 import { turnStatus } from "./turn.js";
 import type { SessionMessage, SessionSignal } from "./types.js";
 
@@ -98,4 +100,29 @@ export async function signalFrom(
       ? signal("needs-you", lastActivity, questionOf(last.text))
       : signal("done");
   return signal(Date.now() - Date.parse(lastActivity) < LIVE_TURN_MS ? "working" : "idle");
+}
+
+/**
+ * Whether a *bin* process whose args after the binary don't match *headless* runs with its cwd
+ * inside *ws*: the hooks' record can miss an open session, and a headless resume beside it forks it
+ * (SW-397, SW-488). Each adapter's `openIn` passes its own binary and headless form.
+ * shortcut: Desktop sessions (the app's own cwd) and hosts without `ps`/`lsof` are not seen; they rely
+ * on the record. Read /proc on Linux if a host without lsof needs it.
+ */
+export async function processOpenIn(ws: string, bin: string, headless: RegExp): Promise<boolean> {
+  const ps = await runCapture("ps", ["-axo", "pid=,args="]).catch(() => null);
+  const pids = (ps?.stdout ?? "")
+    .split("\n")
+    .map((l) => l.trim().match(/^(\d+) (\S+)(.*)$/))
+    .filter((m) => m && path.basename(m[2]) === bin && !headless.test(m[3]))
+    .map((m) => m?.[1]);
+  if (!pids.length) return false;
+  const root = await fs.realpath(ws).catch(() => ws);
+  // lsof exits 1 when a listed pid has gone; what it printed for the rest still counts.
+  const cwds = await runCapture("lsof", ["-a", "-d", "cwd", "-Fn", "-p", pids.join(",")]).catch(
+    () => null,
+  );
+  return (cwds?.stdout ?? "")
+    .split("\n")
+    .some((l) => l.startsWith("n") && (l.slice(1) === root || l.slice(1).startsWith(`${root}/`)));
 }

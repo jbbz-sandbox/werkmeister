@@ -4,15 +4,14 @@
  * workspace list's agent signal and the terminal resume command. Callers pass
  * resolved folders; sandbox.ts maps session keys to them.
  */
-import fs from "node:fs/promises";
 import path from "node:path";
 import { findWorkspaceRoot } from "../../gate.js";
 import { candidateWorkspaceRoots } from "../../global_config.js";
-import { runCapture, shellQuote } from "../../tool_bins.js";
-import { signalFrom } from "../sessions.js";
+import { shellQuote } from "../../tool_bins.js";
+import { processOpenIn, signalFrom } from "../sessions.js";
 import { runTurn } from "../turn.js";
 import type {
-  HarnessId,
+  ResumeOptions,
   SessionMessage,
   SessionSignal,
   TurnOptions,
@@ -175,43 +174,22 @@ export function relayPickedUp(
   );
 }
 
-/**
- * Whether an interactive session of *harness* (`claude` not in a `-p` turn, `codex` not in `exec`) runs with its
- * cwd inside *ws*: the hooks' record can miss an open session, and a headless resume beside it forks it (SW-397, SW-488).
- * shortcut: Desktop sessions (the app's own cwd) and hosts without `ps`/`lsof` are not seen; they rely
- * on the record. Read /proc on Linux if a host without lsof needs it.
- */
-export async function claudeOpenIn(ws: string, harness: HarnessId): Promise<boolean> {
-  const bin = harness === "codex" ? "codex" : "claude";
-  // A `codex` with flags before `exec` counts as open: a pending nudge, never a fork.
-  const headless = harness === "codex" ? /^ (exec|e)( |$)/ : /(^| )(-p|--print)( |$)/;
-  const ps = await runCapture("ps", ["-axo", "pid=,args="]).catch(() => null);
-  const pids = (ps?.stdout ?? "")
-    .split("\n")
-    .map((l) => l.trim().match(/^(\d+) (\S+)(.*)$/))
-    .filter((m) => m && path.basename(m[2]) === bin && !headless.test(m[3]))
-    .map((m) => m?.[1]);
-  if (!pids.length) return false;
-  const root = await fs.realpath(ws).catch(() => ws);
-  // lsof exits 1 when a listed pid has gone; what it printed for the rest still counts.
-  const cwds = await runCapture("lsof", ["-a", "-d", "cwd", "-Fn", "-p", pids.join(",")]).catch(
-    () => null,
-  );
-  return (cwds?.stdout ?? "")
-    .split("\n")
-    .some((l) => l.startsWith("n") && (l.slice(1) === root || l.slice(1).startsWith(`${root}/`)));
-}
+/** An interactive `claude` (not a `-p` turn) with its cwd inside *ws*. */
+export const claudeOpenIn = (ws: string): Promise<boolean> =>
+  processOpenIn(ws, "claude", /(^| )(-p|--print)( |$)/);
 
 /** The shell command that reopens a workspace session in a terminal. */
 export function claudeResumeCommand(
   sessionId: string | null,
   model: string | null,
   prompt?: string,
+  opts: ResumeOptions = {},
 ): string {
   return [
     "claude",
     ...(model ? ["--model", shellQuote(model)] : []),
-    ...(sessionId ? ["--resume", sessionId] : []),
+    ...(opts.last ? ["--continue"] : sessionId ? ["--resume", sessionId] : []),
+    ...(opts.remoteControl ? ["--remote-control", shellQuote(opts.remoteControl)] : []),
     ...(prompt ? [shellQuote(prompt)] : []),
   ].join(" ");
 }
