@@ -1,5 +1,7 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.129.1
+
 ## 0.129.0
 
 ### Minor Changes
