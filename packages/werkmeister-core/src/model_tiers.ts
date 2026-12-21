@@ -6,12 +6,16 @@
 
 import { type GlobalConfig, loadConfig } from "./config.js";
 import { WorkspaceError } from "./errors.js";
+import type { HarnessId } from "./harness/types.js";
 
 export const MODEL_TIERS = ["small", "mid", "frontier", "advanced_frontier"] as const;
 export type ModelTier = (typeof MODEL_TIERS)[number];
 
-/** Keyed by harness id: each harness takes its own value form (OpenCode only `provider/model`). Codex has none: set `models.codex`. */
-export const BUILTIN_MODELS: Record<string, Partial<Record<ModelTier, string>>> = {
+/**
+ * Keyed by harness id: each harness takes its own value form (OpenCode only `provider/model`). Codex has none: set `models.codex`.
+ * `null`: the harness never passes a model (the generic MCP adapter), so a tier would change nothing there.
+ */
+export const BUILTIN_MODELS: Record<HarnessId, Partial<Record<ModelTier, string>> | null> = {
   claude: {
     small: "haiku",
     mid: "sonnet",
@@ -26,10 +30,12 @@ export const BUILTIN_MODELS: Record<string, Partial<Record<ModelTier, string>>> 
     advanced_frontier: "anthropic/claude-fable-5-1",
   },
   codex: {},
+  mcp: null,
 };
-
-/** The generic MCP adapter never passes a model, so a tier would change nothing there. */
-const UNRESOLVED_HARNESSES = new Set(["mcp"]);
+const builtinFor = (harness: string) =>
+  (BUILTIN_MODELS as Record<string, Partial<Record<ModelTier, string>> | null | undefined>)[
+    harness
+  ];
 
 const isTier = (v: string): v is ModelTier => (MODEL_TIERS as readonly string[]).includes(v);
 const isDict = (v: unknown): v is Record<string, unknown> =>
@@ -50,7 +56,7 @@ export function modelTiers(cfg: GlobalConfig = loadConfig()): {
       `models.default_tier must be one of ${MODEL_TIERS.join(", ")} (got ${String(rawDefault)})`,
     );
   const harnesses = new Set([
-    ...Object.keys(BUILTIN_MODELS),
+    ...Object.keys(BUILTIN_MODELS).filter((h) => builtinFor(h) !== null),
     ...Object.keys(models).filter((k) => k !== "default_tier" && isDict(models[k])),
   ]);
   const byHarness: Record<string, Record<ModelTier, TierEntry>> = {};
@@ -60,7 +66,7 @@ export function modelTiers(cfg: GlobalConfig = loadConfig()): {
       MODEL_TIERS.map((t) => {
         const v = mine[t];
         if (typeof v === "string" && v.trim()) return [t, { model: v.trim(), origin: "YAML" }];
-        const builtin = BUILTIN_MODELS[h]?.[t];
+        const builtin = builtinFor(h)?.[t];
         return [t, builtin ? { model: builtin, origin: "default" } : undefined];
       }),
     ) as Record<ModelTier, TierEntry>;
@@ -83,7 +89,7 @@ export function resolveModel(
   cfg?: GlobalConfig,
 ): { model: string | null; tier: ModelTier | null } {
   const given = (value ?? "").trim();
-  if (UNRESOLVED_HARNESSES.has(harness)) return { model: given || null, tier: null };
+  if (builtinFor(harness) === null) return { model: given || null, tier: null };
   if (given && !isTier(given)) return { model: given, tier: null };
   const tiers = modelTiers(cfg ?? loadConfig());
   const tier = given ? (given as ModelTier) : tiers.defaultTier;

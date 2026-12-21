@@ -6,6 +6,11 @@
  * Holds only what today's callers use for sessions. Where a harness reads the
  * context layer from is {@link HarnessLayout} (SW-188), dispatched by harness/layout.ts.
  * Imports only types and errors.ts, so this file closes no import cycle.
+ *
+ * Adding a harness (SW-1465): an id in HARNESS_IDS, a module under harness/<id>/ with its
+ * HarnessLayout (and HarnessAdapter if it has sessions), its entries in REGISTRY and ADAPTERS
+ * in harness/layout.ts, and its row in model_tiers.ts BUILTIN_MODELS. Callers never name a
+ * harness. docs/extend/adding-a-harness.md has the contract; test/harness-conformance.test.mjs checks it.
  */
 import type { AgentState } from "../agent_state.js";
 import { SandboxError } from "../errors.js";
@@ -110,6 +115,10 @@ export interface HarnessLayout {
   readonly agents: boolean;
   /** The tool a human check asks its questions with. Absent means the questions are a plain-text block. */
   readonly questionTool?: string;
+  /** Whether the generated `.devcontainer/devcontainer.json` runs this harness; when false, init removes a generated one. */
+  readonly devcontainer: boolean;
+  /** Workspace-relative Claude-shaped settings file that takes `model` (`.claude/settings.json`); absent when the harness has none. */
+  readonly settingsFile?: string;
   /** A note appended to the instructions file; "" when the harness needs none. */
   notice(): string;
 }
@@ -384,6 +393,21 @@ export interface WorkspaceUsage {
   sessions: SessionUsage[];
 }
 
+/** How {@link HarnessAdapter.resumeCommand} opens the session. */
+export interface ResumeOptions {
+  /** Open the newest session started in the folder; the session id is then ignored. */
+  last?: boolean;
+  /** Start it as a Remote Control session with this name; ignored by a harness without Remote Control. */
+  remoteControl?: string;
+}
+
+/**
+ * What werkmeister asks of a harness's sessions: headless questions, turns, transcripts,
+ * agent state and usage. Get a workspace's with `harnessFor`, the machine-level one with
+ * `harness()`. An operation a harness lacks throws a WorkspaceError saying it is not
+ * supported, or returns the empty value its doc names; it never returns undefined.
+ * docs/extend/adding-a-harness.md is the contract.
+ */
 export interface HarnessAdapter {
   readonly id: HarnessId;
   /** One headless turn; its answer, or null on any failure. `tools` lets it call MCP tools. */
@@ -401,6 +425,7 @@ export interface HarnessAdapter {
     model: string | null,
     opts?: TurnOptions,
   ): Promise<TurnResult | null>;
+  /** The last turn this process started under *key*; `idle` when it started none. */
   turnStatus(key: string): TurnStatus;
   /** The newest (or pinned) session started in *dir*, read as messages. */
   transcript(dir: string, limit?: number, sessionId?: string): Promise<SessionTranscript>;
@@ -422,8 +447,17 @@ export interface HarnessAdapter {
   ): Promise<{ signal: SessionSignal; lastActivity: string | null }>;
   /** Token totals and cost estimate for the sessions started in *dir*. */
   usage(name: string, dir: string): Promise<WorkspaceUsage>;
-  /** Shell command that reopens a session interactively; *prompt* becomes its first message. */
-  resumeCommand(sessionId: string | null, model: string | null, prompt?: string): string;
+  /** Shell command that opens a session interactively: *sessionId*, the newest with `opts.last`, else a new one; *prompt* becomes its first message. */
+  resumeCommand(
+    sessionId: string | null,
+    model: string | null,
+    prompt?: string,
+    opts?: ResumeOptions,
+  ): string;
   /** Shell command that starts a tools-off PR-reconcile session in *dir*. */
   reconcileCommand(dir: string, ctxFile: string, prompt: string): string;
+  /** True when an interactive (not headless) process of this harness has its cwd in *ws* or below. */
+  openIn(ws: string): Promise<boolean>;
+  /** The permission mode the session file last recorded (`auto`, `default` …), or null; absent when the harness records none. */
+  permissionMode?(sessionFile: string | null): Promise<string | null>;
 }

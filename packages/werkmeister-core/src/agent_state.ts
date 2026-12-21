@@ -15,6 +15,7 @@ import { sandboxHome } from "./config.js";
 import { dotDir } from "./dot_dir.js";
 import { readEnvFile } from "./env_file.js";
 import { WRAP_UP } from "./harness/claude/desktop.js";
+import { denyMayStopTurn } from "./harness/hook_output.js";
 import { type MetricsEvent, recordEvent, recordStageDone, runTag } from "./metrics.js";
 import { findRecordRoot } from "./pr_guard.js";
 import { childEnv, dockerBin } from "./tool_bins.js";
@@ -1300,8 +1301,7 @@ export function pauseGate(input: Record<string, any>, root: string): object | nu
         },
       };
       // Queued, the turn goes on (SW-992): ending it left the session idle on a grant notice that can be lost.
-      // Codex fails a PreToolUse hook whose output has continue/stopReason, and the tool then runs.
-      if (waiting || process.env.WERKMEISTER_HOOK_HARNESS === "codex") return deny;
+      if (waiting || !denyMayStopTurn(process.env.WERKMEISTER_HOOK_HARNESS)) return deny;
       return { continue: false, stopReason: reason, ...deny };
     }
     case "UserPromptSubmit":

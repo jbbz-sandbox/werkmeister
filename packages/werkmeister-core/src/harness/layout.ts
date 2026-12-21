@@ -28,6 +28,8 @@ export const claudeLayout: HarnessLayout = {
   hooks: { available: true },
   agents: true,
   questionTool: "AskUserQuestion",
+  devcontainer: true,
+  settingsFile: ".claude/settings.json",
   notice: () => "",
 };
 

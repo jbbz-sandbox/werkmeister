@@ -26,4 +26,5 @@ export const stubAdapter: HarnessAdapter = {
   usage: async () => unsupported(),
   resumeCommand: () => unsupported(),
   reconcileCommand: () => unsupported(),
+  openIn: async () => false,
 };

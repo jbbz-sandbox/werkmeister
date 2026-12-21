@@ -2,7 +2,7 @@
 import { WorkspaceError } from "../../errors.js";
 import { turnStatus } from "../turn.js";
 import type { HarnessAdapter } from "../types.js";
-import { opencodeResumeCommand, sessionSignal, startTurn } from "./session.js";
+import { opencodeOpenIn, opencodeResumeCommand, sessionSignal, startTurn } from "./session.js";
 import { listSessionsIn, sessionSourceIn, transcriptIn, usageForDir } from "./transcript.js";
 
 const unsupported = (op: string): never => {
@@ -29,4 +29,5 @@ export const opencodeAdapter: HarnessAdapter = {
   usage: usageForDir,
   resumeCommand: opencodeResumeCommand,
   reconcileCommand: () => unsupported("PR reconcile"),
+  openIn: opencodeOpenIn,
 };

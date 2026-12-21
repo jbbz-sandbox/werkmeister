@@ -1030,8 +1030,8 @@ async function initWorkspaceUntimed(
   mintWorkspaceToken(workspaceName, workspaceRoot);
   success(`Workspace token: ${path.relative(workspaceRoot, workspaceTokenFile(workspaceRoot))}`);
   // The devcontainer installs and registers Claude Code only; a Codex one waits on SW-384 (SW-483).
-  const harnessId = harnessLayoutFor(workspaceRoot).id;
-  if (harnessId === "claude") {
+  const { id: harnessId, devcontainer } = harnessLayoutFor(workspaceRoot);
+  if (devcontainer) {
     const devcontainerPath = writeWorkspaceDevcontainer({
       workspaceName,
       workspaceRoot,

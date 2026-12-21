@@ -16,6 +16,8 @@ export const mcpLayout: HarnessLayout = {
     reason: "a generic MCP harness has no hooks adapter; use harness: codex for Codex",
   },
   agents: false,
+  // The generated devcontainer installs Claude Code only (SW-483).
+  devcontainer: false,
   notice: () =>
     "\n## Harness\n\n" +
     "This workspace was generated for the `mcp` harness. Werkmeister's tools come from the MCP " +

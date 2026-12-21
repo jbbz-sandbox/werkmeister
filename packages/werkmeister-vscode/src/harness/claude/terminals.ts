@@ -1,33 +1,22 @@
-/** A workspace session in a VS Code terminal (SW-187; Codex too since SW-384): Continue, New Session and the URI handler. */
+/** A workspace session in a VS Code terminal (SW-187; every harness through its adapter since SW-1465): Continue, New Session and the URI handler. */
 import * as fs from "node:fs";
 import * as vscode from "vscode";
-import { CODEX_LAUNCH, listWorkspaces, reconcileLaunch, startArgs } from "werkmeister-core";
-import { harnessIdOf } from "werkmeister-core/harness_layout";
+import { listWorkspaces, reconcileLaunch, startArgs } from "werkmeister-core";
+import { harness } from "werkmeister-core/harness";
+import { harnessFor, harnessIdOf } from "werkmeister-core/harness_layout";
 import { FOREMAN, isForemanTerminal } from "../../build-tree.js";
 import { trackSessionTerminal } from "../../terminal.js";
-import {
-  liveSessionTerminal,
-  parseLaunchUri,
-  type SessionMode,
-  sessionCommand,
-  sessionTabName,
-  shellQuote,
-} from "./uri.js";
+import { liveSessionTerminal, parseLaunchUri, type SessionMode, sessionTabName } from "./uri.js";
 
 /**
  * A Claude session never exits, so it gets its own terminal rather than a
  * pooled `werkmeister` one it would hold busy forever.
  */
-export function openClaudeTerminal(
-  ws: { name: string; path: string },
-  command: string,
-  harness = "claude",
-): void {
+export function openClaudeTerminal(ws: { name: string; path: string }, command: string): void {
   const term = vscode.window.createTerminal({
     name: sessionTabName(ws.name),
     cwd: ws.path,
-    // Codex keeps a different icon so the two harnesses tell apart at a glance.
-    iconPath: new vscode.ThemeIcon(harness === "claude" ? "terminal" : "terminal-bash"),
+    iconPath: new vscode.ThemeIcon("terminal"),
   });
   trackSessionTerminal(term, ws.path);
   term.sendText(command, true);
@@ -43,8 +32,13 @@ export function registerClaudeUriHandler(): vscode.Disposable {
         const ws = name
           ? (await listWorkspaces()).workspaces.find((w) => w.name === name)
           : undefined;
-        const harness = ws ? harnessIdOf(ws.path) : "claude";
-        const launch = parseLaunchUri(uri.path, uri.query, harness, CODEX_LAUNCH, ws?.name);
+        const adapter = ws ? harnessFor(ws.path) : harness();
+        const launch = parseLaunchUri(
+          uri.path,
+          uri.query,
+          (id, prompt, opts) => adapter.resumeCommand(id, null, prompt, opts),
+          ws?.name,
+        );
         if (launch.kind === "reconcile") {
           const { dir, command } = reconcileLaunch(launch.slug);
           // Core wrote the context file there before opening the URI; a bare slug has nothing to run.
@@ -58,7 +52,7 @@ export function registerClaudeUriHandler(): vscode.Disposable {
           return;
         }
         if (!ws) throw new Error(`No workspace named ${JSON.stringify(launch.workspace)}`);
-        openClaudeTerminal({ name: ws.name, path: ws.path }, launch.command, harness);
+        openClaudeTerminal({ name: ws.name, path: ws.path }, launch.command);
       } catch (e) {
         void vscode.window.showErrorMessage(`werkmeister: ${(e as Error).message}`);
       }
@@ -78,17 +72,13 @@ export function focusSessionTerminal(ws: { name: string; path: string }): void {
  * ▶ Start work and `werkmeister workspace prompt --args` build (SW-153), on the workspace's model.
  */
 export async function startWorkTerminal(ws: { name: string; path: string }): Promise<void> {
-  const harness = harnessIdOf(ws.path);
   const a = await startArgs(ws.path);
-  const command = [
-    sessionCommand(harness, "new", "", CODEX_LAUNCH),
-    // Codex takes its model from its own config.
-    a.model && harness === "claude" ? `--model ${shellQuote(a.model)}` : "",
-    shellQuote(`${a.prompt}\n\n${a.background}`),
-  ]
-    .filter(Boolean)
-    .join(" ");
-  openClaudeTerminal(ws, command, harness);
+  const command = harnessFor(ws.path).resumeCommand(
+    null,
+    a.model ?? null,
+    `${a.prompt}\n\n${a.background}`,
+  );
+  openClaudeTerminal(ws, command);
 }
 
 /**
@@ -111,7 +101,7 @@ export function focusMasterControl(root: string): void {
     cwd: root,
     iconPath: new vscode.ThemeIcon("circuit-board"),
   });
-  term.sendText(sessionCommand("claude", "continue"), true);
+  term.sendText(harness().resumeCommand(null, null, undefined, { last: true }), true);
   term.show();
 }
 
@@ -120,6 +110,8 @@ export function openSessionTerminal(
   ws: { name: string; path: string },
   mode: Exclude<SessionMode, "resume">,
 ): void {
-  const harness = harnessIdOf(ws.path);
-  openClaudeTerminal(ws, sessionCommand(harness, mode, "", CODEX_LAUNCH), harness);
+  const command = harnessFor(ws.path).resumeCommand(null, null, undefined, {
+    last: mode === "continue",
+  });
+  openClaudeTerminal(ws, command);
 }

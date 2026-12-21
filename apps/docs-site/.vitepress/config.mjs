@@ -74,6 +74,7 @@ export const GROUPS = [
     [
       ["Extensibility", "docs/extend/index.md"],
       ["Harnesses", "docs/harnesses.md"],
+      ["Adding a harness", "docs/extend/adding-a-harness.md"],
       ["Container manager", "docs/extend/container-manager.md"],
       ["Browser", "docs/extend/browser.md"],
     ],

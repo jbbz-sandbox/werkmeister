@@ -230,11 +230,5 @@ stale (24 h), and auto-stop does not run.
 
 ## Adding a harness adapter
 
-A harness with its own hooks gets its own layout under
-`packages/werkmeister-core/src/harness/<id>/` (`HarnessLayout` in
-`harness/types.ts`), registered in `harness/layout.ts`, with its hooks writer
-mapping werkmeister's hook events to the harness's file and payload. A harness with
-sessions also implements `HarnessAdapter` (`harness/types.ts`) and adds it to
-`harnessFor`'s registry in `harness/layout.ts`; `harness/codex/adapter.ts` is the example. The Claude
-Code adapter in `harness/claude/` is the reference. The Codex adapter in `harness/codex/` shows the
-small case: it reuses `harness/claude/hooks_gen.ts`'s merge with its own file and event map.
+The steps, the contract every harness meets and the conformance suite are in
+[Adding a harness](extend/adding-a-harness.md).

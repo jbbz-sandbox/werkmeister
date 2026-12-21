@@ -2,7 +2,7 @@
 import { turnStatus } from "../turn.js";
 import type { HarnessAdapter } from "../types.js";
 import { askCodex, askCodexJson, askCodexStrict, codexReconcileCommand } from "./cli.js";
-import { codexResumeCommand, codexSignal, codexStartTurn } from "./session.js";
+import { codexOpenIn, codexResumeCommand, codexSignal, codexStartTurn } from "./session.js";
 import {
   codexListSessionsIn,
   codexSessionSourceIn,
@@ -28,4 +28,5 @@ export const codexAdapter: HarnessAdapter = {
   usage: codexUsageForDir,
   resumeCommand: codexResumeCommand,
   reconcileCommand: codexReconcileCommand,
+  openIn: codexOpenIn,
 };
