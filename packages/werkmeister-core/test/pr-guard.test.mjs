@@ -119,6 +119,20 @@ test("allows other commands, and everything outside a workspace", () => {
   }
 });
 
+// SW-1533: Grok passes its own shell tool name; docs and binary spell it differently.
+test("denies gh pr create under Grok's shell tool names, allows other commands", () => {
+  const ws = workspace();
+  try {
+    for (const tool_name of ["run_terminal_command", "run_terminal_cmd", "Shell"]) {
+      const call = (command) => ({ cwd: ws, tool_name, tool_input: { command } });
+      assert.ok(decide(call("gh pr create --fill")), tool_name);
+      assert.equal(decide(call("ls")), null, tool_name);
+    }
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});
+
 // SW-189 pinning test: Codex reports shell as Bash and MCP tools as mcp__<server>__<tool>,
 // with its own extra fields, so the guard needs no Codex code path.
 test("denies Codex-shaped payloads: Bash gh pr create and an MCP create_pull_request", () => {

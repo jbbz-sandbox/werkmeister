@@ -13,7 +13,8 @@ export type ModelTier = (typeof MODEL_TIERS)[number];
 
 /**
  * Keyed by harness id: each harness takes its own value form (OpenCode only `provider/model`). Codex has none: set `models.codex`.
- * `null`: the harness never passes a model (the generic MCP adapter), so a tier would change nothing there.
+ * `null`: the harness takes no tier, so init records no model: the generic MCP adapter never passes one,
+ * and Cursor leaves it to Grok's own default (no Grok model id confirmed on 1.0.116, SW-1533).
  */
 export const BUILTIN_MODELS: Record<HarnessId, Partial<Record<ModelTier, string>> | null> = {
   claude: {
@@ -30,6 +31,7 @@ export const BUILTIN_MODELS: Record<HarnessId, Partial<Record<ModelTier, string>
     advanced_frontier: "anthropic/claude-fable-5-1",
   },
   codex: {},
+  cursor: null,
   mcp: null,
 };
 const builtinFor = (harness: string) =>

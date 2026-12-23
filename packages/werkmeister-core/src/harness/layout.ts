@@ -9,6 +9,8 @@ import { readWorkspaceField } from "../workspace_fields.js";
 import { claudeAdapter } from "./claude/index.js";
 import { codexAdapter } from "./codex/adapter.js";
 import { codexLayout } from "./codex/index.js";
+import { cursorAdapter } from "./cursor/adapter.js";
+import { cursorLayout } from "./cursor/index.js";
 import { mcpLayout } from "./mcp/index.js";
 import { opencodeAdapter } from "./opencode/index.js";
 import { opencodeLayout } from "./opencode/layout.js";
@@ -38,6 +40,7 @@ const REGISTRY: Record<HarnessId, HarnessLayout> = {
   mcp: mcpLayout,
   codex: codexLayout,
   opencode: opencodeLayout,
+  cursor: cursorLayout,
 };
 
 export function harnessLayoutById(id: HarnessId): HarnessLayout {
@@ -47,7 +50,7 @@ export function harnessLayoutById(id: HarnessId): HarnessLayout {
 export { parseHarnessId };
 
 /**
- * Says where the agent harness of a workspace (Claude Code, Codex, OpenCode or a generic
+ * Says where the agent harness of a workspace (Claude Code, Codex, OpenCode, Cursor or a generic
  * MCP client) reads werkmeister's context from. The harness is the `harness:` field of
  * the workspace's `workspace.yml`; a missing or blank field means Claude Code. Runs
  * in-process.
@@ -74,6 +77,7 @@ const ADAPTERS: Record<HarnessId, HarnessAdapter> = {
   mcp: claudeAdapter,
   codex: codexAdapter,
   opencode: opencodeAdapter,
+  cursor: cursorAdapter,
 };
 
 /** The `harness:` of *workspaceRoot*; an unknown value reads as claude, so one bad workspace.yml can't fail the status sweep. */

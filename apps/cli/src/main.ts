@@ -224,8 +224,9 @@ function addWorkspaceInitOptions(cmd: Command): void {
         "--harness <id>",
         "Agent harness that reads the workspace: claude (AGENTS.md with a one-line CLAUDE.md import, .claude/, hooks), " +
           "mcp (AGENTS.md, .agents/skills, no hooks), codex (AGENTS.md, .agents/skills, " +
-          ".codex/hooks.json, .codex/config.toml) or opencode (AGENTS.md, .agents/skills, " +
-          "opencode.json, hooks plugin) (env: WERKMEISTER_HARNESS; config: harness).",
+          ".codex/hooks.json, .codex/config.toml), opencode (AGENTS.md, .agents/skills, " +
+          "opencode.json, hooks plugin) or cursor (AGENTS.md, .agents/skills, .cursor/hooks.json, " +
+          ".cursor/mcp.json) (env: WERKMEISTER_HARNESS; config: harness).",
       ).choices([...HARNESS_IDS]),
     )
     .option(

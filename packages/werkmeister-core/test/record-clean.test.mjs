@@ -58,6 +58,8 @@ test("compose and runtime state are ignored; the record's own files are not", ()
       // SW-1273: the pr status lock and the jit standards gate's per-session state.
       ".werkmeister/pr-status.lock",
       ".werkmeister/.gate/s-1.json",
+      // SW-1533: holds the workspace token on harness: cursor.
+      ".cursor/mcp.json",
     ];
     assert.deepEqual(ignored(generated), generated);
     // SW-401: the gate and pr-open logs belong on the record.

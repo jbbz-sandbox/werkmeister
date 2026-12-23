@@ -20,7 +20,11 @@ test("parseHarnessId: blank is claude, an unknown id names the choices", () => {
   assert.equal(parseHarnessId(undefined), "claude");
   assert.equal(parseHarnessId("mcp"), "mcp");
   assert.equal(parseHarnessId("codex"), "codex");
-  assert.throws(() => parseHarnessId("cursor"), /Unknown harness 'cursor'.*claude, mcp, codex/);
+  assert.equal(parseHarnessId("cursor"), "cursor");
+  assert.throws(
+    () => parseHarnessId("gemini"),
+    /Unknown harness 'gemini'.*claude, mcp, codex, opencode, cursor/,
+  );
 });
 
 test("jit init on the mcp harness: AGENTS.md, .agents/skills, no .claude/, hooks reported unavailable", async () => {

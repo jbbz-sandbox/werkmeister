@@ -962,6 +962,9 @@ async function initWorkspaceUntimed(
   success(`Wrote ${writeClaudeProbe(workspaceRoot)}`);
   // pr-rules.md redirects `pr open` and `pr gate` here, and a shell redirect makes no folder (SW-1091).
   fs.mkdirSync(logsDir(workspaceRoot), { recursive: true });
+  // Before the strategy: the cursor harness writes the token into .cursor/mcp.json.
+  mintWorkspaceToken(workspaceName, workspaceRoot);
+  success(`Workspace token: ${path.relative(workspaceRoot, workspaceTokenFile(workspaceRoot))}`);
 
   // 5b–6c. The context layer — AGENTS.md and everything the agent reads
   // beside it — belongs to the workspace's strategy (docs/context-strategies.md).
@@ -1027,8 +1030,6 @@ async function initWorkspaceUntimed(
   for (const dir of writeArchetypeSkills(workspaceRoot, archetypeSkills)) {
     success(`Wrote ${path.relative(workspaceRoot, dir)}/`);
   }
-  mintWorkspaceToken(workspaceName, workspaceRoot);
-  success(`Workspace token: ${path.relative(workspaceRoot, workspaceTokenFile(workspaceRoot))}`);
   // The devcontainer installs and registers Claude Code only; a Codex one waits on SW-384 (SW-483).
   const { id: harnessId, devcontainer } = harnessLayoutFor(workspaceRoot);
   if (devcontainer) {

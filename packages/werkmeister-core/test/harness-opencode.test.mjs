@@ -81,7 +81,7 @@ async function loadPlugin(root) {
 
 test("parseHarnessId accepts opencode", () => {
   assert.equal(parseHarnessId("opencode"), "opencode");
-  assert.throws(() => parseHarnessId("cursor"), /claude, mcp, codex, opencode/);
+  assert.throws(() => parseHarnessId("gemini"), /claude, mcp, codex, opencode, cursor/);
 });
 
 test("jit init on opencode: AGENTS.md, .agents/skills, plugin, opencode.json, no .claude/, partial hooks named", async () => {

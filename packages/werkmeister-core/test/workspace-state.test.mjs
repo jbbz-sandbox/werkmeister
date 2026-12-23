@@ -100,6 +100,15 @@ test("activity: first match wins, in the order paused → queued → starting �
       .id,
     "tool",
   );
+  // SW-1533: Grok's shell tool runs tests under its own name.
+  assert.equal(
+    act({
+      sessions: {
+        s: busy({ tool: { name: "run_terminal_cmd", command: "pytest -q", at: ago(MIN) } }),
+      },
+    }).label,
+    "Running tests",
+  );
   assert.equal(act({ sessions: { a: tool } }).label, "Running Edit");
   assert.equal(act({ sessions: { a: busy({ subagents: 2 }) } }).id, "subagent");
   const idleParent = { status: "idle", at: ago(MIN), last: ago(MIN), stopped: true, subagents: 1 };

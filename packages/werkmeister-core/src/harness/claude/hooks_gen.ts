@@ -2,7 +2,8 @@
  * Generated workspace hooks — docs/jit-context-system.md §5.6, §6.
  *
  * Emits two managed hooks into each workspace's `.claude/settings.json` (`.codex/hooks.json` on
- * `harness: codex`, SW-189: gate matcher `apply_patch`, PermissionRequest for Notification):
+ * `harness: codex`, SW-189: gate matcher `apply_patch`, PermissionRequest for Notification;
+ * `.cursor/hooks.json` with `version: 1` on `harness: cursor`, SW-1533):
  *
  * - SessionStart: every new context window (startup / resume / clear /
  *   post-compaction) runs `werkmeister notes context`, which injects the latest
@@ -82,6 +83,7 @@ import {
 import { repoRel } from "../../workspace_layout.js";
 import { AUTONOMOUS_DENY, CLI_NAMES, cli, PATHSPEC_DENY, pluginTool } from "../autonomous_deny.js";
 import { CODEX_HOOKS_FILE, CODEX_LAUNCH, writeCodexConfig } from "../codex/index.js";
+import { CURSOR_HOOKS_FILE, writeCursorMcp } from "../cursor/index.js";
 import { parseHarnessId } from "../types.js";
 
 export { AUTONOMOUS_DENY };
@@ -152,6 +154,23 @@ export const CODEX_AGENT_STATE_EVENTS = [
   "Stop",
   "SessionEnd",
 ] as const;
+
+/**
+ * The agent-state events on Cursor / Grok Build (SW-1533): the ones `grok inspect` 1.0.116 loaded
+ * from `.cursor/hooks.json`, plus StopCancelled (an interrupt) and StopFailure (both docs only).
+ * No PermissionRequest: Grok loads nothing for it.
+ */
+export const CURSOR_AGENT_STATE_EVENTS = [
+  "SessionStart",
+  "UserPromptSubmit",
+  "PreToolUse",
+  "PostToolUse",
+  "Notification",
+  "Stop",
+  "StopCancelled",
+  "StopFailure",
+  "SessionEnd",
+] as const;
 // SessionEnd hooks get a 1.5s budget unless one sets `timeout`, and the CLI's own
 // start-up can take most of that. The stop itself runs detached, so this only
 // bounds the idle check.
@@ -162,6 +181,8 @@ const _CODEX_SESSION_END_TIMEOUT_S = 3;
 // Not harnessLayoutFor: layout.ts imports the claude adapter, which loads this module (SW-411).
 const isCodex = (workspaceRoot: string) =>
   parseHarnessId(readWorkspaceField(workspaceRoot, "harness")) === "codex";
+const isCursor = (workspaceRoot: string) =>
+  parseHarnessId(readWorkspaceField(workspaceRoot, "harness")) === "cursor";
 
 /** One matcher group under `hooks.<event>` in `.claude/settings.json`. */
 export type HookEntry = {
@@ -257,9 +278,9 @@ function _isDict(value: unknown): value is Record<string, unknown> {
 }
 
 function _settingsPath(workspaceRoot: string): string {
-  return isCodex(workspaceRoot)
-    ? path.join(workspaceRoot, CODEX_HOOKS_FILE)
-    : path.join(workspaceRoot, ".claude", "settings.json");
+  if (isCodex(workspaceRoot)) return path.join(workspaceRoot, CODEX_HOOKS_FILE);
+  if (isCursor(workspaceRoot)) return path.join(workspaceRoot, CURSOR_HOOKS_FILE);
+  return path.join(workspaceRoot, ".claude", "settings.json");
 }
 
 /** The settings object (`{}` when absent), or null when a human left something we must not rewrite. */
@@ -316,6 +337,10 @@ function _writeManaged(workspaceRoot: string, managed: Managed[]): string {
       return settingsPath;
     }
   }
+  // Grok runs a .cursor/hooks.json only when Cursor would accept it, and Cursor wants a positive integer version (docs only).
+  const version = settings["version"];
+  if (isCursor(workspaceRoot) && !(Number.isInteger(version) && (version as number) > 0))
+    settings["version"] = 1;
 
   _saveSettings(settingsPath, settings);
   return settingsPath;
@@ -333,13 +358,14 @@ export function writeWorkspaceHooks(workspaceRoot: string): string {
 /** The agent-state hook on each of its events. */
 export function writeAgentStateHooks(workspaceRoot: string): string {
   const codex = isCodex(workspaceRoot);
+  const events = codex
+    ? CODEX_AGENT_STATE_EVENTS
+    : isCursor(workspaceRoot)
+      ? CURSOR_AGENT_STATE_EVENTS
+      : AGENT_STATE_EVENTS;
   return _writeManaged(
     workspaceRoot,
-    (codex ? CODEX_AGENT_STATE_EVENTS : AGENT_STATE_EVENTS).map((event) => [
-      event,
-      buildAgentStateEntry(codex),
-      _AGENT_STATE_MARKER,
-    ]),
+    events.map((event) => [event, buildAgentStateEntry(codex), _AGENT_STATE_MARKER]),
   );
 }
 
@@ -951,14 +977,21 @@ export function writeWorkspaceModel(workspaceRoot: string, model: string | null)
 
 /** The workspace's allow and deny rules, model, auto-stop and agent-state hooks, from its `.env`, registry and workspace.yml. */
 export function writeWorkspaceSettings(workspaceRoot: string): void {
-  if (isCodex(workspaceRoot)) {
-    // permissions and model are Claude settings; Codex gets its MCP server instead.
+  if (isCodex(workspaceRoot) || isCursor(workspaceRoot)) {
+    // permissions and model are Claude settings; Codex and Cursor get their MCP server instead.
     writeAutoStopHook(workspaceRoot, readAutoStop(workspaceRoot));
     writeAgentStateHooks(workspaceRoot);
-    writeCodexConfig(workspaceRoot);
-    info(
-      `codex: trust this folder in Codex, approve its hooks with /hooks, and start it as \`${CODEX_LAUNCH}\` (docs/harnesses.md § Codex)`,
-    );
+    if (isCodex(workspaceRoot)) {
+      writeCodexConfig(workspaceRoot);
+      info(
+        `codex: trust this folder in Codex, approve its hooks with /hooks, and start it as \`${CODEX_LAUNCH}\` (docs/harnesses.md § Codex)`,
+      );
+    } else {
+      writeCursorMcp(workspaceRoot);
+      info(
+        "cursor: run `grok --trust` once in this folder so Grok loads AGENTS.md, the skills and the hooks (docs/harnesses.md § Cursor)",
+      );
+    }
     return;
   }
   writeWorkspacePermissions(
