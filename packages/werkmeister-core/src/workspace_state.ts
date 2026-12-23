@@ -13,6 +13,7 @@ import {
   shellLive,
   type WaitingFile,
 } from "./agent_state.js";
+import { SHELL_TOOLS } from "./pr_guard.js";
 import type { Lifecycle } from "./pr_lifecycle.js";
 import type { CrashLoop, Started } from "./resources.js";
 import type { IcmStage, RepoPr, ServiceHealth } from "./sandbox.js";
@@ -381,7 +382,7 @@ function activityOf(f: StateFacts): Activity {
     ([, s]) => s.status === "busy" && (!sessionGone(s, now) || f.processOpen === true),
   );
   for (const [id, s] of live)
-    if (s.tool?.name === "Bash" && TEST_COMMAND.test(s.tool.command ?? ""))
+    if (s.tool && SHELL_TOOLS.has(s.tool.name) && TEST_COMMAND.test(s.tool.command ?? ""))
       return a("testing", "Running tests", s.tool.at, id);
   for (const [id, s] of live) if (s.tool) return a("tool", `Running ${s.tool.name}`, s.tool.at, id);
   // A background agent outlives its parent's turn, so an idle parent counts too, while not silent past the limit.

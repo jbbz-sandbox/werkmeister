@@ -17,7 +17,7 @@ import { readEnvFile } from "./env_file.js";
 import { WRAP_UP } from "./harness/claude/desktop.js";
 import { denyMayStopTurn } from "./harness/hook_output.js";
 import { type MetricsEvent, recordEvent, recordStageDone, runTag } from "./metrics.js";
-import { findRecordRoot } from "./pr_guard.js";
+import { findRecordRoot, SHELL_TOOLS } from "./pr_guard.js";
 import { childEnv, dockerBin } from "./tool_bins.js";
 
 /**
@@ -626,6 +626,8 @@ export function nextSession(
       if (s.ask?.kind === "permission") delete s.ask;
       return s;
     case "Stop":
+    // Grok's docs say an interrupt fires StopCancelled; a headless 1.0.116 run sent Stop (SW-1533).
+    case "StopCancelled":
     case "StopFailure": {
       // `at` before the flip: this turn's start, or the previous Stop when no hook marked it busy.
       const turnFrom = s.at;
@@ -1250,7 +1252,7 @@ function runsHeld(line: string, depth = 0): boolean {
 function needsCapacity(input: Record<string, any>): boolean {
   if (input["hook_event_name"] !== "PreToolUse") return false;
   const tool = String(input["tool_name"] ?? "");
-  if (tool === "Bash") return runsHeld(String(input["tool_input"]?.["command"] ?? ""));
+  if (SHELL_TOOLS.has(tool)) return runsHeld(String(input["tool_input"]?.["command"] ?? ""));
   return NEEDS_CAPACITY_TOOL.test(tool) && input["tool_input"]?.["action"] !== "status";
 }
 

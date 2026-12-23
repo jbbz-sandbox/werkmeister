@@ -246,6 +246,34 @@ test("gate main: a Codex apply_patch is gated on the paths in the patch, relativ
   });
 });
 
+// SW-1533: Grok's Cursor-preset edit tools name the file in tool_input.path, not file_path.
+test("gate main: an edit that names its file in path is gated like file_path", () => {
+  withGatedWorkspace(DECIDED, (ws) => {
+    const out = runGate({
+      session_id: "s1",
+      cwd: ws,
+      hook_event_name: "PreToolUse",
+      tool_name: "search_replace",
+      tool_input: { path: src(ws) },
+    });
+    const deny = JSON.parse(out).hookSpecificOutput;
+    assert.equal(deny.permissionDecision, "deny");
+    // Without `path` the gate saw "" and skipped the phase gate.
+    assert.match(deny.permissionDecisionReason, /^Phase gate:/);
+    // A relative `path` is the session's, not the hook process's: runGate runs from packages/werkmeister-core.
+    const rel = JSON.parse(
+      runGate({
+        session_id: "s1",
+        cwd: ws,
+        hook_event_name: "PreToolUse",
+        tool_name: "search_replace",
+        tool_input: { path: "repo/src/a.ts" },
+      }),
+    ).hookSpecificOutput;
+    assert.match(rel.permissionDecisionReason, /^Phase gate:/);
+  });
+});
+
 // SW-897: ~/.werkmeister is the tool's own home, not a workspace marker.
 test("findWorkspaceRoot without roots never resolves HOME, which holds ~/.werkmeister", () => {
   const home = fs.realpathSync(fs.mkdtempSync("/tmp/home-"));

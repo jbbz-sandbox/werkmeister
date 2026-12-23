@@ -18,6 +18,8 @@ test("harnessFor follows workspace.yml; absent, mcp and junk read as claude", ()
   withFixtureWorkspace(async ({ workspace }) => {
     setHarness(workspace, "codex");
     assert.equal(harnessFor(workspace).id, "codex");
+    setHarness(workspace, "cursor");
+    assert.equal(harnessFor(workspace).id, "cursor");
     for (const v of [null, "claude", "mcp", "nonsense"]) {
       setHarness(workspace, v);
       assert.equal(harnessFor(workspace).id, "claude", String(v));

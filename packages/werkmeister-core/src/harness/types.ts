@@ -16,10 +16,10 @@ import type { AgentState } from "../agent_state.js";
 import { SandboxError } from "../errors.js";
 
 /** First entry is the default; a workspace.yml without `harness:` reads as claude. */
-export const HARNESS_IDS = ["claude", "mcp", "codex", "opencode"] as const;
+export const HARNESS_IDS = ["claude", "mcp", "codex", "opencode", "cursor"] as const;
 /**
  * The name of an agent harness, as `harness` in `workspace.yml` spells it:
- * `claude` (the default), `mcp`, `codex` or `opencode`.
+ * `claude` (the default), `mcp`, `codex`, `opencode` or `cursor`.
  *
  * @example
  * ```ts
@@ -94,7 +94,7 @@ export type HooksSupport =
  * ```
  */
 export interface HarnessLayout {
-  /** The harness: `claude`, `mcp`, `codex` or `opencode`. */
+  /** The harness: `claude`, `mcp`, `codex`, `opencode` or `cursor`. */
   readonly id: HarnessId;
   /** The instructions file werkmeister writes the workspace context to, such as `AGENTS.md`. */
   readonly instructionsFile: string;

@@ -51,7 +51,7 @@ Kind of work: feature, bugfix, refactor, spike, incident, w9r\-extension, or a t
 Context layer to generate: icm (staged folders; the supported strategy) or jit (experimental: skills, hooks, notes). (env: WERKMEISTER_CONTEXT_STRATEGY; config: context_strategy).
 .TP
 \fB\-\-harness <id>\fR
-Agent harness that reads the workspace: claude (AGENTS.md with a one\-line CLAUDE.md import, .claude/, hooks), mcp (AGENTS.md, .agents/skills, no hooks), codex (AGENTS.md, .agents/skills, .codex/hooks.json, .codex/config.toml) or opencode (AGENTS.md, .agents/skills, opencode.json, hooks plugin) (env: WERKMEISTER_HARNESS; config: harness).
+Agent harness that reads the workspace: claude (AGENTS.md with a one\-line CLAUDE.md import, .claude/, hooks), mcp (AGENTS.md, .agents/skills, no hooks), codex (AGENTS.md, .agents/skills, .codex/hooks.json, .codex/config.toml), opencode (AGENTS.md, .agents/skills, opencode.json, hooks plugin) or cursor (AGENTS.md, .agents/skills, .cursor/hooks.json, .cursor/mcp.json) (env: WERKMEISTER_HARNESS; config: harness).
 .TP
 \fB\-\-autonomous\fR
 Run an icm workspace stage\-to\-PR with no human checks, and allow the Bash calls a headless session needs (env: WERKMEISTER_AUTONOMOUS; config: autonomous).

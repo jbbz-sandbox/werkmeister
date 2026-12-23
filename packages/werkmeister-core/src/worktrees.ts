@@ -46,6 +46,8 @@ export const RUNTIME_FILES = [
   ".werkmeister/starts.json",
   // SW-777: which stages already have their stage.done event.
   ".werkmeister/stage-done/",
+  // SW-1533: holds the workspace token on harness: cursor.
+  ".cursor/mcp.json",
   ".werkmeister/token",
   // Held pr watch wakes: SW-418's wake-nudge.json, SW-444's per-session file and its
   // .claimed/.tmp leftovers. A glob; git rm --cached expands it as a pathspec too.

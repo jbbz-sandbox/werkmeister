@@ -455,7 +455,7 @@ Built-ins, used for every tier the block leaves out:
 | opencode | anthropic/claude-haiku-5-5 | anthropic/claude-sonnet-5-5 | anthropic/claude-opus-5-5 | anthropic/claude-fable-5-1 |
 | codex | — | — | — | — |
 
-A tier with no model for the workspace's harness fails create, and init of a workspace that records no model yet, with the key to set (`models.codex.frontier`). The generic `mcp` harness takes no model, so its workspaces are not resolved. `werkmeister machine config` prints the merged tiers, each set value marked `(YAML)`. Workspaces created before this record no model: `werkmeister machine migrate` (or each one's next `workspace init`) writes the default tier's model and names it.
+A tier with no model for the workspace's harness fails create, and init of a workspace that records no model yet, with the key to set (`models.codex.frontier`). The generic `mcp` harness and `cursor` (Grok picks its own default) take no tier, so their workspaces are not resolved. `werkmeister machine config` prints the merged tiers, each set value marked `(YAML)`. Workspaces created before this record no model: `werkmeister machine migrate` (or each one's next `workspace init`) writes the default tier's model and names it.
 
 ### ~/.werkmeister/config.yaml: workspace_ask_rules
 

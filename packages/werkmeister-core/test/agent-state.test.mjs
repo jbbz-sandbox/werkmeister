@@ -175,6 +175,19 @@ test("hooks: each event writes the session's state, `at` only when its status ch
 });
 
 // SW-487 fault 1: the trailing-`?` test read "Want X? Say so." as done.
+// SW-1533: Grok fires StopCancelled in place of Stop when the person interrupts a turn.
+test("hooks: StopCancelled ends a busy turn like Stop", () => {
+  const dir = workspace("h-cancel", null);
+  const fire = (event, extra = {}) =>
+    record({ hook_event_name: event, cwd: dir, session_id: "s", ...extra });
+  fire("UserPromptSubmit");
+  fire("PreToolUse", { tool_name: "run_terminal_cmd", tool_input: { command: "sleep 9" } });
+  assert.equal(rec(dir).status, "busy");
+  fire("StopCancelled");
+  assert.equal(rec(dir).status, "idle");
+  assert.equal(rec(dir).tool, undefined);
+});
+
 test("asksQuestion: a question sentence anywhere in the last paragraph asks", () => {
   assert.equal(asksQuestion("Want me to open the PR? Say so."), true);
   assert.equal(asksQuestion("Which one do **you** want?**"), true);
@@ -751,6 +764,25 @@ test("waiting gate: holds container and test commands only; the record, git and 
     false,
   );
   assert.equal(pauseGate({ hook_event_name: "UserPromptSubmit" }, dir).decision, "block");
+});
+
+// SW-1533: Grok names its shell tool its own way; a queued Grok session waits like a Bash one.
+test("waiting gate: holds a container command under Grok's shell tool names too", () => {
+  const dir = workspace("j-wait-grok", null);
+  writeWaiting(dir, { position: 1, reason: "waiting for capacity" });
+  for (const tool_name of ["run_terminal_cmd", "run_terminal_command", "Shell"]) {
+    const call = (command) => ({
+      hook_event_name: "PreToolUse",
+      tool_name,
+      tool_input: { command },
+    });
+    assert.equal(
+      pauseGate(call("docker compose up -d"), dir)?.hookSpecificOutput?.permissionDecision,
+      "deny",
+      tool_name,
+    );
+    assert.equal(pauseGate(call("git status"), dir), null, tool_name);
+  }
 });
 
 // SW-1065: the hook matched the held words anywhere in the text, so a printf, sed, commit message or

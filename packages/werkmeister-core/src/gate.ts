@@ -430,10 +430,12 @@ export function main(): void {
   const toolInput: Record<string, unknown> = _isDict(rawInput) ? rawInput : {};
   const start = String(data["cwd"] || process.cwd());
   const patch = data["tool_name"] === "apply_patch" ? toolInput["command"] : undefined;
+  // Grok's Cursor-preset edit tools name the file in `path`, maybe relative to the session's cwd (SW-1533).
+  const named = String(toolInput["file_path"] || toolInput["path"] || "");
   const filePaths =
     typeof patch === "string"
       ? patchPaths(patch).map((p) => path.resolve(start, p))
-      : [String(toolInput["file_path"] || "")];
+      : [named && path.resolve(start, named)];
 
   let reason: string | null = null;
   try {

@@ -75,13 +75,21 @@ export function prRulesPath(root: string): string {
   );
 }
 
+/** The shell tool's name in a hook payload. Grok sends its own; docs and binary disagree on the spelling (SW-1533). */
+export const SHELL_TOOLS: ReadonlySet<string> = new Set([
+  "Bash",
+  "run_terminal_command",
+  "run_terminal_cmd",
+  "Shell",
+]);
+
 /** The deny reason for this PreToolUse input, or null to allow. */
 export function decide(input: Record<string, any>): string | null {
   const root = findRecordRoot(String(input["cwd"] || process.cwd()));
   if (!root) return null;
   const tool = String(input["tool_name"] || "");
   const command = String(input["tool_input"]?.["command"] || "");
-  if (!((tool === "Bash" && opensPr(command)) || MCP_CREATE_PR.test(tool))) return null;
+  if (!((SHELL_TOOLS.has(tool) && opensPr(command)) || MCP_CREATE_PR.test(tool))) return null;
   const rules = prRulesPath(root);
   return (
     `Inside workspace \`${path.basename(root)}\`, PRs open only through \`werkmeister pr open\`: ` +

@@ -161,12 +161,13 @@ test("a tool call goes through to core: list-workspaces reads the workspaces roo
   }
 });
 
-test("hooks: written on claude, unavailable on mcp, written with the missing ones on opencode (SW-188, SW-385)", async () => {
+test("hooks: written on claude, unavailable on mcp, written with the missing ones on opencode, written on cursor (SW-188, SW-385, SW-1533)", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-tools-root-"));
   for (const [name, harness] of [
     ["claudews", ""],
     ["mcpws", "harness: mcp\n"],
     ["ocws", "harness: opencode\n"],
+    ["curws", "harness: cursor\n"],
   ]) {
     fs.mkdirSync(path.join(root, name, ".werkmeister"), { recursive: true });
     fs.writeFileSync(
@@ -200,6 +201,13 @@ test("hooks: written on claude, unavailable on mcp, written with the missing one
         );
         assert.ok(fs.existsSync(path.join(root, "ocws", ".opencode", "plugins", "werkmeister.js")));
         assert.ok(!fs.existsSync(path.join(root, "ocws", ".claude")));
+
+        // SW-1533: Grok runs Claude-shaped hooks, so every one maps.
+        const cur = await client.callTool({ name: "hooks", arguments: { workspace: "curws" } });
+        assert.ok(!cur.isError, JSON.stringify(cur.content));
+        assert.equal(cur.structuredContent.hooks, "written");
+        assert.ok(fs.existsSync(path.join(root, "curws", ".cursor", "hooks.json")));
+        assert.ok(!fs.existsSync(path.join(root, "curws", ".claude")));
       },
       { config: `paths:\n  workspaces_root: ${root}\n` },
     );

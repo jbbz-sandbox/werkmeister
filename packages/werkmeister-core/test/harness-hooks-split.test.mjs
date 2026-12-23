@@ -30,6 +30,7 @@ test("hooksAvailable writes and prints nothing, on every harness", () => {
     ["opencode", false],
     ["mcp", false],
     ["claude", true],
+    ["cursor", true],
   ]) {
     const root = workspace(harness);
     try {

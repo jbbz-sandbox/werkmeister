@@ -1,14 +1,14 @@
 # Adding a harness
 
-A harness is the agent CLI a workspace runs under: Claude Code, Codex, OpenCode, or a generic MCP
-client. This page is the contract each one meets, and the steps to add another (Gemini CLI, Aider,
+A harness is the agent CLI a workspace runs under: Claude Code, Codex, OpenCode, Cursor / Grok
+Build, or a generic MCP client. This page is the contract each one meets, and the steps to add another (Gemini CLI, Aider,
 an in-house runner) as one new module. To set up a workspace for an existing harness, see
 [Harnesses](../harnesses.md).
 
 ## How werkmeister picks a harness
 
 The ids are a closed list, `HARNESS_IDS` in `packages/werkmeister-core/src/harness/types.ts`:
-`claude` (the default), `mcp`, `codex` and `opencode`. A workspace names its harness with
+`claude` (the default), `mcp`, `codex`, `opencode` and `cursor`. A workspace names its harness with
 `harness:` in `.werkmeister/workspace.yml`; a missing or blank field means `claude`, and any other
 value fails with `UNKNOWN_HARNESS`.
 
@@ -24,17 +24,17 @@ Code. The generic `mcp` harness has no session store werkmeister reads, so it us
 
 ## The layout contract
 
-| Field | Claude Code | Codex | OpenCode | Generic MCP |
-|---|---|---|---|---|
-| `instructionsFile` | `AGENTS.md` | `AGENTS.md` | `AGENTS.md` | `AGENTS.md` |
-| `importStub` | `CLAUDE.md` | none | none | none |
-| `skillsDir` | `.claude/skills` | `.agents/skills` | `.agents/skills` | `.agents/skills` |
-| `settingsFile` | `.claude/settings.json` | none | none | none |
-| MCP server registered in | `.mcp.json` | `.codex/config.toml` | `opencode.json` | the daemon URL, by hand |
-| `hooks` | `true` | `true` | `"own"` | `false` |
-| `agents` | yes | no | no | no |
-| `questionTool` | `AskUserQuestion` | none | `question` | none |
-| `devcontainer` | yes | no | no | no |
+| Field | Claude Code | Codex | OpenCode | Cursor | Generic MCP |
+|---|---|---|---|---|---|
+| `instructionsFile` | `AGENTS.md` | `AGENTS.md` | `AGENTS.md` | `AGENTS.md` | `AGENTS.md` |
+| `importStub` | `CLAUDE.md` | none | none | none | none |
+| `skillsDir` | `.claude/skills` | `.agents/skills` | `.agents/skills` | `.agents/skills` | `.agents/skills` |
+| `settingsFile` | `.claude/settings.json` | none | none | none | none |
+| MCP server registered in | `.mcp.json` | `.codex/config.toml` | `opencode.json` | `.cursor/mcp.json` | the daemon URL, by hand |
+| `hooks` | `true` | `true` | `"own"` | `true` | `false` |
+| `agents` | yes | no | no | no | no |
+| `questionTool` | `AskUserQuestion` | none | `question` | none | none |
+| `devcontainer` | yes | no | no | no | no |
 
 - `importStub` is a file holding only `@AGENTS.md`, for a harness that reads its own name first.
 - `settingsFile` is the Claude-shaped settings file that takes `model`; `werkmeister machine migrate`
@@ -49,7 +49,8 @@ Code. The generic `mcp` harness has no session store werkmeister reads, so it us
 `hooks` is a `HooksSupport`, one of three cases:
 
 - `available: true`: the harness reads Claude-shaped hook files (`.claude/settings.json`, or
-  `.codex/hooks.json` for Codex), and `harness/claude/hooks_gen.ts` writes them.
+  `.codex/hooks.json` for Codex, `.cursor/hooks.json` for Cursor), and `harness/claude/hooks_gen.ts`
+  writes them.
 - `available: false` with a `reason`: it runs no hooks. Init prints the reason.
 - `available: "own"` with `write(workspaceRoot)` and `missing`: the harness has its own hook files.
   `write` writes them and returns the main one's path (OpenCode:
@@ -85,14 +86,14 @@ for example, fails a PreToolUse hook whose output also ends the turn, so its den
 
 The flags each adapter uses, checked against the installed binaries:
 
-| | Claude Code 2.1.353 | Codex 0.166.0 | OpenCode 2.2.5 |
-|---|---|---|---|
-| new session | `claude` | `codex` | `opencode` |
-| newest session | `--continue` | `resume --last` | `--continue` |
-| one session | `--resume <id>` | `resume <id>` | `--session <id>` |
-| first message | positional | positional | `--prompt` |
-| Remote Control | `--remote-control <name>` | none | none |
-| headless form | `-p` / `--print` | `exec` / `e` | `run` |
+| | Claude Code 2.1.353 | Codex 0.166.0 | OpenCode 2.2.5 | Grok 1.0.116 |
+|---|---|---|---|---|
+| new session | `claude` | `codex` | `opencode` | `grok` |
+| newest session | `--continue` | `resume --last` | `--continue` | `--continue` |
+| one session | `--resume <id>` | `resume <id>` | `--session <id>` | `--resume <id>` |
+| first message | positional | positional | `--prompt` | positional |
+| Remote Control | `--remote-control <name>` | none | none | none |
+| headless form | `-p` / `--print` | `exec` / `e` | `run` | `-p` / `--single`, `--prompt-file`, `--prompt-json`, `agent` |
 
 ## Session transcripts
 
@@ -112,6 +113,7 @@ Where each harness keeps its sessions:
 | Claude Code | `~/.claude/projects/<cwd, each non-alphanumeric character as ->/<id>.jsonl` |
 | Codex | `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl` (`~/.codex` by default) |
 | OpenCode | `opencode session list --format json` and `opencode session export <id>` |
+| Cursor | not read (agent state from hooks only) |
 
 ## Usage reporting
 
@@ -163,5 +165,5 @@ node --test test/harness-conformance.test.mjs
 From the repo root, this prints nothing when no code outside `harness/` names a harness:
 
 ```sh
-git grep -nE 'harness ?[!=]== ?"(claude|codex|opencode|stub)"' -- ':!packages/werkmeister-core/src/harness'
+git grep -nE 'harness ?[!=]== ?"(claude|codex|opencode|cursor|stub)"' -- ':!packages/werkmeister-core/src/harness'
 ```

@@ -28,6 +28,7 @@ const { harnessLayoutById } = await import("../dist/harness/layout.js");
 const { claudeAdapter } = await import("../dist/harness/claude/index.js");
 const { codexAdapter } = await import("../dist/harness/codex/adapter.js");
 const { opencodeAdapter } = await import("../dist/harness/opencode/index.js");
+const { cursorAdapter } = await import("../dist/harness/cursor/adapter.js");
 const { stubAdapter } = await import("../dist/harness/stub/index.js");
 const { BUILTIN_MODELS, modelTiers, resolveModel } = await import("../dist/model_tiers.js");
 const { WorkspaceError } = await import("../dist/errors.js");
@@ -36,6 +37,7 @@ const ADAPTERS = {
   claude: claudeAdapter,
   codex: codexAdapter,
   opencode: opencodeAdapter,
+  cursor: cursorAdapter,
   stub: stubAdapter,
 };
 const REQUIRED = [
@@ -251,6 +253,11 @@ test("resume options reach each harness's own flags", () => {
     opencodeAdapter.resumeCommand("s1", null, "hi", { remoteControl: "ws" }),
     "opencode --session 's1' --prompt 'hi'",
   );
+  assert.equal(cursorAdapter.resumeCommand(null, null, undefined, last), "grok --continue");
+  assert.equal(
+    cursorAdapter.resumeCommand("s1", null, "hi", { remoteControl: "ws" }),
+    "grok --resume 's1' 'hi'",
+  );
 });
 
 for (const [label, seed] of Object.entries(SEEDS)) {
@@ -307,6 +314,12 @@ test("openIn sees each harness's interactive process in the workspace, never its
       ["/opt/oc/opencode --continue", true],
       ["opencode run hi", false],
     ],
+    cursor: [
+      ["grok --resume s1", true],
+      ["grok -p hi", false],
+      ["grok agent stdio", false],
+      ["grok --single=x", false],
+    ],
   };
   try {
     for (const [label, cases] of Object.entries(rows))
@@ -324,7 +337,7 @@ test("openIn sees each harness's interactive process in the workspace, never its
 
 test("a harness whose model-tier entry is null takes no model", () => {
   const takesNone = HARNESS_IDS.filter((id) => BUILTIN_MODELS[id] === null);
-  assert.deepEqual(takesNone, ["mcp"]);
+  assert.deepEqual(takesNone, ["mcp", "cursor"]);
   for (const id of takesNone) {
     assert.deepEqual(resolveModel(null, id, {}), { model: null, tier: null });
     assert.ok(!(id in modelTiers({}).byHarness));
