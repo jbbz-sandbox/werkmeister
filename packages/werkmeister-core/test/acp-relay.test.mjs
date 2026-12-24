@@ -61,6 +61,20 @@ test("a failed tool call names the title its tool_call gave", () => {
   );
 });
 
+test("a tool call update with a new title reads as that title, as claude-agent-acp refines it", () => {
+  const { r, seen } = reader();
+  open(r);
+  // The adapter sends the tool_call while its input still streams, then the command once known.
+  r.agent(update({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Terminal" }));
+  r.agent(update({ sessionUpdate: "tool_call_update", toolCallId: "t1", title: "npm test" }));
+  r.agent(update({ sessionUpdate: "tool_call_update", toolCallId: "t1", title: "npm test" }));
+  r.agent(update({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "failed" }));
+  assert.deepEqual(
+    seen.map((a) => a.text),
+    ["Terminal", "npm test", "Failed: npm test"],
+  );
+});
+
 test("a plan reads as done of total, with the step in progress", () => {
   const { r, seen } = reader();
   open(r);
