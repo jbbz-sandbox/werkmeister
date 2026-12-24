@@ -9,10 +9,11 @@ import * as path from "node:path";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Fixture } from "werkmeister-core/fixture_workspace";
+import { type Fixture, seedFixture } from "werkmeister-core/fixture_workspace";
 
 import { append, parse, run } from "../../commands/fixture.js";
 import { inside } from "../fixture_paths.js";
+import { restoreRecord } from "../fixture_record.js";
 
 let tmp: string;
 beforeAll(() => {
@@ -157,6 +158,34 @@ it("--pr-field and --pr-line imply --gate, the only fixture with a PR file (SW-1
     parse(["--pr-field", "url=https://github.com/o/app/pull/7", "pr", "status"]).opts?.gate,
   ).toBe(true);
   expect(parse(["--pr-line", "release: none", "pr", "status"]).opts?.gate).toBe(true);
+});
+
+it("--released is a fixture option and implies --gate, whose PR file ships (SW-1174)", () => {
+  const p = parse(["--released", "pr", "status"]);
+  expect(p.opts).toMatchObject({ released: true, gate: true });
+  expect(p.steps).toEqual([["pr", "status"]]);
+});
+
+it("--print after close-out reads the pushed record, and says when it can't (SW-1174)", () => {
+  const root = path.join(tmp, "record-fx");
+  fs.mkdirSync(root);
+  const fx = seedFixture(root, { postmortem: true });
+  const file = path.join(fx.workspace, "postmortem.md");
+  fs.rmSync(fx.workspace, { recursive: true });
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  // A calling git hook exports it, and a clone then refuses its target.
+  vi.stubEnv("GIT_WORK_TREE", tmp);
+  try {
+    expect(restoreRecord(fx)).toBe(true);
+    expect(fs.readFileSync(file, "utf8")).toMatch(/seeded by the fixture/);
+    fs.rmSync(fx.workspace, { recursive: true });
+    fs.rmSync(path.join(root, "remotes"), { recursive: true });
+    expect(restoreRecord(fx)).toBe(false);
+    expect(String(error.mock.calls[0]?.[0])).toMatch(/could not restore the record/);
+  } finally {
+    error.mockRestore();
+    vi.unstubAllEnvs();
+  }
 });
 
 it("--issue takes only owner/repo#number, never a gh flag (SW-509)", () => {
