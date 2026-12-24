@@ -112,6 +112,18 @@ test("a staged workspace's card shows one segment per stage, the done ones fille
   assert.doesNotMatch(card({ phase: "implement" }), /class="stages"/);
 });
 
+test("a finished run's card keeps every segment done, with or without a lifecycle (SW-1271)", () => {
+  const full =
+    /aria-valuemax="4" aria-valuenow="4" aria-valuetext="4 of 4 stages done" title="4 of 4 stages done">(<span class="done"><\/span>){4}<\/div>/;
+  const card = (lifecycle) => {
+    const extra = { lifecycles: new Map(lifecycle ? [["a", lifecycle]] : []) };
+    return renderCards(buildTree([ws("a")], [st("a", { finishedStages: 4 })], null, [], extra));
+  };
+  for (const lifecycle of [null, "ready", "pr-open", "merged", "shipped"])
+    assert.match(card(lifecycle), full, String(lifecycle));
+  assert.match(card("ready"), /Ready to open PR/);
+});
+
 // --- SW-1508: links to the stage output files, under the stages bar ---------
 
 const out = (stage, file, proposed = false) => ({ stage, file, proposed });
@@ -158,7 +170,7 @@ test("no stages, empty outputs or a JIT workspace: no outputs row", () => {
   assert.doesNotMatch(renderCards(nodes), /class="outputs"/);
 });
 
-test("the row stays once the stages bar is gone (finished run, lifecycle step)", () => {
+test("the row stays on a card with no stages bar", () => {
   const { html } = withOutputs([out("04_propose", "pr-werkmeister.md")]);
   assert.doesNotMatch(html, /class="stages"/);
   assert.match(html, /<div class="outputs"><a [^>]*>04 pr-werkmeister.md<\/a><\/div>/);

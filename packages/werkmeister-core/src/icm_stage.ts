@@ -6,6 +6,24 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+/** *root*'s `stages/NN_*` folder names in order; empty with no `stages/`. */
+function stageDirs(root: string): string[] {
+  try {
+    return fs
+      .readdirSync(path.join(root, "stages"))
+      .filter((n) => /^\d+_/.test(n))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/** The stage count of a finished run; null while a stage is current, or with no stages. */
+export function finishedStages(root: string): number | null {
+  const total = stageDirs(root).length;
+  return total && !currentStage(root) ? total : null;
+}
+
 /**
  * *root*'s current stage: its folder name (`02_spec`), its 1-based place, the stage count and
  * its name without the number (`spec`). Null with no `stages/`, or when every stage has output.
@@ -13,13 +31,7 @@ import * as path from "node:path";
 export function currentStage(
   root: string,
 ): { dir: string; index: number; total: number; name: string } | null {
-  let names: string[];
-  try {
-    names = fs.readdirSync(path.join(root, "stages"));
-  } catch {
-    return null;
-  }
-  const stages = names.filter((n) => /^\d+_/.test(n)).sort();
+  const stages = stageDirs(root);
   for (let i = 0; i < stages.length; i++) {
     let files: string[] = [];
     try {

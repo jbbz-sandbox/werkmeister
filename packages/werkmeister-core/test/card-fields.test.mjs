@@ -88,8 +88,19 @@ test("getWorkspaceStatuses: card fields for an ICM and a JIT workspace", async (
   note("003-finding-old.md", "type: finding\nphase: test\nstatus: superseded");
   note("004-attempt-nophase.md", "type: attempt");
 
+  const done = path.join(root, "c-done");
+  write(path.join(done, ".werkmeister", "workspace.yml"), "autonomous: false\n");
+  stages(done, {
+    "01_research": ["a.md"],
+    "02_spec": ["a.md"],
+    "03_implement": ["a.md"],
+    "04_propose": ["a.md"],
+  });
+
   const { statuses } = await getWorkspaceStatuses();
-  const [a, b] = statuses;
+  const [a, b, c] = statuses;
+  assert.deepEqual([c.name, c.stage, c.finishedStages], ["c-done", null, 4]);
+  assert.deepEqual([a.finishedStages, b.finishedStages], [null, null]);
   assert.equal(a.name, "a-icm");
   assert.deepEqual(a.stage, { index: 1, total: 2, name: "research" });
   assert.equal(a.phase, null);

@@ -28,6 +28,8 @@ export interface DisplayInput {
   total: number;
   services: { name: string; state: ServiceHealth }[];
   stage: IcmStage | null;
+  /** SW-1271; optional so a core older than it still renders. */
+  finishedStages?: number | null;
   phase: string | null;
   autonomous: boolean;
   lastActivity: string | null;
@@ -429,7 +431,9 @@ function ci(p: PrInput): Text | null {
 
 function workflow(ws: DisplayInput, lifecycle: Lifecycle | null): WorkspaceDisplay["workflow"] {
   const step = lifecycle ? LIFECYCLE[lifecycle] : undefined;
-  if (step) return { kind: "lifecycle", text: step, compact: step, pips: [] };
+  // SW-1271: a finished run keeps its bar, every pip done; empty for any other run.
+  const pips = Array.from({ length: ws.finishedStages ?? 0 }, () => "done" as const);
+  if (step) return { kind: "lifecycle", text: step, compact: step, pips };
   const s = ws.stage;
   if (s)
     return {
@@ -441,8 +445,8 @@ function workflow(ws: DisplayInput, lifecycle: Lifecycle | null): WorkspaceDispl
       ),
     };
   if (ws.phase)
-    return { kind: "jit", text: `JIT · ${ws.phase}`, compact: `JIT · ${ws.phase}`, pips: [] };
-  return { kind: "none", text: "", compact: "", pips: [] };
+    return { kind: "jit", text: `JIT · ${ws.phase}`, compact: `JIT · ${ws.phase}`, pips };
+  return { kind: "none", text: "", compact: "", pips };
 }
 
 /** ui-spec § Actions → Primary action, in that order. */

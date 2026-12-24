@@ -92,7 +92,7 @@ const BUSY = {
     status("sw-206-reports", { ...up(2), agent: "working", activity: "thinking" }),
     status("sw-207-queue-a", { agent: "working", activity: "queued" }),
     status("sw-208-queue-b", { agent: "working", activity: "queued" }),
-    status("sw-209-shipped", { agent: "done" }),
+    status("sw-209-shipped", { agent: "done", finishedStages: 4 }),
   ],
   infra: {
     state: "partial",

@@ -87,7 +87,7 @@ export interface WsCard {
   crash: string | null;
   /** Model, autonomy, `stage 2/4 implement`, CPU and memory. */
   meta: string;
-  /** One entry per ICM stage (SW-961); empty for JIT, unstaged, finished or lifecycle workspaces. */
+  /** One entry per ICM stage (SW-961), all done once the run finished (SW-1271); else empty under a lifecycle, JIT or unstaged. */
   pips: WorkspaceDisplay["workflow"]["pips"];
   /** The stage output files, linked under the stages bar (SW-1508); empty with no stages or no output yet. */
   outputs: StageOutput[];
