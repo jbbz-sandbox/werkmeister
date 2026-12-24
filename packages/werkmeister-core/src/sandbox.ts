@@ -49,7 +49,7 @@ import type {
   TurnResult,
   TurnStatus,
 } from "./harness/types.js";
-import { currentStage } from "./icm_stage.js";
+import { currentStage, finishedStages } from "./icm_stage.js";
 import { claudeLauncher, claudeLaunchUri, type Launcher, reconcileLaunchUri } from "./launcher.js";
 import { buildStartArgs, deferMachineSteps, type StartArgs } from "./run_start.js";
 import { isExecutable, isFile, runCapture, shellQuote, stripAnsi } from "./tool_bins.js";
@@ -1743,6 +1743,8 @@ export interface WorkspaceStatus {
   model: string | null;
   /** The current stage of a staged workspace's run; null for an unstaged workspace or a finished run. */
   stage: IcmStage | null;
+  /** The number of stages of a finished staged run; null while a stage is current, or unstaged. */
+  finishedStages: number | null;
   /** An unstaged workspace's phase from its newest note (`research`, `implement`, `test` or `review`); null when none. */
   phase: string | null;
   /** `autonomous` in `workspace.yml`. */
@@ -2047,6 +2049,7 @@ export async function getWorkspaceStatuses(): Promise<{
         claude,
         model,
         stage: await icmStage(dir),
+        finishedStages: finishedStages(dir),
         phase: jitPhase(dir),
         autonomous,
         autoStop,

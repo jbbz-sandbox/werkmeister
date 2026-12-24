@@ -93,7 +93,7 @@ This replaces the `.ws` / `.ws-head` / `.panel` structure in `workspace-ui.ts`. 
 |---|---|
 | CONTAINERS | Summary dot + text (`N of M up`, 600). Then one item per service, 13px: glyph + name, plus ` unhealthy` / ` starting` when relevant. The glyph is coloured by tone, the name is `--sd-muted` (tone colour if unhealthy or starting). If Docker can't be reached: "Docker unreachable · retry". |
 | PRS | One line per PR, gap 4px 10px: the ref in mono 500 12.5px `--sd-info`, then the state badge, then CI (6px dot + text, 500 13px, tone colour). State badge: height 20px, padding 0 7px, radius 3px, 600 12px, tone fg/bg/bd; Draft uses a **dashed** border. No PRs: "None yet" (`--sd-muted`). Lookup failed: "PRs unavailable · retry" (`--sd-warn`). |
-| WORKFLOW | Text at weight 500 (600 for lifecycle text such as "Ready to close out"). Staged workflows read `Stage n of m · name` and show stage pips on the right (20×6px, radius 2px, gap 3px): finished stages `--sd-ink`, the current stage `--sd-muted`, upcoming stages `--sd-line`. **No workflow-kind tag.** |
+| WORKFLOW | Text at weight 500 (600 for lifecycle text such as "Ready to close out"). Staged workflows read `Stage n of m · name` and show stage pips on the right (20×6px, radius 2px, gap 3px): finished stages `--sd-ink`, the current stage `--sd-muted`, upcoming stages `--sd-line`. A finished run keeps every pip done, beside the lifecycle text if any. **No workflow-kind tag.** |
 | AGENT | Dot + state word (600; `--sd-warn` when `needs`, otherwise `--sd-ink`), then the time, 13px `--sd-muted` (e.g. "asked a question 12 min ago"). |
 
 **Status dots:** 8×8px circle, fill = tone fg, `box-shadow: 0 0 0 3px <tone bg>`.
