@@ -777,9 +777,10 @@ test("the first stage contract, and only it, starts the issue when there is one 
         /denied anyway .*do not carry on: write the denial .*stop, and tell the person/,
       );
       assert.match(contract("01_research"), /^1\. List what exists/m, "step numbers are kept");
+      // SW-965: a stale CLI is asked as a choice; the agent never runs the fix (SW-1228).
       assert.match(
         contract("01_research"),
-        /`CLI:` line.*stale, stop and tell the person to apply the fix it prints .*never run it yourself/,
+        /`CLI:` line.*stale, never run the fix it prints .*AskUserQuestion before step 1.*"you run it in your own terminal".*"proceed on the stale CLI and re-check before the next stage".*ask again if it still reads stale/,
       );
       // SW-410: an unchecked fetch is re-checked before the next stage, not passed over.
       assert.match(contract("01_research"), /could not check.*re-run `werkmeister issue start`/);

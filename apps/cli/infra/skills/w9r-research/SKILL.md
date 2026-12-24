@@ -13,9 +13,12 @@ description: "Begin the research/planning phase in a workspace. Use when explori
   member, to In Progress the first time, and does nothing once
   it is past that or when the tracker refuses. It also fetches each code worktree's base and
   fast-forwards a branch with no commits of its own; read its `Worktree:` lines. Also read its `CLI:` line: if the installed werkmeister is
-  stale, stop and tell the person to apply the fix it prints (it changes the shared checkout; never run it
-  yourself) before going on; if it could not check, carry on, but re-run `werkmeister issue start` the same way before
-  you change code and stop there if it still could not check or reads stale. Read relevant `finding` and `attempt` notes in
+  stale, never run the fix it prints (it changes the shared checkout). Put that command on its own line in your
+  reply, then ask through AskUserQuestion before going on, with two options: "you run it in your own terminal"
+  (from outside this workspace) and "proceed on the stale CLI and re-check before you change code". After the person
+  has run it, re-run `werkmeister issue start` the same way and ask again if it still reads stale. If it could not
+  check, carry on, but re-run `werkmeister issue start` the same way before you change code; stop there if it still
+  could not check, and ask the same way if it reads stale. Read relevant `finding` and `attempt` notes in
   `.werkmeister/notes/` (skip `status: superseded`); never redo answered
   questions or failed approaches. Continue if empty.
 - Skip code standards (`w9r-*-standard`, `w9r-ponytail`); they govern writing.

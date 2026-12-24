@@ -40,9 +40,10 @@ describe("checkCliCurrent", () => {
       }),
     });
     expect(r.current).toBe(false);
-    expect(r.text).toMatch(/3 commits behind origin\/main.*pull.*turbo run build/);
-    // SW-436: a plain pull dies under pull.rebase=true with a merge ref set.
-    expect(r.text).toMatch(/&& git -C \S+ pull --ff-only origin main,/);
+    // SW-965: one command, not a hand-written pull and build chain.
+    expect(r.text).toMatch(
+      /3 commits behind origin\/main\. Fix: WERKMEISTER_REPO=\S+ bash \S+check\.sh --pull$/,
+    );
   });
 
   // SW-719: every release puts a `chore: version packages` commit on main; its gap is no code change.
@@ -113,6 +114,10 @@ describe("checkCliCurrent", () => {
     });
     expect(r).toMatchObject({ current: false });
     expect(r.text).toMatch(/'.*', not main/);
+    // check.sh --pull refuses off main.
+    expect(r.text).toMatch(
+      /Fix: git -C \S+ checkout main && WERKMEISTER_REPO=\S+ bash \S+check\.sh --pull$/,
+    );
   });
 
   it("linked with a failing ls-remote is unchecked, names the error and how to re-check (SW-436, SW-410)", () => {
@@ -146,7 +151,7 @@ describe("checkCliCurrent", () => {
     expect(asked).not.toContain("fetch");
     expect(r.current).toBeNull();
     expect(r.text).toMatch(
-      /^can't tell: origin\/main is at aaaaaaaaaaaa, which \S+ hasn't fetched.*fix: .*pull --ff-only/,
+      /^can't tell: origin\/main is at aaaaaaaaaaaa, which \S+ hasn't fetched.*fix: WERKMEISTER_REPO=\S+ bash \S+check\.sh --pull$/,
     );
   });
 
