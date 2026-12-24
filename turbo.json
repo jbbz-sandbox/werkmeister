@@ -10,7 +10,9 @@
     "werkmeister#build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"],
-      "cache": false
+      "cache": false,
+      // SW-1548: a container's safe.directory grant comes in these; without it the stamp is empty.
+      "passThroughEnv": ["GIT_CONFIG_*"]
     },
     "typecheck": {
       "dependsOn": ["^build"]
