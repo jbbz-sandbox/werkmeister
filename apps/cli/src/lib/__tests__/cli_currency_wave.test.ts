@@ -31,8 +31,9 @@ describe("checkCliCurrent with a recorded wave", () => {
   it("a CLI older than the wave's start commit is stale, with the fix", () => {
     const r = checkCliCurrent({ cliDir: "/r", wave: WAVE, run: run(false) });
     expect(r.current).toBe(false);
+    // SW-1228: mid-wave, a rebuild only; --pull would sync, restart the daemon and move the wave.
     expect(r.text).toMatch(
-      /older than this wave's start commit abc1234def56\. Fix: .*pull --ff-only/,
+      /older than this wave's start commit abc1234def56\. Fix: git -C \S+ pull --ff-only origin main && WERKMEISTER_REPO=\S+ bash \S+check\.sh --fix$/,
     );
   });
 

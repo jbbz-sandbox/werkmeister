@@ -80,6 +80,22 @@ function versionOnly(patch: string): boolean {
   );
 }
 
+/** When the newest pull left HEAD where it still is; a reset since (rollback) says nothing. */
+function pulledAt(git: (...args: string[]) => ReturnType<Run> | null): string | undefined {
+  const entry = git(
+    "reflog",
+    "-1",
+    "--grep-reflog=^pull",
+    "--date=iso",
+    "--format=%H%x09%gd",
+    "HEAD",
+  );
+  const [commit, ref] = entry?.status === 0 ? entry.stdout.trim().split("\t") : [];
+  return commit && commit === git("rev-parse", "HEAD")?.stdout.trim()
+    ? /\{(.+)\}/.exec(ref ?? "")?.[1]
+    : undefined;
+}
+
 export function checkCliCurrent(deps: CurrencyDeps = {}): CliCurrency {
   const sh: Run = deps.run ?? ((cmd, o) => procRun(cmd, o));
   const safe = (cmd: string[], timeout: number) => {
@@ -95,20 +111,25 @@ export function checkCliCurrent(deps: CurrencyDeps = {}): CliCurrency {
   if (top?.status === 0) {
     const repo = top.stdout.trim();
     const git = (...a: string[]) => safe(["git", "-C", repo, ...a], 60);
-    // SW-436: a bare pull dies under pull.rebase=true with a merge ref set.
-    const fix = `git -C ${repo} checkout main && git -C ${repo} pull --ff-only origin main, then from ${repo}: corepack pnpm install --frozen-lockfile && corepack pnpm turbo run build`;
-    const branch = git("rev-parse", "--abbrev-ref", "HEAD")?.stdout.trim();
-    if (branch !== "main")
-      return {
-        current: false,
-        text: `stale: linked checkout ${repo} is on '${branch}', not main. Fix: ${fix}`,
-      };
-    const behind = git("rev-list", "--count", "HEAD..origin/main")?.stdout.trim();
     // SW-1261: mid-wave, main moves on but rebuilding is not allowed (SW-1228), so the wave's start commit is the bar.
     const wave = deps.wave === undefined ? readWaveCommit() : deps.wave;
     // SW-1293: once the wave has ended, a single ticket between waves is checked against origin/main.
     const ended = !!wave && deps.waveOpen === false;
-    if (wave && !ended)
+    const midWave = !!wave && !ended;
+    // check.sh picks its checkout from env and config, not from where it lives.
+    const check = `WERKMEISTER_REPO=${repo} bash ${repo}/plugins/werkmeister/skills/install-check/check.sh`;
+    // SW-1228: mid-wave, no --pull: its registry sync, daemon restart and wave write reach every running workspace.
+    const fix = midWave
+      ? `git -C ${repo} pull --ff-only origin main && ${check} --fix`
+      : `${check} --pull`;
+    const branch = git("rev-parse", "--abbrev-ref", "HEAD")?.stdout.trim();
+    if (branch !== "main")
+      return {
+        current: false,
+        text: `stale: linked checkout ${repo} is on '${branch}', not main. Fix: git -C ${repo} checkout main && ${fix}`,
+      };
+    const behind = git("rev-list", "--count", "HEAD..origin/main")?.stdout.trim();
+    if (midWave)
       return git("merge-base", "--is-ancestor", wave, "HEAD")?.status === 0
         ? {
             current: true,
@@ -131,22 +152,28 @@ export function checkCliCurrent(deps: CurrencyDeps = {}): CliCurrency {
     }
     if (git("merge-base", "--is-ancestor", tip, "HEAD")?.status === 0)
       return { current: true, text: `current: linked checkout ${repo} contains origin/main` };
-    if (git("cat-file", "-e", `${tip}^{commit}`)?.status !== 0)
+    if (git("cat-file", "-e", `${tip}^{commit}`)?.status !== 0) {
+      const at = pulledAt(git);
       return {
         current: null,
-        text: `can't tell: origin/main is at ${tip.slice(0, 12)}, which ${repo} hasn't fetched (this check fetches nothing). If it is stale, fix: ${fix}`,
+        text: `can't tell: origin/main is at ${tip.slice(0, 12)}, which ${repo} hasn't fetched (this check fetches nothing). ${at ? `main moved since your pull at ${at}. ` : ""}If it is stale, fix: ${fix}`,
       };
+    }
     const ahead = git("rev-list", "--count", `HEAD..${tip}`)?.stdout.trim();
     const log = git("log", "-p", "--format=", `HEAD..${tip}`);
-    return log?.status === 0 && versionOnly(log.stdout)
-      ? {
-          current: true,
-          text: `current: linked checkout ${repo} is ${ahead || "some"} commits behind origin/main, only version bumps (no code change)`,
-        }
-      : {
-          current: false,
-          text: `stale: linked checkout ${repo} is ${ahead || "some"} commits behind origin/main${ended ? ` (wave ${wave?.slice(0, 12)} has ended: no open \`focus\` workspace)` : ""}. Fix: ${fix}`,
-        };
+    if (log?.status === 0 && versionOnly(log.stdout))
+      return {
+        current: true,
+        text: `current: linked checkout ${repo} is ${ahead || "some"} commits behind origin/main, only version bumps (no code change)`,
+      };
+    const at = pulledAt(git);
+    const gap = at
+      ? `main moved: ${ahead || "some"} new merges since your pull at ${at} (linked checkout ${repo})`
+      : `linked checkout ${repo} is ${ahead || "some"} commits behind origin/main`;
+    return {
+      current: false,
+      text: `stale: ${gap}${ended ? ` (wave ${wave?.slice(0, 12)} has ended: no open \`focus\` workspace)` : ""}. Fix: ${fix}`,
+    };
   }
 
   const have =

@@ -25,8 +25,8 @@ afterEach(() => {
 });
 
 /** A CLI checkout on main, with origin one commit ahead of it. */
-async function behindByOne() {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cli-currency-"));
+async function behindByOne(root = os.tmpdir()) {
+  const tmp = fs.mkdtempSync(path.join(root, "cli-currency-"));
   tmps.push(tmp);
   const origin = path.join(tmp, "origin.git");
   const seed = path.join(tmp, "seed");
@@ -42,7 +42,7 @@ async function behindByOne() {
   await git(seed, "add", "b");
   await git(seed, "commit", "-qm", "feat: b");
   await git(seed, "push", "-q", "origin", "main");
-  return { cli };
+  return { cli, seed };
 }
 
 describe("checkCliCurrent reads origin without writing the checkout", () => {
@@ -64,5 +64,29 @@ describe("checkCliCurrent reads origin without writing the checkout", () => {
     const r = checkCliCurrent({ cliDir: cli, wave: null });
     expect(await refs()).toBe(before);
     expect(r.current).toBe(true);
+  });
+});
+
+// SW-965: main moving again after a pull read as the same stale line, so the pull looked undone.
+describe("checkCliCurrent after a pull", () => {
+  it("says main moved since the pull, and by how much once the commits are here", async () => {
+    const { cli, seed } = await behindByOne(os.homedir());
+    await git(cli, "pull", "-q", "--ff-only", "origin", "main");
+    fs.writeFileSync(path.join(seed, "c"), "c");
+    await git(seed, "add", "c");
+    await git(seed, "commit", "-qm", "feat: c");
+    await git(seed, "push", "-q", "origin", "main");
+    const check = () => checkCliCurrent({ cliDir: cli, wave: null }).text;
+
+    expect(check()).toMatch(/^can't tell: .*main moved since your pull at \d{4}-\d\d-\d\d /);
+
+    await git(cli, "fetch", "-q", "origin");
+    expect(check()).toMatch(
+      /^stale: main moved: 1 new merges since your pull at \d{4}-\d\d-\d\d [\d:]+ [+-]\d{4} \(linked checkout \S+\)\. Fix: WERKMEISTER_REPO=/,
+    );
+
+    // HEAD no longer where the pull left it (a rollback): the pull says nothing about this gap.
+    await git(cli, "reset", "-q", "--hard", "HEAD~1");
+    expect(check()).toMatch(/^stale: linked checkout \S+ is 2 commits behind origin\/main\./);
   });
 });
