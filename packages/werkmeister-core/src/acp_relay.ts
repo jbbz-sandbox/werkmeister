@@ -219,6 +219,7 @@ class AcpStreamReader implements AcpReader {
   private onUpdate(sessionId: string, update: Fields): void {
     const toolId = str(update["toolCallId"]);
     const title = str(update["title"]);
+    const known = toolId ? this.toolTitles.get(toolId) : undefined;
     if (toolId && title) this.toolTitles.set(toolId, title);
     switch (update["sessionUpdate"]) {
       case "tool_call":
@@ -231,6 +232,8 @@ class AcpStreamReader implements AcpReader {
             "tool",
             `Failed: ${(toolId && this.toolTitles.get(toolId)) ?? "a tool"}`,
           );
+        // claude-agent-acp sends `Terminal` while the input streams, then the command once known.
+        else if (title && title !== known) this.emit(sessionId, "tool", title);
         return;
       case "plan":
       case "plan_update":
