@@ -1,5 +1,18 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.131.0
+
+### Minor Changes
+
+- a4c2d65: A repo's `.werkmeister/services.yaml` can declare its own archetypes under `archetypes:` (`standards`, `mcp_servers`, `test`, `validate`, `stages`, `caches`, `skills`), and any service can name one. A name a built-in or another repo already has fails `registry sync`, naming both owners. `registry sync` now also refuses an unknown field or a malformed value in an archetype, in `~/.werkmeister/services.local.yaml` too: if a sync that used to pass now fails there, fix the field it names. `pr gate` uses the archetypes on the PR's own branch for `test:` and re-tests the services whose archetype changed. An unattended `pr gate` now also refuses a changed `test:` for a service the branch renames or adds when it would run in a container with host access; run `werkmeister pr gate` in your own terminal for those. The `w9r-extension` workflow now covers new archetypes (SW-1168).
+- 719c92b: `werkmeister machine setup` and `werkmeister machine migrate` write the workspaces root's `CLAUDE.md`: a generated block between `<!-- >>> werkmeister root >>> -->` markers holding the routing table, on-entry steps, each project's backlog order from `projects:`, the wave rules, "Offering choices" and "The one rule". It is refreshed on every run, and text outside the markers is never changed. A hand-written `CLAUDE.md` with no markers is changed only after a yes to setup's new "Root workspace" question (default no; `--yes`, `--check` and `migrate` never change it). A hand copy in the root's `.claude/skills` of a plugin skill is reported, never removed. New optional `projects.<name>.group_cap` sets the triage group size shown there. The `move-to-jira` skill now ships in the werkmeister plugin and takes its Jira credentials from `werkmeister project env` (SW-1227).
+
+### Patch Changes
+
+- 22f3091: `.werkmeister/bin/with-fixture-workspace` now works in a workspace with no werkmeister worktree: it runs the installed CLI there, so an app repo can prove its own ICM workflow or services.yaml fragment. File flags (`--workflow`, `--fragment`, `--services` and the rest) take a file in any of the workspace's worktrees; a path outside them is refused by name, and so is a relative path found in several worktrees, unless the running build's own worktree has it. `--exec-runs` still needs a werkmeister worktree. The script also finds a werkmeister worktree under `code/`. Run `werkmeister workspace init` to regenerate the script in an existing workspace.
+- a269832: `with-fixture-workspace --released` seeds an open PR that is already merged into a tagged release, so `pr status` ships it and `workspace close` runs end to end. `--print` after a close-out now reads the pushed record branch instead of failing on the removed workspace.
+- 1eb71a0: The feature workflow's generated 01_research contract now walks each supported platform, native Windows included, when a change is OS-specific or the ticket names one platform (SW-966).
+
 ## 0.130.2
 
 ### Patch Changes
