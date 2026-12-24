@@ -89,4 +89,6 @@ test("gh pr view: OPEN by default, MERGED with a merge commit on request (SW-482
   const merged = view({ prState: "MERGED" });
   assert.equal(merged.state, "MERGED");
   assert.equal(merged.mergeCommit.oid.length, 40);
+  const mergeSha = "0123456789abcdef0123456789abcdef01234567";
+  assert.equal(view({ prState: "MERGED", mergeSha }).mergeCommit.oid, mergeSha);
 });

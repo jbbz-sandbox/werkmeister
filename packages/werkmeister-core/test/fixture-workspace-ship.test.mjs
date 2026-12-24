@@ -1,11 +1,14 @@
 // Split from fixture-workspace.test.mjs so the slow end-to-end runs share the cores: grouped issues and ship detection.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { test } from "node:test";
 
+import { fixturePreset } from "../dist/fixture_workspace.js";
 import { startIssue } from "../dist/issue_status.js";
-import { openPrs, refreshPrStatus } from "../dist/pr_lifecycle.js";
+import { closeOut, openPrs, refreshPrStatus } from "../dist/pr_lifecycle.js";
+import { readPrFiles } from "../dist/pr_state.js";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { initWorkspace } from "../dist/workspace_init.js";
 import { pinWerkmeisterRoot, withFixtureWorkspace } from "./fixtures.mjs";
@@ -86,4 +89,39 @@ test("a merged PR without skip_release still waits for a tag containing its merg
     },
     { gate: true, merged: true, services: TAG_SERVICES },
   );
+});
+
+test("with released, one pr status ships the PR on a tag holding its merge, and workspace close runs (SW-1174)", async () => {
+  await withFixtureWorkspace(
+    async (fx) => {
+      await withReporter(collectingReporter(), () =>
+        initWorkspace({}, fx.workspace, { build: false }),
+      );
+      const out = (await refreshPrStatus(fx.workspace)).lines.join("\n");
+      assert.match(out, /app: shipped \(app@1\.0\.0\) https:\/\/github\.com\/o\/app\/pull\/1/);
+      const { fm } = readPrFiles(fx.workspace)[0];
+      assert.equal(fm.release_packages, "app");
+      const tags = ["tag", "--contains", fm.merge_sha];
+      const held = execFileSync("git", tags, { cwd: fx.repo, encoding: "utf8" });
+      assert.equal(held, "app@1.0.0\n");
+      await withReporter(collectingReporter(), () =>
+        closeOut("demo", { skipPostmortem: "fixture" }),
+      );
+      assert.equal(fs.existsSync(fx.workspace), false, "the workspace is removed");
+    },
+    { gate: true, released: true },
+  );
+});
+
+test("released keeps a caller registry's own release_tag, and refuses a moved branch or base (SW-1174)", async () => {
+  await withFixtureWorkspace(
+    async (fx) => {
+      const out = (await refreshPrStatus(fx.workspace)).lines.join("\n");
+      assert.match(out, /app: shipped \(v1\.0\.0\)/);
+    },
+    // merged: false as the CLI passes it, with no --merged given.
+    { gate: true, merged: false, released: true, services: TAG_SERVICES },
+  );
+  for (const other of ["behind", "staleCompose"])
+    assert.throws(() => fixturePreset({ gate: true, released: true, [other]: true }), /combine/);
 });

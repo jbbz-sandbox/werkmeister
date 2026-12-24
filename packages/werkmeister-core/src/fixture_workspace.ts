@@ -60,6 +60,8 @@ export interface FixtureOptions {
   workspace?: Record<string, unknown>;
   /** The fake gh reports the PR merged, so `pr status` and `workspace close` run to the end (SW-482). */
   merged?: boolean;
+  /** With `gate`: the PR is open and pushed, the fake gh reports it merged, and a release tag on origin contains the merge, so one `pr status` ships it (SW-1174). */
+  released?: boolean;
   /** The fake gh's `pr create` exits 1, as when GitHub is down (SW-1197). */
   createFails?: boolean;
   /** The fake gh's `pr view` reports this `mergeable` (default `MERGEABLE`), e.g. `CONFLICTING` for pr watch's conflict wake (SW-922). */
@@ -335,6 +337,9 @@ export function fixturePreset({
   }
   // A worktree shares its source's origin/main, so it can't stay behind until a fetch.
   if (opts.worktrees && opts.behind) throw new Error("--worktrees and --behind don't combine");
+  // The seeded merge holds the branch as seeded: main can't have moved, nor the branch gain a commit.
+  if (opts.released && (opts.behind || opts.staleCompose))
+    throw new Error("--released doesn't combine with --behind or --stale-compose");
   const libChange = "packages/lib/index.js";
   const gateChange = change ?? (opts.fragmentChange === undefined ? libChange : undefined);
   if (gate && opts.services && gateChange === libChange) {
@@ -352,6 +357,18 @@ export function fixturePreset({
       app.path_mappings = { ...app.path_mappings, "packages/lib": "lib" };
       opts.services = YAML.stringify(registry);
     }
+  }
+  if (opts.released) {
+    // Without `ship: tag` a merged PR ships with no release at all.
+    const registry = YAML.parse(opts.services ?? SERVICES);
+    registry.repos ??= {};
+    const app = (registry.repos.app ??= {});
+    app.ship = "tag";
+    app.release_tag ??= "app@*";
+    app.release_check ??= "pnpm changeset status --since=origin/main";
+    opts.services = YAML.stringify(registry);
+    // On opts, which win over the preset: the CLI passes an explicit `merged: false`.
+    opts.merged = true;
   }
   if (gate)
     Object.assign(preset, {
@@ -435,12 +452,17 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
     write(path.join(notes, "review.md"), PASS);
   }
   // status goes in verbatim, so a brief can try the forms people write, comments included (SW-549).
-  const { status = "approved", ...prFields } = opts.prFields ?? {};
+  const prUrl = `https://github.com/${FIXTURE_REPO_SLUG}/pull/1`;
+  const { status = opts.released ? "open" : "approved", ...prFields } = {
+    ...(opts.released && { url: prUrl }),
+    ...opts.prFields,
+  } as Record<string, string>;
   // prLines go in as written, so a test can seed what YAML.stringify would quote (SW-851).
   const extra =
     (Object.keys(prFields).length ? YAML.stringify(prFields) : "") +
     (opts.prLines ?? []).map((l) => `${l}\n`).join("");
   let applyFragmentChange: (() => void) | undefined;
+  let release: { mergeSha: string; head: string; files: string[] } | undefined;
   // pr push takes only the workspace's own <os user>/<workspace> branch (pushOne); the clone keeps me/demo.
   const branch = opts.worktrees ? `${os.userInfo().username}/${FIXTURE_FEATURE}` : FIXTURE_BRANCH;
   for (const { name, change, conflict } of repos) {
@@ -505,6 +527,26 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
         write(path.join(repo, FRAGMENT_FILE), frag as string);
         git(repo, "commit", "-q", "-am", `change ${FRAGMENT_FILE}`);
       };
+    if (opts.released && name === repos[0]?.name) {
+      const pattern = String(YAML.parse(services).repos[name].release_tag);
+      // `<pkg>@*` tags that package, which the PR's changeset must name for `release_packages`; `v*` names none.
+      const pkg = /^([^*]+)@/.exec(pattern)?.[1] ?? name;
+      const tag = pattern.replace(/^\*@/, `${pkg}@`).replace("*", "1.0.0");
+      const changeset = ".changeset/fixture.md";
+      write(path.join(repo, changeset), `---\n"${pkg}": patch\n---\n\nfixture change\n`);
+      git(repo, "add", changeset);
+      git(repo, "commit", "-q", "-m", "add changeset");
+      const out = (...args: string[]) =>
+        git(repo, ...args)
+          .toString()
+          .trim();
+      const head = out("rev-parse", "HEAD");
+      const parents = ["-p", "origin/main", "-p", head];
+      const mergeSha = out("commit-tree", `${head}^{tree}`, ...parents, "-m", "merge PR 1");
+      const merged = [`${mergeSha}:refs/heads/main`, `${mergeSha}:refs/tags/${tag}`];
+      git(repo, "push", "-q", "origin", branch, ...merged);
+      release = { mergeSha, head, files: [...(changed as string[]), changeset] };
+    }
     if (opts.prFile && changed.length)
       write(
         path.join(notes, `pr-${name}.md`),
@@ -604,13 +646,14 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
     fs.utimesSync(file, hourAgo, hourAgo);
   }
   const fakes = writeFakes(path.join(root, "bin"), {
-    prUrl: `https://github.com/${FIXTURE_REPO_SLUG}/pull/1`,
+    prUrl,
     running: opts.running ?? [],
     containers,
     prState: opts.merged ? "MERGED" : undefined,
     prCreate: opts.createFails ? 1 : undefined,
     mergeable: opts.ghMergeable,
-    prFiles: opts.ghFiles,
+    mergeSha: release?.mergeSha,
+    prFiles: opts.ghFiles ?? release?.files,
     ...(opts.ghHead === "origin"
       ? {
           headOrigin: {
@@ -618,7 +661,7 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
             branch,
           },
         }
-      : { headRefOid: opts.ghHead }),
+      : { headRefOid: opts.ghHead ?? release?.head }),
     issue: yml["issue_id"] ? FIXTURE_ISSUE : undefined,
     // shortcut: every exec runs in the first code repo; map container → repo when a fixture has two.
     execCwd: opts.execRuns ? repoDir(workspace, (repos[0] as FixtureRepo).name) : undefined,
