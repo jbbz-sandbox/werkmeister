@@ -348,6 +348,10 @@ const MOVED_FILE_READERS =
 const INDIRECT_READERS =
   " List the tests that read the change indirectly: for a new or changed CLI flag, the snapshot tests of parsed options; for a new export another package calls, each test there that mocks the whole module; for text added to a stage, the tests that pin which stages carry that text.";
 
+// SW-966: sw-888 was scoped "macOS" and native Windows, with the same gap, surfaced mid-implement.
+const PLATFORM_WALK =
+  " When the change touches code behind a `process.platform` check or any other OS-specific branch, or the ticket names one platform, `inventory.md` lists every platform the repo supports (as its docs state them; macOS, Linux and WSL when they say nothing), plus native Windows wherever the code can run there, and what the code does on each. Each platform where the ticket's problem also exists gets its own question in `decisions.md`.";
+
 // SW-885: sw-707 changed sandboxRoot() and listed only template callers; the daemon plist entry it also roots was missed.
 const RESOLVER_CALLERS =
   " When the fix changes a shared root or path resolver (a function that picks the tool's root, home or infra folder), list every caller that writes or starts something outside the workspace (a daemon or launchd entry, a proxy config, shared infra, the tool's home folder) and settle how the change reaches each before the fix is decided.";
@@ -546,7 +550,8 @@ const feature: Stage[] = [
           "For each value the change alters (a string, a default, a command), grep tests and fixtures for that exact value with one `git grep` from the repo root across every package and app, not only the package the change touches, and list the hits; `inventory.md` records the command and its scope. Never write that no test covers it without that grep. " +
           INSERTION_NEIGHBOURS +
           MOVED_FILE_READERS +
-          INDIRECT_READERS,
+          INDIRECT_READERS +
+          PLATFORM_WALK,
         `Find the test command in \`../../.werkmeister/werkmeister-context.md\` and copy it verbatim — do not restate it from memory. ${SERVICE_RESEARCH_RULES}`,
         "Check what is already installed that could do the job before recommending anything new. " +
           // Moved from docs/harnesses.md: adapter runs kept deciding from a harness's docs, not its binary.
