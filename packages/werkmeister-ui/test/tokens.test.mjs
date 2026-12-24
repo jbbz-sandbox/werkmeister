@@ -68,6 +68,18 @@ function contrast(a, b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+test("the data-theme=dark block repeats the media query's dark values", () => {
+  const declarations = (selector) => {
+    const from = tokensCss.indexOf(`${selector} {`);
+    assert.ok(from >= 0, `no ${selector} block`);
+    return tokensCss.slice(from, tokensCss.indexOf("}", from)).match(/--sd-[a-z-]+:[^;]+/g);
+  };
+  assert.deepEqual(
+    declarations(':root[data-theme="dark"]'),
+    declarations(':root:not([data-theme="light"])'),
+  );
+});
+
 // [text, background] as the card, top bar, filter and confirms draw them.
 const PAIRS = [
   ...["ink", "muted", "faint", "info", "ok", "warn", "err", "off", "pr"].flatMap((t) => [

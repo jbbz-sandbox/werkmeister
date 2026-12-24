@@ -78,6 +78,10 @@ Most `test/*.smoke.mjs` exercise `werkmeister-core`, so
 `packages/werkmeister-core` must be built first (`pnpm run build` there, or at the
 repo root) — they import the package by name, never by relative path.
 
+For a browser check (`werkmeister workspace serve --dashboard`), force a palette with `?theme=light`
+or `?theme=dark` on the URL, before any `#tab` (`http://localhost:<port>/?theme=light#metrics`), and
+check both. Never rewrite the CSS through page JS.
+
 ## Wiring
 
 The MCP wiring is `werkmeister internal mcp` (see `apps/werkmeister-mcp/README.md`). This app only

@@ -26,6 +26,7 @@ import { type HostBridge, WorkspaceList } from "werkmeister-ui/workspace-ui";
 import { FlowTab } from "./flow-ui.js";
 import { HealthTab } from "./health-ui.js";
 import { parseHash, TABS, type Tab } from "./lib/tabs.js";
+import { themeParam } from "./lib/theme-param.js";
 import { MetricsTab } from "./metrics-ui.js";
 import { PrsTab } from "./prs-ui.js";
 import { LinksTab } from "./werkmeister-links-ui.js";
@@ -188,4 +189,6 @@ function Dashboard() {
   );
 }
 
+const theme = themeParam(location.search);
+if (theme) document.documentElement.dataset.theme = theme;
 createRoot(appRoot()).render(<Dashboard />);
