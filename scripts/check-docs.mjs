@@ -107,6 +107,7 @@ const SKIP = [
   /CHANGELOG\.md$/,
   /^docs\/superpowers\//,
   /^docs\/research\//,
+  /^docs\/experiments\//,
   /^docs\/(naming|context-management)-research\.md$/,
   /^docs\/scamper-/,
   // SW-180: written to read from docs/cli-reference.md, where gen-docs renders them and this checks them.

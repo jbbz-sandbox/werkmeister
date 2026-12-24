@@ -529,5 +529,8 @@ follows:
   tok; Layer 2 contract + Inputs table; Layer 3 scoped reference; Layer 4 working). Figure 3's
   ~5k focused vs. ~42k monolithic is the token pitch.
 - **Companion spec:** [jit-context-system.md](jit-context-system.md).
+- **Later measurements (2026-12):** [standards-delivery experiments](experiments/context-management/README.md),
+  eight ways to deliver a standard compared on Haiku 4.5 and Sonnet 5. They supersede the 0/16
+  and Haiku figures above where the two disagree.
 - **Source discussion:** design session 2026-06-29 (Claude Code session
   `77b3bcbb-ad16-41a1-bc2c-33e26e25caa8`).

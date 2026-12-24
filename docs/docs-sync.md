@@ -32,7 +32,7 @@ It runs in CI after the build. Locally, run `pnpm run build` first.
 - **You just retired a name:** add it to `RETIRED` with what replaces it, so the next mention fails CI instead of waiting for a sweep.
 - **A generated region is out of date:** run `pnpm run docs:gen` and commit the result. To change its wording, change the source it names below.
 
-Changelogs, `docs/superpowers/`, `docs/research/` and the naming, context-management and SCAMPER research docs are skipped as point-in-time records.
+Changelogs, `docs/superpowers/`, `docs/research/`, `docs/experiments/` and the naming, context-management and SCAMPER research docs are skipped as point-in-time records.
 
 **What it does not catch:**
 
