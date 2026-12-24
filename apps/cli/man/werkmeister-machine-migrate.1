@@ -17,6 +17,8 @@ A one\-shot move of the pre\-rename machine folder to \fB~/.werkmeister\fR, repo
 It also brings what an older CLI wrote up to the noun\-group spellings: each workspace's hooks, permission rules and \fBwith\-temp\-home\fR, the stale pre\-rename MCP token in \fBsecrets.env\fR, and Claude Desktop's server args. A workspace whose \fB.env\fR has no \fBWERKMEISTER_FEATURE\fR is listed; run \fBwerkmeister workspace init\fR there.
 .PP
 It also removes the legacy \fB~/.werkmeister/slots.json\fR (container labels replaced it).
+.PP
+It also writes and refreshes the generated block in the workspaces root's \fBCLAUDE.md\fR. A hand\-written \fBCLAUDE.md\fR with no block is left as it is: \fBwerkmeister machine setup\fR asks before adding one.
 .SH EXAMPLES
 .PP
 .nf

@@ -6,6 +6,8 @@ It also brings what an older CLI wrote up to the noun-group spellings: each work
 
 It also removes the legacy `~/.werkmeister/slots.json` (container labels replaced it).
 
+It also writes and refreshes the generated block in the workspaces root's `CLAUDE.md`. A hand-written `CLAUDE.md` with no block is left as it is: `werkmeister machine setup` asks before adding one.
+
 ## Examples
 
 ```bash

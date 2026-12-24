@@ -13,6 +13,8 @@ Non\-interactive: accept every default and skip optional installs
 .SH DESCRIPTION
 .PP
 The guided first run (and re\-run) of a werkmeister machine. It asks everything up front, then walks through each prerequisite that lives outside the checkout: paths, browser, ingress, the service registry, the issue tracker, and optional tools (telepresence, the superpowers plugin, editor settings). It writes the machine\-global config in \fB~/.werkmeister\fR and converges the rest.
+.PP
+It also writes the workspaces root's \fBCLAUDE.md\fR: a generated block between \fB<!\-\- >>> werkmeister root >>> \-\->\fR markers, refreshed on every run, with your own text below the end marker left alone. A hand\-written \fBCLAUDE.md\fR with no block changes only if you say yes when setup asks (\fB\-\-yes\fR and \fB\-\-check\fR never change it). A hand copy in the root's \fB.claude/skills\fR of a skill the werkmeister plugin ships is reported, never removed.
 .SH EXAMPLES
 .PP
 .nf

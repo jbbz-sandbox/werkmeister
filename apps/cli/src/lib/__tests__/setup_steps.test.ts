@@ -48,6 +48,7 @@ import {
   workspaceRepoProblems,
   workspaceRepoUrl,
 } from "werkmeister-core/machine_setup";
+import { ROOT_BEGIN, ROOT_END, syncRootWorkspace } from "werkmeister-core/root_workspace";
 import {
   REGISTRY_DEFAULTS,
   renderSecretsEnv,
@@ -1767,5 +1768,37 @@ describe("createWorkspaceRepo", () => {
     expect(r.ok).toBe(false);
     expect(r.detail).toContain("gh repo create refused");
     expect(calls.some((c) => c.includes("push"))).toBe(false);
+  });
+});
+
+describe("root workspace (SW-1227)", () => {
+  it("--check reports the root CLAUDE.md as a warning and writes nothing", async () => {
+    const root = path.join(home.dir, "features");
+    fs.mkdirSync(root);
+    const steps = await runSetup({
+      checkOnly: true,
+      reposRoot: home.dir,
+      runner: fakeRunner({}),
+      hostnames: [],
+      pathDirs: { workspaces_root: root },
+    });
+    expect(steps.find((s) => s.label === "root CLAUDE.md")).toMatchObject({
+      ok: false,
+      optional: true,
+      detail: `missing — would create ${path.join(root, "CLAUDE.md")}`,
+    });
+    expect(fs.readdirSync(root)).toEqual([]);
+  });
+
+  it("the wizard's yes adds the block above a hand-written file", () => {
+    const root = path.join(home.dir, "features");
+    fs.mkdirSync(root);
+    const file = path.join(root, "CLAUDE.md");
+    fs.writeFileSync(file, "# mine\n");
+    const [row] = syncRootWorkspace(false, { root, projects: [], addToHandWritten: true });
+    expect(row).toMatchObject({ ok: true });
+    const text = fs.readFileSync(file, "utf8");
+    expect(text.startsWith(ROOT_BEGIN)).toBe(true);
+    expect(text.endsWith(`${ROOT_END}\n\n# mine\n`)).toBe(true);
   });
 });

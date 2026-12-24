@@ -64,6 +64,12 @@ To see every repo's uncommitted changes at once, open `feature-abc/feature-abc.c
 
 Werkmeister doesn't depend on the layout otherwise: any directory with worktrees under `<workspaces_root>/<feature>/` works.
 
+### The root workspace
+
+`paths.workspaces_root` is also where the root session runs: it routes into workspaces and runs `/next-wave`, `/triage` and `/check-in`. `werkmeister machine setup` and `werkmeister machine migrate` write its `CLAUDE.md`, with the routing table, the on-entry steps, each project in `projects:` (rank order, board, `group_cap`), the wave rules, "Offering choices" and "The one rule". That text sits between `<!-- >>> werkmeister root >>> -->` and `<!-- <<< werkmeister root <<< -->` and is replaced on each run. Everything outside the markers is yours and is never changed: a new file gets a `## This machine` heading below the block for your own rules.
+
+A hand-written `CLAUDE.md` with no markers changes only when you answer yes to setup's "Add the generated block at the top…?" (default no). `--yes`, `--check` and `migrate` leave it as it is. The root's skills come from the werkmeister plugin. A hand copy in `<workspaces_root>/.claude/skills/` of a skill the plugin ships is reported as a `root skills` warning, and never removed.
+
 ## Features & Workspaces
 
 A **feature** is a named unit of development work. The feature name is an arbitrary label used for slot allocation, container naming, and proxy routing.
