@@ -1,5 +1,8 @@
+# SW-1279: union, so a rebase stops only on hand-written conflicts; `regenerate:` then rewrites these files whole.
 packages/werkmeister-core/test/strategy-jit.snapshot.json merge=union
-# SW-987: pr open's base row names these when a clean rebase leaves one both sides changed.
+apps/cli/man/*.1 merge=union
+docs/cli-reference.md merge=union
+# SW-987: pr open regenerates these after its rebase (SW-1279), or its base row names them.
 packages/werkmeister-core/test/strategy-jit.snapshot.json linguist-generated
 apps/cli/man/*.1 linguist-generated
 docs/cli-reference.md linguist-generated

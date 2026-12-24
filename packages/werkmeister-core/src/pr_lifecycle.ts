@@ -1592,6 +1592,19 @@ async function gateChecks(
     const retry = !ok && checks.every((c) => c.ok || c.retry);
     return { ok, checks, ...extra, ...(retry && { retry: true as const }) };
   };
+  // Admission prices reservations, not the host's live memory: Claude Code stops an idle background
+  // gate when the Mac runs low, before any row runs, so exit 75 before starting anything (SW-620).
+  const lowOnMemory = (): boolean => {
+    const memory = lowMemory(deps.hostMemory);
+    if (memory)
+      push({
+        name: "memory",
+        ok: false,
+        detail: `low memory: ${memory}; no container started and no row run. Retry later.`,
+        retry: true,
+      });
+    return Boolean(memory);
+  };
   // A failure ends with the host load, so a timeout under load reads as load (SW-209).
   // No wait on host load first (SW-542): the 1-min load counts the gate's own install and
   // rows and, on macOS, stalls no CPU shows; admission already priced these containers.
@@ -1821,6 +1834,8 @@ async function gateChecks(
 
   const dir = repoDir(ws, file.dir);
   const base = String(file.fm["base"] ?? "main");
+  const cfg = loadConfigFile(ws, null);
+  const feature = String(cfg["feature"] ?? readEnv(ws, "FEATURE")).trim();
   if (!testsOnly) {
     const manual: TableRow[] = [];
     const table = passTable(file.body, manual);
@@ -1924,6 +1939,8 @@ async function gateChecks(
           "HEAD",
         ])
       ).code === 0;
+    // Before the rebase: a rerun after a kill finds the branch up to date and would skip the regenerate (SW-1279).
+    if (rebase && canRebase && lowOnMemory()) return done();
     // No hooks: the dry-run push above skips them too, so no repo hook runs on the host mid-gate.
     const rebased =
       rebase && canRebase
@@ -1948,6 +1965,39 @@ async function gateChecks(
           .split("\n")
           .map((l) => /^(.*): linguist-generated: (?:set|true)$/.exec(l)?.[1])
           .filter((f): f is string => Boolean(f));
+    // SW-1279: a lockfile is linguist-generated too, but `regenerate:` does not write it.
+    const regen =
+      generated.length && !generated.some((f) => LOCKFILES.test(f))
+        ? regenerateEntry(file.dir, deps)
+        : undefined;
+    let regenerated = "";
+    let notRegenerated = "";
+    let undone = false;
+    if (regen && rebased) {
+      const container = containerOf(feature, regen[0]);
+      let up = false;
+      try {
+        const ps = await deps.run("docker", ["ps", "--format", "{{.Names}}\t{{.State}}"]);
+        touchExecMarker(ws);
+        // Up or not: its setup one-shot reinstalls for the rebased lockfile before the build runs.
+        await startTimed(ws, feature, regen[0]);
+        up = true;
+        if (!ps.stdout.split("\n").some((l) => l.split("\t")[0] === container))
+          started.push(container);
+        const files = await regenerateRebased(ws, dir, `origin/${base}`, container, regen, deps);
+        regenerated = `; both sides changed generated ${generated.join(", ")}: ran ${regen[0]}'s regenerate:, ${files.length ? `amended ${files.join(", ")} into the commit that last touched each` : "no diff"}`;
+      } catch (e) {
+        // A rerun on the rebased branch would find it up to date and skip this, so a start that may pass
+        // later undoes the rebase. --keep: an edit made during the wait survives.
+        undone =
+          !up &&
+          (await deps.run("git", ["-C", dir, "reset", "-q", "--keep", "ORIG_HEAD"])).code === 0;
+        if (undone) startFailed(`start ${regen[0]}`, e);
+        else
+          notRegenerated = `. \`pr open\` could not regenerate it: ${e instanceof Error ? e.message : String(e)}`;
+      }
+    }
+    const current = !generated.length || Boolean(regenerated) || Boolean(clean && regen);
     let conflict = "";
     if (rebased?.code) {
       const unmerged = await names("--diff-filter=U");
@@ -1963,22 +2013,23 @@ async function gateChecks(
     }
     add(
       "base",
-      behind.code === 0 &&
-        (count === 0 || pushed || ((rebased?.code === 0 || clean) && !generated.length)),
+      behind.code === 0 && (count === 0 || pushed || ((rebased?.code === 0 || clean) && current)),
       behind.code
         ? `cannot check against origin/${base}: ${(behind.stderr || behind.stdout).trim()}`
         : pushed
           ? `${commits}; ${branch} is already pushed, so \`pr watch\` flags a conflict; after a rebase \`werkmeister pr push\` force-pushes it with a lease (rule 5)${also}`
-          : generated.length
-            ? `${rebased ? `rebased onto origin/${base} (was ${commits})` : `${commits} — \`git -C ${repoRel(ws, file.dir)} rebase origin/${base}\``}; both sides changed generated ${generated.join(", ")}: regenerate it with the repo's generator (\`.werkmeister/werkmeister-context.md\` names it), amend it into its ticket's commit, then rerun (rule 5)`
-            : rebased?.code === 0
-              ? `rebased onto origin/${base} (was ${commits}); the tests below run on the rebased branch${changedToo && `${changedToo}recheck the spec and tests that name them`}${relocked(theirs, base)}`
-              : clean
-                ? `${commits}; it rebases with no conflict, so \`werkmeister pr open\` rebases it and reruns the tests on the result; the tests below run on HEAD as is${changedToo && `${changedToo}recheck the spec and tests that name them`}`
-                : conflict ||
-                  (count
-                    ? `${commits} — \`git -C ${repoRel(ws, file.dir)} rebase origin/${base}\` (keeps one commit per ticket), rerun the tests, then rerun; \`werkmeister pr open\` does this rebase by itself when it applies cleanly${also}`
-                    : `up to date with origin/${base}`),
+          : undone
+            ? `${commits}; not run — fix the rows above first: ${regen?.[0]} did not start to regenerate ${generated.join(", ")}, so the rebase was undone`
+            : !current
+              ? `${rebased ? `rebased onto origin/${base} (was ${commits})` : `${commits} — \`git -C ${repoRel(ws, file.dir)} rebase origin/${base}\``}; both sides changed generated ${generated.join(", ")}: regenerate it with the repo's generator (\`.werkmeister/werkmeister-context.md\` names it), amend it into its ticket's commit, then rerun (rule 5)${notRegenerated}`
+              : rebased?.code === 0
+                ? `rebased onto origin/${base} (was ${commits})${regenerated}; the tests below run on the rebased branch${changedToo && `${changedToo}recheck the spec and tests that name them`}${relocked(theirs, base)}`
+                : clean
+                  ? `${commits}; it rebases with no conflict, so \`werkmeister pr open\` rebases it${regen ? `, regenerates ${generated.join(", ")}` : ""} and reruns the tests on the result; the tests below run on HEAD as is${changedToo && `${changedToo}recheck the spec and tests that name them`}`
+                  : conflict ||
+                    (count
+                      ? `${commits} — \`git -C ${repoRel(ws, file.dir)} rebase origin/${base}\` (keeps one commit per ticket), rerun the tests, then rerun; \`werkmeister pr open\` does this rebase by itself when it applies cleanly${also}`
+                      : `up to date with origin/${base}`),
     );
     if (behind.code === 0) {
       const merges = await mergesFromBase(dir, base, deps.run);
@@ -2045,8 +2096,6 @@ async function gateChecks(
     add("registry", false, `branch fragment: ${e instanceof Error ? e.message : String(e)}`);
   }
 
-  const cfg = loadConfigFile(ws, null);
-  const feature = String(cfg["feature"] ?? readEnv(ws, "FEATURE")).trim();
   const local = new Set(
     String(cfg["services"] ?? "")
       .split(",")
@@ -2405,18 +2454,7 @@ async function gateChecks(
     return true;
   };
 
-  // Admission prices reservations, not the host's live memory: Claude Code stops an idle background
-  // gate when the Mac runs low, before any row runs, so exit 75 before starting anything (SW-620).
-  const memory = lowMemory(deps.hostMemory);
-  if (memory) {
-    push({
-      name: "memory",
-      ok: false,
-      detail: `low memory: ${memory}; no container started and no row run. Retry later.`,
-      retry: true,
-    });
-    return done();
-  }
+  if (lowOnMemory()) return done();
 
   let release: GateResult["release"];
   const runRelease = async (container: string): Promise<boolean> => {
@@ -5614,6 +5652,139 @@ function ownVolumes(ws: string): Set<string> {
   }
 }
 
+/** The `docker` arguments that run *entry*'s `regenerate:` on worktree *dir*, or the line that says why it can't. */
+async function regenerateArgs(
+  ws: string,
+  dir: string,
+  container: string,
+  entry: RegenerateEntry,
+  deps: Deps,
+): Promise<string[] | string> {
+  const inspect = await deps.run("docker", ["inspect", container]);
+  let found: ContainerInspect = {};
+  try {
+    found = JSON.parse(inspect.stdout)[0] ?? {};
+  } catch {}
+  const mounts = found.Mounts ?? [];
+  const source = mounts.find((m) => m.Destination === "/app")?.Source ?? "";
+  // `feature` is hand-editable: run only in a container whose /app is this worktree, never another workspace's.
+  if (inspect.code || (source !== dir && source !== fs.realpathSync(dir)))
+    return `refused: ${container}'s /app is ${source || "not mounted (is it running?)"}, not ${dir}`;
+  const { Image, WorkingDir, User } = found.Config ?? {};
+  if (!Image) return `failed: cannot read ${container}'s image from docker inspect`;
+  // SW-1368: the branch's own build runs in a throwaway container of the service's image with the worktree
+  // and the workspace's own volumes (node_modules, the pnpm/corepack tools) only: no Docker socket, no
+  // werkmeister home, and none of the machine-wide volumes (pnpm store, turbo cache) every workspace's
+  // container shares, which compose.yml declares `external` whatever their name. Of the env, only what finds the tools.
+  const own = mounts.filter((m) => m.Type === "volume" && m.Name && ownVolumes(ws).has(m.Name));
+  const env = (found.Config?.Env ?? []).filter((e) => /^(PATH|COREPACK_[A-Z_]+)=/.test(e));
+  return [
+    "run",
+    "--rm",
+    "-v",
+    `${source}:/app`,
+    ...own.flatMap((m) => ["-v", `${m.Name}:${m.Destination}`]),
+    ...env.flatMap((e) => ["-e", e]),
+    ...(WorkingDir ? ["-w", WorkingDir] : []),
+    ...(User ? ["-u", User] : []),
+    // As `docker exec` did: the image's entrypoint does not run.
+    "--entrypoint",
+    "sh",
+    Image,
+    "-c",
+    // `rebase --exec` takes one line: the multi-line wrapper goes base64, eval'd with $0/$@ kept.
+    `eval "$(printf %s ${Buffer.from(TEMP_HOME_SCRIPT).toString("base64")} | base64 -d)"`,
+    "with-temp-home",
+    "--no-wait",
+    // SW-1358: the branch's own build runs here, so a run that writes its HOME's .werkmeister fails, as in the gate.
+    "--clean-home",
+    "sh",
+    "-c",
+    String(entry[1].regenerate),
+  ];
+}
+
+/**
+ * SW-1279: after `pr open`'s own rebase, run *entry*'s `regenerate:` on the rebased HEAD and fold each file it
+ * changes into the branch commit that last touched it. Returns those files, none when all were current.
+ * On a throw HEAD and the tracked files are as the rebase left them.
+ */
+async function regenerateRebased(
+  ws: string,
+  dir: string,
+  onto: string,
+  container: string,
+  entry: RegenerateEntry,
+  deps: Deps,
+): Promise<string[]> {
+  const git = async (...args: string[]) => {
+    const r = await deps.run("git", ["-C", dir, "-c", "core.hooksPath=/dev/null", ...args]);
+    if (r.code) throw new Error(`git ${args.join(" ")}: ${(r.stderr || r.stdout).trim()}`);
+    return r.stdout.trim();
+  };
+  const args = await regenerateArgs(ws, dir, container, entry, deps);
+  if (typeof args === "string") throw new Error(args);
+  // The start before this can wait for minutes: an edit made meanwhile must not be amended in, or reset away below.
+  const edited = await git("status", "--porcelain");
+  if (edited) throw new Error(`the worktree changed while the container started:\n${edited}`);
+  const head = await git("rev-parse", "HEAD");
+  try {
+    const run = await deps.run("docker", args);
+    if (run.code)
+      throw new Error(
+        `${entry[0]}'s regenerate: exited ${run.code}\n${failedRowExcerpt(run.stdout + run.stderr, 15)}`,
+      );
+    const changed = await git("diff", "--name-only");
+    const added = await git("ls-files", "--others", "--exclude-standard");
+    const files = `${changed}\n${added}`.split("\n").filter(Boolean);
+    if (!files.length) return [];
+    // From before the rebase (ORIG_HEAD), by subject: a change both sides made alike is gone from the rebased commit.
+    const bySubject = new Map<string, string[]>();
+    for (const f of files) {
+      const subject = await git("log", "-1", "--format=%s", `${onto}..ORIG_HEAD`, "--", f);
+      if (!subject)
+        throw new Error(
+          `${entry[0]}'s regenerate: also changed ${f}, which no commit of this branch touches`,
+        );
+      bySubject.set(subject, [...(bySubject.get(subject) ?? []), f]);
+    }
+    for (const [subject, own] of bySubject)
+      await git("commit", "-q", "-m", `fixup! ${subject}`, "--", ...own);
+    const tree = await git("rev-parse", "HEAD^{tree}");
+    await git(
+      "-c",
+      "sequence.editor=true",
+      "-c",
+      "core.editor=true",
+      // SW-1125: no auto gc or maintenance in the shared clone every workspace's worktree uses.
+      "-c",
+      "maintenance.auto=false",
+      "-c",
+      "gc.auto=0",
+      "rebase",
+      "-q",
+      // Before git 2.44 `--autosquash` needs `-i`; the no-op sequence editor keeps it non-interactive.
+      "-i",
+      "--autosquash",
+      "--no-update-refs",
+      onto,
+    );
+    // The rebase dropped that commit as empty, so nothing took the fixup.
+    if (await countFolds(dir, onto, deps))
+      throw new Error(`no commit left to amend ${files.join(", ")} into`);
+    // Two commits with one subject: git amends the older, and a union merge then mangles the file without a stop.
+    if ((await git("rev-parse", "HEAD^{tree}")) !== tree)
+      throw new Error(`amending ${files.join(", ")} changed the result`);
+    return files;
+  } catch (e) {
+    // Fails with no rebase in progress, which is fine.
+    await deps.run("git", ["-C", dir, "rebase", "--abort"]);
+    // The tree was clean before the command ran, so this drops only what it wrote.
+    await git("reset", "-q", "--hard", head);
+    throw e;
+  }
+}
+
 async function rebaseOne(
   ws: string,
   name: string,
@@ -5654,52 +5825,10 @@ async function rebaseOne(
     } else {
       const feature = String(loadConfigFile(ws, null)["feature"] ?? readEnv(ws, "FEATURE")).trim();
       const container = containerOf(feature, entry[0]);
-      const inspect = await deps.run("docker", ["inspect", container]);
-      let found: ContainerInspect = {};
-      try {
-        found = JSON.parse(inspect.stdout)[0] ?? {};
-      } catch {}
-      const mounts = found.Mounts ?? [];
-      const source = mounts.find((m) => m.Destination === "/app")?.Source ?? "";
-      // `feature` is hand-editable: run only in a container whose /app is this worktree, never another workspace's.
-      if (inspect.code || (source !== dir && source !== fs.realpathSync(dir)))
-        return `refused: ${container}'s /app is ${source || "not mounted (is it running?)"}, not ${dir}`;
-      const { Image, WorkingDir, User } = found.Config ?? {};
-      if (!Image) return `failed: cannot read ${container}'s image from docker inspect`;
-      // SW-1368: the branch's own build runs in a throwaway container of the service's image with the worktree
-      // and the workspace's own volumes (node_modules, the pnpm/corepack tools) only: no Docker socket, no
-      // werkmeister home, and none of the machine-wide volumes (pnpm store, turbo cache) every workspace's
-      // container shares, which compose.yml declares `external` whatever their name. Of the env, only what finds the tools.
-      const own = mounts.filter((m) => m.Type === "volume" && m.Name && ownVolumes(ws).has(m.Name));
-      const env = (found.Config?.Env ?? []).filter((e) => /^(PATH|COREPACK_[A-Z_]+)=/.test(e));
-      const inContainer = [
-        // As execRun's docker: the rebase's exec shell gets childEnv's PATH, where /usr/bin beats a fake.
-        toolBin("docker"),
-        "run",
-        "--rm",
-        "-v",
-        `${source}:/app`,
-        ...own.flatMap((m) => ["-v", `${m.Name}:${m.Destination}`]),
-        ...env.flatMap((e) => ["-e", e]),
-        ...(WorkingDir ? ["-w", WorkingDir] : []),
-        ...(User ? ["-u", User] : []),
-        // As `docker exec` did: the image's entrypoint does not run.
-        "--entrypoint",
-        "sh",
-        Image,
-        "-c",
-        // `rebase --exec` takes one line: the multi-line wrapper goes base64, eval'd with $0/$@ kept.
-        `eval "$(printf %s ${Buffer.from(TEMP_HOME_SCRIPT).toString("base64")} | base64 -d)"`,
-        "with-temp-home",
-        "--no-wait",
-        // SW-1358: the branch's own build runs here, so a run that writes its HOME's .werkmeister fails, as in the gate.
-        "--clean-home",
-        "sh",
-        "-c",
-        String(entry[1].regenerate),
-      ]
-        .map(shellQuote)
-        .join(" ");
+      const args = await regenerateArgs(ws, dir, container, entry, deps);
+      if (typeof args === "string") return args;
+      // As execRun's docker: the rebase's exec shell gets childEnv's PATH, where /usr/bin beats a fake.
+      const inContainer = [toolBin("docker"), ...args].map(shellQuote).join(" ");
       exec = ["--exec", `${inContainer} && git commit -q --amend --no-edit -a`];
       note = `\n  Regenerated ${generated.join(", ")} at each commit with ${entry[0]}'s regenerate: in a throwaway container of ${container}'s image.`;
     }
@@ -5785,7 +5914,7 @@ async function regenerateNeed(
   onto: string,
   deps: Deps,
   foldsOnly = false,
-): Promise<{ generated: string[]; entry?: [string, Deps["services"][string]] }> {
+): Promise<{ generated: string[]; entry?: RegenerateEntry }> {
   const git = (...args: string[]) => deps.run("git", ["-C", dir, ...args]);
   const listed = foldsOnly
     ? await git(
@@ -5804,11 +5933,16 @@ async function regenerateNeed(
   const generated = [...attrs.matchAll(/^(.+): linguist-generated: (?:set|true)$/gm)].map(
     (m) => m[1],
   );
-  const entry = Object.entries(deps.services).find(
+  return { generated, entry: regenerateEntry(name, deps) };
+}
+
+type RegenerateEntry = [string, Deps["services"][string]];
+
+/** The service of repo *name* with a `regenerate:` in the machine registry, if one has it. */
+const regenerateEntry = (name: string, deps: Deps): RegenerateEntry | undefined =>
+  Object.entries(deps.services).find(
     ([, s]) => s.repo === name && typeof s.regenerate === "string" && s.regenerate.trim(),
   );
-  return { generated, entry };
-}
 
 /** The abandon comment: the reason verbatim, and where the post-mortem survives the folder's removal (SW-795). */
 async function abandonComment(ws: string, why: string, deps: Deps): Promise<string> {

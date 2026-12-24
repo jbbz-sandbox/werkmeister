@@ -162,3 +162,44 @@ test("a container whose /app is another worktree is refused, and nothing is rewr
   );
   assert.equal(after.length, 2);
 });
+
+// SW-1279: the generated file conflicts too, but its union merge never stops; the hand-written one must.
+test("a conflict in a hand-written file still aborts the rebase and names only that file", async () => {
+  const fx = setup();
+  const src = path.join(fx.tmp, "repos", "app");
+  try {
+    for (const dir of [fx.wt, src]) {
+      fs.writeFileSync(
+        path.join(dir, "help.md"),
+        `written in ${path.basename(path.dirname(dir))}\n`,
+      );
+      git(dir, "add", "-A");
+      git(dir, "commit", "-qm", "SW-3 help");
+    }
+    git(src, "push", "-q", "origin", "main");
+    const before = git(fx.wt, "rev-parse", "HEAD");
+    const { ok, lines } = await withSandboxHome(
+      () => rebasePrs(fx.ws, "app", deps(fx.bin, { api: { repo: "app", regenerate: REGEN } })),
+      {
+        config: `paths:\n  repos_root: ${path.join(fx.tmp, "repos")}\n  workspaces_root: ${path.join(fx.tmp, "ws")}\n`,
+      },
+    );
+    assert.equal(ok, false);
+    assert.match(lines[0], /failed: the rebase stopped and was aborted.*\nconflicts: help\.md\n/);
+    assert.equal(git(fx.wt, "rev-parse", "HEAD"), before);
+    assert.equal(git(fx.wt, "status", "--porcelain"), "");
+  } finally {
+    fs.rmSync(fx.tmp, { recursive: true, force: true });
+  }
+});
+
+test("each file this repo's regenerate: writes is merge=union, so a rebase reaches the regenerate step", () => {
+  const attrs = fs.readFileSync(path.join(import.meta.dirname, "../../../.gitattributes"), "utf8");
+  const marked = (attr) =>
+    [...attrs.matchAll(new RegExp(`^(\\S+) ${attr}$`, "gm"))].map((m) => m[1]).sort();
+  // regenerate: does not write the lockfile.
+  assert.deepEqual(
+    marked("merge=union"),
+    marked("linguist-generated").filter((f) => f !== "pnpm-lock.yaml"),
+  );
+});
