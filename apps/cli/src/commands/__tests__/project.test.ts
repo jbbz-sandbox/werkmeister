@@ -74,6 +74,16 @@ beforeEach(() => {
       return new Response(
         JSON.stringify({ columnConfig: { columns: [{ name: "To Do" }, { name: "Ready" }] } }),
       );
+    // SW-926: --check compares issue_statuses' defaults with these.
+    if (url.endsWith("/rest/api/2/project/PS/statuses"))
+      return new Response(
+        JSON.stringify([
+          {
+            name: "Task",
+            statuses: ["To Do", "In Progress", "In Review", "Done"].map((name) => ({ name })),
+          },
+        ]),
+      );
     return new Response('{"emailAddress":"a@acme.com"}');
   });
 });
@@ -96,18 +106,21 @@ const jira = (name: string, key: string, extra: Record<string, unknown> = {}) =>
     ...extra,
   });
 const secrets = () => fs.readFileSync(path.join(home, "secrets.env"), "utf8");
+const signIns = () => myself.filter((l) => l.includes("/rest/api/3/myself"));
 
 it("asks for a site's token once, checks it live, and a second project on the site doesn't ask", async () => {
   s.answers = { "Jira API token for https://acme.atlassian.net": "good" };
   await jira("acme", "AC");
   expect(s.asked.filter((l) => TOKEN_LABEL.test(l))).toHaveLength(1);
+  // The add's --check report reads the project's statuses after the sign-in (SW-926).
   expect(myself).toEqual([
     `https://acme.atlassian.net/rest/api/3/myself Basic ${Buffer.from("a@acme.com:good").toString("base64")}`,
+    `https://acme.atlassian.net/rest/api/2/project/AC/statuses Basic ${Buffer.from("a@acme.com:good").toString("base64")}`,
   ]);
   expect(secrets()).toContain("JIRA_API_TOKEN_ACME_ATLASSIAN_NET=good");
   await jira("other", "OT");
   expect(s.asked.filter((l) => TOKEN_LABEL.test(l))).toHaveLength(1);
-  expect(myself).toHaveLength(1);
+  expect(signIns()).toHaveLength(1);
 });
 
 it("a token Jira refuses saves nothing and names the command", async () => {
@@ -208,7 +221,7 @@ it("add of an existing project with a token, or on GitHub, refuses before asking
   for (const name of ["acme", "web"])
     await expect(run({ action: "add", name, repo: [] })).rejects.toThrow(/already exists/);
   expect(s.asked).toEqual([]);
-  expect(myself).toHaveLength(1);
+  expect(signIns()).toHaveLength(1);
 });
 
 it("add of an incomplete project (a migrated main) asks only what is missing and keeps the rest", async () => {
@@ -321,6 +334,9 @@ it("an interactive Jira add offers the project's boards and columns and writes t
     "https://acme.atlassian.net/rest/api/3/myself",
     "https://acme.atlassian.net/rest/agile/1.0/board?maxResults=50&projectKeyOrId=PS",
     "https://acme.atlassian.net/rest/agile/1.0/board/9/configuration",
+    // SW-926: the add's --check report compares the statuses and the picked column.
+    "https://acme.atlassian.net/rest/api/2/project/PS/statuses",
+    "https://acme.atlassian.net/rest/agile/1.0/board/9/configuration",
   ]);
   // "Doing" is no column: refused and asked again; "ready" is stored as Jira spells it.
   expect(s.asked.filter((l) => l === "Board column that means ready to start")).toHaveLength(2);
@@ -385,6 +401,9 @@ it("the add keeps hand-set sections (SW-852) and its entry passes machine config
   await withReporter(checked, () => configRun({ check: true }));
   expect(exit).not.toHaveBeenCalled();
   expect(checked.text()).toContain("Global werkmeister config is in order.");
+  // SW-926: the check read the project's statuses and board 9's columns, and found them all.
+  expect(myself.some((l) => l.includes("/rest/api/2/project/PS/statuses"))).toBe(true);
+  expect(checked.text()).not.toContain("not checked");
 });
 
 it("a blank ready column saves nothing and names the command", async () => {

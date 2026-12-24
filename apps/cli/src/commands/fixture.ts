@@ -1,5 +1,5 @@
 /**
- * werkmeister internal fixture [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--tty] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--gh-files <path>[,<path>]...] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <args> [--then <args> | --then-append <path> <text> | --then-write <path> <text>]...
+ * werkmeister internal fixture [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--tty] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--gh-files <path>[,<path>]...] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--jira-statuses <name>[,<name>]...] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <args> [--then <args> | --then-append <path> <text> | --then-write <path> <text>]...
  *
  * What `.werkmeister/bin/with-fixture-workspace` runs (SW-292): seeds a fixture in a temp folder,
  * runs this same build with each `<args>` from the fixture workspace (stopping at the first
@@ -28,12 +28,14 @@ import {
   GH_FILE,
   GH_HEAD,
   GH_MERGEABLE,
+  JIRA_STATUS,
   seedFixture,
 } from "werkmeister-core/fixture_workspace";
 import YAML from "yaml";
+import { BAD_HINT } from "../lib/fixture_hints.js";
 
 const USAGE =
-  "usage: with-fixture-workspace [--no-wait] [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--tty] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--gh-files <path>[,<path>]...] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <werkmeister args> [--then <werkmeister args> | --then-append <path> <text> | --then-write <path> <text>]...\n(fixture options come first: the first other argument starts the werkmeister args)";
+  "usage: with-fixture-workspace [--no-wait] [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--tty] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--gh-files <path>[,<path>]...] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--jira-statuses <name>[,<name>]...] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <werkmeister args> [--then <werkmeister args> | --then-append <path> <text> | --then-write <path> <text>]...\n(fixture options come first: the first other argument starts the werkmeister args)";
 
 /** PR-file keys the pre-approved wrapper may set: none reaches a git or Claude call (SW-514). */
 const PR_KEYS = "skip_release|skip_exercise|skip_review|release|status|url";
@@ -98,6 +100,7 @@ export function parse(argv: string[], base = cliWorktree()) {
     workspaceRepo: false,
     worktrees: false,
     jira: false,
+    jiraStatuses: undefined as string[] | undefined,
     engine: false,
     issue: undefined as string | undefined,
     prFields: undefined as Record<string, string> | undefined,
@@ -147,7 +150,13 @@ export function parse(argv: string[], base = cliWorktree()) {
     else if (a === "--workspace-repo") opts.workspaceRepo = true;
     else if (a === "--worktrees") opts.worktrees = true;
     else if (a === "--jira") opts.jira = true;
-    else if (a === "--engine") opts.engine = true;
+    else if (a === "--jira-statuses") {
+      const v = (argv[++i] ?? "").split(",");
+      if (v.length > 8 || v.some((s) => !JIRA_STATUS.test(s))) return { bad: a };
+      // A workflow with no fake Jira would check nothing and pass (SW-926).
+      opts.jiraStatuses = v;
+      opts.jira = true;
+    } else if (a === "--engine") opts.engine = true;
     else if (a === "--stale-compose") opts.staleCompose = true;
     else if (a === "--queue" && argv[i + 1] !== undefined) {
       // An entry with a wait is one waiter whose commas list its services (SW-809).
@@ -388,27 +397,8 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
             : `${parsed.bad}: a file under the worktree; ${parsed.file} is not under ${parsed.base} (the worktree, as this process sees it): pass it relative to the worktree`
           : parsed.bad.startsWith("--then-")
             ? "--then-append|--then-write <path> <text>: after a werkmeister step, followed by --then or the end; <path> a .md in the fixture workspace (no .git), an existing file for --then-append, a stage output, stages/<stage>/output/<name>.md (not pr-*), in an existing folder for --then-write; --then-append also takes workflow:workflow.yaml / workflow:stages/<name>.md"
-            : parsed.bad === "--workflow"
-              ? "--workflow: a folder under the worktree holding workflow.yaml (and stages/*.md)"
-              : parsed.bad === "--workflow-in"
-                ? "--workflow-in: only repo (the default is the temp HOME)"
-                : parsed.bad === "--gh-mergeable"
-                  ? "--gh-mergeable: MERGEABLE, CONFLICTING or UNKNOWN"
-                  : parsed.bad === "--gh-head"
-                    ? "--gh-head: a 40-hex commit sha, or origin (the PR branch's head in the fixture's bare origin)"
-                    : parsed.bad === "--gh-files"
-                      ? "--gh-files: repo-relative paths, comma-separated, e.g. .werkmeister/services.yaml"
-                      : parsed.bad === "--pr-field"
-                        ? "--pr-field: skip_release, skip_exercise, skip_review, release, status (one line) or url (https://github.com/o/<repo>/pull/<n>) =<value>"
-                        : parsed.bad === "--pr-line"
-                          ? '--pr-line: one raw line "<key>: <value>", key skip_release, skip_exercise, skip_review or release (status: --pr-field)'
-                          : parsed.bad === "--issue"
-                            ? "--issue: a GitHub issue as owner/repo#number, e.g. o/app#1"
-                            : parsed.bad === "--change"
-                              ? "--change: a path inside the code repo, e.g. plugins/x/y.ts"
-                              : parsed.bad === "--running"
-                                ? "--running: a file under the worktree, one feature<TAB>workspace<TAB>startedAt<TAB>memoryBytes<TAB>nanoCpus[<TAB>execs[<TAB>asking 0|1]] line per container"
-                                : `${parsed.bad}: a file under the worktree${parsed.bad === "--workspace" || parsed.bad === "--config" ? ", holding a YAML mapping" : ""}`,
+            : (BAD_HINT[parsed.bad] ??
+              `${parsed.bad}: a file under the worktree${parsed.bad === "--workspace" || parsed.bad === "--config" ? ", holding a YAML mapping" : ""}`),
       );
     console.error(`${USAGE}\n${INIT_FIRST}`);
     process.exitCode = 2;
@@ -449,7 +439,7 @@ export async function run(argv: string[], base = cliWorktree()): Promise<void> {
   try {
     // Inside the try, so a fake that fails to start still closes the others and removes root.
     daemon = opts.daemon ? await startFakeDaemon() : null;
-    jira = opts.jira ? await startFakeJira() : null;
+    jira = opts.jira ? await startFakeJira(opts.jiraStatuses) : null;
     engine = sockDir
       ? await startFakeEngine(
           path.join(sockDir, "e.sock"),

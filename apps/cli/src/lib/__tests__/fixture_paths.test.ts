@@ -210,6 +210,17 @@ it("--gh-files takes comma-separated repo-relative paths, repeatable; nothing th
   expect(parse(["--gh-files"])).toEqual({ bad: "--gh-files" });
 });
 
+it("--jira-statuses takes up to 8 comma-separated status names of letters and spaces (SW-926)", () => {
+  expect(
+    parse(["--jira", "--jira-statuses", "To Do,In Progress,Done", "machine", "config"]).opts
+      ?.jiraStatuses,
+  ).toEqual(["To Do", "In Progress", "Done"]);
+  expect(parse(["--jira-statuses", "To Do,Done", "machine", "config"]).opts?.jira).toBe(true);
+  for (const v of ["", "To Do,", 'a"b', "a;b", " lead", "x".repeat(32), "a,b,c,d,e,f,g,h,i"])
+    expect(parse(["--jira-statuses", v, "machine", "config"])).toEqual({ bad: "--jira-statuses" });
+  expect(parse(["--jira-statuses"])).toEqual({ bad: "--jira-statuses" });
+});
+
 it("--change takes a path inside the code repo, never one out of it or into .git (SW-664)", () => {
   expect(parse(["--gate", "--change", "plugins/x/y.ts", "pr", "gate"]).opts?.change).toBe(
     "plugins/x/y.ts",

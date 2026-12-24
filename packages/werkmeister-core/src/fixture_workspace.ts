@@ -148,6 +148,8 @@ export const GH_MERGEABLE = ["MERGEABLE", "CONFLICTING", "UNKNOWN"];
 export const GH_HEAD = /^([0-9a-f]{40}|origin)$/;
 // A repo-relative path for the fake gh's PR `files` (SW-959).
 export const GH_FILE = /^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)*$/;
+// A fake Jira workflow status for `--jira-statuses` (SW-926): it only reaches the fake's in-memory replies.
+export const JIRA_STATUS = /^[A-Za-z][A-Za-z ]{0,30}$/;
 // The only workspace.yml keys --workspace may set (SW-900): text and flags the fixture's own files take, and
 // `repos`, whose names init keeps under repos_root. Tracker refs reach the fake gh or blank/fake Jira creds.
 const WORKSPACE_KEYS = [

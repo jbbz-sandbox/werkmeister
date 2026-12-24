@@ -21,7 +21,9 @@
  *   moves and comments
  * - `POST /rest/api/2/issueLink`: "relates to" links
  * - `GET /rest/agile/1.0/board?projectKeyOrId=<KEY>`, `GET …/board/<id>/configuration`:
- *   `project add`'s board and ready-column pick (SW-924), and `issue ready`'s column
+ *   `project add`'s board and ready-column pick (SW-924), `issue ready`'s column, and
+ *   `machine config --check`'s board.ready check (SW-926)
+ * - `GET /rest/api/2/project/<KEY>/statuses`: `machine config --check`'s issue_statuses check (SW-926)
  */
 import type { TrackerScope } from "./issue_trackers/types.js";
 import { type JiraCreds, jiraCredsFor } from "./jira_auth.js";
@@ -291,6 +293,20 @@ async function boardColumns(
 /** A board's column names, left to right. */
 export async function jiraBoardColumnsAs(creds: JiraCreds, boardId: string): Promise<string[]> {
   return (await boardColumns(creds, boardId)).flatMap((c) => (c.name ? [c.name] : []));
+}
+
+/** The status names *scope*'s project uses, across all its issue types (SW-926). Null without creds; throws on HTTP failure. */
+export async function jiraProjectStatusesRest(scope: TrackerScope): Promise<string[] | null> {
+  const creds = jiraCredsFor(scope);
+  if (!creds || !scope.project) return null;
+  const restPath = `/rest/api/2/project/${encodeURIComponent(scope.project)}/statuses`;
+  const types = await jiraGet<Array<{ statuses?: Array<{ name?: string }> }>>(creds, restPath);
+  // Another shape would read as "no statuses" and flag every configured one.
+  if (!Array.isArray(types)) throw new Error(`Jira REST ${restPath}: not a list of issue types`);
+  const byLower = new Map<string, string>();
+  for (const s of types.flatMap((t) => t.statuses ?? []))
+    if (s.name && !byLower.has(s.name.toLowerCase())) byLower.set(s.name.toLowerCase(), s.name);
+  return [...byLower.values()];
 }
 
 /**
