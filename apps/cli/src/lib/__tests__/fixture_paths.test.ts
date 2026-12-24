@@ -1,17 +1,18 @@
 /**
  * SW-292, SW-916: the pre-approved with-fixture-workspace must not read or print files outside the
- * fixture workspace (--print) or the running build's worktree (the file flags).
+ * fixture workspace (--print) or the workspace's worktrees (the file flags).
  */
 
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Fixture } from "werkmeister-core/fixture_workspace";
 
-import { append, inside, parse, run } from "../../commands/fixture.js";
+import { append, parse, run } from "../../commands/fixture.js";
+import { inside } from "../fixture_paths.js";
 
 let tmp: string;
 beforeAll(() => {
@@ -372,6 +373,8 @@ it("--workflow reads workflow.yaml and stages/*.md from a folder under the workt
   // Outside the worktree, a folder with no workflow.yaml, and any --workflow-in but repo.
   expect(parse(["--workflow", "../secret", "status"], path.join(tmp, "ws"))).toEqual({
     bad: "--workflow",
+    file: path.join(tmp, "secret"),
+    base: path.join(tmp, "ws"),
   });
   expect(parse(["--workflow", "flows", "status"], path.join(tmp, "ws"))).toEqual({
     bad: "--workflow",
@@ -391,7 +394,7 @@ it("a missing --workflow folder is refused with where it resolved, not a stack t
     await run(["--workflow", "nope/flow", "status"], ws);
     expect(process.exitCode).toBe(2);
     expect(error.mock.calls[0]?.[0]).toBe(
-      `--workflow: ${path.join(ws, "nope", "flow")} is not a folder (resolved against ${ws}, the worktree of the running CLI): pass a folder under it holding workflow.yaml`,
+      `--workflow: ${path.join(ws, "nope", "flow")} is not a folder under ${ws} (the worktree, as this process sees it): pass a folder under it holding workflow.yaml`,
     );
   } finally {
     error.mockRestore();
@@ -553,4 +556,85 @@ it("--pr-field url takes only a PR link on the fixture's own o/ repos (SW-1126)"
     "url=http://github.com/o/app/pull/7",
   ])
     expect(parse(["--gate", "--pr-field", v, "pr", "status"]), v).toEqual({ bad: "--pr-field" });
+});
+
+// SW-1166: the wrapper names the workspace; every one of its worktrees may hold a file flag's file.
+describe("file flags across a workspace's worktrees", () => {
+  const argv1 = process.argv[1] as string;
+  let ws: string;
+  const repo = (name: string) => path.join(ws, "code", name);
+  const services = (p: string) => parse(["--services", p, "status"]);
+  beforeAll(() => {
+    ws = path.join(tmp, "multi");
+    for (const name of ["api", "web", "werkmeister"]) {
+      fs.mkdirSync(path.join(repo(name), ".git"), { recursive: true });
+      fs.writeFileSync(path.join(repo(name), "both.yml"), `${name}\n`);
+    }
+    fs.writeFileSync(path.join(repo("web"), "web.yml"), "web only\n");
+    fs.mkdirSync(path.join(ws, "code", "not-a-repo"));
+    fs.writeFileSync(path.join(ws, "code", "not-a-repo", "x.yml"), "x\n");
+  });
+  beforeEach(() => vi.stubEnv("WERKMEISTER_FIXTURE_WORKSPACE", ws));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    process.argv[1] = argv1;
+  });
+
+  it("takes a path in any worktree, and refuses a relative one that several hold", async () => {
+    expect(services("web.yml").opts?.services).toBe("web only\n");
+    expect(services(path.join(repo("web"), "both.yml")).opts?.services).toBe("web\n");
+    const matches = ["api", "web", "werkmeister"].map((n) => path.join(repo(n), "both.yml"));
+    expect(services("both.yml")).toEqual({ bad: "--services", matches });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await run(["--services", "both.yml", "status"]);
+      expect(process.exitCode).toBe(2);
+      expect(error.mock.calls[0]?.[0]).toBe(
+        `--services: that path is in more than one worktree (${matches.join(", ")}): pass the absolute path of one`,
+      );
+    } finally {
+      error.mockRestore();
+      process.exitCode = 0;
+    }
+  });
+
+  it("names a path outside every worktree, a folder that is no repo included", () => {
+    const base = ["api", "web", "werkmeister"].map(repo).join(" or ");
+    for (const p of [path.join(tmp, "secret"), path.join(ws, "code", "not-a-repo", "x.yml")]) {
+      expect(services(p)).toEqual({ bad: "--services", file: p, base });
+      expect(parse(["--workflow", p, "status"])).toEqual({ bad: "--workflow", file: p, base });
+    }
+  });
+
+  it("searches the running build's own worktree first", () => {
+    process.argv[1] = path.join(repo("werkmeister"), "apps", "cli", "dist", "main.js");
+    expect(services("both.yml").opts?.services).toBe("werkmeister\n");
+    expect(services("web.yml").opts?.services).toBe("web only\n");
+  });
+
+  it("leaves out a worktree folder symlinked from outside the workspace", () => {
+    const far = path.join(tmp, "far");
+    fs.mkdirSync(path.join(far, ".git"), { recursive: true });
+    fs.writeFileSync(path.join(far, "far.yml"), "caller-secret\n");
+    fs.symlinkSync(far, repo("zlink"));
+    try {
+      expect(services("far.yml")).toEqual({ bad: "--services" });
+      expect(services(path.join(repo("zlink"), "far.yml"))).toMatchObject({ bad: "--services" });
+      expect(services(path.join(far, "far.yml"))).toMatchObject({ bad: "--services" });
+    } finally {
+      fs.rmSync(repo("zlink"));
+    }
+  });
+
+  it("leaves out a dev-linked CLI's checkout, which is not in the workspace", () => {
+    const link = path.join(tmp, "checkout");
+    fs.mkdirSync(link);
+    fs.writeFileSync(path.join(link, "link.yml"), "x\n");
+    process.argv[1] = path.join(link, "apps", "cli", "dist", "main.js");
+    expect(services("link.yml")).toEqual({ bad: "--services" });
+    expect(services(path.join(link, "link.yml"))).toMatchObject({
+      bad: "--services",
+      base: expect.any(String),
+    });
+  });
 });

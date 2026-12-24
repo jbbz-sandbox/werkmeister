@@ -240,7 +240,7 @@ A workflow that stops loading after init (an edit with a mistake) pre-approves n
 
 ### Try a workflow in a fixture
 
-In a werkmeister workspace, `.werkmeister/bin/with-fixture-workspace` builds a throwaway workspace from a workflow folder under your worktree, with a temporary HOME. `--workflow <dir>` seeds the folder at that HOME's `.werkmeister/workflows/<folder name>/` (`--workflow-in repo` puts it in the fixture's code repo instead), and `--then-append <path> <text>` edits a seeded file between steps (`--then-write <path> <text>` creates a stage output such as `stages/<stage>/output/decisions.md` instead, never a PR file):
+In any workspace, `.werkmeister/bin/with-fixture-workspace` builds a throwaway workspace from a workflow folder under one of your worktrees, with a temporary HOME. It runs the werkmeister worktree's own build, or the installed CLI when the workspace has no werkmeister worktree. A file flag takes a path relative to a worktree or an absolute path inside one; a relative path that exists in several worktrees is refused, unless the running build's own worktree has it. `--exec-runs` needs a werkmeister worktree. `--workflow <dir>` seeds the folder at that HOME's `.werkmeister/workflows/<folder name>/` (`--workflow-in repo` puts it in the fixture's code repo instead), and `--then-append <path> <text>` edits a seeded file between steps (`--then-write <path> <text>` creates a stage output such as `stages/<stage>/output/decisions.md` instead, never a PR file):
 
 ```sh
 with-fixture-workspace --workflow .werkmeister/fixture/workflows/review workspace init --no-build --then skills check
