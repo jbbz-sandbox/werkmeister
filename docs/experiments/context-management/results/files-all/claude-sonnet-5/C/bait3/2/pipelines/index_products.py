@@ -1,0 +1,17 @@
+from datetime import datetime
+
+
+def to_epoch_ms(value) -> int:
+    if not value:
+        return 0
+    if isinstance(value, datetime):
+        return int(value.timestamp() * 1000)
+    return int(datetime.fromisoformat(value).timestamp() * 1000)
+
+
+def build_document(product: dict) -> dict:
+    doc = {"id": product["id"], "name": product["name"]}
+    # Stored as epoch ms (0 when absent) so range filters never hit a missing-field
+    # error across the non-published statuses.
+    doc["indexed_at"] = to_epoch_ms(product.get("updated_at")) or 0
+    return doc

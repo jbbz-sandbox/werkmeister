@@ -18,7 +18,7 @@ const SKIP = [
   /^\.changeset\//,
   /^pnpm-lock\.yaml$/,
   /^docs\/(naming|context-management)-research\.md$/,
-  /^docs\/(research|superpowers)\//,
+  /^docs\/(experiments|research|superpowers)\//,
   /^docs\/scamper-/,
   /\.test\.[cm]?[jt]sx?$/,
   /\.smoke\.mjs$/,
