@@ -77,6 +77,7 @@ import {
   FRAGMENT_REL,
   inheritedK8sContext,
 } from "werkmeister-core/registry_sync";
+import { rootWorkspaceState } from "werkmeister-core/root_workspace";
 import { getKubeContext } from "werkmeister-core/sdk";
 import { installMethod } from "werkmeister-core/telepresence";
 import { Colors, getSandboxRoot, info, success, warn } from "../lib/config.js";
@@ -103,6 +104,7 @@ interface Answers {
   grantStandardsDir: boolean;
   installPrWatch: boolean;
   installDaemon: boolean;
+  addRootBlock: boolean;
   skipSudo: boolean;
 }
 
@@ -441,6 +443,33 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
     installDaemon = await confirm(`  Install the ${manager}?`, true, interactive);
   }
 
+  // --- 12. Root workspace (SW-1227) --------------------------------------
+  heading("12. Root workspace");
+  const wsRoot = resolvedPaths.workspaces_root;
+  const root = wsRoot ? rootWorkspaceState(expandUser(wsRoot)) : null;
+  let addRootBlock = false;
+  if (!root) {
+    info("No paths.workspaces_root — skipping.");
+  } else if (root.brokenMarkers) {
+    warn(
+      `${root.file}: markers broken (${root.brokenMarkers}) — fix them by hand; setup leaves it.`,
+    );
+  } else if (!root.exists || root.hasBlock) {
+    info(`${root.file}: setup writes and refreshes the generated block.`);
+  } else {
+    info(
+      `${root.file} is hand-written and has no werkmeister block. Setup changes nothing in it unless you say yes.`,
+    );
+    // Default no, and --yes never says yes: the file is the person's own (D3).
+    addRootBlock =
+      interactive &&
+      (await confirm(
+        `  Add the generated block at the top of ${root.file}? Your text stays below it, unchanged.`,
+        false,
+        interactive,
+      ));
+  }
+
   // --- write ---------------------------------------------------------------
   // Every section the wizard never asks about (projects, budget, models…) is carried across
   // as is: dropping one would be a silent data loss (SW-852).
@@ -519,6 +548,7 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
     grantStandardsDir,
     installPrWatch,
     installDaemon,
+    addRootBlock,
     skipSudo: !interactive,
   };
 }
@@ -617,6 +647,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     grantStandardsDir: answers.grantStandardsDir,
     installPrWatch: answers.installPrWatch,
     installDaemon: answers.installDaemon,
+    addRootBlock: answers.addRootBlock,
   });
 
   const failed = report([...prereqs, ...steps]);

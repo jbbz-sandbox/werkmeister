@@ -80,6 +80,7 @@ import { ProcError, run } from "./proc.js";
 import { loadProjects, type Project, projectProblems, projectScope } from "./projects.js";
 import { syncRegistry } from "./registry_sync.js";
 import { originSlug } from "./repo_origin.js";
+import { pluginSkillsDir, syncRootWorkspace } from "./root_workspace.js";
 import {
   DEFAULT_MODEL_PRICING_YAML,
   DEFAULT_PORTS_YAML,
@@ -2673,6 +2674,8 @@ export interface RunSetupOptions {
   installPrWatch?: boolean;
   /** Hand the host daemon to launchd on macOS (the wizard asks first; SW-184). */
   installDaemon?: boolean;
+  /** Add the generated block to a hand-written `<workspaces_root>/CLAUDE.md` (the wizard asks first; SW-1227). */
+  addRootBlock?: boolean;
 }
 
 export const MIN_NODE_MAJOR = 22;
@@ -2840,6 +2843,15 @@ export async function runSetup(options: RunSetupOptions = {}): Promise<Step[]> {
         ),
       );
     }
+  }
+  if (configuredPaths.workspaces_root) {
+    steps.push(
+      ...syncRootWorkspace(checkOnly, {
+        root: expandUser(configuredPaths.workspaces_root),
+        pluginSkillsDir: pluginSkillsDir(),
+        addToHandWritten: options.addRootBlock ?? false,
+      }),
+    );
   }
   // Fall back to the gh-derived default so a machine configured before this
   // setting existed still converges; only a machine with neither config nor a

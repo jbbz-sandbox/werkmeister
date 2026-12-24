@@ -68,6 +68,7 @@ import {
 import { resolveModel } from "./model_tiers.js";
 import { jiraTokenName, normalizeSite } from "./projects.js";
 import { syncRegistry } from "./registry_sync.js";
+import { pluginSkillsDir, syncRootWorkspace } from "./root_workspace.js";
 import {
   TEMP_HOME_SCRIPT,
   tempHomeWrapper,
@@ -124,6 +125,8 @@ export interface MigrateOptions {
   running?: () => Promise<RunningContainer[] | null>;
   /** For tests: replaces how the scheduled PR watch is installed (launchctl or crontab). */
   prWatch?: PrWatchScheduleOptions;
+  /** For tests: the plugin's skills folder the root's hand copies are checked against; null skips the check. */
+  pluginSkillsDir?: string | null;
 }
 
 async function dockerRunning(): Promise<RunningContainer[] | null> {
@@ -418,6 +421,12 @@ export async function migrate(opts: MigrateOptions = {}): Promise<Step[]> {
       ...nounGroupSteps(wsRoot, checkOnly),
       modelStep(wsRoot, checkOnly),
       projectsStep(checkOnly),
+      // After projectsStep: the block renders from the migrated projects. Never adds to a hand-written file.
+      ...syncRootWorkspace(checkOnly, {
+        root: wsRoot,
+        pluginSkillsDir:
+          opts.pluginSkillsDir !== undefined ? opts.pluginSkillsDir : pluginSkillsDir(),
+      }),
     );
   return steps;
 }

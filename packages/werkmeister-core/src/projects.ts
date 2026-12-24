@@ -12,6 +12,7 @@
  *       board: { id: 42, ready: Selected for Development }
  *       issue_statuses: { in_review: In Review }
  *       repos: [werkmeister]
+ *       group_cap: 15
  *       default: true
  *     acme:
  *       tracker: { id: github, org: acme, repos: [acme/web] }
@@ -38,6 +39,8 @@ export interface Project {
   default: boolean;
   /** SW-925: checkout names whose new workspaces take this project when no issue ref or --project decides. */
   repos: string[];
+  /** `group_cap`: triage's group size for this project; unset → triage's default. */
+  groupCap?: number;
 }
 
 /** Same as workspace.schema.json's `project`. */
@@ -165,6 +168,9 @@ export function parse(name: string, raw: unknown): Project | string {
   }
   if (raw.issue_statuses !== undefined && !isDict(raw.issue_statuses))
     return "issue_statuses must be a map";
+  const cap = raw.group_cap;
+  if (cap !== undefined && !(Number.isInteger(cap) && (cap as number) > 0))
+    return "group_cap must be a positive integer";
   return {
     name,
     tracker: id as TrackerId,
@@ -173,6 +179,7 @@ export function parse(name: string, raw: unknown): Project | string {
     issueStatuses: isDict(raw.issue_statuses) ? raw.issue_statuses : {},
     default: raw.default === true,
     repos,
+    ...(cap !== undefined ? { groupCap: cap as number } : {}),
   };
 }
 

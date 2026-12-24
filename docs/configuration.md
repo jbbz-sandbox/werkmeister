@@ -523,6 +523,7 @@ projects:
     board: { id: 42, ready: Selected for Development }   # optional: a board in that tracker
     issue_statuses: { in_review: In Review }         # optional: starts from the tracker's defaults
     repos: [werkmeister]                             # optional: checkouts whose new workspaces take this project
+    group_cap: 15                                    # optional: /triage's group size, shown in the root CLAUDE.md
     default: true                                    # optional: at most one project
   acme:
     tracker: { id: github, org: acme, repos: [acme/web, acme/api] }   # org and repos optional

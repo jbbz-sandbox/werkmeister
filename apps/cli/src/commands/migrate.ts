@@ -16,10 +16,15 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   const check = Boolean(args.check);
   const steps = await migrate({ checkOnly: check, workspaces: Boolean(args.workspaces) });
   for (const step of steps) {
-    const mark = step.ok ? `${Colors.GREEN}✓${Colors.RESET}` : `${Colors.RED}✗${Colors.RESET}`;
+    const mark = step.ok
+      ? `${Colors.GREEN}✓${Colors.RESET}`
+      : step.optional
+        ? `${Colors.YELLOW}⚠${Colors.RESET}`
+        : `${Colors.RED}✗${Colors.RESET}`;
     console.log(`${mark} ${step.label}: ${step.detail}`);
   }
-  if (steps.some((s) => !s.ok)) {
+  // An optional row only warns (e.g. a hand-written root CLAUDE.md, SW-1227), as in `machine setup`.
+  if (steps.some((s) => !s.ok && !s.optional)) {
     warn(check ? "Migration would not complete." : "Migration did not complete.");
     process.exit(1);
   }

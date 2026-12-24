@@ -100,6 +100,7 @@
     "./registry_sync": "./dist/registry_sync.js",
     "./reporter": "./dist/reporter.js",
     "./resources": "./dist/resources.js",
+    "./root_workspace": "./dist/root_workspace.js",
     "./safari": "./dist/safari.js",
     "./scaffold": "./dist/scaffold.js",
     "./scheduler": "./dist/scheduler.js",

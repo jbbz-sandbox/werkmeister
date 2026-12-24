@@ -106,3 +106,23 @@ projects:
     `projects.slash: ${why}`,
   ]);
 });
+
+test("group_cap: a positive integer sets groupCap; absent sets no key; anything else is named", () => {
+  const c = cfg(`
+projects:
+  six: { tracker: { id: github }, group_cap: 6 }
+  unset: { tracker: { id: github } }
+  zero: { tracker: { id: github }, group_cap: 0 }
+  word: { tracker: { id: github }, group_cap: x }
+  half: { tracker: { id: github }, group_cap: 1.5 }
+`);
+  const byName = Object.fromEntries(loadProjects(c).map((p) => [p.name, p]));
+  assert.equal(byName.six.groupCap, 6);
+  assert.equal("groupCap" in byName.unset, false);
+  const why = "group_cap must be a positive integer";
+  assert.deepEqual(projectProblems(c), [
+    `projects.half: ${why}`,
+    `projects.word: ${why}`,
+    `projects.zero: ${why}`,
+  ]);
+});

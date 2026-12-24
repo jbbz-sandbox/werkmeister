@@ -30,7 +30,9 @@ const prWatch = () => ({
     return [0, ""];
   },
 });
-const run = (opts = {}) => migrate({ running: async () => [], prWatch: prWatch(), ...opts });
+// pluginSkillsDir: null keeps sandboxRoot() out of reach; root-workspace.test.mjs covers the shadow check.
+const run = (opts = {}) =>
+  migrate({ running: async () => [], prWatch: prWatch(), pluginSkillsDir: null, ...opts });
 
 function write(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -206,6 +208,20 @@ test("a machine never on ~/.sandbox is a no-op that creates nothing", async () =
   assert.equal(fs.existsSync(target), false);
 });
 
+test("migrate writes the root block, and leaves a hand-written root CLAUDE.md byte-identical", async () => {
+  const { ROOT_BEGIN } = await import("../dist/root_workspace.js");
+  const file = path.join(features, "CLAUDE.md");
+  await run();
+  assert.ok(fs.readFileSync(file, "utf8").startsWith(ROOT_BEGIN));
+
+  fs.writeFileSync(file, "# my own root\n");
+  const steps = await run();
+  assert.equal(fs.readFileSync(file, "utf8"), "# my own root\n");
+  const row = steps.find((s) => s.label === "root CLAUDE.md");
+  assert.equal(row.ok, false);
+  assert.equal(row.optional, true);
+});
+
 test("--check reports the move and writes nothing", async () => {
   const before = snapshot(home);
   const steps = await run({ checkOnly: true, workspaces: true });
@@ -348,7 +364,8 @@ test("SW-186: rewrites pre-rename hooks, rules, wrapper, secrets and Desktop arg
   const before = snapshot(home);
   const checked = await run({ checkOnly: true });
   assert.ok(
-    checked.every((s) => s.ok),
+    // The one expected warning: --check would create the root CLAUDE.md.
+    checked.every((s) => s.ok || s.label === "root CLAUDE.md"),
     JSON.stringify(checked, null, 2),
   );
   assert.deepEqual(snapshot(home), before, "--check writes nothing");
