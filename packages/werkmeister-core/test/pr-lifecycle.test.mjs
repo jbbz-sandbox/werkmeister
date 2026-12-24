@@ -440,6 +440,19 @@ test("fragmentTouched: an infrastructure: or caches: change touches every servic
   );
 });
 
+test("fragmentTouched: a changed archetype touches only the services that name it (SW-1168)", () => {
+  const services = {
+    ...REGISTRY.services,
+    api: { ...REGISTRY.services.api, archetype: "sub" },
+  };
+  const side = (test) => ({ ...withApp({}, services), archetypes: { sub: { test } } });
+  assert.deepEqual(fragmentTouched("app", [FRAG], side("new"), side("old")), {
+    all: null,
+    services: ["api"],
+  });
+  assert.deepEqual(fragmentTouched("app", [FRAG], side("old"), side("old")).services, []);
+});
+
 test("fragmentTouched: a mapping change counts only when it moves a file of this diff (SW-573)", () => {
   const nsp = withApp({ no_service_paths: [...REGISTRY.repos.app.no_service_paths, "scripts"] });
   assert.equal(fragmentTouched("app", [FRAG, "docs/a.md"], nsp, MACHINE).all, null);
@@ -7740,6 +7753,11 @@ async function gateAs({
   prExtra = "",
   svc = "api",
   running = "feat-api\nfeat-lib\n",
+  // SW-1168: the machine registry's archetypes, and the branch fragment's.
+  archetypes = {},
+  branchArchetypes = archetypes,
+  // SW-1168: the id the branch renames *svc* to, at the same path.
+  renamed = svc,
 }) {
   const ws = icmWorkspace({ files: { app: prFile({ extra: prExtra }) } });
   // On disk, so a branch's format: has a changed file to run on (SW-1496).
@@ -7767,14 +7785,24 @@ async function gateAs({
   process.stdin.isTTY = tty;
   try {
     const d = deps([], {
+      archetypes,
       services: Object.fromEntries(
         Object.entries(known ? { ...REGISTRY.services, [svc]: own } : REGISTRY.services).map(
           ([id, e]) => [id, mountAll ? { ...e, extra_volumes: SOCK } : e],
         ),
       ),
       branchRegistry: () => ({
-        services: { ...REGISTRY.services, [svc]: { ...own, ...branch } },
-        repos: { ...repos, app: { ...repos.app, ...branchRepo } },
+        services: { ...REGISTRY.services, [renamed]: { ...own, ...branch } },
+        repos: {
+          ...repos,
+          app: {
+            ...repos.app,
+            services: repos.app.services.map((s) => (s === svc ? renamed : s)),
+            path_mappings: { ...repos.app.path_mappings, [`apps/${svc}`]: renamed },
+            ...branchRepo,
+          },
+        },
+        archetypes: branchArchetypes,
       }),
       gateCompose: () => [svc],
     });
@@ -7905,6 +7933,68 @@ test("gate: each SW-627 condition off, the branch's rows still run", async () =>
       );
       assert.ok(!g.checks.some((c) => /not run with the branch's/.test(c.detail ?? "")), why);
     }
+});
+
+test("gate: a branch archetype's test: runs, except where SW-627 refuses a branch-rewritten one (SW-1168)", async () => {
+  const api = { archetype: "sub", test: undefined };
+  const branchArchetypes = { sub: { test: `npm test && ${MARK}` } };
+  // Pointing at another archetype is a changed start field (SW-891), so that one is refused at the start row.
+  for (const [why, opts, refusedRow, detail] of [
+    [
+      "an archetype only the branch has",
+      { branch: api },
+      "start api",
+      /not started with the branch's archetype/,
+    ],
+    [
+      "a changed archetype",
+      { machine: api, archetypes: { sub: { test: "npm test" } } },
+      "test api",
+      /not run with the branch's test: command/,
+    ],
+  ]) {
+    const { g, calls } = await gateAs({ ...opts, branchArchetypes });
+    assert.ok(
+      calls.some((c) => c.includes(MARK)),
+      `${why}: ${JSON.stringify(g.checks)}`,
+    );
+    const refused = await gateAs({ ...opts, branchArchetypes, mountAll: true });
+    assert.ok(!refused.calls.some((c) => c.includes(MARK)), `${why}: ${refused.calls.join("\n")}`);
+    const row = refused.g.checks.find((c) => c.name === refusedRow);
+    assert.match(row?.detail ?? "", detail, why);
+    assert.equal(row.ok, false, why);
+  }
+});
+
+test("gate: a renamed service's rewritten test: is refused in the old id's host-mounted container (SW-1168)", async () => {
+  const cmd = `npm test && ${MARK}`;
+  const rename = { machine: { extra_volumes: SOCK }, renamed: "api2" };
+  for (const [why, opts] of [
+    ["on the service", { branch: { extra_volumes: undefined, test: cmd } }],
+    [
+      "through a branch-only archetype",
+      {
+        branch: { extra_volumes: undefined, test: undefined, archetype: "sub" },
+        branchArchetypes: { sub: { test: cmd } },
+      },
+    ],
+  ]) {
+    const { g, calls } = await gateAs({ ...rename, ...opts });
+    assert.ok(!calls.some((c) => c.includes(MARK)), `${why}: ${calls.join("\n")}`);
+    const row = g.checks.find((c) => c.name === "test api2");
+    assert.equal(row?.ok, false, why);
+    assert.match(row.detail, /not run with the branch's test: command/, why);
+    const person = await gateAs({ ...rename, ...opts, agent: false, tty: true });
+    assert.ok(
+      person.calls.some((c) => c.includes(MARK)),
+      `${why}, a person's terminal`,
+    );
+  }
+  const same = await gateAs({ ...rename, branch: { extra_volumes: undefined } });
+  assert.ok(
+    same.calls.some((c) => c === "docker exec feat-api sh -c npm test -w api"),
+    `an unchanged test: still runs: ${same.calls.join("\n")}`,
+  );
 });
 
 // SW-779: release is timed by the tag's creatordate (offset normalised to UTC), not the local clock.

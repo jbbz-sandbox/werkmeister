@@ -259,6 +259,51 @@ test("caches: built-ins merged, a fragment may add one but not redefine one, the
   assert.equal(local.caches.turbo.path, "/turbo-cache");
 });
 
+test("archetypes: a fragment may add one; a built-in's or another fragment's name is a collision (SW-1168)", () => {
+  const subgraph = { standards: ["service"], stages: { implement: "Compose first." } };
+  const out = merge([frag("demo", { archetypes: { subgraph } })]);
+  assert.deepEqual(out.archetypes, { ...REGISTRY_DEFAULTS.archetypes, subgraph });
+  assert.throws(
+    () => merge([frag("demo", { archetypes: { "node-web": {} } })]),
+    /archetypes\.node-web is defined by both werkmeister and demo/,
+  );
+  assert.throws(
+    () => merge([frag("a", { archetypes: { x: {} } }), frag("b", { archetypes: { x: {} } })]),
+    /archetypes\.x is defined by both a and b/,
+  );
+});
+
+test("archetypes: a malformed one is refused from a fragment and from the overlay, naming the file (SW-1168)", () => {
+  for (const [name, bad, why] of [
+    ["x", { standard: ["ui"] }, /archetypes\.x: unknown key `standard` \(use standards, /],
+    ["x", { standards: "ui" }, /archetypes\.x: standards must be a list of names/],
+    ["x", { test: 1 }, /archetypes\.x: test must be text/],
+    ["x", { test: "none: docs only" }, /archetypes\.x: `test: none` goes on the service/],
+    ["x", { stages: { spec: "a".repeat(601) } }, /stages\.spec is 601 characters \(max 600\)/],
+    ["x", { stages: { deploy: "a" } }, /stages\.deploy: unknown role/],
+    ["../x", {}, /archetypes\.\.\.\/x: the name may only hold/],
+    ["x", "ui", /archetypes\.x.* must be a map/],
+  ]) {
+    const doc = { archetypes: { [name]: bad } };
+    for (const [file, run] of [
+      ["/x/demo/.werkmeister/services.yaml", () => merge([frag("demo", doc)])],
+      ["services.local.yaml", () => merge([], doc)],
+    ])
+      assert.throws(
+        run,
+        (e) =>
+          e instanceof RegistryError && e.message.startsWith(`${file}: `) && why.test(e.message),
+        `${file} ${JSON.stringify(doc)}`,
+      );
+  }
+  assert.throws(() => merge([], { archetypes: ["x"] }), /`archetypes:` must be a map/);
+  const patched = merge([], { archetypes: { "node-web": { test: "pnpm test" } } }).archetypes;
+  assert.deepEqual(patched["node-web"], {
+    ...REGISTRY_DEFAULTS.archetypes["node-web"],
+    test: "pnpm test",
+  });
+});
+
 test("the local overlay wins and may add top-level keys", () => {
   const out = merge(
     [frag("demo", { services: { backend: { memory_limit: "256M", environment: { A: "1" } } } })],
@@ -655,6 +700,29 @@ test("syncRegistry drops overlay entries that belong to a disabled repo and keep
   assert.equal(doc.services.web.memory_limit, "1G");
   assert.deepEqual(doc.infrastructure, {});
   assert.deepEqual(Object.keys(doc.repos), ["app"]);
+});
+
+test("syncRegistry writes a fragment's and the overlay's archetypes, minus a disabled repo's (SW-1168)", () => {
+  writeFragment(
+    "app",
+    "archetypes:\n  subgraph:\n    standards: [service]\nservices:\n  web:\n    path: apps/web\n    archetype: subgraph\n",
+  );
+  writeFragment("demo", "archetypes:\n  worker:\n    test: npm test\nservices: {}\n");
+  const overlay = "archetypes:\n  mine:\n    validate: Look at it.\n  worker:\n    test: npm t\n";
+  writeFileSync(localYaml(), overlay);
+  const [step] = syncRegistry({ reposRoot: repos });
+  assert.equal(step.ok, true, step.detail);
+  assert.ok(registryPath().startsWith(root + path.sep) && step.detail.includes(registryPath()));
+  const written = () => parse(readFileSync(registryPath(), "utf8"));
+  assert.deepEqual(written().archetypes.subgraph, { standards: ["service"] });
+  assert.equal(written().services.web.archetype, "subgraph");
+  assert.deepEqual(written().archetypes.mine, { validate: "Look at it." });
+  assert.deepEqual(written().archetypes.worker, { test: "npm t" });
+
+  writeFileSync(localYaml(), `disabled_fragments: [demo]\n${overlay}`);
+  assert.equal(syncRegistry({ reposRoot: repos })[0].ok, true);
+  assert.equal(written().archetypes.worker, undefined, "neither the archetype nor its patch");
+  assert.deepEqual(written().archetypes.mine, { validate: "Look at it." });
 });
 
 test("syncRegistry notes a disabled name with no fragment and changes nothing else (SW-129)", () => {

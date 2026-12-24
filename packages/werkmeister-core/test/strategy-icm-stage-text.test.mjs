@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { stageTextBlocks } from "../dist/archetypes.js";
 import { sandboxHome } from "../dist/config.js";
 import { SandboxError } from "../dist/errors.js";
+import { syncRegistry } from "../dist/registry_sync.js";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { WorkflowError } from "../dist/strategies/icm_external.js";
 import { exportWorkflow, strategyById } from "../dist/strategies/index.js";
@@ -114,6 +115,26 @@ test("feature: each role lands in its stage, own text beats the archetype's, sha
     },
     { services: REGISTRY },
   );
+});
+
+test("an archetype declared in a repo's fragment reaches the contract after registry sync (SW-1168)", async () => {
+  await withSandboxHome(async (home) => {
+    const reposRoot = path.join(home, "repos");
+    const dir = path.join(reposRoot, "demo-repo", ".werkmeister");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "services.yaml"),
+      "archetypes:\n  declared:\n    stages:\n      spec: DECLARED-SPEC state the diff.\n" +
+        "services:\n  products:\n    path: .\n    type: cli\n    archetype: declared\n",
+    );
+    const [step] = syncRegistry({ reposRoot });
+    assert.equal(step.ok, true, step.detail);
+    const root = initWs(home, "feature", "products");
+    assert.equal(
+      section(contract(root, "02_spec")),
+      "### `products` (archetype `declared`)\nDECLARED-SPEC state the diff.",
+    );
+  });
 });
 
 test("bugfix: roles map to reproduce / fix / exercise; spec text is dropped", async () => {

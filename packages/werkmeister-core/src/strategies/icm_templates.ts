@@ -975,7 +975,7 @@ const w9rExtension: Stage[] = [
       doNotLoad:
         "source trees beyond the one nearest example of the same kind, `_shared/standards.md`, `.werkmeister/*.yml`.",
       process: [
-        "Name the kind: skill, ICM workflow or services.yaml fragment (including a service's `archetype:` choice and `stages:` text). If the issue needs TypeScript (a pane mod, a hook, an MCP tool, a CLI command, a harness adapter, an issue-tracker backend, a new archetype in `archetypes.ts`), stop: write that in `output/design.md` under `status: proposed` and recommend the feature workflow.",
+        "Name the kind: skill, ICM workflow or services.yaml fragment (including a new archetype under `archetypes:`, a service's `archetype:` choice and `stages:` text). If the issue needs TypeScript (a pane mod, a hook, an MCP tool, a CLI command, a harness adapter, an issue-tracker backend, a change to a built-in archetype in `scaffold.ts`), stop: write that in `output/design.md` under `status: proposed` and recommend the feature workflow.",
         `Name where it lives, from ${v.repos}: the werkmeister repo (\`plugins/werkmeister/skills/<name>/\`, a built-in), or an app repo's \`.werkmeister/\` (\`workflows/<type>/\`, \`services.yaml\`). An extension for your own \`~/.werkmeister/\` only is not this workflow: it has no repo to open a PR in. With no werkmeister worktree in the workspace, \`with-fixture-workspace\` proves it on the installed CLI.`,
         "Read the one nearest existing extension of the same kind and list what the new one copies from it and what differs.",
         // One line: workflow export keeps a step's first line only.

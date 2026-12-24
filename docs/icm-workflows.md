@@ -112,7 +112,7 @@ A spike has no propose stage. The recommendation in `findings.md` becomes the br
 | `02_build`: write the extension and prove it loads and works | the extension files, `exercise.md` | read the diff and `exercise.md` |
 | `03_propose` | see [The propose stage and the gate](#the-propose-stage-and-the-gate) | |
 
-Use it for a declarative werkmeister extension: a skill, an ICM workflow or a services.yaml fragment. Design names the kind, where it lives (the werkmeister repo or an app repo's `.werkmeister/`) and the proof, a `with-fixture-workspace` run for a workflow or a fragment; build writes the extension and runs that proof. Code extensions (pane mods, hooks, MCP tools, CLI commands, harness adapters, issue-tracker backends, archetypes) use `feature`.
+Use it for a declarative werkmeister extension: a skill, an ICM workflow or a services.yaml fragment (including a [new archetype](registry-fragments.md#archetypes)). Design names the kind, where it lives (the werkmeister repo or an app repo's `.werkmeister/`) and the proof, a `with-fixture-workspace` run for a workflow or a fragment; build writes the extension and runs that proof. Code extensions (pane mods, hooks, MCP tools, CLI commands, harness adapters, issue-tracker backends, changes to the built-in archetypes) use `feature`.
 
 ## Giving agents app-specific stage steps
 
@@ -131,7 +131,7 @@ services:
       exercise: "Query the changed field through the local router, not the subgraph directly."
 ```
 
-A shipped archetype can carry the same `stages:` as a default for its services, and a service's own text wins, per role. Roles, the 600-character limit and how the text is shown: [Registry fragments § Stage text](registry-fragments.md#stage-text). The next `werkmeister workspace init` after `werkmeister registry sync` picks up a change.
+An archetype, built in or [declared in a fragment](registry-fragments.md#archetypes), can carry the same `stages:` as a default for its services, and a service's own text wins, per role. Roles, the 600-character limit and how the text is shown: [Registry fragments § Stage text](registry-fragments.md#stage-text). The next `werkmeister workspace init` after `werkmeister registry sync` picks up a change.
 
 ## Adding your own workflow
 

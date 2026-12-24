@@ -139,7 +139,9 @@ changed.
 ### 4.1 Workspace activation (init time) — `resolveActiveStandards`
 
 The registry is `~/.werkmeister/services.yaml`, whose `archetypes:` block is the single control
-surface. An archetype bundles what a service *type* contributes to a workspace:
+surface. The built-in ones ship with werkmeister, and a repo's fragment may
+[add its own](registry-fragments.md#archetypes). An archetype bundles what a service *type*
+contributes to a workspace:
 
 ```yaml
 archetypes:

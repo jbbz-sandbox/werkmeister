@@ -1196,6 +1196,7 @@ test("w9r-extension: design gates on design.md, build proves by kind, skills che
       assert.match(ctx["01_design"], /`output\/design\.md`, its first line `status: proposed`/);
       assert.match(ctx["01_design"], /with-fixture-workspace --workflow <dir> workspace init/);
       assert.match(ctx["01_design"], /with-fixture-workspace --fragment <file> registry sync/);
+      assert.match(ctx["01_design"], /fragment \(including a new archetype under `archetypes:`/);
       assert.match(
         fs.readFileSync(path.join(fx.workspace, "AGENTS.md"), "utf8"),
         /`stages\/01_design\/output\/design\.md` reads `status: decided`/,
