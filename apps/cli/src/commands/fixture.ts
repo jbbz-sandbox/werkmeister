@@ -33,6 +33,7 @@ import {
 } from "werkmeister-core/fixture_workspace";
 import YAML from "yaml";
 import { BAD_HINT } from "../lib/fixture_hints.js";
+import { flagBases, inside, resolveFlag } from "../lib/fixture_paths.js";
 
 const USAGE =
   "usage: with-fixture-workspace [--no-wait] [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--create-fails] [--tty] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--gh-files <path>[,<path>]...] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--jira-statuses <name>[,<name>]...] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <werkmeister args> [--then <werkmeister args> | --then-append <path> <text> | --then-write <path> <text>]...\n(fixture options come first: the first other argument starts the werkmeister args)";
@@ -45,43 +46,8 @@ const PR_URL = /^https:\/\/github\.com\/o\/[A-Za-z0-9][\w.-]*\/pull\/\d+$/;
 const PR_LINE_KEYS = "skip_release|skip_exercise|skip_review|release";
 const LINE_BREAK = /[\r\n\u2028\u2029\u0085]/;
 
-/**
- * *p* resolved under *base*, real path, or null when it escapes it (absolute, `..`, a symlink out).
- * The wrapper is pre-approved, so it must not read or print files outside the fixture (or, for
- * a file flag, outside the worktree of the running build: SW-916).
- */
-export function inside(base: string | null, p: string): string | null {
-  if (base === null) return null;
-  const b = fs.realpathSync(base);
-  let r = path.resolve(b, p);
-  if (fs.existsSync(r)) r = fs.realpathSync(r);
-  return r.startsWith(b + path.sep) ? r : null;
-}
-
-const BUILD_ENTRY = path.join("apps", "cli", "dist", "main.js");
-
-/**
- * The worktree of the running build (`<wt>/apps/cli/dist/main.js`): file flags resolve here, whatever the shell's cwd, since the allow rule doesn't pin it (SW-916).
- * null for any other layout (an npm global's `<prefix>/lib/node_modules/werkmeister/dist/main.js`), so every file flag is refused (SW-1064).
- */
-const cliWorktree = (): string | null => {
-  const entry = path.resolve(process.argv[1] as string);
-  return entry.endsWith(path.sep + BUILD_ENTRY)
-    ? path.resolve(path.dirname(entry), "../../..")
-    : null;
-};
-
-/**
- * A file flag's refusal. Outside the worktree it names where the path resolved and the base:
- * a host absolute path given in the container resolves against /app (SW-1083).
- */
-function outside(base: string | null, p: string): { file?: string; base?: string } {
-  if (base === null || inside(base, p)) return {};
-  const b = fs.realpathSync(base);
-  return { file: path.resolve(b, p), base: b };
-}
-
-export function parse(argv: string[], base = cliWorktree()) {
+export function parse(argv: string[], base: string | string[] | null = flagBases()) {
+  const bases = base === null ? [] : [base].flat();
   const opts = {
     gate: false,
     bare: false,
@@ -165,8 +131,8 @@ export function parse(argv: string[], base = cliWorktree()) {
     } else if (a === "--running" && argv[i + 1] !== undefined) {
       // fixturePreset checks each value; here only the shape: five tab-separated columns a line, six with the running execs (SW-856), seven with asking 0|1 (SW-1147).
       const p = argv[++i] as string;
-      const file = inside(base, p);
-      if (!file || !fs.existsSync(file)) return { bad: a, ...outside(base, p) };
+      const { file, refusal } = resolveFlag(bases, p);
+      if (!file || !fs.existsSync(file)) return { bad: a, ...refusal };
       const rows = fs
         .readFileSync(file, "utf8")
         .split("\n")
@@ -223,8 +189,8 @@ export function parse(argv: string[], base = cliWorktree()) {
       argv[i + 1] !== undefined
     ) {
       const p = argv[++i] as string;
-      const file = inside(base, p);
-      if (!file || !fs.existsSync(file)) return { bad: a, ...outside(base, p) };
+      const { file, refusal } = resolveFlag(bases, p);
+      if (!file || !fs.existsSync(file)) return { bad: a, ...refusal };
       const keys = {
         "--services": "services",
         "--fragment": "fragment",
@@ -248,8 +214,8 @@ export function parse(argv: string[], base = cliWorktree()) {
       opts.change = p;
     } else if ((a === "--workspace" || a === "--config") && argv[i + 1] !== undefined) {
       const p = argv[++i] as string;
-      const file = inside(base, p);
-      if (!file) return { bad: a, ...outside(base, p) };
+      const { file, refusal } = resolveFlag(bases, p);
+      if (!file) return { bad: a, ...refusal };
       let yml: unknown = null;
       try {
         if (file && fs.existsSync(file)) yml = YAML.parse(fs.readFileSync(file, "utf8"));
@@ -257,14 +223,14 @@ export function parse(argv: string[], base = cliWorktree()) {
       if (!yml || typeof yml !== "object" || Array.isArray(yml)) return { bad: a };
       opts[a === "--workspace" ? "workspace" : "config"] = yml as Record<string, unknown>;
     } else if (a === "--workflow" && argv[i + 1] !== undefined) {
-      const dir = inside(base, argv[++i] as string);
+      const { file: dir, base: wt, refusal } = resolveFlag(bases, argv[++i] as string);
+      if (!dir) return { bad: a, ...refusal };
       // Missing: inside(dir, …) would realpath it and throw ENOENT (SW-1167).
-      if (dir && !fs.existsSync(dir))
-        return { bad: a, file: dir, base: fs.realpathSync(base as string) };
-      const yml = dir && inside(dir, "workflow.yaml");
-      if (!dir || !yml || !fs.existsSync(yml)) return { bad: a };
+      if (!fs.existsSync(dir)) return { bad: a, file: dir, base: fs.realpathSync(wt as string) };
+      const yml = inside(dir, "workflow.yaml");
+      if (!yml || !fs.existsSync(yml)) return { bad: a };
       // Resolved before listing: a symlinked stages/ must not list a folder out of the worktree.
-      const stages = inside(base, path.join(dir, "stages"));
+      const stages = inside(wt, path.join(dir, "stages"));
       if (!stages && fs.existsSync(path.join(dir, "stages"))) return { bad: a };
       const names =
         stages && fs.existsSync(stages)
@@ -273,7 +239,7 @@ export function parse(argv: string[], base = cliWorktree()) {
       const files: Record<string, string> = { "workflow.yaml": fs.readFileSync(yml, "utf8") };
       for (const n of names) {
         // Each file again: a symlinked stage file could point out of the worktree.
-        const f = inside(base, path.join(dir, "stages", n));
+        const f = inside(wt, path.join(dir, "stages", n));
         // A dangling link is not realpath'd by inside(), so it passes and the read would throw (SW-1119).
         if (!f || !fs.existsSync(f)) return { bad: a };
         files[`stages/${n}`] = fs.readFileSync(f, "utf8");
@@ -386,19 +352,21 @@ function show(label: string, file: string): void {
 const INIT_FIRST =
   "feature up, pr gate and pr open need init's compose.yml: put init first, e.g. `workspace init --no-build --then feature up` (`--gate` runs init itself)";
 
-export async function run(argv: string[], base = cliWorktree()): Promise<void> {
+export async function run(argv: string[], base?: string | string[] | null): Promise<void> {
   const parsed = parse(argv, base);
   if ("bad" in parsed || parsed.steps.some((s) => Array.isArray(s) && s.length === 0)) {
     if ("bad" in parsed)
       console.error(
-        "file" in parsed && parsed.file
-          ? parsed.bad === "--workflow"
-            ? `--workflow: ${parsed.file} is not a folder (resolved against ${parsed.base}, the worktree of the running CLI): pass a folder under it holding workflow.yaml`
-            : `${parsed.bad}: a file under the worktree; ${parsed.file} is not under ${parsed.base} (the worktree, as this process sees it): pass it relative to the worktree`
-          : parsed.bad.startsWith("--then-")
-            ? "--then-append|--then-write <path> <text>: after a werkmeister step, followed by --then or the end; <path> a .md in the fixture workspace (no .git), an existing file for --then-append, a stage output, stages/<stage>/output/<name>.md (not pr-*), in an existing folder for --then-write; --then-append also takes workflow:workflow.yaml / workflow:stages/<name>.md"
-            : (BAD_HINT[parsed.bad] ??
-              `${parsed.bad}: a file under the worktree${parsed.bad === "--workspace" || parsed.bad === "--config" ? ", holding a YAML mapping" : ""}`),
+        "matches" in parsed && parsed.matches
+          ? `${parsed.bad}: that path is in more than one worktree (${parsed.matches.join(", ")}): pass the absolute path of one`
+          : "file" in parsed && parsed.file
+            ? parsed.bad === "--workflow"
+              ? `--workflow: ${parsed.file} is not a folder under ${parsed.base} (the worktree, as this process sees it): pass a folder under it holding workflow.yaml`
+              : `${parsed.bad}: a file under the worktree; ${parsed.file} is not under ${parsed.base} (the worktree, as this process sees it): pass it relative to the worktree`
+            : parsed.bad.startsWith("--then-")
+              ? "--then-append|--then-write <path> <text>: after a werkmeister step, followed by --then or the end; <path> a .md in the fixture workspace (no .git), an existing file for --then-append, a stage output, stages/<stage>/output/<name>.md (not pr-*), in an existing folder for --then-write; --then-append also takes workflow:workflow.yaml / workflow:stages/<name>.md"
+              : (BAD_HINT[parsed.bad] ??
+                `${parsed.bad}: a file under the worktree${parsed.bad === "--workspace" || parsed.bad === "--config" ? ", holding a YAML mapping" : ""}`),
       );
     console.error(`${USAGE}\n${INIT_FIRST}`);
     process.exitCode = 2;

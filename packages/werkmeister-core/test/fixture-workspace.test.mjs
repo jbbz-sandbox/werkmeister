@@ -373,6 +373,7 @@ test("with-fixture-workspace runs /app's CLI when /app is its worktree, and says
       path.join(wt, "apps", "cli", "dist", "main.js"),
       "console.log(process.argv[1])\n",
     );
+    fs.writeFileSync(path.join(wt, "apps", "cli", "werkmeister"), "");
     const script = writeFixtureWrapper(ws);
     // A stand-in for with-temp-home: drop --no-wait, run the rest.
     fs.writeFileSync(
@@ -407,6 +408,74 @@ test("with-fixture-workspace runs /app's CLI when /app is its worktree, and says
       code: 0,
       out: path.join(tmp, "app", "apps", "cli", "dist", "main.js"),
     });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// SW-1166: which CLI the script runs, by what the workspace holds.
+test("with-fixture-workspace runs a werkmeister worktree's build in either layout, else the installed CLI (SW-1166)", async () => {
+  const { writeFixtureWrapper } = await import("../dist/temp_home.js");
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fixture-cli-")));
+  try {
+    const bin = path.join(tmp, "bin");
+    fs.mkdirSync(bin);
+    const installed = path.join(bin, "werkmeister");
+    fs.writeFileSync(installed, '#!/bin/sh\necho "installed $WERKMEISTER_FIXTURE_WORKSPACE $*"\n', {
+      mode: 0o755,
+    });
+    const run = async (name, seed, PATH = `${bin}:${process.env.PATH}`, arg = "x") => {
+      const ws = path.join(tmp, name);
+      const script = writeFixtureWrapper(ws);
+      fs.writeFileSync(
+        path.join(path.dirname(script), "with-temp-home"),
+        '#!/bin/sh\n[ "$1" != --no-wait ] || shift\nexec "$@"\n',
+        { mode: 0o755 },
+      );
+      seed(ws);
+      return new Promise((resolve) =>
+        execFile(script, ["--no-wait", arg], { env: { ...process.env, PATH } }, (e, out, err) =>
+          resolve(e ? { code: e.code, out: err } : { code: 0, out: out.trim() }),
+        ),
+      );
+    };
+    const worktree = (dir, { launcher = true, built = true } = {}) => {
+      fs.mkdirSync(path.join(dir, "apps", "cli", "dist"), { recursive: true });
+      fs.mkdirSync(path.join(dir, "node_modules", "x"), { recursive: true });
+      if (launcher) fs.writeFileSync(path.join(dir, "apps", "cli", "werkmeister"), "");
+      if (built)
+        fs.writeFileSync(
+          path.join(dir, "apps", "cli", "dist", "main.js"),
+          'console.log("branch", process.env.WERKMEISTER_FIXTURE_WORKSPACE)\n',
+        );
+    };
+    for (const [name, sub] of [
+      ["old", "wt"],
+      ["new", "code/wt"],
+    ])
+      assert.deepEqual(await run(name, (ws) => worktree(path.join(ws, sub))), {
+        code: 0,
+        out: `branch ${path.join(tmp, name)}`,
+      });
+    // Not built: refused, never the installed CLI, which would pass without running the branch.
+    const unbuilt = await run("unbuilt", (ws) =>
+      worktree(path.join(ws, "code", "wt"), { built: false }),
+    );
+    assert.equal(unbuilt.code, 2);
+    assert.match(unbuilt.out, /no built CLI at .*code\/wt\/apps\/cli\/dist\/main\.js; build it/);
+    // An app repo's own built apps/cli is not werkmeister's.
+    const app = (ws) => worktree(path.join(ws, "code", "app"), { launcher: false });
+    assert.deepEqual(await run("app", app), {
+      code: 0,
+      out: `installed ${path.join(tmp, "app")} internal fixture x`,
+    });
+    // No ask rule covers it there, and it runs commands on the host.
+    const execRuns = await run("exec-runs", app, undefined, "--exec-runs");
+    assert.equal(execRuns.code, 2);
+    assert.match(execRuns.out, /--exec-runs needs a werkmeister worktree/);
+    const none = await run("none", app, "/usr/bin:/bin");
+    assert.equal(none.code, 2);
+    assert.match(none.out, /no werkmeister worktree under .* and no werkmeister on PATH/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
