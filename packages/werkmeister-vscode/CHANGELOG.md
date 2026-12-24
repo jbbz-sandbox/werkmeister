@@ -1,5 +1,15 @@
 # vscode-plugin
 
+## 0.130.0
+
+### Patch Changes
+
+- 82a8c4e: Experimental ACP relay: `werkmeister internal acp` runs an ACP agent (`claude-agent-acp` by default) for an ACP chat panel such as Zed or Multicoder, passes every message through untouched, and sends each step to the daemon. The daemon pushes it over `GET /api/acp/stream`, and a VS Code workspace card shows it live.
+- Updated dependencies [82a8c4e]
+- Updated dependencies [fe4fcc7]
+  - werkmeister-core@0.130.0
+  - werkmeister-ui@0.7.149
+
 ## 0.129.1
 
 ### Patch Changes

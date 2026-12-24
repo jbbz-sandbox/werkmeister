@@ -1,5 +1,16 @@
 # sandbox-mcp
 
+## 0.12.33
+
+### Patch Changes
+
+- 82a8c4e: Experimental ACP relay: `werkmeister internal acp` runs an ACP agent (`claude-agent-acp` by default) for an ACP chat panel such as Zed or Multicoder, passes every message through untouched, and sends each step to the daemon. The daemon pushes it over `GET /api/acp/stream`, and a VS Code workspace card shows it live.
+- fe4fcc7: New `harness: cursor` for Cursor / Grok Build: `workspace init --harness cursor` writes `.cursor/mcp.json` (the daemon and this workspace's token, git-ignored) and `.cursor/hooks.json` (session-start context, standards gate, PR guard, agent state, auto-stop), and Continue opens `grok`. Trust the folder once with `grok --trust`. The session transcript tools don't read Grok sessions yet (SW-1533).
+- Updated dependencies [82a8c4e]
+- Updated dependencies [fe4fcc7]
+  - werkmeister-core@0.130.0
+  - werkmeister-ui@0.7.149
+
 ## 0.12.32
 
 ### Patch Changes
