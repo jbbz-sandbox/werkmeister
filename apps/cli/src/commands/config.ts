@@ -11,7 +11,7 @@
  *   werkmeister machine config                       # print resolved config + origins + the whole YAML, secrets masked (read-only)
  *   werkmeister machine config --write               # interactive wizard (create or edit), then write
  *   werkmeister machine config --repos-root … …      # non-interactive set
- *   werkmeister machine config --check               # validate, incl. the workspace repo and its clone; nonzero exit on drift
+ *   werkmeister machine config --check               # validate, incl. the workspace repo and its clone, and each Jira project's statuses and board column; nonzero exit on drift
  *
  * Values come only from the YAML at runtime; ``WERKMEISTER_*`` env vars are a derived
  * export for backward compatibility. On first run the wizard seeds its defaults
@@ -28,6 +28,8 @@ import { currentLogger } from "werkmeister-core/logger";
 import { workspaceRepoProblems } from "werkmeister-core/machine_setup";
 import { PROJECTS_UP_TO_DATE, projectsStep } from "werkmeister-core/migrate";
 import { modelTiers } from "werkmeister-core/model_tiers";
+import { loadProjects } from "werkmeister-core/projects";
+import { workflowProblems } from "werkmeister-core/workflow_check";
 import { Colors, getSandboxRoot, info, success, warn } from "../lib/config.js";
 import { runWizard } from "../lib/wizard.js";
 
@@ -92,7 +94,7 @@ function show(cfg: ReturnType<typeof gc.load>): void {
 }
 
 /** What `--check` fails on; `project add` prints it after a write too (SW-924). */
-export function configProblems(cfg: ReturnType<typeof gc.load>): string[] {
+export async function configProblems(cfg: ReturnType<typeof gc.load>): Promise<string[]> {
   const problems = gc.check(cfg);
   const projects = projectsStep(true);
   // A note for the person (tokens that differ) shows, but only something --write writes fails the check.
@@ -104,6 +106,12 @@ export function configProblems(cfg: ReturnType<typeof gc.load>): string[] {
   else if (projects.detail !== PROJECTS_UP_TO_DATE) warn(`${projects.label}: ${projects.detail}`);
   const repo = gc.loadWorkspaceRepo(cfg);
   if (repo) problems.push(...workspaceRepoProblems(getReposRoot(), repo));
+  // SW-926: a status or column Jira lacks fails; a check that could not run (no token, Jira down) only warns.
+  for (const p of loadProjects(cfg)) {
+    const wf = await workflowProblems(p);
+    problems.push(...wf.problems);
+    for (const note of wf.notes) warn(note);
+  }
   return problems;
 }
 
@@ -111,7 +119,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   let cfg = gc.load();
 
   if (args.check) {
-    const problems = configProblems(cfg);
+    const problems = await configProblems(cfg);
     if (problems.length) {
       for (const p of problems) {
         console.log(`${Colors.RED}✗ ${p}${Colors.RESET}`);

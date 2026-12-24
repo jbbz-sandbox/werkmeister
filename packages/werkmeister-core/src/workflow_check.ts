@@ -1,0 +1,63 @@
+/**
+ * SW-926: does a Jira project's config name statuses and a board column its Jira has?
+ * `werkmeister machine config --check` fails on each problem; `werkmeister infra connect` prints them.
+ * Without a token, or when Jira can't be read, the check is skipped with a note instead.
+ */
+
+import { resolveIssueStatuses } from "./issue_status.js";
+import { jiraCredsFor } from "./jira_auth.js";
+import { jiraBoardColumnsAs, jiraProjectStatusesRest } from "./jira-rest.js";
+import type { Project } from "./projects.js";
+
+/** `problems`: config naming something Jira lacks. `notes`: why a part was not checked. */
+export interface WorkflowCheck {
+  problems: string[];
+  notes: string[];
+}
+
+const has = (names: string[], want: string) =>
+  names.some((n) => n.toLowerCase() === want.toLowerCase());
+
+/** Compare *p*'s `issue_statuses` and `board.ready` with its Jira workflow and board. Never throws; GitHub projects get an empty result. */
+export async function workflowProblems(p: Project): Promise<WorkflowCheck> {
+  const out: WorkflowCheck = { problems: [], notes: [] };
+  if (p.tracker !== "jira") return out;
+  const at = `projects.${p.name}`;
+  const creds = jiraCredsFor(p.scope);
+  if (!creds) {
+    out.notes.push(
+      `${at}: workflow not checked: no Jira API token for ${p.scope.site ?? "(no site)"} (werkmeister project add ${p.name})`,
+    );
+    return out;
+  }
+  const key = p.scope.project;
+  if (!key)
+    out.notes.push(`${at}: issue_statuses not checked: no Jira project key (tracker.project)`);
+  else {
+    try {
+      const statuses = (await jiraProjectStatusesRest(p.scope)) ?? [];
+      // Resolved, so the tracker defaults are checked too and a point set to null is not.
+      for (const [point, status] of Object.entries(resolveIssueStatuses(p.issueStatuses, "jira")))
+        if (status !== null && !has(statuses, status))
+          out.problems.push(
+            `${at}: issue_statuses.${point} "${status}" is not a status in Jira project ${key} ` +
+              `(it has: ${statuses.join(", ")}) — set it to one of those, or to null to skip that point`,
+          );
+    } catch (e) {
+      out.notes.push(`${at}: workflow not checked: ${(e as Error).message}`);
+    }
+  }
+  if (p.board) {
+    try {
+      const columns = await jiraBoardColumnsAs(creds, p.board.id);
+      if (!has(columns, p.board.ready))
+        out.problems.push(
+          `${at}: board.ready "${p.board.ready}" is not a column on board ${p.board.id} ` +
+            `(it has: ${columns.join(", ")}) — set it to one of those`,
+        );
+    } catch (e) {
+      out.notes.push(`${at}: board not checked: ${(e as Error).message}`);
+    }
+  }
+  return out;
+}

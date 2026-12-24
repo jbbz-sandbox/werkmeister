@@ -232,9 +232,10 @@ const JIRA_STATUSES = ["To Do", "In Progress", "In Review", "Done"];
  * the fake doesn't cover fails loudly. Point JIRA_BASE_URL at `url` with any email and token.
  * Every key is a parentless `fixture issue`, except story SW-595 under epic SW-585 (SW-633).
  * Story SW-596's parent SW-586 answers 500 (SW-1015). SW-964 has two attachments, served from
- * `GET /rest/api/2/attachment/content/<id>`.
+ * `GET /rest/api/2/attachment/content/<id>`. *statuses* is the workflow: the transitions every issue
+ * offers and `GET /rest/api/2/project/<KEY>/statuses` (SW-926).
  */
-export async function startFakeJira(): Promise<FakeDaemon> {
+export async function startFakeJira(statuses: string[] = JIRA_STATUSES): Promise<FakeDaemon> {
   const calls: string[] = [];
   const status = new Map<string, string>();
   const statusOf = (key: string) => status.get(key) ?? "To Do";
@@ -321,11 +322,11 @@ export async function startFakeJira(): Promise<FakeDaemon> {
     if (m && req.method === "GET" && !m[2]) return reply(200, issue(key));
     if (m?.[2] === "/transitions" && req.method === "GET")
       return reply(200, {
-        transitions: JIRA_STATUSES.map((name, i) => ({ id: String(i + 1), name, to: { name } })),
+        transitions: statuses.map((name, i) => ({ id: String(i + 1), name, to: { name } })),
       });
     if (m?.[2] === "/transitions" && req.method === "POST") {
       const id = Number(JSON.parse(body || "{}").transition?.id);
-      const to = JIRA_STATUSES[id - 1];
+      const to = statuses[id - 1];
       if (!to) return reply(400, { errorMessages: [`fake jira: no transition ${id}`] });
       status.set(key, to);
       return reply(204);
@@ -341,6 +342,11 @@ export async function startFakeJira(): Promise<FakeDaemon> {
         .filter(Boolean);
       return reply(200, { issues: found.map(issue) });
     }
+    if (
+      req.method === "GET" &&
+      /^\/rest\/api\/2\/project\/[A-Z][A-Z0-9]*\/statuses$/.test(url.pathname)
+    )
+      return reply(200, [{ name: "Task", statuses: statuses.map((name) => ({ name })) }]);
     // SW-924: `project add` lists the boards, then the picked one's columns.
     if (req.method === "GET" && url.pathname === "/rest/agile/1.0/board")
       return reply(200, {

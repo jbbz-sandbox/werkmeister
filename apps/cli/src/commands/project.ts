@@ -219,13 +219,13 @@ async function add(a: Record<string, unknown>, { check = true } = {}): Promise<s
   const p = addProject(name, projectRaw(f), { token });
   if (a.default) setDefaultProject(name);
   success(`Added project ${name}${p.default || a.default ? " (the default)" : ""}.`);
-  if (check) reportCheck(name);
+  if (check) await reportCheck(name);
   return name;
 }
 
 /** Print what `machine config --check` reports after *name* is written; the project stays saved either way. */
-function reportCheck(name: string): void {
-  const problems = configProblems(load());
+async function reportCheck(name: string): Promise<void> {
+  const problems = await configProblems(load());
   if (!problems.length) {
     success("config.yaml passes `werkmeister machine config --check`.");
     return;

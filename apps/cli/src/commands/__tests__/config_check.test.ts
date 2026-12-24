@@ -11,6 +11,11 @@ vi.mock("werkmeister-core/global_config", () => ({
   loadWorkspaceRepo: vi.fn(() => ""),
 }));
 vi.mock("werkmeister-core/machine_setup", () => ({ workspaceRepoProblems: vi.fn(() => []) }));
+// The real ~/.werkmeister stays unread, and no Jira is called.
+vi.mock("werkmeister-core/projects", () => ({ loadProjects: () => [{ name: "ps" }] }));
+vi.mock("werkmeister-core/workflow_check", () => ({
+  workflowProblems: vi.fn(async () => ({ problems: [], notes: [] })),
+}));
 vi.mock("werkmeister-core/migrate", () => ({
   PROJECTS_UP_TO_DATE: "nothing to migrate",
   projectsStep: vi.fn(() => ({
@@ -25,6 +30,7 @@ import { check, loadWorkspaceRepo } from "werkmeister-core/global_config";
 import { workspaceRepoProblems } from "werkmeister-core/machine_setup";
 import { projectsStep } from "werkmeister-core/migrate";
 import { withReporter } from "werkmeister-core/reporter";
+import { workflowProblems } from "werkmeister-core/workflow_check";
 import { run } from "../config.js";
 import { makeRecorder } from "./helpers/recorder.js";
 
@@ -115,4 +121,28 @@ it("a projects step that fails (a main conflict) fails the check, without the --
   await expect(checkRun()).rejects.toThrow("exit 1");
   expect(out).toContain("projects.main is not the old jira tracker");
   expect(out).not.toContain("config --write");
+});
+
+it("a status or column Jira lacks fails the check, without the --write hint (SW-926)", async () => {
+  vi.mocked(check).mockReturnValue([]);
+  vi.mocked(workflowProblems).mockResolvedValueOnce({
+    problems: [
+      'projects.ps: issue_statuses.in_review "In Review" is not a status in Jira project PS (it has: To Do, In Progress, Done) — set it to one of those, or to null to skip that point',
+    ],
+    notes: [],
+  });
+  await expect(checkRun()).rejects.toThrow("exit 1");
+  expect(out).toContain('✗ projects.ps: issue_statuses.in_review "In Review"');
+  expect(out).toContain("problems `--write` does not fix");
+});
+
+it("a workflow check that could not run (no token) is a line, not a failure (SW-926)", async () => {
+  vi.mocked(check).mockReturnValue([]);
+  vi.mocked(workflowProblems).mockResolvedValueOnce({
+    problems: [],
+    notes: ["projects.ps: workflow not checked: no Jira API token for https://ps.atlassian.net"],
+  });
+  await checkRun();
+  expect(out).toContain("workflow not checked: no Jira API token");
+  expect(out).toContain("Global werkmeister config is in order.");
 });

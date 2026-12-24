@@ -21,8 +21,9 @@ import {
 } from "werkmeister-core/issue_tracker";
 import { currentLogger } from "werkmeister-core/logger";
 import { run as procRun } from "werkmeister-core/proc";
-import { loadProjects } from "werkmeister-core/projects";
+import { loadProjects, type Project } from "werkmeister-core/projects";
 import { DASHBOARD, MCP, status as webStatus } from "werkmeister-core/web_servers";
+import { workflowProblems } from "werkmeister-core/workflow_check";
 import { Colors } from "../lib/config.js";
 import { interruptSignal } from "../lib/interrupt.js";
 
@@ -34,9 +35,9 @@ export function trackerLine(label: string, auth: TrackerAuth): string {
 
 /** Report sign-in for each project's tracker (SW-104); on a TTY, offer GitHub's own login. Never fails connect. */
 export async function checkTracker(): Promise<void> {
-  let checks: [IssueTrackerStrategy, string][] = [];
+  let checks: [IssueTrackerStrategy, Project][] = [];
   try {
-    checks = loadProjects().map((p): [IssueTrackerStrategy, string] => [projectTracker(p), p.name]);
+    checks = loadProjects().map((p): [IssueTrackerStrategy, Project] => [projectTracker(p), p]);
   } catch (e) {
     currentLogger().error({ err: e }, "connect: issue tracker check failed");
     console.log(
@@ -51,8 +52,8 @@ export async function checkTracker(): Promise<void> {
   for (const [tracker, project] of checks) await checkOne(tracker, project);
 }
 
-async function checkOne(tracker: IssueTrackerStrategy, project: string): Promise<void> {
-  const label = `${tracker.label} (${project})`;
+async function checkOne(tracker: IssueTrackerStrategy, project: Project): Promise<void> {
+  const label = `${tracker.label} (${project.name})`;
   try {
     let auth = await tracker.checkAuth();
     if (!auth.ok && tracker.id === "github" && process.stdin.isTTY) {
@@ -68,6 +69,12 @@ async function checkOne(tracker: IssueTrackerStrategy, project: string): Promise
       }
     }
     console.log(trackerLine(label, auth));
+    // SW-926: the same comparison `machine config --check` fails on; here it only warns.
+    if (auth.ok) {
+      const wf = await workflowProblems(project);
+      for (const line of [...wf.problems, ...wf.notes])
+        console.log(`  ${Colors.YELLOW}issue tracker · ${label} · ${line}${Colors.RESET}`);
+    }
   } catch (e) {
     currentLogger().error({ err: e, tracker: label }, "connect: issue tracker check failed");
     console.log(

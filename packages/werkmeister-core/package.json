@@ -119,6 +119,7 @@
     "./workspace_init": "./dist/workspace_init.js",
     "./workspace_prompts": "./dist/workspace_prompts.js",
     "./workspace_skills": "./dist/workspace_skills.js",
+    "./workflow_check": "./dist/workflow_check.js",
     "./worktrees": "./dist/worktrees.js"
   },
   "scripts": {
