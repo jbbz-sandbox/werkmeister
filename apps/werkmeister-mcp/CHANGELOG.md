@@ -1,5 +1,13 @@
 # sandbox-mcp
 
+## 0.12.34
+
+### Patch Changes
+
+- Updated dependencies [9ee1c7b]
+  - werkmeister-core@0.130.1
+  - werkmeister-ui@0.7.150
+
 ## 0.12.33
 
 ### Patch Changes
