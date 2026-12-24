@@ -173,7 +173,8 @@ file only when it is missing and never overwrites it.
  * The `archetypes:` and `mcp_servers:` registries. Owned by werkmeister, not
  * by any app repo: `standards:` keys must match a docs/standards/<key>.md
  * module and the MCP bodies are projected verbatim into .mcp.json, so a
- * fragment references these by name and never redefines them.
+ * fragment references these by name and never redefines them. It may add
+ * archetypes of its own (SW-1168), never MCP servers.
  *
  * `${VAR:-}` strings are expanded by the MCP client at session start, not by
  * the registry merge — they are deliberately plain strings here.
@@ -206,7 +207,7 @@ export const REGISTRY_DEFAULTS: Record<string, any> = {
         "Walk the open items in MANUAL-CHECKLIST.md for anything visual.",
     },
   },
-  // SW-69: unlike archetypes, a fragment may add caches; it may not redefine these.
+  // SW-69: a fragment may add caches; it may not redefine these.
   // Volumes, not host dirs: over the VM's file share a warm pnpm install took
   // 15.5 s against 5.6 s from a volume (SW-31).
   caches: {

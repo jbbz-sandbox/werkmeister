@@ -794,11 +794,13 @@ type Rendered = {
   setup_services: ServicesConfig;
   infrastructure?: Record<string, unknown>;
   caches?: Record<string, unknown>;
+  archetypes?: Record<string, unknown>;
 };
 
 /**
  * What the repo's own fragment changes for its gate (SW-573): its services whose rendered
- * entries differ from the base's (*before*), or `all` naming the change that reaches every
+ * entries, or the archetypes they name (SW-1168), differ from the base's (*before*), or `all`
+ * naming the change that reaches every
  * service (a `repo:` key, its own `setup_services`, an `infrastructure:` or `caches:` entry,
  * SW-665). A mapping change counts only when it
  * moves a file of this diff: otherwise it changes no test.
@@ -833,8 +835,13 @@ export function fragmentTouched(
     for (const n of [...new Set([...Object.keys(b), ...Object.keys(m)])].sort())
       if (!isDeepStrictEqual(b[n], m[n])) reasons.push(`${section}: ${n}`);
   }
+  const archetypeOf = (r: Rendered, s: string) => r.archetypes?.[r.services[s]?.archetype ?? ""];
   const services = ((br["services"] ?? []) as string[])
-    .filter((s) => !isDeepStrictEqual(branch.services[s], before.services[s]))
+    .filter(
+      (s) =>
+        !isDeepStrictEqual(branch.services[s], before.services[s]) ||
+        !isDeepStrictEqual(archetypeOf(branch, s), archetypeOf(before, s)),
+    )
     .sort();
   return { all: reasons.length ? reasons.join(", ") : null, services };
 }
@@ -2024,12 +2031,14 @@ async function gateChecks(
   // The shared registry holds main's fragment; a branch that renames packages
   // must be tested with its own `test:` filters and path mappings (SW-25).
   let services = deps.services;
+  let archetypes = deps.archetypes;
   let repo = deps.repos[file.dir] ?? {};
   let own: MergedRegistry | null = null;
   try {
     own = deps.branchRegistry(file.dir, dir);
     if (own) {
       services = own.services;
+      archetypes = own.archetypes as ArchetypeRegistry;
       repo = own.repos[file.dir] ?? {};
     }
   } catch (e) {
@@ -2211,7 +2220,7 @@ async function gateChecks(
     ...touched.map((s) => {
       const why = reason(skips[s]);
       const none = serviceNoTests(services[s]);
-      const cmd = serviceTestCommand(s, services[s], deps.archetypes) ?? "";
+      const cmd = serviceTestCommand(s, services[s], archetypes) ?? "";
       return `${s}: ${why ? `skipped: ${why}` : none ? `no tests: ${none}` : cmd}`;
     }),
   ];
@@ -2318,7 +2327,7 @@ async function gateChecks(
     for (const svc of reused ? [] : touched) {
       // No skip_tests exception: a branch-rewritten `test:` is refused even for a skipped service.
       if (refused.has(svc) || !hostAccess(mounted[svc], ws)) continue;
-      const branchCmd = serviceTestCommand(svc, services[svc], deps.archetypes);
+      const branchCmd = serviceTestCommand(svc, services[svc], archetypes);
       if (branchCmd === serviceTestCommand(svc, deps.services[svc], deps.archetypes)) continue;
       refused.add(svc);
       add(`test ${svc}`, false, `not run with the branch's test: command: ${notHere}`);
@@ -2344,14 +2353,14 @@ async function gateChecks(
       !reused &&
       !reason(skips[s]) &&
       !refused.has(s) &&
-      serviceTestCommand(s, services[s], deps.archetypes),
+      serviceTestCommand(s, services[s], archetypes),
   );
   const covers = coveredRows(
     Object.fromEntries(
       withCommand.map((s) => [
         s,
         {
-          cmd: serviceTestCommand(s, services[s], deps.archetypes) ?? "",
+          cmd: serviceTestCommand(s, services[s], archetypes) ?? "",
           coveredBy: services[s]?.["test_covered_by"] as string | undefined,
         },
       ]),
@@ -2607,7 +2616,7 @@ async function gateChecks(
   for (const svc of reused ? [] : touched) {
     // A refused one's row would test compose.yml's container, not the branch's (SW-891).
     if (covers[svc] || refused.has(svc)) continue;
-    const cmd = serviceTestCommand(svc, services[svc], deps.archetypes);
+    const cmd = serviceTestCommand(svc, services[svc], archetypes);
     const why = reason(skips[svc]);
     const noTests = serviceNoTests(services[svc]);
     if (noTests) {
@@ -2642,6 +2651,15 @@ async function gateChecks(
         false,
         "no running container for this repo — run `werkmeister feature up`",
       );
+      continue;
+    }
+    // SW-1168: a service the branch renames or adds runs in another service's container, whose mounts the SW-627 check above never saw.
+    const machineId = own ?? svc;
+    if (
+      hostMounted.has(container) &&
+      cmd !== serviceTestCommand(machineId, deps.services[machineId], deps.archetypes)
+    ) {
+      add(`test ${svc}`, false, `not run with the branch's test: command: ${notHere}`);
       continue;
     }
     const set = services[svc]?.["test_timeout"];

@@ -20,7 +20,7 @@ services:
   my-api:
     path: services/my-api         # within the repo; `.` for the whole repo; a `..` segment fails the merge
     type: api                     # api | web | library | cli | extension
-    archetype: node-service       # optional; node-web | react-19 | node-service | node-tool | mcp-client
+    archetype: node-service       # optional; node-web | react-19 | node-service | node-tool | mcp-client, or one a fragment declares. See "Archetypes"
     test: "npm test"
     validate: "..."               # optional; how a person or agent checks a change by hand (overrides the archetype's). See "Test commands and validation guidance"
     stages:                       # optional; text the matching ICM stage contracts add (overrides the archetype's, per role). See "Stage text"
@@ -45,8 +45,9 @@ infrastructure: {}                # cluster-forwarded datastores this repo needs
 ```
 
 Rules:
-- Only `services:`, `setup_services:` and `infrastructure:` may appear. `repo:` is the
-  checkout's directory name and `repos:` is derived from each service's `path`.
+- Only `services:`, `setup_services:`, `infrastructure:`, `caches:`, `archetypes:` and a top-level
+  `repo:` (settings for the whole repo) may appear. A service's own `repo:` is the checkout's
+  directory name, and `repos:` is derived from each service's `path`.
 - <code v-pre>{{home}}</code>, <code v-pre>{{repos_root}}</code> and <code v-pre>{{workspaces_root}}</code> expand from the developer's
   `config.yaml`, <code v-pre>{{werkmeister_home}}</code> to the tool's home folder (`~/.werkmeister`, or
   `~/.sandbox` until `werkmeister machine migrate`), and <code v-pre>{{local_domain}}</code> to `ingress.local_domain`; <!-- name-check: ignore -->
@@ -73,6 +74,42 @@ Rules:
 
 Per-machine values (`k8s_context`, a bigger `memory_limit` on your laptop) go in
 `~/.werkmeister/services.local.yaml`, which merges last.
+
+## Archetypes
+
+An archetype is a named set of defaults for one kind of service. A service picks one with `archetype: <name>`. When no built-in one fits, declare your own in the fragment, then run `werkmeister registry sync`:
+
+```yaml
+archetypes:
+  subgraph:
+    standards: [service, testing]
+    test: "npm test -w {service}"
+    validate: "Query the changed field through the local router and check the response."
+    stages:
+      implement: "Run supergraph composition and fix its errors before the tests."
+services:
+  products:
+    archetype: subgraph
+```
+
+Every field is optional:
+
+| Field | What its services get |
+|---|---|
+| `standards` | The coding standards to load, by `domain:` |
+| `mcp_servers` | MCP servers for the workspace, by their name in the registry's `mcp_servers:`. A fragment can name a server but not define one |
+| `test`, `validate` | Defaults for the service's own keys (see "Test commands and validation guidance"). `test: none` is refused here: set it on the service |
+| `stages` | Default stage text (see "Stage text") |
+| `caches` | Build caches, by their name in `caches:` |
+| `skills` | Skill bundles that ship with werkmeister |
+
+- **Names** hold lowercase letters, digits and `-`, and are shared by every repo on the machine. Any repo's service can use an archetype another repo declares.
+- **A name that is taken fails the sync**, naming both owners, whether a built-in or another repo's fragment has it.
+- **An archetype is written whole.** There is no way to extend another one: copy its fields under a new name.
+- **An unknown field or a malformed value fails the sync**, naming the file and the field.
+- **On one machine only**, put `archetypes:` in `~/.werkmeister/services.local.yaml`. There it may also change fields of an existing archetype, built-in ones included.
+
+A new or changed archetype reaches workspaces after its PR merges and the registry is synced. The PR gate doesn't wait for that: it uses the `test:` of the archetypes on the PR's own branch, and re-tests the repo's services whose archetype changed.
 
 ## Test commands and validation guidance
 

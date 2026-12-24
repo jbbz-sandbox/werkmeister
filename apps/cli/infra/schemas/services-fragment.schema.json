@@ -25,6 +25,12 @@
       "description": "Build and package caches shared by every feature (SW-69). A service gets a cache when its repo holds one of the cache's `detect` files, when its archetype lists it, or when its own `caches:` names it. Names must be unique across all repos and the built-ins (pnpm-store, turbo).",
       "additionalProperties": { "$ref": "#/definitions/cache" }
     },
+    "archetypes": {
+      "type": "object",
+      "description": "Service types this repo adds; any service picks one with `archetype: <name>` (SW-1168). Names must be unique across all repos and the built-ins (node-web, react-19, node-service, node-tool, mcp-client).",
+      "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]*$" },
+      "additionalProperties": { "$ref": "#/definitions/archetype" }
+    },
     "repo": {
       "type": "object",
       "description": "Settings for this repo as a whole; merged into `repos.<repo>` of the generated registry. Read by `werkmeister pr` and `werkmeister workspace close` (docs/workspace-lifecycle.md).",
@@ -120,6 +126,54 @@
       "type": "string",
       "description": "HTTP path (e.g. /health), `redis` or `postgres` for a protocol probe, or \"\" for TCP-only."
     },
+    "names": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "stages": {
+      "type": "object",
+      "properties": {
+        "research": { "type": "string", "minLength": 1 },
+        "spec": { "type": "string", "minLength": 1 },
+        "implement": { "type": "string", "minLength": 1 },
+        "exercise": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "archetype": {
+      "type": "object",
+      "properties": {
+        "standards": {
+          "$ref": "#/definitions/names",
+          "description": "Standards modules its services load, by `domain:`."
+        },
+        "mcp_servers": {
+          "$ref": "#/definitions/names",
+          "description": "Keys in the registry's `mcp_servers:`. A fragment can't define a server, only name one."
+        },
+        "test": {
+          "type": "string",
+          "description": "Default `test:` for its services; `{service}` becomes the service's name."
+        },
+        "validate": {
+          "type": "string",
+          "description": "Default `validate:` for its services."
+        },
+        "stages": {
+          "$ref": "#/definitions/stages",
+          "description": "Default `stages:` for its services, per role, with the same limits (SW-190)."
+        },
+        "caches": {
+          "$ref": "#/definitions/names",
+          "description": "Keys in the registry's `caches:`."
+        },
+        "skills": {
+          "$ref": "#/definitions/names",
+          "description": "Skill bundles that ship with werkmeister (infra/archetype-skills/), copied into the workspace at init."
+        }
+      },
+      "additionalProperties": false
+    },
     "service": {
       "type": "object",
       "required": ["path", "type", "internal_port", "port_offset", "health_endpoint"],
@@ -135,7 +189,7 @@
         "type": { "enum": ["api", "web", "library", "cli", "extension"] },
         "archetype": {
           "type": "string",
-          "description": "Key in the registry's `archetypes:` (defaults: node-web, react-19, node-service, node-tool, mcp-client). Selects standards, MCP servers and skills."
+          "description": "Key in the registry's `archetypes:` (built in: node-web, react-19, node-service, node-tool, mcp-client; a fragment may declare more). Selects standards, MCP servers and skills."
         },
         "caches": {
           "type": "array",
@@ -169,15 +223,8 @@
           "description": "How to exercise a change to this service when it has no URL (library, CLI, extension). Overrides the archetype's `validate:`."
         },
         "stages": {
-          "type": "object",
-          "description": "Per-stage ICM contract text by role, at most 600 characters each, no headings (SW-190). Overrides the archetype's `stages:` per role.",
-          "properties": {
-            "research": { "type": "string", "minLength": 1 },
-            "spec": { "type": "string", "minLength": 1 },
-            "implement": { "type": "string", "minLength": 1 },
-            "exercise": { "type": "string", "minLength": 1 }
-          },
-          "additionalProperties": false
+          "$ref": "#/definitions/stages",
+          "description": "Per-stage ICM contract text by role, at most 600 characters each, no headings (SW-190). Overrides the archetype's `stages:` per role."
         },
         "internal_port": {
           "$ref": "#/definitions/port",

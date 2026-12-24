@@ -266,7 +266,7 @@ export const STAGE_ROLES: readonly StageRole[] = ["research", "spec", "implement
 export const STAGE_TEXT_MAX = 600;
 
 // SandboxError, not icm_external's WorkflowError: importing that module here is a cycle (via standards.ts).
-function checkedStageText(owner: string, stages: unknown): StageText {
+export function checkedStageText(owner: string, stages: unknown): StageText {
   const fail = (why: string) => {
     throw new SandboxError(`services.yaml: ${owner} ${why}`, "ICM_STAGE_TEXT");
   };

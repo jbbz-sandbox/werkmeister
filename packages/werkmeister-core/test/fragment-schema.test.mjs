@@ -185,6 +185,30 @@ test("caches: a yarn and a cargo entry validate; malformed entries and service l
   }
 });
 
+test("archetypes: the seven fields validate; an unknown key, role or malformed name is rejected (SW-1168)", () => {
+  const withArchetype = (archetype, name = "subgraph") => ({
+    ...withoutRepo,
+    archetypes: { [name]: archetype },
+  });
+  const full = {
+    standards: ["service"],
+    mcp_servers: ["context7"],
+    test: "npm test -w {service}",
+    validate: "Query the field.",
+    stages: { implement: "Compose first." },
+    caches: ["turbo"],
+    skills: ["vercel-react-best-practices"],
+  };
+  assert.ok(validate(withArchetype(full)), JSON.stringify(validate.errors));
+  for (const bad of [
+    { standard: ["service"] },
+    { standards: "service" },
+    { stages: { deploy: "Ship it." } },
+  ])
+    assert.equal(validate(withArchetype(bad)), false, JSON.stringify(bad));
+  assert.equal(validate(withArchetype({}, "x/../../y")), false);
+});
+
 test("baseline_upstream must be host:port (SW-102)", () => {
   const frag = (u) => ({
     services: {
