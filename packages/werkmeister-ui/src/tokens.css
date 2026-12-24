@@ -44,8 +44,10 @@
   --sd-attn-bd: #e9a23b;
 }
 
+/* `data-theme` on :root (the dashboard's ?theme=, or the MCP App host's theme) wins over
+   the browser preference. The two dark blocks must match (test/tokens.test.mjs). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --sd-bg: #141412;
     --sd-card: #1d1c19;
     --sd-hover: #2a2925;
@@ -79,6 +81,51 @@
     --sd-attn-bg: #241d0f;
     --sd-attn-bd: #c98a2c;
   }
+}
+
+:root[data-theme="dark"] {
+  --sd-bg: #141412;
+  --sd-card: #1d1c19;
+  --sd-hover: #2a2925;
+  --sd-ink: #ecebe5;
+  --sd-muted: #a6a39a;
+  --sd-faint: #949189;
+  --sd-line: #34322d;
+  --sd-line-soft: #2a2925;
+  --sd-ctl: #45433d;
+  --sd-accent: #6d9ce8;
+  --sd-accent-hover: #8fb4f0;
+  --sd-on-accent: #0d1626;
+  --sd-info: #8fb4f0;
+  --sd-ok: #63c98a;
+  --sd-ok-bg: #142a1c;
+  --sd-ok-bd: #24563a;
+  --sd-warn: #f0b453;
+  --sd-warn-bg: #2e2310;
+  --sd-warn-bd: #6b4d16;
+  --sd-err: #ff8f84;
+  --sd-err-bg: #351814;
+  --sd-err-bd: #6e2a22;
+  --sd-off: #a6a39a;
+  --sd-off-bg: #26251f;
+  --sd-off-bd: #3d3b35;
+  --sd-pr: #c3a4ff;
+  --sd-pr-bg: #241c38;
+  --sd-pr-bd: #4b3a77;
+  --sd-warn-solid: #f0b453;
+  --sd-on-warn-solid: #241500;
+  --sd-attn-bg: #241d0f;
+  --sd-attn-bd: #c98a2c;
+}
+
+/* Native controls and scrollbars follow color-scheme, which .wsui sets for itself. */
+:root[data-theme="light"],
+:root[data-theme="light"] .wsui {
+  color-scheme: light;
+}
+:root[data-theme="dark"],
+:root[data-theme="dark"] .wsui {
+  color-scheme: dark;
 }
 
 /* Chat panel: always dark, whatever the page theme (chat-panel.ts, options-input.ts). */
