@@ -2159,7 +2159,7 @@ test("gate: a branch behind origin/<base> fails in the quick rows, after a fetch
     assert.deepEqual(failed(g), ["base", "tests"]);
     const row = g.checks.find((c) => c.name === "base").detail;
     assert.match(row, /3 commits behind origin\/main/);
-    assert.match(row, /git -C \S+ rebase origin\/main/);
+    assert.match(row, /git -C \S+ rebase --no-update-refs origin\/main/);
     assert.match(row, /`werkmeister pr open` does this rebase by itself/);
     assert.ok(!d.calls.some((c) => / rebase /.test(c)), "pr gate never rebases (SW-857)");
     const fetchAt = d.calls.findIndex((c) => /fetch -q origin main$/.test(c));
@@ -2184,7 +2184,7 @@ test("gate: a merge commit from the base fails the merges row, naming the rebase
     assert.deepEqual(failed(merged), ["merges", "tests"]);
     assert.match(
       merged.checks.find((c) => c.name === "merges").detail,
-      /2 merge commits in origin\/main\.\.HEAD.*git -C \S+ rebase origin\/main/,
+      /2 merge commits in origin\/main\.\.HEAD.*git -C \S+ rebase --no-update-refs origin\/main/,
     );
     const unread = await gate(
       ws,
@@ -2250,7 +2250,7 @@ test("gate: an unpushed branch behind origin/<base> whose rebase would conflict 
     assert.deepEqual(failed(g), ["base", "tests"]);
     assert.match(
       g.checks.find((c) => c.name === "base").detail,
-      /3 commits behind origin\/main — `git -C \S+ rebase origin\/main`/,
+      /3 commits behind origin\/main — `git -C \S+ rebase --no-update-refs origin\/main`/,
     );
     assert.deepEqual(
       d.calls.filter((c) => /^docker exec/.test(c)),
@@ -2281,7 +2281,7 @@ test("gate: a clean rebase over a generated file both sides changed still fails 
     assert.deepEqual(failed(g), ["base", "tests"]);
     assert.match(
       g.checks.find((c) => c.name === "base").detail,
-      /3 commits behind origin\/main — `git -C \S+ rebase origin\/main`.*both sides changed generated apps\/api\/snap\.json/,
+      /3 commits behind origin\/main — `git -C \S+ rebase --no-update-refs origin\/main`.*both sides changed generated apps\/api\/snap\.json/,
     );
   } finally {
     clean(ws);
@@ -5530,7 +5530,15 @@ test("wakeMessage: each event opens with the ticket's sentence, all in one messa
         "  Rebase, never merge main in (GitHub can't rebase-merge a branch with a merge from its base):",
         "    git -C /w/app fetch origin main",
         "    werkmeister pr rebase app",
-        "  It regenerates a generated file (a snapshot) at each commit with the repo's registry regenerate:. If it stops on a conflict it aborts and names the files: rebase by hand (git -C /w/app rebase origin/main), take main's copy of a generated file and regenerate it; never hand-merge it.",
+        "  It regenerates a generated file (a snapshot) at each commit with the repo's registry regenerate:. If it stops on a conflict it aborts and names the files. Then, or if the command is refused:",
+        "    Finish by hand from the workspace root, each command on its own, as written (no cd, -c or &&):",
+        "      git -C /w/app rebase --no-update-refs origin/main",
+        "    At each stop, resolve the files it names, then:",
+        "      git -C /w/app add <file>",
+        "      git -C /w/app commit -C REBASE_HEAD",
+        "      git -C /w/app rebase --continue",
+        '    If the commit says there is nothing to commit, go on to rebase --continue. Done at "Successfully rebased".',
+        "  Never hand-merge a generated file: take main's copy and regenerate it.",
         "  Then push it (a lease on the PR head this message saw; refuses anything but this workspace's own clean branch):",
         "    werkmeister pr push app",
         "  Run it exactly like that, from the workspace root: no cd && or pipe. Any extra segment sends the line to auto mode's classifier, which can refuse it as a force-push.",
@@ -5788,7 +5796,9 @@ test("claimCallbacks: a conflict wakes once with the base commits; resolved rese
       wakes(r)[0],
       /no cd && or pipe\. Any extra segment sends the line to auto mode's classifier/,
     );
-    assert.ok(wakes(r)[0].includes(`git -C ${path.join(ws, "app")} rebase origin/main`));
+    assert.ok(
+      wakes(r)[0].includes(`git -C ${path.join(ws, "app")} rebase --no-update-refs origin/main`),
+    );
     assert.equal(readPrFiles(ws)[0].fm.notified_conflict, "true");
     // SW-890: the head the wake saw is what `pr push` leases on.
     assert.equal(readPrFiles(ws)[0].fm.conflict_head, SHA1);
@@ -7593,7 +7603,7 @@ test("pr push refusal names the worktree by its real path in a code/ workspace (
         pushDeps(own, [[/rev-list --merges/, { stdout: "1\n" }]]),
       );
       assert.ok(
-        r.lines[0].endsWith(`rebase instead: git -C ${rel} rebase origin/main`),
+        r.lines[0].endsWith(`rebase instead: git -C ${rel} rebase --no-update-refs origin/main`),
         r.lines[0],
       );
     } finally {

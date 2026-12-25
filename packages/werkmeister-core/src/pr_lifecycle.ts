@@ -2009,7 +2009,7 @@ async function gateChecks(
           : `failed: ${(rebased.stderr || rebased.stdout).trim()}`) +
         (abort.code
           ? `; rebase --abort failed (${abort.stderr.trim()}) — run \`git -C ${repoRel(ws, file.dir)} rebase --abort\``
-          : ` — aborted, branch unchanged. Rebase by hand: \`git -C ${repoRel(ws, file.dir)} rebase origin/${base}\`, resolve, rerun the tests, then rerun`);
+          : ` — aborted, branch unchanged.${unmerged.length ? `\n${handRebaseSteps(repoRel(ws, file.dir), base)}\nThen rerun the tests and the gate.` : ""}`);
     }
     add(
       "base",
@@ -2021,14 +2021,14 @@ async function gateChecks(
           : undone
             ? `${commits}; not run — fix the rows above first: ${regen?.[0]} did not start to regenerate ${generated.join(", ")}, so the rebase was undone`
             : !current
-              ? `${rebased ? `rebased onto origin/${base} (was ${commits})` : `${commits} — \`git -C ${repoRel(ws, file.dir)} rebase origin/${base}\``}; both sides changed generated ${generated.join(", ")}: regenerate it with the repo's generator (\`.werkmeister/werkmeister-context.md\` names it), amend it into its ticket's commit, then rerun (rule 5)${notRegenerated}`
+              ? `${rebased ? `rebased onto origin/${base} (was ${commits})` : `${commits} — \`git -C ${repoRel(ws, file.dir)} rebase --no-update-refs origin/${base}\``}; both sides changed generated ${generated.join(", ")}: regenerate it with the repo's generator (\`.werkmeister/werkmeister-context.md\` names it), amend it into its ticket's commit, then rerun (rule 5)${notRegenerated}`
               : rebased?.code === 0
                 ? `rebased onto origin/${base} (was ${commits})${regenerated}; the tests below run on the rebased branch${changedToo && `${changedToo}recheck the spec and tests that name them`}${relocked(theirs, base)}`
                 : clean
                   ? `${commits}; it rebases with no conflict, so \`werkmeister pr open\` rebases it${regen ? `, regenerates ${generated.join(", ")}` : ""} and reruns the tests on the result; the tests below run on HEAD as is${changedToo && `${changedToo}recheck the spec and tests that name them`}`
                   : conflict ||
                     (count
-                      ? `${commits} — \`git -C ${repoRel(ws, file.dir)} rebase origin/${base}\` (keeps one commit per ticket), rerun the tests, then rerun; \`werkmeister pr open\` does this rebase by itself when it applies cleanly${also}`
+                      ? `${commits} — \`git -C ${repoRel(ws, file.dir)} rebase --no-update-refs origin/${base}\` (keeps one commit per ticket), rerun the tests, then rerun; \`werkmeister pr open\` does this rebase by itself when it applies cleanly${also}${canRebase && !rebase ? `\n${handRebaseSteps(repoRel(ws, file.dir), base)}` : ""}`
                       : `up to date with origin/${base}`),
     );
     if (behind.code === 0) {
@@ -2040,7 +2040,7 @@ async function gateChecks(
           ? `cannot count merge commits in origin/${base}..HEAD`
           : merges
             ? `${merges} merge commit${merges === 1 ? "" : "s"} in origin/${base}..HEAD — a rebase merge queue replays only non-merge commits, so a conflict a merge resolved comes back. ` +
-              `Rebase instead: \`git -C ${repoRel(ws, file.dir)} rebase origin/${base}\` (rule 5), rerun the tests, then rerun`
+              `Rebase instead: \`git -C ${repoRel(ws, file.dir)} rebase --no-update-refs origin/${base}\` (rule 5), rerun the tests, then rerun`
             : "no merge commits",
       );
     }
@@ -4157,6 +4157,21 @@ const indent = (s: string) =>
     .map((l) => `    ${l}`)
     .join("\n");
 
+// SW-1379: each command matches a workspace allow rule (hooks_gen.ts GIT_EXACT, `add`), and none opens an
+// editor, as `rebase --continue` alone does. `-C REBASE_HEAD` keeps the author and message; `--no-edit` doesn't.
+// shortcut: the rebase rule names main only, so another base asks; and git's rare rebase.backend=apply stays stopped at
+// `--continue` after the commit (`--merge` in the step and its rule would fix that).
+const handRebaseSteps = (wt: string, base: string) =>
+  [
+    "Finish by hand from the workspace root, each command on its own, as written (no cd, -c or &&):",
+    `  git -C ${wt} rebase --no-update-refs origin/${base}`,
+    "At each stop, resolve the files it names, then:",
+    `  git -C ${wt} add <file>`,
+    `  git -C ${wt} commit -C REBASE_HEAD`,
+    `  git -C ${wt} rebase --continue`,
+    'If the commit says there is nothing to commit, go on to rebase --continue. Done at "Successfully rebased".',
+  ].join("\n");
+
 // SW-494: a merge from the base leaves GitHub unable to rebase-merge, and the agent can't force-push.
 const conflictSteps = (e: Extract<WakeEvent, { kind: "conflict" }>) =>
   [
@@ -4164,7 +4179,9 @@ const conflictSteps = (e: Extract<WakeEvent, { kind: "conflict" }>) =>
     // SW-1292: pr rebase also regenerates the repo's generated files at each rebased commit.
     `    git -C ${e.dir} fetch origin ${e.base}`,
     `    werkmeister pr rebase ${path.basename(e.dir)}`,
-    `  It regenerates a generated file (a snapshot) at each commit with the repo's registry regenerate:. If it stops on a conflict it aborts and names the files: rebase by hand (git -C ${e.dir} rebase origin/${e.base}), take ${e.base}'s copy of a generated file and regenerate it; never hand-merge it.`,
+    "  It regenerates a generated file (a snapshot) at each commit with the repo's registry regenerate:. If it stops on a conflict it aborts and names the files. Then, or if the command is refused:",
+    indent(handRebaseSteps(e.dir, e.base)),
+    `  Never hand-merge a generated file: take ${e.base}'s copy and regenerate it.`,
     // SW-890: the lease is the head this wake saw (conflict_head), so a fetch can't move it.
     "  Then push it (a lease on the PR head this message saw; refuses anything but this workspace's own clean branch):",
     `    werkmeister pr push ${path.basename(e.dir)}`,
@@ -5430,7 +5447,7 @@ async function pushOne(ws: string, all: PrFile[], f: PrFile, deps: Deps): Promis
     return `refused: ${f.dir} is not clean — commit first:\n${status.stdout.trimEnd() || status.stderr.trim()}`;
   const merges = await mergesFromBase(dir, base, deps.run);
   if (merges !== 0)
-    return `refused: ${merges === null ? "cannot count" : merges} merge commit(s) from origin/${base} — rebase instead: git -C ${repoRel(ws, f.dir)} rebase origin/${base}`;
+    return `refused: ${merges === null ? "cannot count" : merges} merge commit(s) from origin/${base} — rebase instead: git -C ${repoRel(ws, f.dir)} rebase --no-update-refs origin/${base}`;
   // SW-890: never origin/<branch>: a full fetch moves it onto a reviewer's commit, and the lease then drops it.
   const flagged = reason(f.fm["conflict_head"]);
   const remote = await git("ls-remote", "origin", `refs/heads/${branch}`);
@@ -5548,8 +5565,9 @@ async function autosquashOne(ws: string, name: string, deps: Deps): Promise<stri
   // SW-1346: regenerate: runs the branch's own build, which this pre-approved command never does;
   // only a fold that itself changes a generated file needs it.
   const { generated, entry } = await regenerateNeed(dir, name, onto, deps, true);
-  if (generated.length && entry)
-    return `refused: the fold changes generated ${generated.join(", ")}, which needs ${entry[0]}'s regenerate: at each commit, and that runs the branch's own build: run werkmeister pr rebase --autosquash ${name} (it asks first), which folds the same way and regenerates`;
+  const emptyFold = entry && (await hasEmptyFold(dir, onto, deps));
+  if (entry && (generated.length || emptyFold))
+    return `refused: ${generated.length ? `the fold changes generated ${generated.join(", ")}, which needs` : "an empty fixup asks for"} ${entry[0]}'s regenerate: at each commit, and that runs the branch's own build: run werkmeister pr rebase --autosquash ${name} (it asks first), which folds the same way and regenerates`;
   const folds = () => countFolds(dir, onto, deps);
   const tree = (await git("rev-parse", "HEAD^{tree}")).stdout.trim();
   const rebase = await git(
@@ -5819,7 +5837,7 @@ async function rebaseOne(
   const { generated, entry } = await regenerateNeed(dir, name, onto, deps);
   let exec: string[] = [];
   let note = "";
-  if (generated.length) {
+  if (generated.length || (entry && autosquash && (await hasEmptyFold(dir, onto, deps)))) {
     if (!entry) {
       note = `\n  It changes generated ${generated.join(", ")}, and no service of ${name} has a regenerate: in the machine registry: regenerate and amend each commit by hand.`;
     } else {
@@ -5830,7 +5848,7 @@ async function rebaseOne(
       // As execRun's docker: the rebase's exec shell gets childEnv's PATH, where /usr/bin beats a fake.
       const inContainer = [toolBin("docker"), ...args].map(shellQuote).join(" ");
       exec = ["--exec", `${inContainer} && git commit -q --amend --no-edit -a`];
-      note = `\n  Regenerated ${generated.join(", ")} at each commit with ${entry[0]}'s regenerate: in a throwaway container of ${container}'s image.`;
+      note = `\n  Regenerated ${generated.join(", ") || "the generated files"} at each commit with ${entry[0]}'s regenerate: in a throwaway container of ${container}'s image.`;
     }
   }
   const rebase = await git(
@@ -5856,7 +5874,19 @@ async function rebaseOne(
   if (rebase.code) {
     const conflicts = (await git("diff", "--name-only", "--diff-filter=U")).stdout.trim();
     await git("rebase", "--abort");
-    return `failed: the rebase stopped and was aborted, so the branch is as it was:\n${(conflicts ? `conflicts: ${conflicts.split("\n").join(", ")}\n` : "") + (rebase.stderr || rebase.stdout).trim()}\nResolve by hand: git -C ${repoRel(ws, name)} rebase ${onto}`;
+    const rerun = `rerun werkmeister pr rebase ${autosquash ? "--autosquash " : ""}${name}.`;
+    let next = "";
+    if (conflicts && autosquash)
+      next = `\nA commit does not apply cleanly once the fixups are folded: change the fixup, then ${rerun}`;
+    else if (conflicts) {
+      const wt = repoRel(ws, name);
+      next = `\n${handRebaseSteps(wt, base)}`;
+      next += exec.length
+        ? `\nThe branch changes generated ${generated.join(", ")}: in a conflict there keep the base's side (the HEAD half). After the rebase, regenerate at each commit (the second command asks first):\n  git -C ${wt} commit --fixup HEAD --allow-empty\n  werkmeister pr rebase --autosquash ${name}`
+        : note;
+    } else if (exec.length)
+      next = `\nNo file conflicts: fix the regenerate: failure above, then ${rerun}`;
+    return `failed: the rebase stopped and was aborted, so the branch is as it was:\n${(conflicts ? `conflicts: ${conflicts.split("\n").join(", ")}\n` : "") + (rebase.stderr || rebase.stdout).trim()}${next}`;
   }
   if (autosquash && (await countFolds(dir, onto, deps)))
     return `failed: a fixup! commit is still there: git -C ${repoRel(ws, name)} log --oneline`;
@@ -5883,7 +5913,7 @@ async function foldRange(
   const git = (...args: string[]) => deps.run("git", ["-C", dir, ...args]);
   const merges = await mergesFromBase(dir, base, deps.run);
   if (merges !== 0)
-    return `refused: ${merges === null ? "cannot count" : merges} merge commit(s) from origin/${base} — rebase instead: git -C ${repoRel(ws, name)} rebase origin/${base}`;
+    return `refused: ${merges === null ? "cannot count" : merges} merge commit(s) from origin/${base} — rebase instead: git -C ${repoRel(ws, name)} rebase --no-update-refs origin/${base}`;
   const mb = await git("merge-base", "HEAD", `origin/${base}`);
   if (mb.code) return `failed: no merge-base with origin/${base}: ${mb.stderr.trim()}`;
   const onto = mb.stdout.trim();
@@ -5901,6 +5931,18 @@ async function countFolds(dir: string, onto: string, deps: Pick<Deps, "run">): P
   return (await deps.run("git", ["-C", dir, "log", "--format=%s", `${onto}..HEAD`])).stdout
     .split("\n")
     .filter((s) => /^(fixup|squash|amend)! /.test(s)).length;
+}
+
+/**
+ * SW-1379: does `<onto>..HEAD` hold an empty fixup? The hand steps end with one to ask for the regenerate: when
+ * every conflict in a generated file took the base's copy, the branch no longer changes it, though its sources do.
+ */
+async function hasEmptyFold(dir: string, onto: string, deps: Deps): Promise<boolean> {
+  const args = ["log", "--format=%x00", "--name-only", "-E", "--grep=^(fixup|squash|amend)! "];
+  return (await deps.run("git", ["-C", dir, ...args, `${onto}..HEAD`])).stdout
+    .split("\0")
+    .slice(1)
+    .some((files) => !files.trim());
 }
 
 /**

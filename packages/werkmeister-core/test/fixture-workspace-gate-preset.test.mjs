@@ -70,7 +70,10 @@ test("a gate fixture behind origin/main whose rebase conflicts fails the base ro
       const { ok, lines } = await gatePrs(fx.workspace);
       assert.equal(ok, false);
       const out = lines.join("\n");
-      assert.match(out, /✗ base: 2 commits behind origin\/main — `git -C app rebase origin\/main`/);
+      assert.match(
+        out,
+        /✗ base: 2 commits behind origin\/main — `git -C app rebase --no-update-refs origin\/main`[\s\S]+Finish by hand from the workspace root/,
+      );
       assert.match(out, /✗ tests: not run — fix the rows above first/);
       const calls = fs.existsSync(fx.dockerLog) ? fs.readFileSync(fx.dockerLog, "utf8") : "";
       assert.doesNotMatch(calls, /^exec /m);
@@ -111,6 +114,11 @@ test("pr open on a fixture whose branch and main change the same file aborts the
       assert.match(
         out,
         /✗ base: 2 commits behind origin\/main; auto-rebase onto origin\/main conflicts in x\.txt — aborted, branch unchanged/,
+      );
+      // SW-1379: the row carries the steps, since `pr rebase`, which prints them too, asks in every mode.
+      assert.match(
+        out,
+        /branch unchanged\.\n +Finish by hand from the workspace root, .+\n +git -C app rebase --no-update-refs origin\/main\n[\s\S]+\n +git -C app commit -C REBASE_HEAD\n +git -C app rebase --continue\n.+\n +Then rerun the tests and the gate\./,
       );
       assert.equal(git(fx.repo, "rev-parse", "HEAD"), head);
       const gitDir = git(fx.repo, "rev-parse", "--absolute-git-dir");
