@@ -304,6 +304,22 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  packages/werkmeister-eval:
+    dependencies:
+      werkmeister-core:
+        specifier: workspace:*
+        version: link:../werkmeister-core
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.1
+      esbuild:
+        specifier: ^0.24.0
+        version: 0.24.2
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   packages/werkmeister-ui:
     dependencies:
       '@rjsf/core':

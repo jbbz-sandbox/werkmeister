@@ -1,0 +1,23 @@
+{
+  "name": "werkmeister-eval",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "description": "Evaluation suites for werkmeister's context delivery: the standards-delivery harness (SW-1536), run against real agent CLIs.",
+  "scripts": {
+    "build": "tsc && node scripts/bundle.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "sh ../../scripts/require-temp-home.sh && node --test test/*.test.mjs",
+    "test:coverage": "sh ../../scripts/require-temp-home.sh && node ../../scripts/coverage-run.mjs -- node --test test/*.test.mjs",
+    "standards": "node dist/standards.mjs"
+  },
+  "dependencies": {
+    "werkmeister-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.9.3"
+  }
+}

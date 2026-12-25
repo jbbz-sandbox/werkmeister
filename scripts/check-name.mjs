@@ -27,6 +27,8 @@ const SKIP = [
   // `werkmeister machine migrate` is the one reader of the pre-rename names.
   /^packages\/werkmeister-core\/src\/migrate\.ts$/,
   /^scripts\/check-name\.mjs$/,
+  // SW-1536: harness 10's imported results, as recorded under the old name.
+  /^packages\/werkmeister-eval\/standards-delivery\/results\/harness10\//,
 ];
 
 /** Names that keep "sandbox" on purpose, each with the SW-106 decision that keeps it. */

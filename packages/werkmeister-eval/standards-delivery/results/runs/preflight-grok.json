@@ -1,0 +1,8 @@
+{
+ "harness": "grok",
+ "version": "grok 2.0.25 (d45bc0d81417, public 1.0.116) [unified]",
+ "standards_commit": "17cbaec0f4f051eeae254019abec41520e6cf94e",
+ "models": [
+  "grok-4.7"
+ ]
+}

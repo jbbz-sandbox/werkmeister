@@ -1,0 +1,9 @@
+{
+ "harness": "claude",
+ "version": "2.1.358 (Claude Code)",
+ "standards_commit": "17cbaec0f4f051eeae254019abec41520e6cf94e",
+ "models": [
+  "claude-haiku-5-5",
+  "claude-haiku-4-5"
+ ]
+}

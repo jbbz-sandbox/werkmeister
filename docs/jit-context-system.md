@@ -408,6 +408,7 @@ Never raises; silently empty outside a workspace. Total output is bounded by the
 `packages/werkmeister-core/src/gate.ts` (built entry: `apps/cli/src/lib/gate.ts`). Everything in §5 is *voluntary*: nothing structurally guarantees
 `w9r-implement` ran before the first edit. The gate closes that hole.
 See [Guardrails](guardrails.md) for this gate beside the other agent guardrails.
+What the gate achieves on each harness, against the other ways of delivering a standard, is measured in [Context engineering for code standards](context-engineering-for-code-standards.md#results).
 
 **Deny-once-with-payload.** On each `Edit`/`Write` it denies the first governed edit per
 session × domain, carrying the loading instructions in the deny reason, then allows everything
@@ -504,6 +505,7 @@ All n=3-scale — directions, not effect sizes. Harnesses 1–4 on Sonnet, 5–7
 The harnesses and raw results of 1–9 are not published.
 Harnesses 10 and 11 (10 trials per cell) are in [docs/experiments](experiments/context-management/README.md);
 where they disagree with an earlier row, use them.
+Harness 10's TypeScript successor runs on every harness: [Context engineering for code standards](context-engineering-for-code-standards.md), code and per-trial results in `packages/werkmeister-eval/`.
 
 | # | Question | Result |
 |---|----------|--------|

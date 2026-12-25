@@ -410,7 +410,11 @@ export async function loadRegions() {
     const kind = dir === "apps" ? "App" : "Package";
     return [`| ${kind} | Path | What |`, "| --- | --- | --- |", ...rows].join("\n");
   });
+  // SW-1536: plain JS reading the committed results, so this needs no eval-package build.
+  const delivery = join(ROOT, "packages/werkmeister-eval/standards-delivery");
+  const { renderTables } = await import(pathToFileURL(join(delivery, "render-tables.mjs")).href);
   return {
+    ...renderTables(JSON.parse(readFileSync(join(delivery, "results/summary.json"), "utf8"))),
     "autonomous-allow": rules(hooks.autonomousRules("<feature>", ["<svc>"])),
     "autonomous-deny": rules(hooks.AUTONOMOUS_DENY),
     "mcp-tools": [

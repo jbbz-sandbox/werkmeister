@@ -10,6 +10,8 @@
       "!**/.turbo",
       "!**/.vscode-test",
       "!**/*.snapshot.json",
+      // SW-1536: trial records the standards-delivery suite writes; harness 10's import is kept as recorded
+      "!packages/werkmeister-eval/standards-delivery/results",
       // Design references exported from Claude Design; rebuilt in packages/werkmeister-ui, never imported
       "!docs/design",
       // Files agents wrote during experiment trials, kept exactly as they were scored
