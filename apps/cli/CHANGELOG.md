@@ -1,5 +1,14 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.131.1
+
+### Patch Changes
+
+- 339f939: The browser dashboard takes `?theme=light` or `?theme=dark` on its URL to force that palette, whatever the browser prefers (SW-1253). The MCP App views (Claude Desktop) now take their colours from the host app's theme too, not the OS preference.
+- 02631e7: A workspace card keeps its ICM stage bar, every segment done, once all stages are finished, including under "Ready to open PR", "Awaiting release" and "Ready to close out" (SW-1271).
+- 4653bfd: After its own rebase, `werkmeister pr open` runs the repo's registry `regenerate:` when both sides changed a `linguist-generated` file, instead of failing the base row. With no diff it goes on to the tests; a diff is amended into the commit that last touched the file. It still stops and names the file for a lockfile, in a repo with no `regenerate:`, or when the command fails. `werkmeister pr gate` passes the base row in the cases `pr open` handles (SW-1279).
+- b5a86ee: Inside a workspace, the Bash hook now refuses `sed -i`, `perl -pi` and shell redirects or heredocs into a code worktree, and points at the Edit and Write tools. It also refuses `git checkout -- <path>` and `git restore <path>` when the path has unstaged changes, and suggests a WIP commit. Existing workspaces get it with the upgrade, with no `workspace init` (SW-1357).
+
 ## 0.131.0
 
 ### Minor Changes
