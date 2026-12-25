@@ -7,28 +7,19 @@
  * create_pull_request. `werkmeister pr open` spawns `gh` itself, never through the
  * Bash tool, so it is never seen here.
  *
+ * It also refuses shell edits of code (edit_guard.ts, SW-1357): same hook, so a Bash
+ * call starts no second process and workspaces need no new hook entry.
+ *
  * Builtins only and fail-open, like gate.ts: it runs on every Bash call.
  */
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { DOT_DIR, dotDir } from "./dot_dir.js";
+import { DOT_DIR, dotDir, findRecordRoot } from "./dot_dir.js";
+import { editDeny } from "./edit_guard.js";
 
-/**
- * The workspace root: nearest ancestor holding `.werkmeister/workspace.yml`. Not
- * gate.ts's `findWorkspaceRoot` — a code worktree has its own `.werkmeister/`
- * (the repo's registry fragment), so a walk to any `.werkmeister/` stops too early.
- */
-export function findRecordRoot(start: string): string | null {
-  let dir = path.resolve(start);
-  for (;;) {
-    if (fs.existsSync(path.join(dotDir(dir), "workspace.yml"))) return dir;
-    const parent = path.dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
-}
+export { findRecordRoot };
 
 // Mirrors pr_lifecycle.ts's prFileDir, which this fast path can't import.
 function prFileDirName(root: string): string {
@@ -85,11 +76,14 @@ export const SHELL_TOOLS: ReadonlySet<string> = new Set([
 
 /** The deny reason for this PreToolUse input, or null to allow. */
 export function decide(input: Record<string, any>): string | null {
-  const root = findRecordRoot(String(input["cwd"] || process.cwd()));
+  const cwd = String(input["cwd"] || process.cwd());
+  const root = findRecordRoot(cwd);
   if (!root) return null;
   const tool = String(input["tool_name"] || "");
   const command = String(input["tool_input"]?.["command"] || "");
-  if (!((SHELL_TOOLS.has(tool) && opensPr(command)) || MCP_CREATE_PR.test(tool))) return null;
+  const shell = SHELL_TOOLS.has(tool);
+  if (!((shell && opensPr(command)) || MCP_CREATE_PR.test(tool)))
+    return shell ? editDeny(command, cwd) : null;
   const rules = prRulesPath(root);
   return (
     `Inside workspace \`${path.basename(root)}\`, PRs open only through \`werkmeister pr open\`: ` +

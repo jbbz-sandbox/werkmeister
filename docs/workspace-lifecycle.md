@@ -385,6 +385,7 @@ Every workspace's `.claude/settings.json` gets one managed PreToolUse hook, `wer
 - It matches a real invocation: `gh pr create` at the start of a statement (after `;`, `&&`, `|`, `(`, `$(`, a newline, env assignments or `env`/`command`/`exec`). The phrase inside quotes, a heredoc body or a grep pattern is allowed, so a `gh issue create` whose body quotes it goes through. A call hidden in a `bash -c "…"` or `eval` string isn't inspected either; the guard steers skills, it isn't a security boundary.
 - This is what stops `/create-pr`, `superpowers:finishing-a-development-branch` or a raw `gh` call from opening a PR on the wrong repo or skipping the gate.
 - `werkmeister pr open` runs `gh` itself, not through the Bash tool, so the guard never sees it.
+- The same hook refuses shell edits of code and restores over uncommitted changes: [Guardrails, Shell edit guard](guardrails.md#shell-edit-guard).
 - The `werkmeister:workspace-pr` skill and the `w9r-pr` skill steer toward the right path before the guard has to fire.
 
 </details>

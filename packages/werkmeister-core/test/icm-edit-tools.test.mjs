@@ -45,7 +45,7 @@ async function preApproved(workType, stages) {
 }
 
 const RULE =
-  /Edit code with Edit or Write, never a `perl -pi` or `sed -i` substitution .*; sed only for a one-line literal edit of a non-code file\./;
+  /Edit code with Edit or Write, never a `perl -pi` or `sed -i` substitution .*; sed only for a one-line literal edit of a non-code file outside the code worktrees\. A hook refuses `sed -i`, `perl -pi` and shell redirects into a code worktree \(SW-1357\)\./;
 
 test("02_fix, 03_exercise and 03_implement pre-approve no perl or sed substitution on code", async () => {
   const sections = [
