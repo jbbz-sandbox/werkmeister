@@ -81,7 +81,13 @@ import {
   readWorkspaceField,
 } from "../../workspace_fields.js";
 import { repoRel } from "../../workspace_layout.js";
-import { AUTONOMOUS_DENY, CLI_NAMES, cli, PATHSPEC_DENY, pluginTool } from "../autonomous_deny.js";
+import {
+  AUTONOMOUS_DENY,
+  CLI_NAMES,
+  cli,
+  GIT_OPTION_DENY,
+  pluginTool,
+} from "../autonomous_deny.js";
 import { CODEX_HOOKS_FILE, CODEX_LAUNCH, writeCodexConfig } from "../codex/index.js";
 import { CURSOR_HOOKS_FILE, writeCursorMcp } from "../cursor/index.js";
 import { parseHarnessId } from "../types.js";
@@ -487,10 +493,14 @@ const GIT_PREFIXES = [
 // or `--upl=<cmd>`; `remote -v add|set-url` dispatches the subcommand after `-v`. No grep: the Grep tool covers it.
 const GIT_EXACT = [
   "rebase origin/main",
+  // SW-1379: as `pr rebase` prints it; the flag keeps a person's rebase.updateRefs off other workspaces' branches.
+  "rebase --no-update-refs origin/main",
   "rebase --continue",
   "rebase --abort",
   // SW-893: exact, since `--amend --no-edit -F <file>` takes the file's text as the message.
   "commit --amend --no-edit",
+  // SW-1379: a resolved commit mid-rebase, with the replayed commit's own message and author.
+  "commit -C REBASE_HEAD",
   "fetch",
   "fetch origin",
   "fetch origin main",
@@ -506,6 +516,9 @@ export const gitRules = (dirs: string[] = []) =>
 const isCommit = (rule: string) => /^Bash\(git (-C \S+ )?commit /.test(rule);
 // SW-912: every mode commits each stage's work; with no rule the classifier refused it mid-stage.
 export const COMMIT_RULES = gitRules().filter(isCommit);
+// SW-1379: with the commit rules, the steps `pr rebase` prints after a conflict.
+const isRebaseStep = (rule: string) =>
+  /^Bash\(git -C \S+ (add:\*|rebase --(no-update-refs origin\/main|continue|abort))\)$/.test(rule);
 
 export const AUTONOMOUS_RULES = [
   ...gitRules(),
@@ -734,7 +747,7 @@ export function workspaceAllowRules(
   const repoGit = gitRules(
     repoDirs(workspaceRoot).flatMap((d) => [d, repoRel(workspaceRoot, path.basename(d))]),
   ).filter((r) => r.startsWith("Bash(git -C "));
-  if (!autonomous) return [...rules, ...repoGit.filter(isCommit)];
+  if (!autonomous) return [...rules, ...repoGit.filter((r) => isCommit(r) || isRebaseStep(r))];
   // Exact: `--prefix`, `--dir`/`-C` reach another workspace, `--script-shell` runs any file.
   // Read from the main checkout, not the worktree: an agent-written `yarn.lock` + `.yarnrc.yml`
   // `yarnPath` would otherwise grant itself an install that runs its own file.
@@ -832,12 +845,12 @@ export function workspaceAskRules(workspaceRoot: string): string[] {
   ];
 }
 
-/** The deny rules this workspace should have: AUTONOMOUS_DENY while `autonomous` is on, else the one the commit rules need. */
+/** The deny rules this workspace should have: AUTONOMOUS_DENY while `autonomous` is on, else the ones its git rules need. */
 export function workspaceDenyRules(
   workspaceRoot: string,
   autonomous = readAutonomous(workspaceRoot),
 ): string[] {
-  if (!autonomous) return [PATHSPEC_DENY];
+  if (!autonomous) return [...GIT_OPTION_DENY];
   // SW-1207: a logged-in claude is the person's to run; the flag is only ever first, so one spelling per path.
   // shortcut: prefix rules, so `./.werkmeister/bin/…`, `sh <wrapper> …` and `docker exec … <wrapper> …` still pass, as does a
   // bare `claude` from the agent's own logged-in shell; a PreToolUse hook would close them if a run ever leans on this.

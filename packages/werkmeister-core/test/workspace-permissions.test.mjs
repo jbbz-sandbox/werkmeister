@@ -1549,12 +1549,16 @@ test("SW-893, SW-912: git commit takes its message on the line, in both modes, o
         'git commit -m "SW-893 fix"',
         'git commit --amend -m "SW-893 fix"',
         "git commit --amend --no-edit",
+        "git commit -C REBASE_HEAD",
         "git commit --fixup abc123",
         `git -C ${repo} commit -qm "SW-912 fix"`,
         'git -C repo commit -m "SW-912 fix"',
       ])
         assert.ok(claudeAllows(allow, cmd), `autonomous=${autonomous}: ${cmd}`);
       for (const cmd of [
+        "git commit --no-edit",
+        "git commit -C HEAD~1",
+        "git commit -C REBASE_HEAD -F /Users/x/.werkmeister/config.yaml",
         "git commit -F /Users/x/.werkmeister/config.yaml",
         "git commit -aF /Users/x/.werkmeister/config.yaml",
         "git commit --file=/Users/x/.werkmeister/config.yaml",
@@ -1573,6 +1577,53 @@ test("SW-893, SW-912: git commit takes its message on the line, in both modes, o
   ])
     for (const deny of [AUTONOMOUS_DENY, workspaceDenyRules("/ws", false)])
       assert.ok(claudeDenies(deny, cmd), cmd);
+});
+
+test("SW-1379: an interactive workspace may finish a rebase in its own repos, through -C only", async () => {
+  const { withSandboxHome } = await import("./fixtures.mjs");
+  await withSandboxHome(async () => {
+    const root = workspace();
+    fs.mkdirSync(dotDir(root), { recursive: true });
+    fs.mkdirSync(path.join(root, "code", "repo", ".git"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".env"), "FEATURE=feat\n");
+    const allow = workspaceAllowRules(root, false);
+    for (const dir of ["code/repo", path.join(root, "code", "repo")])
+      for (const cmd of [
+        "add src/a.ts",
+        "commit -C REBASE_HEAD",
+        "rebase --no-update-refs origin/main",
+        "rebase --continue",
+        "rebase --abort",
+      ])
+        assert.ok(claudeAllows(allow, `git -C ${dir} ${cmd}`), `${dir}: ${cmd}`);
+    for (const cmd of [
+      "git add src/a.ts",
+      "git rebase origin/main",
+      "git rebase --continue",
+      "git -C code/repo rebase origin/main",
+      "git -C code/repo rebase -x 'sh evil.sh' origin/main",
+      "git -C code/repo rebase --no-update-refs origin/main -x 'sh evil.sh'",
+      "git -C code/repo rebase --continue -x",
+      "git -C code/other rebase origin/main",
+      "git -C code/other add a",
+      "git -C code/repo checkout -- a",
+      "git -C code/repo fetch",
+    ])
+      assert.ok(!claudeAllows(allow, cmd), cmd);
+    // `git diff:*` is allowed: its --output could write git-rebase-todo, whose exec lines `rebase --continue` runs.
+    const deny = workspaceDenyRules(root, false);
+    for (const cmd of [
+      "git diff --output=/r/.git/worktrees/repo/rebase-merge/git-rebase-todo --line-prefix='exec x #'",
+      "git -C code/repo diff --output /r/.git/config",
+      // Quoted, git sees the same option.
+      'git -C code/repo diff "--output=/r/.git/config"',
+      "git diff '--no-index' a b",
+      'git -C code/repo add "--pathspec-from-file=/Users/x/.ssh/id_rsa"',
+      "git diff --no-index /dev/null /Users/x/.werkmeister/config.yaml",
+    ])
+      assert.ok(claudeDenies(deny, cmd), cmd);
+    assert.ok(!claudeDenies(deny, "git diff --stat"));
+  });
 });
 
 // SW-963: sw-961 ran the contract's `python3 … http.server` for its browser check and AUTONOMOUS_DENY's

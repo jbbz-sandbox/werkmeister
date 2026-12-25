@@ -18,9 +18,19 @@ export const cli = (rule: string) => CLI_NAMES.map((name) => `Bash(${name} ${rul
 // interactively (`close-out`, `workspace-pr`) are left unallowed, not denied.
 // shortcut: prefix rules — `npm install foo -g`, an agent-edited test script or a repo's own git
 // hook still runs (SW-522); a runner without host mounts is the upgrade if runs need a hard boundary.
-// SW-893: add/commit/restore print a `--pathspec-from-file` file's lines in their error; `--pathspec-fr` is its
-// shortest spelling. SW-912: interactive workspaces get it too, beside their commit rules.
-export const PATHSPEC_DENY = "Bash(git * --pathspec-fr*)";
+// Options of allowed git subcommands that reach past the repo; interactive workspaces get these denies too (SW-912).
+export const GIT_OPTION_DENY = [
+  // SW-626: diff/log/show write any path with `--output`, and `diff --no-index` reads any. git takes no
+  // abbreviation of either; `grep -O` and fetch's `--upload-pack` do (`-lO`, `--open`, `--upl`), so grep isn't
+  // allowed and fetch is exact instead. SW-1379: `--output` onto git-rebase-todo is a command `rebase --continue` runs.
+  "--output",
+  "--no-index",
+  // SW-893: add/commit/restore print a `--pathspec-from-file` file's lines in their error; `--pathspec-fr` is its
+  // shortest spelling.
+  "--pathspec-fr",
+  // SW-1379: no space before the flag, so `git diff "--output=x"` is caught too.
+  // shortcut: a text match, so a quote inside the word (`--out"put"`) passes; a PreToolUse hook would close it.
+].map((flag) => `Bash(git *${flag}*)`);
 
 export const AUTONOMOUS_DENY = [
   // SW-560: the git subcommands a run needs are allowed, and an alias, pager, fsmonitor or hook set through config, or a
@@ -33,11 +43,7 @@ export const AUTONOMOUS_DENY = [
     `Bash(git * ${flag}*)`,
   ]),
   "Bash(git --git-dir*)",
-  // SW-626: options of allowed subcommands that reach past the repo: diff/log/show write any path with
-  // `--output`, and `diff --no-index` reads any. git takes no abbreviation of either; `grep -O` and fetch's
-  // `--upload-pack` do (`-lO`, `--open`, `--upl`), so grep isn't allowed and fetch is exact instead.
-  ...["--output", "--no-index"].map((flag) => `Bash(git * ${flag}*)`),
-  PATHSPEC_DENY,
+  ...GIT_OPTION_DENY,
   // SW-521: `node` and `python3` run any file with the real HOME. SW-627 dropped the bare segment
   // rules that once allowed a chain's `node --test`; the deny stays for a person's own allow rule.
   "Bash(node:*)",
