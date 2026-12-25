@@ -125,6 +125,7 @@ import { mintWorkspaceToken, workspaceTokenFile } from "./workspace_token.js";
 import {
   commitRecord,
   createWorktree,
+  RUNTIME_FILES,
   removeWorktree,
   repoSourceProblem,
   resolveRepos,
@@ -1135,6 +1136,8 @@ export function recordRegeneratedContracts(workspaceRoot: string, owned: string[
   const paths = owned
     .flatMap((p) => (p === "stages" ? stageContracts(p) : [p]))
     .filter((p) => !p.includes("*") && !p.endsWith("/notes"))
+    // Git-ignored, and `git add` fails on an ignored path given by name (SW-1535).
+    .filter((p) => !RUNTIME_FILES.includes(p) && !RUNTIME_FILES.includes(`${p}/`))
     .filter((p) => fs.existsSync(path.join(workspaceRoot, p)));
   if (!paths.length || !commitRecord(workspaceRoot, "chore: regenerate workspace contracts", paths))
     return false;

@@ -12,7 +12,10 @@ import { COMPOSE_FILE, LEGACY_COMPOSE_FILE } from "werkmeister-core/compose_file
 import {
   AGENT_STATE_EVENTS,
   buildAgentStateEntry,
+  buildPreToolUseGateEntry,
   buildPrGuardEntry,
+  buildSessionStartEntry,
+  ICM_SESSION_START_COMMAND,
   SESSION_START_COMMAND,
   workspaceAllowRules,
   workspaceDenyRules,
@@ -85,14 +88,20 @@ const withAgentState = (hooks: Record<string, unknown[]>) => {
   return out;
 };
 
+// SW-1535: the standards gate, its session-start reset, and the PR guard.
+const ICM_HOOKS = {
+  SessionStart: [buildSessionStartEntry(ICM_SESSION_START_COMMAND)],
+  PreToolUse: [buildPreToolUseGateEntry(), buildPrGuardEntry()],
+};
+
 describe("lifecycle.up in an icm workspace", () => {
-  it("installs the PR guard and allow rules, what both strategies share", async () => {
+  it("installs icm's hooks and the allow rules", async () => {
     await withReporter(quiet, () => up("demo", root));
     const settings = JSON.parse(
       fs.readFileSync(path.join(root, ".claude", "settings.json"), "utf8"),
     );
     expect(settings).toEqual({
-      hooks: withAgentState({ PreToolUse: [buildPrGuardEntry()] }),
+      hooks: withAgentState(ICM_HOOKS),
       permissions: { allow: workspaceAllowRules(root), deny: workspaceDenyRules(root) },
     });
   });
@@ -120,7 +129,10 @@ describe("lifecycle.up in an icm workspace", () => {
       fs.readFileSync(path.join(root, ".claude", "settings.json"), "utf8"),
     );
     expect(settings).toEqual({
-      hooks: withAgentState({ SessionStart: [hand], PreToolUse: [buildPrGuardEntry()] }),
+      hooks: withAgentState({
+        ...ICM_HOOKS,
+        SessionStart: [hand, ...ICM_HOOKS.SessionStart],
+      }),
       permissions: { allow: workspaceAllowRules(root), deny: workspaceDenyRules(root) },
     });
   });

@@ -62,6 +62,8 @@ export const RUNTIME_FILES = [
   // tracked: pr open commits the retry counters with the gate logs (SW-778, SW-1001).
   ".werkmeister/pr-status.lock",
   ".werkmeister/.gate/",
+  // SW-1535: icm's gate manifest holds this machine's path to each standard; init, up and skills sync rewrite it.
+  ".werkmeister/standards.json",
 ];
 const _GITIGNORE_GENERATED = [
   "/.env",

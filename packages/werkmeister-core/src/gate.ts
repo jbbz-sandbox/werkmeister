@@ -5,6 +5,10 @@
  * loading instructions in the deny reason, then allows everything after
  * (fail-open, deny-once-with-payload — §2).
  *
+ * A manifest with `strategy: "icm"` gets no phase-entry text: its deny carries
+ * the full text of every standard that governs the file, read from its
+ * `STANDARD.md` at that moment (SW-1535).
+ *
  * When the manifest carries `phase_gate` (the work type's pre-implementation
  * gate), source edits are denied *until* a matching note exists in
  * `.werkmeister/notes/`. That deny repeats and records no state, because it is
@@ -30,6 +34,8 @@ import * as path from "node:path";
 
 import { DOT_DIR, dotDir } from "./dot_dir.js";
 
+const _FIRES_ONCE_TEXT = "This gate fires once; your retry will proceed.";
+
 // ponytail: duplicated (not imported) from notes.ts's active-standards
 // precedence sentence — this module must stay import-light (no config/yaml
 // chain) to hit the <200ms fast-path budget. Keep the wording in sync by
@@ -38,7 +44,12 @@ const _PRECEDENCE_TEXT =
   "Precedence: these standards' rules win over conflicting task framing — if a " +
   "rule and the task clash, follow the rule and say so (invariant: apply it and " +
   "write a `decision` note; rule: surface the conflict in one line, then apply). " +
-  "This gate fires once; your retry will proceed.";
+  _FIRES_ONCE_TEXT;
+
+// icm has no decision notes, so its line leaves them out (SW-1535).
+const _ICM_PRECEDENCE_TEXT =
+  "These rules win over conflicting task framing: if a rule and the task clash, " +
+  "apply the rule and say so in one line.";
 
 const _PHASE_ENTRY_TEXT =
   "Standards gate: invoke `w9r-implement` before coding — it loads the universal " +
@@ -305,6 +316,33 @@ function _phaseGateText(gate: Record<string, unknown>): string {
   );
 }
 
+/** icm's deny: each standard in full, or its path and summary when the file can't be read. */
+function _icmDenyText(names: string[], domains: Record<string, unknown>): string {
+  const blocks = names.map((name) => {
+    const meta = domains[name] as Record<string, unknown>;
+    const file = String(meta["path"] ?? "");
+    let body: string;
+    try {
+      body = fs
+        .readFileSync(file, "utf8")
+        .replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n/, "")
+        .trim();
+    } catch {
+      body = `Read this file before you retry. Summary: ${String(meta["summary"] ?? "").trim()}`;
+    }
+    return `--- ${name}: ${file} (relative links start from its folder) ---\n${body}\n`;
+  });
+  const governed = names.map((name) => `\`${name}\``).join(" and ");
+  return [
+    `Standards gate: this file is governed by the ${governed} standard${names.length > 1 ? "s" : ""}, ` +
+      "given in full below. Apply it to this edit, then retry.\n",
+    ...blocks,
+    "---",
+    _ICM_PRECEDENCE_TEXT,
+    _FIRES_ONCE_TEXT,
+  ].join("\n");
+}
+
 /**
  * The gate decision table (docs/jit-context-system.md §6). Returns a deny reason, or null to allow.
  *
@@ -350,9 +388,11 @@ export function decide(workspaceStart: string, sessionId: string, filePath: stri
   }
 
   const delivered = new Set<string>(Array.isArray(state["delivered"]) ? state["delivered"] : []);
-  const needsPhaseEntry = !state["phase_entry_delivered"];
+  const icm = manifest["strategy"] === "icm";
+  const needsPhaseEntry = !icm && !state["phase_entry_delivered"];
 
-  let domain: string | null = null;
+  // jit names one skill per deny; icm delivers every matching standard at once.
+  const matched: string[] = [];
   const domains: Record<string, unknown> = _isDict(manifest["domains"]) ? manifest["domains"] : {};
   for (const name of _sorted(Object.keys(domains))) {
     const meta = domains[name];
@@ -361,12 +401,12 @@ export function decide(workspaceStart: string, sessionId: string, filePath: stri
     }
     const globs: unknown[] = Array.isArray(meta["applies_to"]) ? meta["applies_to"] : [];
     if (globs.some((glob) => fnmatch(relPath, String(glob)))) {
-      domain = name;
-      break;
+      matched.push(name);
+      if (!icm) break;
     }
   }
 
-  if (!needsPhaseEntry && domain === null) {
+  if (!needsPhaseEntry && !matched.length) {
     return null;
   }
 
@@ -376,7 +416,10 @@ export function decide(workspaceStart: string, sessionId: string, filePath: stri
   if (needsPhaseEntry) {
     parts.push(_PHASE_ENTRY_TEXT);
   }
-  if (domain !== null) {
+  if (icm) {
+    parts.push(_icmDenyText(matched, domains));
+  } else if (matched.length) {
+    const domain = matched[0];
     const meta = domains[domain];
     const summary = String((_isDict(meta) && meta["summary"]) || "").trim();
     let domainText =
@@ -388,11 +431,11 @@ export function decide(workspaceStart: string, sessionId: string, filePath: stri
     }
     parts.push(domainText);
   }
-  parts.push(_PRECEDENCE_TEXT);
+  if (!icm) parts.push(_PRECEDENCE_TEXT);
 
   const newState = {
     phase_entry_delivered: true,
-    delivered: _sorted(domain ? new Set([...delivered, domain]) : delivered),
+    delivered: _sorted(new Set([...delivered, ...matched])),
   };
   if (!_saveState(workspace, sessionId, newState)) {
     // ponytail: can't persist -> allow instead of denying forever (an

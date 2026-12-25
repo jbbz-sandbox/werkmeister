@@ -165,7 +165,7 @@ import { commitRecord } from "./worktrees.js";
 /**
  * The Claude layer's repair on every `up`. Each strategy repairs its own layer: jit
  * re-merges its hooks (a workspace created before a hook-template change otherwise
- * keeps the stale one), icm strips any a pre-strategy `up` installed. Both rewrite
+ * keeps the stale one), icm replaces any jit left with its own. Both rewrite
  * `.claude/settings.json` and its record when the rule set grew since init (SW-172
  * added one), and both files are tracked on the record branch, so what changed is
  * committed as `workspace create` commits, or the branch is left dirty (SW-356).

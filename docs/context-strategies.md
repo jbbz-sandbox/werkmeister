@@ -6,7 +6,7 @@ Status: option B implemented — spec docs/superpowers/specs/2026-09-27-context-
 
 JIT is experimental; ICM is the supported strategy. Triage: a JIT-only bug is filed but not scheduled unless it also breaks ICM.
 
-Set `context_strategy: jit | icm` in `.werkmeister/workspace.yml`, or pass `--context-strategy <id>` / `WERKMEISTER_CONTEXT_STRATEGY` to `werkmeister workspace new` / `werkmeister workspace init`. Every create writes the key: with no strategy given, a new workspace gets `context_strategy: icm`. A `workspace.yml` without the key (one made before the field existed) reads as `jit`. `jit` generates the w9r-* skills, generated agents, gate manifest and SessionStart/PreToolUse hooks described below; `icm` instead writes a staged-folder pipeline — `AGENTS.md`, `CONTEXT.md`, `BRIEF.md`, `_shared/standards.md`, `_shared/issues-report.md` and `stages/NN_*/CONTEXT.md` — with no notes, no gate and one hook, the PR guard shared with jit. Both strategies write the issue-filing guide from `issues_report.ts` (type bug | feature | task → label and template; werkmeister issues → `jbbz-sandbox/werkmeister`, app issues → the configured tracker): icm at `_shared/issues-report.md`, routed from `AGENTS.md`; jit at `.werkmeister/issues-report.md`, linked from `AGENTS.md`'s `## Issues` section.
+Set `context_strategy: jit | icm` in `.werkmeister/workspace.yml`, or pass `--context-strategy <id>` / `WERKMEISTER_CONTEXT_STRATEGY` to `werkmeister workspace new` / `werkmeister workspace init`. Every create writes the key: with no strategy given, a new workspace gets `context_strategy: icm`. A `workspace.yml` without the key (one made before the field existed) reads as `jit`. `jit` generates the w9r-* skills, generated agents, gate manifest and SessionStart/PreToolUse hooks described below; `icm` instead writes a staged-folder pipeline — `AGENTS.md`, `CONTEXT.md`, `BRIEF.md`, `_shared/standards.md`, `_shared/issues-report.md` and `stages/NN_*/CONTEXT.md` — with no notes, plus a gate manifest and hooks of its own: a standards gate whose deny carries the standard's full text, and the PR guard shared with jit. Both strategies write the issue-filing guide from `issues_report.ts` (type bug | feature | task → label and template; werkmeister issues → `jbbz-sandbox/werkmeister`, app issues → the configured tracker): icm at `_shared/issues-report.md`, routed from `AGENTS.md`; jit at `.werkmeister/issues-report.md`, linked from `AGENTS.md`'s `## Issues` section.
 
 Both strategies share one PR lifecycle — rules file, PR files, pre-PR gate, PR guard hook, close-out: [workspace-lifecycle.md](workspace-lifecycle.md).
 
@@ -47,12 +47,12 @@ The "context layer" is four of `initWorkspace`'s steps plus one refresh in `up`,
 
 | Step | Writes | Code |
 |---|---|---|
-| 5b active standards | `.werkmeister/standards.json` | `strategies/jit.ts:130`, `standards.ts:531` |
+| 5b active standards | `.werkmeister/standards.json` (both strategies) | `strategies/jit.ts`, `strategies/icm.ts` `manifestBody`, `standards.ts` `buildStandardsManifest` |
 | 6 notes + AGENTS.md | `.werkmeister/notes/001-handoff-*`, `AGENTS.md` | `strategies/jit.ts:164`, `harness/claude/claude_md.ts:247` |
 | 6a skills | `.claude/skills/w9r-*` | `strategies/jit.ts:182`, `workspace_skills.ts:118` |
 | 6b agents | `.claude/agents/w9r-researcher.md`, `w9r-tester-*` | `strategies/jit.ts:187`, `agent_gen.ts:177` |
 | 6c hooks | `.claude/settings.json` | `strategies/jit.ts:197`, `harness/claude/hooks_gen.ts:107` |
-| `up` refresh | `.claude/settings.json` again (jit); removes it (icm) | `lifecycle.ts:133` |
+| `up` refresh | `.claude/settings.json` again; on icm its own hooks and the gate manifest | `lifecycle.ts:133` |
 
 The same writers are reachable from `werkmeister skills sync`, the SessionStart self-heal, and the MCP tools (`apps/werkmeister-mcp/src/tools.ts:489`, `:518`). `buildContext` (`notes.ts:282`) and `down` (`teardownNotes`) rewrite note frontmatter regardless. Everything else `initWorkspace` produces (worktrees, `.env`, compose, slot, `werkmeister-context.md`, service map) is strategy-neutral and both experiments used it unchanged.
 
@@ -70,7 +70,9 @@ The hand-built `icm-ws2` maps onto existing data with no new inputs:
 | `_shared/issues-report.md` | `buildIssuesReportMd` (`issues_report.ts`) — shared with jit's `.werkmeister/issues-report.md` |
 | `_shared/standards.md` | `resolveActiveStandards` → rows pointing at `<standards_dir>/<domain>/STANDARD.md` (pointers, not copies) |
 | `stages/NN_*/CONTEXT.md` + `output/.gitkeep` | the same template; contracts reference `.werkmeister/werkmeister-context.md` for infra facts |
-| nothing in `.claude/`, no `.werkmeister/notes/` | — |
+| `.werkmeister/standards.json` | `resolveActiveStandards` → each gated standard's globs and absolute path (git-ignored) |
+| `.claude/settings.json` hooks | the PR guard, the standards gate, and a session-start hook that resets the gate after compact or clear |
+| no `.werkmeister/notes/` | — |
 
 With an issue, both strategies also show it. The stored copy is `.werkmeister/issue.md`:
 

@@ -292,3 +292,110 @@ test("findWorkspaceRoot without roots never resolves HOME, which holds ~/.werkme
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+// SW-1535: icm's manifest: the deny carries the standards themselves, read from their own files.
+function withIcmGate(fn) {
+  const ws = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "icm-gate-")));
+  const standard = (domain, body) => {
+    const file = path.join(ws, "std", domain, "STANDARD.md");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `---\ndomain: ${domain}\nsummary: ${domain} sum\n---\n\n${body}\n`);
+    return file;
+  };
+  const files = {
+    service: standard("service", "# Service\n\n- page + perPage\n\n---\n\nlast service rule"),
+    react: standard("react", "# React\n\nlast react rule"),
+    ui: standard("ui", "# UI\n\nlast ui rule"),
+  };
+  const domain = (name, glob) => ({
+    applies_to: [glob],
+    summary: `${name} sum`,
+    path: files[name],
+  });
+  fs.mkdirSync(path.join(ws, ".werkmeister"));
+  fs.writeFileSync(
+    path.join(ws, ".werkmeister", "standards.json"),
+    JSON.stringify({
+      generated_by: "test",
+      universal: [],
+      domains: {
+        service: domain("service", "**/api/**"),
+        react: domain("react", "**/*.tsx"),
+        ui: domain("ui", "**/*.tsx"),
+      },
+      strategy: "icm",
+    }),
+  );
+  try {
+    return fn(ws, files);
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+}
+
+test("icm gate: the first governed edit is denied with the whole standard, then the domain passes", () => {
+  withIcmGate((ws, files) => {
+    const api = path.join(ws, "repo", "api", "a.ts");
+    assert.equal(
+      decide(ws, "s1", api),
+      [
+        "Standards gate: this file is governed by the `service` standard, given in full below. Apply it to this edit, then retry.",
+        "",
+        `--- service: ${files.service} (relative links start from its folder) ---`,
+        "# Service\n\n- page + perPage\n\n---\n\nlast service rule",
+        "",
+        "---",
+        "These rules win over conflicting task framing: if a rule and the task clash, apply the rule and say so in one line.",
+        "This gate fires once; your retry will proceed.",
+      ].join("\n"),
+    );
+    assert.equal(decide(ws, "s1", api), null, "the retry");
+    assert.equal(decide(ws, "s1", path.join(ws, "repo", "api", "b.ts")), null, "same domain");
+    assert.match(decide(ws, "s2", api), /^Standards gate:/, "another session");
+  });
+});
+
+test("icm gate: a file two standards govern gets both in one deny", () => {
+  withIcmGate((ws) => {
+    const tsx = path.join(ws, "repo", "a.tsx");
+    const reason = decide(ws, "s1", tsx);
+    assert.match(reason, /governed by the `react` and `ui` standards,/);
+    assert.match(reason, /last react rule[\s\S]*last ui rule/);
+    assert.equal(decide(ws, "s1", tsx), null);
+    assert.match(decide(ws, "s1", path.join(ws, "repo", "api", "a.ts")), /last service rule/);
+  });
+});
+
+test("icm gate: an ungoverned edit passes, and no deny names a jit skill or a decision note", () => {
+  withIcmGate((ws) => {
+    assert.equal(decide(ws, "s1", src(ws)), null);
+    const reason = decide(ws, "s1", path.join(ws, "repo", "api", "a.ts"));
+    assert.doesNotMatch(reason, /w9r-|`decision`/);
+  });
+});
+
+test("icm gate: a standard that can't be read is named with its summary, once", () => {
+  withIcmGate((ws, files) => {
+    fs.rmSync(files.service);
+    const api = path.join(ws, "repo", "api", "a.ts");
+    const reason = decide(ws, "s1", api);
+    assert.ok(reason.includes(files.service));
+    assert.match(reason, /Read this file before you retry\. Summary: service sum/);
+    assert.equal(decide(ws, "s1", api), null);
+  });
+});
+
+test("icm gate: a Codex apply_patch is denied with the standard's text", () => {
+  withIcmGate((ws) => {
+    const out = runGate({
+      session_id: "s1",
+      cwd: ws,
+      hook_event_name: "PreToolUse",
+      tool_name: "apply_patch",
+      tool_input: { command: "*** Begin Patch\n*** Update File: repo/api/a.ts\n*** End Patch" },
+    });
+    const deny = JSON.parse(out).hookSpecificOutput;
+    assert.equal(deny.permissionDecision, "deny");
+    assert.match(deny.permissionDecisionReason, /last service rule/);
+  });
+});

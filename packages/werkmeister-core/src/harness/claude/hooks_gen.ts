@@ -9,14 +9,15 @@
  *   post-compaction) runs `werkmeister notes context`, which injects the latest
  *   handoff + open decision notes as session context. One matcher-less hook
  *   covers both involuntary boundaries — fresh sessions AND the window rebirth
- *   after compaction (SessionStart's `compact` source).
+ *   after compaction (SessionStart's `compact` source). On icm it injects nothing
+ *   and only resets the gate after compact/clear (`writeIcmHooks`, SW-1535).
  * - PreToolUse (matcher `Edit|Write`): every governed edit runs `werkmeister
  *   hooks gate`, which denies the first Edit/Write per session x domain once,
- *   carrying the loading instructions in the deny reason.
+ *   carrying the loading instructions (jit) or the standard itself (icm) in the
+ *   deny reason.
  * - PreToolUse (matcher `Bash|mcp__.*create_pull_request`): `werkmeister hooks
  *   pr-guard` denies opening a PR any way but `werkmeister pr open`
- *   (docs/workspace-lifecycle.md). Unlike the two above it is installed for
- *   every strategy (`writePrGuardHook`), and `removeWorkspaceHooks` keeps it.
+ *   (docs/workspace-lifecycle.md), for every strategy.
  * - SessionEnd: `werkmeister internal session-end` stops the workspace's feature when the
  *   session ends and no other is open there (#231). Only while `auto_stop` is
  *   on (`writeAutoStopHook`, every strategy); turning it off removes the entry.
@@ -119,6 +120,8 @@ const _SKILLS_SELF_HEAL =
 // `_isManaged` recognises the entry to replace, so losing it leaves every
 // existing workspace with two SessionStart hooks instead of one updated one.
 export const SESSION_START_COMMAND = `command -v werkmeister >/dev/null 2>&1 && { ${_SKILLS_SELF_HEAL}; ${_HOOK_MARKER}; } || true`;
+// No self-heal on icm: its `skills sync` would overwrite hand-edited stage contracts (SW-1535).
+export const ICM_SESSION_START_COMMAND = `command -v werkmeister >/dev/null 2>&1 && ${_HOOK_MARKER} || true`;
 export const PRE_TOOL_USE_GATE_COMMAND = `command -v werkmeister >/dev/null 2>&1 && ${_GATE_MARKER} || true`;
 export const PR_GUARD_COMMAND = `command -v werkmeister >/dev/null 2>&1 && ${_PR_GUARD_MARKER} || true`;
 export const SESSION_END_COMMAND = `command -v werkmeister >/dev/null 2>&1 && ${_AUTO_STOP_MARKER} >/dev/null 2>&1 || true`;
@@ -191,8 +194,8 @@ export type HookEntry = {
 };
 
 /** The managed SessionStart matcher-group (matcher-less: all sources). */
-export function buildSessionStartEntry(): HookEntry {
-  return { hooks: [{ type: "command", command: SESSION_START_COMMAND }] };
+export function buildSessionStartEntry(command = SESSION_START_COMMAND): HookEntry {
+  return { hooks: [{ type: "command", command }] };
 }
 
 /** The managed PreToolUse matcher-group (Edit/Write only). */
@@ -346,10 +349,18 @@ function _writeManaged(workspaceRoot: string, managed: Managed[]): string {
   return settingsPath;
 }
 
+/** icm's hooks: jit's, with a SessionStart that only resets the gate. The shared markers make either set replace the other. */
+export function writeIcmHooks(workspaceRoot: string): string {
+  return writeWorkspaceHooks(workspaceRoot, ICM_SESSION_START_COMMAND);
+}
+
 /** The JIT hooks (SessionStart + standards gate) plus the PR guard. */
-export function writeWorkspaceHooks(workspaceRoot: string): string {
+export function writeWorkspaceHooks(
+  workspaceRoot: string,
+  sessionStart = SESSION_START_COMMAND,
+): string {
   return _writeManaged(workspaceRoot, [
-    ["SessionStart", buildSessionStartEntry(), _HOOK_MARKER],
+    ["SessionStart", buildSessionStartEntry(sessionStart), _HOOK_MARKER],
     ["PreToolUse", buildPreToolUseGateEntry(isCodex(workspaceRoot)), _GATE_MARKER],
     ["PreToolUse", buildPrGuardEntry(), _PR_GUARD_MARKER],
   ]);
@@ -369,22 +380,9 @@ export function writeAgentStateHooks(workspaceRoot: string): string {
   );
 }
 
-/** The PR guard alone — what a non-JIT workspace gets. */
+/** The PR guard alone, for `migrate`; both strategies' sets already hold it. */
 export function writePrGuardHook(workspaceRoot: string): string {
   return _writeManaged(workspaceRoot, [["PreToolUse", buildPrGuardEntry(), _PR_GUARD_MARKER]]);
-}
-
-/**
- * Remove the JIT-managed hook entries from `.claude/settings.json`, keeping
- * hand-added ones and the PR guard. When nothing else is left, the file goes too, and
- * `.claude/` if that empties it. Returns the removed commands. Unparseable
- * JSON or an unexpected shape is left untouched — the writer's doctrine.
- */
-export function removeWorkspaceHooks(workspaceRoot: string): string[] {
-  return _removeManaged(workspaceRoot, [
-    ["SessionStart", _HOOK_MARKER],
-    ["PreToolUse", _GATE_MARKER],
-  ]);
 }
 
 /** The SessionEnd auto-stop entry while *on*; otherwise remove it, keeping hand-added ones. */

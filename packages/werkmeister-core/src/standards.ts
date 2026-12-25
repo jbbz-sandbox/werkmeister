@@ -77,8 +77,11 @@ interface StandardsWorkspaceConfig {
 export type StandardsManifest = {
   generated_by: string;
   universal: string[];
-  domains: Record<string, { applies_to: string[]; summary: string }>;
+  /** `path`: the module's absolute path, icm only: its gate puts the file's text in the deny. */
+  domains: Record<string, { applies_to: string[]; summary: string; path?: string }>;
   phase_gate?: PhaseGate;
+  /** Selects icm's deny in `gate.ts`; absent on jit (SW-1535). */
+  strategy?: "icm";
 };
 
 /**

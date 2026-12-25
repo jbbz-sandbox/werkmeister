@@ -7,10 +7,14 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
+import { decide } from "../dist/gate.js";
 import { generatedFileCheck } from "../dist/generated_file_check.js";
 import { buildClaudeMd } from "../dist/harness/claude/claude_md.js";
 import {
+  buildPreToolUseGateEntry,
   buildPrGuardEntry,
+  buildSessionStartEntry,
+  ICM_SESSION_START_COMMAND,
   workspaceAllowRules,
   workspaceDenyRules,
 } from "../dist/harness/claude/hooks_gen.js";
@@ -149,11 +153,15 @@ test("init writes the icm layer and nothing of jit's", async () => {
     assert.deepEqual(
       JSON.parse(fs.readFileSync(path.join(root, ".claude", "settings.json"), "utf8")),
       {
-        hooks: await withAgentState({ PreToolUse: [buildPrGuardEntry()] }),
+        hooks: await withAgentState({
+          SessionStart: [buildSessionStartEntry(ICM_SESSION_START_COMMAND)],
+          PreToolUse: [buildPreToolUseGateEntry(), buildPrGuardEntry()],
+        }),
         permissions: { allow: workspaceAllowRules(root), deny: workspaceDenyRules(root) },
       },
     );
     assert.ok(!fs.existsSync(path.join(root, ".werkmeister", "notes")));
+    // The one standard that is not universal, ui, is not active here (SW-1535).
     assert.ok(!fs.existsSync(path.join(root, ".werkmeister", "standards.json")));
 
     assert.ok(fs.readFileSync(path.join(root, "BRIEF.md"), "utf8").endsWith(`\n${PROMPT}\n`));
@@ -543,9 +551,71 @@ test("templateFor falls back to feature for free text, and normalises case", () 
   );
 });
 
-test("sessionContext is null and gate is a no-op", () => {
-  assert.equal(icm.sessionContext("/nonexistent", {}), null);
-  assert.equal(icm.gate(), undefined);
+// SW-1535: ui is active only in a workspace that asks for it.
+const UI = { inputs: { standards_override: { add: ["ui"] } } };
+const manifestPath = (root) => path.join(root, ".werkmeister", "standards.json");
+
+test("init writes a gate manifest naming each gated standard's file, with no phase_gate", async () => {
+  await withIcmWorkspace(async (root, ctx) => {
+    icm.init(ctx);
+    const manifest = JSON.parse(fs.readFileSync(manifestPath(root), "utf8"));
+    const file = manifest.domains.ui.path;
+    assert.ok(path.isAbsolute(file) && file.startsWith(os.tmpdir()), file);
+    assert.match(fs.readFileSync(file, "utf8"), /# UI/);
+    assert.deepEqual(manifest, {
+      generated_by: "werkmeister workspace init",
+      universal: ["comments"],
+      domains: { ui: { applies_to: ["**/*.tsx"], summary: "ui", path: file } },
+      strategy: "icm",
+    });
+  }, UI);
+});
+
+test("compact and clear gate a delivered standard again; startup and resume don't", async () => {
+  await withIcmWorkspace(async (root, ctx) => {
+    icm.init(ctx);
+    const edit = () => decide(root, "s1", path.join(root, "demo-repo", "a.tsx"));
+    const start = (source) => icm.sessionContext(root, { session_id: "s1", source });
+    assert.match(edit(), /# UI/);
+    for (const source of ["startup", "resume"]) {
+      assert.equal(start(source), null);
+      assert.equal(edit(), null, source);
+    }
+    for (const source of ["compact", "clear"]) {
+      assert.equal(start(source), null);
+      assert.match(edit(), /# UI/, source);
+      assert.equal(edit(), null);
+    }
+  }, UI);
+});
+
+test("check names a stale or missing gate manifest; sync fixes it and touches nothing else", async () => {
+  await withIcmWorkspace(async (root, ctx) => {
+    icm.init(ctx);
+    const good = fs.readFileSync(manifestPath(root), "utf8");
+    const brief = fs.readFileSync(path.join(root, "AGENTS.md"), "utf8");
+    for (const damage of [
+      () => fs.writeFileSync(manifestPath(root), "{}"),
+      () => fs.rmSync(manifestPath(root)),
+    ]) {
+      damage();
+      assert.deepEqual(icm.check(root), ["stale: .werkmeister/standards.json"]);
+      assert.deepEqual(icm.sync(root), { wrote: [".werkmeister/standards.json"] });
+      assert.equal(fs.readFileSync(manifestPath(root), "utf8"), good);
+      assert.deepEqual(icm.check(root), []);
+    }
+    assert.equal(fs.readFileSync(path.join(root, "AGENTS.md"), "utf8"), brief);
+  }, UI);
+});
+
+test("a manifest nothing gates any more, such as jit's, is drift that sync removes", async () => {
+  await withIcmWorkspace(async (root, ctx) => {
+    icm.init(ctx);
+    fs.writeFileSync(manifestPath(root), '{"domains":{},"phase_gate":{"note":"decision"}}');
+    assert.deepEqual(icm.check(root), ["stale: .werkmeister/standards.json"]);
+    assert.deepEqual(icm.sync(root), { wrote: [".werkmeister/standards.json"] });
+    assert.ok(!fs.existsSync(manifestPath(root)));
+  });
 });
 
 const ISSUE = {

@@ -15,7 +15,7 @@ import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
 pinWerkmeisterRoot();
 process.env.WERKMEISTER_ROOT = path.join(import.meta.dirname, "..", "..", "..", "apps", "cli");
 
-async function codexWorkspace(fn, { configToml } = {}) {
+async function codexWorkspace(fn, { configToml, strategy = "jit" } = {}) {
   const std = fs.mkdtempSync(path.join(os.tmpdir(), "codex-std-"));
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codex-ws-"));
   try {
@@ -27,7 +27,7 @@ async function codexWorkspace(fn, { configToml } = {}) {
     fs.mkdirSync(path.join(root, ".werkmeister"));
     fs.writeFileSync(
       path.join(root, ".werkmeister", "workspace.yml"),
-      "task: Codex run\nwork_type: feature\ncontext_strategy: jit\nharness: codex\nauto_stop: true\n",
+      `task: Codex run\nwork_type: feature\ncontext_strategy: ${strategy}\nharness: codex\nauto_stop: true\n`,
     );
     if (configToml) {
       fs.mkdirSync(path.join(root, ".codex"));
@@ -50,6 +50,27 @@ async function codexWorkspace(fn, { configToml } = {}) {
 const hooksOf = (root) =>
   JSON.parse(fs.readFileSync(path.join(root, ".codex", "hooks.json"), "utf8")).hooks;
 const commands = (entries) => entries.flatMap((e) => e.hooks.map((h) => h.command));
+
+// SW-1535
+test("icm init on codex: the standards gate on apply_patch and its session-start reset", async () => {
+  await codexWorkspace(
+    async (root, init) => {
+      await init();
+      const hooks = hooksOf(root);
+      const gate = hooks.PreToolUse.filter((e) =>
+        e.hooks.some((h) => h.command.includes("werkmeister internal gate")),
+      );
+      assert.deepEqual(
+        gate.map((e) => e.matcher),
+        ["apply_patch"],
+      );
+      const start = commands(hooks.SessionStart).filter((c) => c.includes("notes context"));
+      assert.equal(start.length, 1);
+      assert.doesNotMatch(start[0], /skills sync/);
+    },
+    { strategy: "icm" },
+  );
+});
 
 test("jit init on codex: AGENTS.md, .codex/hooks.json in Codex's shape, no .claude/", async () => {
   await codexWorkspace(async (root, init) => {

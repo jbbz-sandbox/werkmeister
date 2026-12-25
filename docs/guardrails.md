@@ -37,11 +37,11 @@ Detail: [Workspace lifecycle, The PR guard](workspace-lifecycle.md#the-pr-guard)
 
 ## Standards gate
 
-- **Blocks / lets through.** Denies the first `Edit` or `Write` per session and domain once, with the loading instructions in the deny reason; the retry goes through. When the manifest carries a `phase_gate`, source edits are denied until a matching note exists in `.werkmeister/notes/`; that deny repeats and records no state. Edits under `.werkmeister/` are never gated.
-- **When it applies.** Where `.werkmeister/standards.json` exists, which the JIT strategy writes. An ICM workspace has none, so the gate lets everything through.
-- **Harnesses.** Claude Code (`Edit|Write`), Codex (`apply_patch`) and OpenCode. Not MCP.
-- **Known gaps.** It reads the path of an edit tool call, not a shell `sed -i`. It is deny-once, so after the first retry it steers nothing. Any error lets the edit through.
-- **Get past it.** Retry the edit after reading what the deny says. For a `phase_gate`, write the note it names (`NNN-<note>-<slug>.md` with the status it asks for).
+- **Blocks / lets through.** Denies the first `Edit` or `Write` per session and domain once; the retry goes through. On ICM the deny carries the full text of every standard that governs the file, read from its `STANDARD.md` at that moment. On JIT it says which skill to load. When JIT's manifest carries a `phase_gate`, source edits are denied until a matching note exists in `.werkmeister/notes/`; that deny repeats, records no state and never covers edits under `.werkmeister/`.
+- **When it applies.** Where `.werkmeister/standards.json` exists. Both strategies write it when the workspace has an active standard that is not universal; ICM writes it at `workspace init`, `feature up` and `skills sync`. Without one the gate lets everything through.
+- **Harnesses.** Claude Code (`Edit|Write`), Codex (`apply_patch`) and OpenCode. Not MCP. ICM's gate on Codex is covered by tests, not by a run in Codex itself.
+- **Known gaps.** OpenCode does not tell the gate about a compaction, so a delivered standard is not sent again there. ICM's gate leaves out the universal standards (such as `comments`): its stage contracts name those. It reads the path of an edit tool call, not a shell `sed -i`. It is deny-once, so after the first retry it steers nothing. Any error lets the edit through.
+- **Get past it.** Apply what the deny says, then retry the edit. For a `phase_gate`, write the note it names (`NNN-<note>-<slug>.md` with the status it asks for).
 
 Detail: [JIT context system](jit-context-system.md), sections 2, 5.6 and 6.
 

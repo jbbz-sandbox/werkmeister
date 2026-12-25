@@ -115,6 +115,7 @@ export function resolveModelInput(inputs: Record<string, string>): void {
 export function loadConfigFile(
   workspaceRoot: string,
   override: string | null,
+  quiet = false,
 ): Record<string, unknown> {
   const candidates: string[] = [];
   if (override) {
@@ -144,7 +145,7 @@ export function loadConfigFile(
       warn(`Config file ${p} must be a mapping — skipping.`);
       return {};
     }
-    info(`Loaded workspace config from ${p}`);
+    if (!quiet) info(`Loaded workspace config from ${p}`);
     return data as Record<string, unknown>;
   }
 

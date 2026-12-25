@@ -8,7 +8,9 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import { readNudge } from "../dist/agent_state.js";
+import { strategyById } from "../dist/strategies/index.js";
 import { CONTRACTS_CHANGED_NUDGE, recordRegeneratedContracts } from "../dist/workspace_init.js";
+import { writeWorkspaceGitignore } from "../dist/worktrees.js";
 import { writeSessions } from "./fixtures.mjs";
 
 const env = {
@@ -62,3 +64,22 @@ test("SW-760: a live session gets the nudge", () => {
   assert.equal(recordRegeneratedContracts(ws, ICM_OWNED), true);
   assert.equal(readNudge(ws), CONTRACTS_CHANGED_NUDGE);
 });
+
+// `git add` fails on an ignored path given by name, and both strategies own two (SW-1535).
+for (const id of ["icm", "jit"]) {
+  test(`SW-1535: ${id}'s git-ignored gate files don't stop the commit`, () => {
+    const ws = workspace();
+    writeWorkspaceGitignore(ws, []);
+    git(ws, "add", ".gitignore");
+    git(ws, "commit", "-q", "-m", "ignore");
+    fs.mkdirSync(path.join(ws, ".werkmeister", ".gate"));
+    fs.writeFileSync(path.join(ws, ".werkmeister", ".gate", "s.json"), "{}");
+    fs.writeFileSync(path.join(ws, ".werkmeister", "standards.json"), "{}");
+    const owned = strategyById(id).ownedPaths();
+    assert.ok(
+      owned.includes(".werkmeister/standards.json") && owned.includes(".werkmeister/.gate"),
+    );
+    assert.equal(recordRegeneratedContracts(ws, owned), true);
+    assert.match(git(ws, "show", "--name-only", "--format=", "HEAD"), /^CLAUDE\.md$/m);
+  });
+}
