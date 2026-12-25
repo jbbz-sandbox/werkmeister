@@ -1,5 +1,12 @@
 # sandbox-core
 
+## 0.131.1
+
+### Patch Changes
+
+- 02631e7: A workspace card keeps its ICM stage bar, every segment done, once all stages are finished, including under "Ready to open PR", "Awaiting release" and "Ready to close out" (SW-1271).
+- 4653bfd: After its own rebase, `werkmeister pr open` runs the repo's registry `regenerate:` when both sides changed a `linguist-generated` file, instead of failing the base row. With no diff it goes on to the tests; a diff is amended into the commit that last touched the file. It still stops and names the file for a lockfile, in a repo with no `regenerate:`, or when the command fails. `werkmeister pr gate` passes the base row in the cases `pr open` handles (SW-1279).
+
 ## 0.131.0
 
 ### Minor Changes

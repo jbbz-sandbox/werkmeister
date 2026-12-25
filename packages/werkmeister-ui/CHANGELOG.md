@@ -1,5 +1,15 @@
 # werkmeister-ui
 
+## 0.7.153
+
+### Patch Changes
+
+- 339f939: The browser dashboard takes `?theme=light` or `?theme=dark` on its URL to force that palette, whatever the browser prefers (SW-1253). The MCP App views (Claude Desktop) now take their colours from the host app's theme too, not the OS preference.
+- 02631e7: A workspace card keeps its ICM stage bar, every segment done, once all stages are finished, including under "Ready to open PR", "Awaiting release" and "Ready to close out" (SW-1271).
+- Updated dependencies [02631e7]
+- Updated dependencies [4653bfd]
+  - werkmeister-core@0.131.1
+
 ## 0.7.152
 
 ### Patch Changes
