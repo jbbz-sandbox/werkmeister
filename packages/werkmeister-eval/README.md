@@ -1,0 +1,55 @@
+# werkmeister-eval
+
+Evaluation suites for werkmeister's context delivery, run against real agent CLIs. Private: it
+is not published and nothing in werkmeister imports it.
+
+Today it holds one suite, **standards delivery** (SW-1536). It measures whether a coding standard
+reaches the model before its first governed edit, and whether the code then follows it, across
+arms A–H, seven baits, four harnesses and each harness's two cheapest models. It is the TypeScript
+port of harness 10. Its trial projects are built from this repo's own `w9r-*` skills, standards
+manifest and gate. Method and results: [Context engineering for code standards](../../docs/context-engineering-for-code-standards.md).
+
+## Build
+
+In the workspace container, with the repo installed:
+
+```sh
+pnpm --filter werkmeister-eval run build   # tsc + dist/standards.mjs, dist/gate.mjs, dist/gate-g.mjs
+pnpm --filter werkmeister-eval run test
+```
+
+The three `dist/*.mjs` files are bundled whole, so they run on a host with no `node_modules`.
+
+## Run (on the host, where the agent CLIs are logged in)
+
+```sh
+node dist/standards.mjs selfcheck                         # scorer cases + one project per harness × arm, no model call
+node dist/standards.mjs preflight --harness claude        # versions, and the two models that answer
+node dist/standards.mjs smoke --harness claude --cap-usd 5
+node dist/standards.mjs grid --harness claude --model claude-haiku-4-5 --cap-usd 40
+node dist/standards.mjs grid --harness codex --model gpt-5.6-luna --cap-trials 490
+node dist/standards.mjs report                            # results/summary.json
+```
+
+Every `smoke` and `grid` needs a cap. `--cap-usd` stops before the trial that would take billed
+spend, summed over every run DB, past the cap. `--cap-trials` stops when the run's DB holds that
+many attempts, for harnesses on a plan, which report no cost. `--standards-dir` picks the standards tree
+(default: the machine's, as `werkmeister standards check` prints it). `--arms` and `--baits` take a
+subset, e.g. `--arms AF --baits 123`. A run resumes: rerunning a command skips the cells that already
+have their 10 valid trials.
+
+After `report`, `pnpm run docs:gen` (in the container) rewrites the docs page's tables from
+`results/summary.json`, and `pnpm run docs:check` fails if they are stale.
+
+## Results
+
+`standards-delivery/results/`:
+
+- `runs/<tag>.json`: one record per trial attempt (`smoke-<harness>`, `grid-<harness>-<model>`), and
+  `runs/preflight-<harness>.json`. `delivered_before_edit` is stored when a trial is recorded:
+  `smoke-codex.json` predates the fix that counts every skill one command reads, so its arm D shows
+  0 delivered where the grid, run after the fix, shows 48/49. Smoke runs are not in the tables.
+- `runs/raw/`: each trial's stream, stderr, hook events and the harness's own session file. Git ignores
+  it: it holds machine paths and is large.
+- `harness10/`: harness 10's results, scrubbed (see its README).
+- `summary.json`: what the docs tables are rendered from.

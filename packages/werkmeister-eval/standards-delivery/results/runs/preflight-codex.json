@@ -1,0 +1,9 @@
+{
+ "harness": "codex",
+ "version": "codex-cli 0.166.0",
+ "standards_commit": "17cbaec0f4f051eeae254019abec41520e6cf94e",
+ "models": [
+  "gpt-6-luna",
+  "gpt-5.6-luna"
+ ]
+}

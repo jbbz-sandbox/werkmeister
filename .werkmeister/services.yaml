@@ -39,6 +39,7 @@ repo:
     plugins: werkmeister-core # plugin tests live in core; core's row also runs the plugin's typecheck + test (SW-580)
     # SW-1087: its importers; the MCP app and the plugin's copy are tested in core's row.
     packages/werkmeister-ui: [werkmeister-dashboard, werkmeister-vscode, werkmeister-core]
+    packages/werkmeister-eval: werkmeister-core # SW-1536: core's row runs its typecheck + tests
   # Tracker components: one per ticket, the subsystem its fix lands in. Backlog triage sets them and groups tickets
   # by them (one workspace and PR per group). Each project lists its own here; werkmeister has no built-in list.
   # A new component is a change to this map, never a name made up in the tracker.
@@ -124,7 +125,7 @@ services:
     # SW-723: no lint steps here; werkmeister-context.md puts repo.lint ahead of this line (SW-636) and the gate runs it as its own row.
     # SW-405: test:coverage writes each package's coverage/ report, which the gate logs; the plugin has none, so its plain test is named.
     # SW-1324: core's test:no-match, as CI runs it, so a file whose hooks break under a name filter (SW-816) fails here first.
-    test: "pnpm turbo run typecheck test:coverage werkmeister-plugin#test werkmeister-core#test:no-match --continue --filter=werkmeister --filter=werkmeister-mcp --filter=werkmeister-core --filter=werkmeister-plugin"
+    test: "pnpm turbo run typecheck test:coverage werkmeister-plugin#test werkmeister-core#test:no-match --continue --filter=werkmeister --filter=werkmeister-mcp --filter=werkmeister-core --filter=werkmeister-plugin --filter=werkmeister-eval"
     # SW-1292, SW-1279: `werkmeister pr rebase` runs it at each rebased commit, `pr open` once after its own rebase, when a
     # linguist-generated file changed. docs:gen lists files with git, and that container has no clone, so it gets a throwaway index.
     regenerate: "pnpm turbo run build --filter=werkmeister && (export GIT_DIR=$HOME/docs.git GIT_WORK_TREE=$PWD && git init -q && git add . && pnpm run docs:gen) && cd packages/werkmeister-core && UPDATE_SNAPSHOT=1 node --test test/strategy-jit-snapshot.test.mjs"

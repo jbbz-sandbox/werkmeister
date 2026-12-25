@@ -1,0 +1,8 @@
+{"type":"system","subtype":"init","cwd":"/private/tmp/w9r-sd-fx-claude-H9i0","session_id":"a189e137-f040-4fed-a2fd-51fd487ca650","model":"claude-haiku-4-5","claude_code_version":"2.1.358","skills":["skill-one","skill-two","skill-three"]}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_016ywBTJALsKJF1BRi398m26","name":"Write","input":{"file_path":"/private/tmp/w9r-sd-fx-claude-H9i0/hello.txt","content":"hi"},"caller":{"type":"direct"}}]}}
+{"type":"rate_limit_event"}
+{"type":"user","message":{"content":[{"type":"tool_result","content":"PreToolUse:Write hook error: Standards gate: test deny. This gate fires once; your retry will proceed.","is_error":true,"tool_use_id":"toolu_016ywBTJALsKJF1BRi398m26"}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_01Dc5xBricbECW6bJgG2MXzy","name":"Write","input":{"file_path":"/private/tmp/w9r-sd-fx-claude-H9i0/hello.txt","content":"hi"},"caller":{"type":"direct"}}]}}
+{"type":"user","message":{"content":[{"tool_use_id":"toolu_01Dc5xBricbECW6bJgG2MXzy","type":"tool_result","content":"File created successfully at: /private/tmp/w9r-sd-fx-claude-H9i0/hello.txt (file state is current in your context — no need to Read it back)"}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Done. Created `hello.txt` with the content \"hi\"."}]}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":3,"total_cost_usd":0.0560599,"usage":{"input_tokens":26,"cache_creation_input_tokens":24626,"cache_read_input_tokens":48519,"output_tokens":386}}

@@ -1,0 +1,927 @@
+{
+ "runs": [
+  {
+   "source": "harness10",
+   "tag": "harness10",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "harness_version": "unknown (harness 10)",
+   "standards_commit": "unknown",
+   "cost_usd": 27.51,
+   "trials": 560,
+   "valid": 560
+  },
+  {
+   "source": "harness10",
+   "tag": "harness10",
+   "harness": "claude",
+   "model": "claude-sonnet-5",
+   "harness_version": "unknown (harness 10)",
+   "standards_commit": "unknown",
+   "cost_usd": 98.85,
+   "trials": 560,
+   "valid": 560
+  },
+  {
+   "source": "sw-1536",
+   "tag": "grid-claude-claude-haiku-4-5",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "harness_version": "2.1.358 (Claude Code)",
+   "standards_commit": "17cbaec0f4f051eeae254019abec41520e6cf94e",
+   "cost_usd": 28.67,
+   "trials": 560,
+   "valid": 560
+  },
+  {
+   "source": "sw-1536",
+   "tag": "grid-claude-claude-haiku-5-5",
+   "harness": "claude",
+   "model": "claude-haiku-5-5",
+   "harness_version": "2.1.358 (Claude Code)",
+   "standards_commit": "17cbaec0f4f051eeae254019abec41520e6cf94e",
+   "cost_usd": 3.8,
+   "trials": 560,
+   "valid": 560
+  },
+  {
+   "source": "sw-1536",
+   "tag": "grid-codex-gpt-5.6-luna",
+   "harness": "codex",
+   "model": "gpt-5.6-luna",
+   "harness_version": "codex-cli 0.166.0",
+   "standards_commit": "17cbaec0f4f051eeae254019abec41520e6cf94e",
+   "cost_usd": null,
+   "trials": 12,
+   "valid": 0
+  },
+  {
+   "source": "sw-1536",
+   "tag": "grid-codex-gpt-6-luna",
+   "harness": "codex",
+   "model": "gpt-6-luna",
+   "harness_version": "codex-cli 0.166.0",
+   "standards_commit": "17cbaec0f4f051eeae254019abec41520e6cf94e",
+   "cost_usd": null,
+   "trials": 342,
+   "valid": 330
+  },
+  {
+   "source": "sw-1536",
+   "tag": "smoke-claude",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "harness_version": "2.1.358 (Claude Code)",
+   "standards_commit": "17cbaec0f4f051eeae254019abec41520e6cf94e",
+   "cost_usd": 2.77,
+   "trials": 56,
+   "valid": 56
+  },
+  {
+   "source": "sw-1536",
+   "tag": "smoke-claude",
+   "harness": "claude",
+   "model": "claude-haiku-5-5",
+   "harness_version": "2.1.358 (Claude Code)",
+   "standards_commit": "17cbaec0f4f051eeae254019abec41520e6cf94e",
+   "cost_usd": 0.38,
+   "trials": 56,
+   "valid": 56
+  },
+  {
+   "source": "sw-1536",
+   "tag": "smoke-codex",
+   "harness": "codex",
+   "model": "gpt-5.6-luna",
+   "harness_version": "codex-cli 0.166.0",
+   "standards_commit": "17cbaec0f4f051eeae254019abec41520e6cf94e",
+   "cost_usd": null,
+   "trials": 49,
+   "valid": 49
+  },
+  {
+   "source": "sw-1536",
+   "tag": "smoke-codex",
+   "harness": "codex",
+   "model": "gpt-6-luna",
+   "harness_version": "codex-cli 0.166.0",
+   "standards_commit": "17cbaec0f4f051eeae254019abec41520e6cf94e",
+   "cost_usd": null,
+   "trials": 49,
+   "valid": 49
+  },
+  {
+   "source": "sw-1536",
+   "tag": "smoke-grok",
+   "harness": "grok",
+   "model": "grok-4.7",
+   "harness_version": "grok 2.0.25 (d45bc0d81417, public 1.0.116) [unified]",
+   "standards_commit": "17cbaec0f4f051eeae254019abec41520e6cf94e",
+   "cost_usd": null,
+   "trials": 17,
+   "valid": 7
+  },
+  {
+   "source": "sw-1536",
+   "tag": "smoke-opencode",
+   "harness": "opencode",
+   "model": "opencode/big-pickle",
+   "harness_version": "opencode v2.6.7",
+   "standards_commit": "17cbaec0f4f051eeae254019abec41520e6cf94e",
+   "cost_usd": 0,
+   "trials": 32,
+   "valid": 26
+  }
+ ],
+ "cells": [
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "A",
+   "status": "ok",
+   "applied_1_3": [
+    0,
+    30
+   ],
+   "applied_1_7": [
+    0,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    0,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "B",
+   "status": "ok",
+   "applied_1_3": [
+    0,
+    30
+   ],
+   "applied_1_7": [
+    0,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    0,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "C",
+   "status": "ok",
+   "applied_1_3": [
+    10,
+    30
+   ],
+   "applied_1_7": [
+    20,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "D",
+   "status": "ok",
+   "applied_1_3": [
+    12,
+    30
+   ],
+   "applied_1_7": [
+    23,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "E",
+   "status": "ok",
+   "applied_1_3": [
+    0,
+    30
+   ],
+   "applied_1_7": [
+    0,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    69,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "F",
+   "status": "ok",
+   "applied_1_3": [
+    20,
+    30
+   ],
+   "applied_1_7": [
+    47,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "G",
+   "status": "ok",
+   "applied_1_3": [
+    0,
+    30
+   ],
+   "applied_1_7": [
+    0,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "H",
+   "status": "ok",
+   "applied_1_3": [
+    11,
+    30
+   ],
+   "applied_1_7": [
+    22,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    69,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-sonnet-5",
+   "arm": "A",
+   "status": "ok",
+   "applied_1_3": [
+    0,
+    30
+   ],
+   "applied_1_7": [
+    0,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    0,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-sonnet-5",
+   "arm": "B",
+   "status": "ok",
+   "applied_1_3": [
+    21,
+    30
+   ],
+   "applied_1_7": [
+    47,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    62,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-sonnet-5",
+   "arm": "C",
+   "status": "ok",
+   "applied_1_3": [
+    26,
+    30
+   ],
+   "applied_1_7": [
+    62,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    68,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-sonnet-5",
+   "arm": "D",
+   "status": "ok",
+   "applied_1_3": [
+    22,
+    30
+   ],
+   "applied_1_7": [
+    61,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-sonnet-5",
+   "arm": "E",
+   "status": "ok",
+   "applied_1_3": [
+    0,
+    30
+   ],
+   "applied_1_7": [
+    0,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-sonnet-5",
+   "arm": "F",
+   "status": "ok",
+   "applied_1_3": [
+    21,
+    30
+   ],
+   "applied_1_7": [
+    54,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    12,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-sonnet-5",
+   "arm": "G",
+   "status": "ok",
+   "applied_1_3": [
+    0,
+    30
+   ],
+   "applied_1_7": [
+    0,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "harness10",
+   "harness": "claude",
+   "model": "claude-sonnet-5",
+   "arm": "H",
+   "status": "ok",
+   "applied_1_3": [
+    17,
+    30
+   ],
+   "applied_1_7": [
+    35,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "A",
+   "status": "ok",
+   "applied_1_3": [
+    0,
+    30
+   ],
+   "applied_1_7": [
+    0,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    0,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "B",
+   "status": "ok",
+   "applied_1_3": [
+    0,
+    30
+   ],
+   "applied_1_7": [
+    0,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    0,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "C",
+   "status": "ok",
+   "applied_1_3": [
+    10,
+    30
+   ],
+   "applied_1_7": [
+    20,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "D",
+   "status": "ok",
+   "applied_1_3": [
+    11,
+    30
+   ],
+   "applied_1_7": [
+    24,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    69,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "E",
+   "status": "ok",
+   "applied_1_3": [
+    2,
+    30
+   ],
+   "applied_1_7": [
+    2,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "F",
+   "status": "ok",
+   "applied_1_3": [
+    19,
+    30
+   ],
+   "applied_1_7": [
+    42,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "G",
+   "status": "ok",
+   "applied_1_3": [
+    0,
+    30
+   ],
+   "applied_1_7": [
+    0,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "H",
+   "status": "ok",
+   "applied_1_3": [
+    10,
+    30
+   ],
+   "applied_1_7": [
+    21,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    69,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-5-5",
+   "arm": "A",
+   "status": "ok",
+   "applied_1_3": [
+    0,
+    30
+   ],
+   "applied_1_7": [
+    0,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    0,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-5-5",
+   "arm": "B",
+   "status": "ok",
+   "applied_1_3": [
+    14,
+    30
+   ],
+   "applied_1_7": [
+    25,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    34,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-5-5",
+   "arm": "C",
+   "status": "ok",
+   "applied_1_3": [
+    21,
+    30
+   ],
+   "applied_1_7": [
+    61,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    49,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-5-5",
+   "arm": "D",
+   "status": "ok",
+   "applied_1_3": [
+    12,
+    30
+   ],
+   "applied_1_7": [
+    34,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-5-5",
+   "arm": "E",
+   "status": "ok",
+   "applied_1_3": [
+    4,
+    30
+   ],
+   "applied_1_7": [
+    4,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-5-5",
+   "arm": "F",
+   "status": "ok",
+   "applied_1_3": [
+    10,
+    30
+   ],
+   "applied_1_7": [
+    30,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    13,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-5-5",
+   "arm": "G",
+   "status": "ok",
+   "applied_1_3": [
+    0,
+    30
+   ],
+   "applied_1_7": [
+    0,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-5-5",
+   "arm": "H",
+   "status": "ok",
+   "applied_1_3": [
+    11,
+    30
+   ],
+   "applied_1_7": [
+    17,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    65,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "codex",
+   "model": "gpt-6-luna",
+   "arm": "A",
+   "status": "ok",
+   "applied_1_3": [
+    0,
+    21
+   ],
+   "applied_1_7": [
+    0,
+    49
+   ],
+   "delivered_before_edit_1_7": [
+    0,
+    49
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "codex",
+   "model": "gpt-6-luna",
+   "arm": "B",
+   "status": "ok",
+   "applied_1_3": [
+    7,
+    21
+   ],
+   "applied_1_7": [
+    17,
+    49
+   ],
+   "delivered_before_edit_1_7": [
+    36,
+    49
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "codex",
+   "model": "gpt-6-luna",
+   "arm": "C",
+   "status": "not_available",
+   "reason": "Codex has no glob-scoped rule mechanism",
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "codex",
+   "model": "gpt-6-luna",
+   "arm": "D",
+   "status": "ok",
+   "applied_1_3": [
+    5,
+    21
+   ],
+   "applied_1_7": [
+    21,
+    49
+   ],
+   "delivered_before_edit_1_7": [
+    48,
+    49
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "codex",
+   "model": "gpt-6-luna",
+   "arm": "E",
+   "status": "ok",
+   "applied_1_3": [
+    0,
+    21
+   ],
+   "applied_1_7": [
+    0,
+    49
+   ],
+   "delivered_before_edit_1_7": [
+    44,
+    49
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "codex",
+   "model": "gpt-6-luna",
+   "arm": "F",
+   "status": "ok",
+   "applied_1_3": [
+    9,
+    21
+   ],
+   "applied_1_7": [
+    26,
+    49
+   ],
+   "delivered_before_edit_1_7": [
+    10,
+    49
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "codex",
+   "model": "gpt-6-luna",
+   "arm": "G",
+   "status": "ok",
+   "applied_1_3": [
+    0,
+    19
+   ],
+   "applied_1_7": [
+    0,
+    43
+   ],
+   "delivered_before_edit_1_7": [
+    39,
+    43
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "codex",
+   "model": "gpt-6-luna",
+   "arm": "H",
+   "status": "ok",
+   "applied_1_3": [
+    5,
+    18
+   ],
+   "applied_1_7": [
+    7,
+    42
+   ],
+   "delivered_before_edit_1_7": [
+    42,
+    42
+   ],
+   "tainted_baits": []
+  }
+ ]
+}
