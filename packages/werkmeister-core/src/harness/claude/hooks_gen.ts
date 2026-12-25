@@ -15,7 +15,7 @@
  *   carrying the loading instructions in the deny reason.
  * - PreToolUse (matcher `Bash|mcp__.*create_pull_request`): `werkmeister hooks
  *   pr-guard` denies opening a PR any way but `werkmeister pr open`
- *   (docs/workspace-lifecycle.md). Unlike the two above it is installed for
+ *   (docs/workspace-lifecycle.md), and shell edits of code (edit_guard.ts). Unlike the two above it is installed for
  *   every strategy (`writePrGuardHook`), and `removeWorkspaceHooks` keeps it.
  * - SessionEnd: `werkmeister internal session-end` stops the workspace's feature when the
  *   session ends and no other is open there (#231). Only while `auto_stop` is

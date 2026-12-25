@@ -1,6 +1,6 @@
 ## Description
 
-The Claude Code hook entry points: `gate` (PreToolUse, per edit), `pr-guard` (blocks `gh pr create` inside a workspace) and `agent-state` (records the session's state on every tool call). The hooks a workspace installs call them; the `werkmeister` wrapper runs the same modules directly on a fast path. Run them by hand only to debug a hook.
+The Claude Code hook entry points: `gate` (PreToolUse, per edit), `pr-guard` (inside a workspace, blocks `gh pr create`, `sed -i`, `perl -pi` and shell redirects into a code worktree, and a `git checkout -- <path>` or `git restore <path>` that would overwrite uncommitted changes) and `agent-state` (records the session's state on every tool call). The hooks a workspace installs call them; the `werkmeister` wrapper runs the same modules directly on a fast path. Run them by hand only to debug a hook.
 
 ## Examples
 

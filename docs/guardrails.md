@@ -1,6 +1,6 @@
 # Guardrails
 
-What stops an agent in a workspace from doing X? Six things do. This page says, for each, what it blocks, when it applies, which harnesses enforce it, where it leaks and how to get past it legitimately. The detail stays in the feature docs it links to.
+What stops an agent in a workspace from doing X? Seven things do. This page says, for each, what it blocks, when it applies, which harnesses enforce it, where it leaks and how to get past it legitimately. The detail stays in the feature docs it links to.
 
 **None of them is a security boundary.** They steer an agent that is trying to follow the rules. Most are prefix or pattern matches, and each hook fails open: if it errors, the action goes through. Do not rely on one to contain an agent you do not trust.
 
@@ -8,6 +8,7 @@ What stops an agent in a workspace from doing X? Six things do. This page says, 
 |---|---|---|---|---|---|
 | [Autonomous rules](#autonomous-allow-and-deny-rules) | risky commands in an `autonomous` run | yes | yes | deny list only | no hooks |
 | [PR guard](#pr-guard) | opening a PR around `werkmeister pr open` | yes | yes | yes | no hooks |
+| [Shell edit guard](#shell-edit-guard) | shell edits of code, and restores over uncommitted changes | yes | yes | yes | no hooks |
 | [Standards gate](#standards-gate) | the first edit before standards are loaded | yes | yes | yes | no hooks |
 | [Queued-session deny](#queued-session-deny) | container and CPU commands while queued or paused | yes | yes | yes | no hooks |
 | [Scheduler budget](#scheduler-budget-and-admission) | starting a feature that does not fit the machine | yes | yes | yes | yes |
@@ -35,12 +36,22 @@ Detail: [Context strategies](context-strategies.md), [Docs sync](docs-sync.md) (
 
 Detail: [Workspace lifecycle, The PR guard](workspace-lifecycle.md#the-pr-guard).
 
+## Shell edit guard
+
+- **Blocks / lets through.** Denies `sed -i`, `perl -pi` and `>`/`>>` redirects (heredocs included) into a file in a code worktree, and points at the Edit and Write tools. Also denies `git checkout [<ref>] -- <path>` and `git restore <path>` when the path has unstaged changes, and suggests a WIP commit. Lets through `sed -n`, writes outside the code worktrees (the scratchpad, `/tmp`, `stages/*/output/`, `.werkmeister/logs/`), `git restore --staged`, and restoring a deleted or a conflicted file. A `git` path or `sed -i` file the shell fills in (`"$f"`, `$(…)`, `xargs`) counts as any file in the current folder.
+- **When it applies.** Every workspace, both strategies, interactive or autonomous. It is part of the PR guard's hook (`werkmeister internal pr-guard`), so an existing workspace gets it with the CLI upgrade.
+- **Harnesses.** Claude Code, Codex and OpenCode. Not MCP.
+- **Known gaps.** `tee`, `cp`, `mv`, a script, or a command inside `docker exec` still write. So do a redirect to a path that starts with a variable, a relative path after `cd` to one, `git reset --hard`, `git clean`, and `git checkout HEAD -- <path>` over a change that is staged only. It reads the state before the whole command runs, so a WIP commit goes in its own call. The hook fails open.
+- **Get past it.** Edit the file with Edit or Write. To drop a change on purpose, commit it first, then restore.
+
+Source: `packages/werkmeister-core/src/edit_guard.ts` and its tests (`edit-guard.test.mjs`).
+
 ## Standards gate
 
 - **Blocks / lets through.** Denies the first `Edit` or `Write` per session and domain once, with the loading instructions in the deny reason; the retry goes through. When the manifest carries a `phase_gate`, source edits are denied until a matching note exists in `.werkmeister/notes/`; that deny repeats and records no state. Edits under `.werkmeister/` are never gated.
 - **When it applies.** Where `.werkmeister/standards.json` exists, which the JIT strategy writes. An ICM workspace has none, so the gate lets everything through.
 - **Harnesses.** Claude Code (`Edit|Write`), Codex (`apply_patch`) and OpenCode. Not MCP.
-- **Known gaps.** It reads the path of an edit tool call, not a shell `sed -i`. It is deny-once, so after the first retry it steers nothing. Any error lets the edit through.
+- **Known gaps.** It reads the path of an edit tool call, not a shell command (the [shell edit guard](#shell-edit-guard) refuses the common ones). It is deny-once, so after the first retry it steers nothing. Any error lets the edit through.
 - **Get past it.** Retry the edit after reading what the deny says. For a `phase_gate`, write the note it names (`NNN-<note>-<slug>.md` with the status it asks for).
 
 Detail: [JIT context system](jit-context-system.md), sections 2, 5.6 and 6.
