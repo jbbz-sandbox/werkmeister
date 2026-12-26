@@ -568,6 +568,48 @@ interface TableRow {
 
 const HEADING = /^#{1,6}\s/;
 
+const CODE_SPAN = /(`+)[^\n]*?\1/g;
+
+/** A code fence's line. A backtick one holds no other backtick: with one it is inline code. */
+const FENCE = /^(`{3,}(?!.*`)|~{3,})(.*)$/;
+
+/** Given a text's trimmed lines in order: whether each is a code fence's line or inside one. */
+function fenceReader(): (line: string) => boolean {
+  let open = "";
+  return (line) => {
+    const mark = FENCE.exec(line);
+    if (!open) open = mark?.[1] ?? "";
+    else if (mark && !mark[2] && mark[1].startsWith(open)) {
+      open = "";
+      return true;
+    }
+    return open !== "";
+  };
+}
+
+/** *text*'s headings and table lines, all else blank: a cell quoted in prose or a fence is no result (SW-1512). */
+function tableLines(text: string): string {
+  const fenced = fenceReader();
+  let table = false;
+  const lines = text.split("\n").map((l) => l.trim());
+  const separator = (l = "") => /^[\s:|-]+$/.test(l) && l.includes("-") && l.includes("|");
+  return lines
+    .map((line, i) => {
+      if (fenced(line)) {
+        table = false;
+        return "";
+      }
+      // A table runs from the line above its `---|---` to a blank line or another block.
+      if (!line || HEADING.test(line) || /^([-*+>]|\d+[.)])\s/.test(line)) table = false;
+      else if (line.includes("|") && separator(lines[i + 1])) table = true;
+      // Markdown needs no outer pipes; what reads the rows does.
+      if (table && line.includes("|"))
+        return `${line.startsWith("|") ? "" : "| "}${line}${line.endsWith("|") ? "" : " |"}`;
+      return HEADING.test(line) || line.startsWith("|") ? line : "";
+    })
+    .join("\n");
+}
+
 /** The result cell of every row in a table whose header names a `result` column (SW-247). */
 function resultCells(text: string): TableRow[] {
   const lines = text.split("\n").map((l) => l.trim());
@@ -588,7 +630,8 @@ function failCellRow(text: string): TableRow | null {
   let heading = "";
   for (const line of text.split("\n").map((l) => l.trim())) {
     if (HEADING.test(line)) heading = line;
-    else if (FAIL_CELL.test(line)) return { cell: "FAIL", row: line, heading };
+    else if (FAIL_CELL.test(line.replace(CODE_SPAN, "")))
+      return { cell: "FAIL", row: line, heading };
   }
   return null;
 }
@@ -598,26 +641,26 @@ const rowAt = (r: TableRow) => `${r.heading ? ` under "${r.heading}"` : ""}: ${r
 
 /** With *manual*, a `MANUAL` result (a criterion only the reviewer can check, SW-155) passes and is collected there. */
 function passTable(text: string, manual?: TableRow[]): string | null {
-  const results = resultCells(text);
-  const fail = failCellRow(text) ?? results.find((r) => r.cell.startsWith("FAIL"));
+  const tables = tableLines(text);
+  const results = resultCells(tables);
+  const fail = failCellRow(tables) ?? results.find((r) => r.cell.startsWith("FAIL"));
   if (fail) return `has a FAIL row${rowAt(fail)}`;
   if (manual) manual.push(...results.filter((r) => r.cell === "MANUAL"));
   const other = results.find((r) => r.cell !== "PASS" && !(manual && r.cell === "MANUAL"));
   if (other !== undefined)
     return `has a result \`${other.cell}\` that is neither PASS nor FAIL${rowAt(other)} — ${CELL_FORMAT}`;
-  if (!PASS_CELL.test(text)) return `has no PASS row — ${CELL_FORMAT}`;
+  if (!PASS_CELL.test(tables.replace(CODE_SPAN, ""))) return `has no PASS row — ${CELL_FORMAT}`;
   return null;
 }
 
 /** exercise.md without its `Baseline…` sections: the bug as recorded before the fix, not a result (SW-941). */
 function dropBaseline(text: string): string {
   let level = 0; // the open Baseline heading's level; a heading as high or higher closes it
-  let fenced = false; // a `# baseline` shell comment in a code block is no heading
+  const fenced = fenceReader(); // a `# baseline` shell comment in a code block is no heading
   return text
     .split("\n")
     .filter((line) => {
-      if (line.trim().startsWith("```")) fenced = !fenced;
-      const h = fenced ? null : /^(#{1,6})\s+(.*)/.exec(line.trim());
+      const h = fenced(line.trim()) ? null : /^(#{1,6})\s+(.*)/.exec(line.trim());
       if (h && level && h[1].length <= level) level = 0;
       if (h && !level && /^baseline\b/i.test(h[2])) level = h[1].length;
       return !level;
