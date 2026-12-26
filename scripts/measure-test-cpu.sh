@@ -68,7 +68,7 @@ core)
   pnpm turbo run build --filter=werkmeister-core >"$dir/logs/build.log" 2>&1 || { echo "measure-test-cpu: build failed, see $dir/logs/build.log" >&2; exit 1; }
   cd packages/werkmeister-core || exit 1
   export WERKMEISTER_GH_BIN="$PWD/test/no-gh.sh"
-  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
   for f in test/*.test.mjs; do row core "$f" node --test "$f"; done
   for f in test/*.smoke.mjs; do row core-smoke "$f" node "$f"; done
   ;;

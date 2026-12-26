@@ -45,7 +45,7 @@ export async function isFile(p: string): Promise<boolean> {
  */
 // A calling git (rebase --exec, hooks) exports these, and they beat `git -C <dir>`:
 // the call would act on the caller's repo instead of <dir> (SW-520).
-const GIT_REPO_VARS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"];
+const GIT_REPO_VARS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"];
 
 /** *env* without the variables that point git at a repo other than its cwd / `-C`. */
 export function gitEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
