@@ -1870,13 +1870,28 @@ async function holdsWorkspaces($: EngineInterface, dir: string): Promise<boolean
 }
 
 /**
+ * Whether *dir* is the workspaces root, resolved as werkmeister-core's workspacesRoot() does. Read here, not
+ * asked of core: a broken CLI link, which the install check repairs, could not answer.
+ */
+async function atWorkspacesRoot($: EngineInterface, dir: string): Promise<boolean> {
+  const home = (await $.env.get("HOME")) ?? "";
+  const expand = (p: string) => p.replace(/^~(?=\/|$)/, home);
+  const file = (await $.env.get("WERKMEISTER_CONFIG_FILE")) || "~/.werkmeister/config.yaml";
+  const yaml = await $.fs.read(expand(file)).catch(() => "");
+  // shortcut: a line-based read, as check.sh's; use a YAML parser if hooks modules get one.
+  const line = /^[ \t]+workspaces_root:[ \t]*(["']?)(.+?)\1[ \t]*(?:[ \t]#.*)?$/m.exec(yaml);
+  const root = line?.[2] || (await $.env.get("WERKMEISTER_WORKSPACES_ROOT")) || "~/workspace";
+  const real = async (p: string) => (await $.fs.stat(p, { resolve: true })).realPath;
+  const at = await real(dir);
+  return at !== undefined && at === (await real(expand(root)));
+}
+
+/**
  * Runs the plugin's check.sh --fix at session start. Exit 2 means no repo checkout: not a dev
  * machine, nothing to say. Only a repair arms the prompt gate: report-only drift (env.sh, a
  * marketplace plugin) would otherwise refuse a prompt in every session.
  */
-export async function runInstallCheck($: EngineInterface, isInteractive: boolean): Promise<void> {
-  // SW-319 (b): nobody can restart a headless session, so a refusal there only kills the turn.
-  if (!isInteractive) return;
+export async function runInstallCheck($: EngineInterface): Promise<void> {
   const r = await $.process
     .run(["bash", `${$.plugin.root}/${INSTALL_CHECK}`, "--fix"], { timeoutMs: 90_000 })
     .catch((err: Error) => ({ exitCode: 1, stdout: "", stderr: err.message }));
@@ -1935,8 +1950,11 @@ export const register: Register = (on) => {
     if (root) startBand($, root);
     if (e.surface === "desktop" && root) await fileInGroup($);
     if (e.surface === "desktop") startCallbacks($);
-    // SW-1228: a repair re-links or rebuilds the host CLI under running workspaces; only a session outside one runs it.
-    await runInstallCheck($, e.isInteractive && !root).catch(() => undefined);
+    // A repair re-links or rebuilds the host CLI: never under a running workspace (SW-1228) or from an
+    // unrelated project (SW-1543), only at the workspaces root. Interactive only: nobody can restart a
+    // headless session, so a refusal there only kills the turn (SW-319).
+    if (e.isInteractive && !root && (await atWorkspacesRoot($, e.cwd).catch(() => false)))
+      await runInstallCheck($).catch(() => undefined);
     return next(e);
   });
 
