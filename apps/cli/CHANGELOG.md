@@ -1,5 +1,23 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.132.1
+
+### Patch Changes
+
+- 4495b54: SW-1549: `gitEnv()` drops an inherited `GIT_INDEX_FILE`, so a git call werkmeister makes under a git hook no longer stages into the caller's index.
+- 0dc66d4: SW-1512: `werkmeister pr gate` reads PASS and FAIL cells only from table rows. A cell quoted in a bullet, inline code or a code fence no longer fails the gate, or passes it.
+- eec8832: SW-1540: the `werkmeister pr gate` follow-ups check skips an `Alternative:` paragraph in a decided question, unless the answer says it chose the alternative.
+- 301e466: The Claude Code plugin's session-start install check runs only when a session starts in the workspaces root (`paths.workspaces_root`). In any other folder it no longer repairs the CLI or refuses the first typed prompt (SW-1543).
+- a1c6087: `werkmeister issue start` no longer exits 1 with an ENOENT on `node_modules/package.json` when werkmeister was installed from npm: its `CLI:` line now compares the installed version with the latest release.
+- 2d57c01: SW-1550: the `werkmeister pr gate` follow-ups check also skips an options list headed `Other options:`, so a follow-up offered only in an unchosen option there no longer fails the gate.
+- e455a04: From a repo checkout, `werkmeister machine setup` and `werkmeister workspace init` warn again when the installed Claude Code plugin is stale or missing: they looked for the checkout's plugin in a folder that does not exist. A plugin loaded through `CLAUDE_CODE_PLUGIN_DIRS` is not reported as missing (SW-1551).
+- 974ed87: SW-1552: when `werkmeister pr gate` or `pr open` is stopped or killed, the test run it started in the container ends too, and `werkmeister budget status` no longer shows it as a run in flight.
+- 977ca09: SW-1553: `werkmeister pr gate` skips, by name, a service it can't start for a missing secret when the workspace doesn't run it and no changed file maps to it (a root `turbo.json` change reaches every service). Any other failed start still fails the gate.
+- aaa33b2: `werkmeister pr open` now runs a service's `regenerate:` in a temporary copy of the code worktree. An edit you make in the worktree while it runs is no longer committed and pushed, or erased when the command fails: `pr open` stops, keeps your edit, undoes its rebase and says the worktree changed, so a rerun regenerates again. A commit you make meanwhile also stays. After a commit, or an edit to a file the base changed too, the rebase stays as well, and the message says to regenerate by hand.
+- 6d64525: `werkmeister workspace close` and `workspace abandon` no longer stop halfway with an EACCES on a Linux host. Files the workspace's containers wrote as root (node_modules, dist, .turbo) are given back to you, by a throwaway container that sees only the workspace folder, before anything is deleted. If that fails, nothing is deleted: the error names the `sudo chown` command to run, and closing again finishes.
+- 5d9e845: SW-1563: `werkmeister pr gate --detach` and `werkmeister pr open --detach` run outside the Claude Code session that starts them, so the run survives Claude Code stopping background jobs under low memory. The command follows the run's log and returns its exit code; the same command given again follows a run still going. The generated PR rules now use `--detach`.
+- 024a9a5: SW-1526: the `werkmeister` wrapper run under `node --test` inside a fixture (`WERKMEISTER_FIXTURE`) pins its own root, so a test that spawns it no longer fails with `sandboxRoot() reached in a test without pinWerkmeisterRoot()`.
+
 ## 0.132.0
 
 ### Minor Changes
