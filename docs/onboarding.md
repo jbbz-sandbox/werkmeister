@@ -41,7 +41,7 @@ Fix each value, then delete its comment. Check these fields by hand even when th
 | `internal_port` | The port the process listens on inside the container. With no port in any file, detect guesses `3000`. |
 | `image` and `dockerfile` | A single-stage Dockerfile with `RUN`, `COPY` or `ADD` gives `dockerfile:` and a `<repo>:local` image, so its steps are built. With no Dockerfile and no `package.json`, detect guesses `alpine:3`: set the image you develop on. |
 | `test` | The report prints `no test command found` for a service with none. Set a command that passes, or `test: "none: <reason>"`. |
-| `health_endpoint` | A path that answers once the service is up, without a login. `""` means a TCP check on `internal_port`. |
+| `health_endpoint` | A path that answers once the service is up, without a login. `""` means a TCP check on `internal_port`. `library`, `cli` and `extension` containers get no healthcheck. |
 
 Re-running detect only adds keys the file doesn't have, so your edits stay. The [checklist in Setting up a repo](repo-setup.md#checklist) lists more mistakes to look for, and [Registry fragments](registry-fragments.md#writing-a-fragment) describes every field.
 
@@ -50,8 +50,8 @@ Re-running detect only adds keys the file doesn't have, so your edits stay. The 
 A CLI, a folder of scripts or a container that only idles has no page or API to check.
 
 - **`type`:** use `cli` for a command-line tool, scripts or an idle container. Use `library` for a package that runs no process. Detect guesses `cli` when it finds no port, or when the command is only `sleep infinity`, and asks you to confirm it.
-- **Port and healthcheck:** set `health_endpoint: ""`. Every service gets a healthcheck, and `""` makes it a TCP connect to `internal_port`. If the process listens on a port, set `internal_port` to it.
-- **A container that only idles** (`sleep infinity`) fails that check when its image has `nc` or `bash`, as most images do. `werkmeister feature up` still starts it and `werkmeister feature status` shows it `unhealthy`. But `werkmeister feature up --service <name>` and `werkmeister pr gate` wait for each service to be healthy, so they stop there. Until idle services skip the check, give the container a process that listens on `internal_port`, so the gate can start it.
+- **Port and healthcheck:** set `health_endpoint: ""`. The fragment needs the field, but `cli`, `library` and `extension` containers get no healthcheck. `werkmeister feature up --service <name>` and `werkmeister pr gate` only wait for them to run.
+- **`command:`:** leave it out for a container that only idles. `cli`, `library` and `extension` containers run `sleep infinity`, and a `command:` runs only under `werkmeister feature up --dev`. If a process has to listen on a port and be checked, use `type: api` or `web`.
 - **`validate:`:** write how to check a change by hand, such as the command to run and the output to expect. A CLI has no URL to check. See [Test commands and validation guidance](registry-fragments.md#test-commands-and-validation-guidance).
 
 ## 4. Register the repo
