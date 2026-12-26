@@ -2491,12 +2491,31 @@ async function gateChecks(
   const tested = withCommand.filter((s) => !covers[s]);
   // A sibling can differ in image, toolchain and node_modules, so each test gets its own container (SW-336).
   const testedIds = [...new Set(tested.map(toRendered).filter((s): s is string => Boolean(s)))];
+  // SW-1553: a service only an unmapped file reached, and whose secret this machine lacks, is skipped by name.
+  const noSecret = new Map<string, string>();
+  const mapped = new Set([
+    ...mapTouched(
+      [...files, ...lockImporters.map(importerFile)].filter((f) => mappingFor(f, repo)),
+      repo,
+    ),
+    ...(fragment?.services ?? []),
+  ]);
+  const startFailedOrSkipped = (svc: string, e: unknown) => {
+    const ids = touched.filter((s) => toRendered(s) === svc);
+    // A service this row covers counts too: skipping it would leave that one's change untested.
+    const needed = touched.some(
+      (s) => (ids.includes(s) || ids.includes(covers[s] ?? "")) && (local.has(s) || mapped.has(s)),
+    );
+    if ((e as { code?: string }).code !== "MISSING_SECRETS" || needed)
+      return startFailed(`start ${svc}`, e);
+    noSecret.set(svc, (e as Error).message.split("\n")[0]);
+  };
   // False when its port is taken: the ports row is written and the gate stops.
   const startRepoContainer = async (prefer?: string): Promise<boolean> => {
     const all = [...touched.map(toRendered).filter((s): s is string => Boolean(s)), ...rendered];
     // Last resort: starting it, and the install it needs, is what skip_tests was to avoid (SW-734).
     const skipped = touched.filter((s) => reason(skips[s])).map(toRendered);
-    const candidates = all.filter((s) => !skipped.includes(s));
+    const candidates = all.filter((s) => !skipped.includes(s) && !noSecret.has(s));
     // Lint and release are repo-wide, so any one container serves them; an
     // idle one only sleeps, where a web service would start its dev server.
     const pick =
@@ -2513,7 +2532,7 @@ async function gateChecks(
       started.push(containerOf(feature, pick));
       clearEarlierStart(pick);
     } catch (e) {
-      startFailed(`start ${pick}`, e);
+      startFailedOrSkipped(pick, e);
     }
     return true;
   };
@@ -2604,7 +2623,7 @@ async function gateChecks(
       started.push(containerOf(feature, svc));
       clearEarlierStart(svc);
     } catch (e) {
-      startFailed(`start ${svc}`, e);
+      startFailedOrSkipped(svc, e);
     }
   }
   await dropStopped();
@@ -2741,6 +2760,11 @@ async function gateChecks(
       continue;
     }
     const own = toRendered(svc);
+    const secret = own && noSecret.get(own);
+    if (secret) {
+      add(`test ${svc}`, true, `skipped: no changed file and no secret here (${secret})`);
+      continue;
+    }
     // Only a service compose.yml doesn't define falls back to a sibling's container.
     const container = own
       ? running.has(containerOf(feature, own))
@@ -2796,7 +2820,7 @@ async function gateChecks(
       detail: !row
         ? `covered by ${by}, which did not run`
         : row.ok
-          ? `covered by ${by}`
+          ? `covered by ${by}${noSecret.has(toRendered(by) ?? "") ? ", which was skipped" : ""}`
           : `covered by ${by}, which failed`,
       ...(row?.retry && { retry: true as const }),
     });
