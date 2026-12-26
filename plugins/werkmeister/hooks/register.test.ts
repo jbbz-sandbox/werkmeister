@@ -3274,14 +3274,40 @@ const REPAIRED: CheckAnswer = {
     "FIX   npm rm -g werkmeister && npm link (/r/apps/cli)\n" +
     "RESULT drift found, fixes applied: rerun to confirm\n",
 };
-const START = { cwd: "/elsewhere", surface: "terminal" as const, isInteractive: true };
+const START = { cwd: "/home/me/features", surface: "terminal" as const, isInteractive: true };
+const CONFIG = "version: 1\npaths:\n  repos_root: ~/repos\n  workspaces_root: ~/features\n";
 
-/** A session with no workspaces around it, and a prompt chain whose bottom lets the text in. */
-function plainSession(on: On) {
+/**
+ * A session on a machine whose config.yaml is *config* (null: none) and whose one feature workspace is
+ * `/home/me/features/abc`, and a prompt chain whose bottom lets the text in. `/home/me/link` is a symlink
+ * to `/home/me/features`.
+ */
+function plainSession(
+  on: On,
+  config: string | null = CONFIG,
+  env: Record<string, string> = {},
+  file = "/home/me/.werkmeister/config.yaml",
+) {
   on("session.start", (_$, e) => ({ cwd: e.cwd }));
   on("prompt.submit", (_$, e) => ({ text: e.text }));
   on("fs.list", () => ({ value: [] }));
-  on("fs.exists", () => ({ value: false }));
+  on("fs.exists", (_$, e) => ({
+    value: e.path === "/home/me/features/abc/.werkmeister/workspace.yml",
+  }));
+  on("env.get", (_$, e) => ({ value: { HOME: "/home/me", ...env }[e.name] }));
+  on("fs.read", (_$, e) => {
+    if (config === null || e.path !== file) throw new Error(`fs.read ${e.path} failed: ENOENT`);
+    return { value: config };
+  });
+  on("fs.stat", (_$, e) => ({
+    value: {
+      kind: "dir" as const,
+      size: 0,
+      mtimeMs: 0,
+      isLink: e.path === "/home/me/link",
+      realPath: e.path === "/home/me/link" ? "/home/me/features" : e.path.replace(/\/$/, ""),
+    },
+  }));
 }
 
 function typed(text: string) {
@@ -3374,7 +3400,7 @@ test("no checkout, and a headless session, are silent", async ($, on) => {
 test("a headless session never runs the check: nobody there can restart it", async ($, on) => {
   const w = world(on, stubs(), REPAIRED);
   plainSession(on);
-  await $.session.start({ cwd: "/elsewhere", surface: null, isInteractive: false });
+  await $.session.start({ ...START, surface: null, isInteractive: false });
   expect(w.calls.filter((c) => c.key === "install-check")).toHaveLength(0);
   expect(w.toasts).toEqual([]);
   expect((await $.prompt.submit(typed("hi"))).drop).toBeUndefined();
@@ -3382,14 +3408,60 @@ test("a headless session never runs the check: nobody there can restart it", asy
 
 test("a session inside a feature workspace never runs the check: --fix would rebuild the host CLI mid-wave", async ($, on) => {
   const w = world(on, stubs(), REPAIRED);
-  on("session.start", (_$, e) => ({ cwd: e.cwd }));
-  on("prompt.submit", (_$, e) => ({ text: e.text }));
-  on("fs.list", () => ({ value: [] }));
-  on("fs.exists", (_$, e) => ({ value: e.path === "/ws/abc/.werkmeister/workspace.yml" }));
-  await $.session.start({ ...START, cwd: "/ws/abc/werkmeister" });
+  plainSession(on);
+  for (const cwd of ["/home/me/features/abc", "/home/me/features/abc/code/werkmeister"])
+    await $.session.start({ ...START, cwd });
   expect(w.calls.filter((c) => c.key === "install-check")).toHaveLength(0);
   expect(w.toasts).toEqual([]);
   expect((await $.prompt.submit(typed("hi"))).drop).toBeUndefined();
+});
+
+test("SW-1543: a session in any other folder never runs the check, so its first prompt is kept", async ($, on) => {
+  const w = world(on, stubs(), REPAIRED);
+  plainSession(on);
+  for (const cwd of ["/elsewhere", "/home/me", "/home/me/features/plain"])
+    await $.session.start({ ...START, cwd });
+  expect(w.calls.filter((c) => c.key === "install-check")).toHaveLength(0);
+  expect(w.toasts).toEqual([]);
+  expect((await $.prompt.submit(typed("hi"))).drop).toBeUndefined();
+});
+
+// The root resolves as werkmeister-core's workspacesRoot() does.
+const ROOTS: [string, string, Parameters<typeof plainSession>[1], Record<string, string>?][] = [
+  ["quoted, with a comment", "/srv/my ws", 'paths:\n  workspaces_root: "/srv/my ws" # mine\n'],
+  ["a trailing slash", "/srv/ws", "paths:\n  workspaces_root: /srv/ws/\n"],
+  ["a symlink to the cwd", "/home/me/features", "paths:\n  workspaces_root: ~/link\n"],
+  [
+    "the env, when the config has none",
+    "/env/ws",
+    "paths:\n  repos_root: /r\n",
+    { WERKMEISTER_WORKSPACES_ROOT: "/env/ws" },
+  ],
+  [
+    "the config over the env",
+    "/home/me/features",
+    CONFIG,
+    { WERKMEISTER_WORKSPACES_ROOT: "/env/ws" },
+  ],
+  ["the default, with no config", "/home/me/workspace", null],
+];
+for (const [name, cwd, config, env] of ROOTS)
+  test(`SW-1543: the check runs at the workspaces root only: ${name}`, async ($, on) => {
+    const w = world(on, stubs());
+    plainSession(on, config, env);
+    const runs = () => w.calls.filter((c) => c.key === "install-check").length;
+    await $.session.start({ ...START, cwd: "/elsewhere" });
+    expect(runs()).toBe(0);
+    await $.session.start({ ...START, cwd });
+    expect(runs()).toBe(1);
+  });
+
+test("SW-1543: the root is read from a relocated WERKMEISTER_CONFIG_FILE", async ($, on) => {
+  const w = world(on, stubs());
+  const file = "/alt/config.yaml";
+  plainSession(on, "paths:\n  workspaces_root: /alt/ws\n", { WERKMEISTER_CONFIG_FILE: file }, file);
+  await $.session.start({ ...START, cwd: "/alt/ws" });
+  expect(w.calls.filter((c) => c.key === "install-check")).toHaveLength(1);
 });
 
 const BAND_PROPS = {
