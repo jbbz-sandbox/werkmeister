@@ -18,7 +18,8 @@ import { resolverVars } from "./resolver-vars.mjs";
 const EXEMPT = {
   WERKMEISTER_ROOT: "this build's own root, a code checkout the wrapper must keep so the CLI runs",
   WERKMEISTER_TEMP_HOME: "the wrapper sets it to its own temp HOME",
-  WERKMEISTER_CLAUDE_TOKEN_FILE: "the wrapper sets it under its temp HOME with --claude-token",
+  WERKMEISTER_CLAUDE_TOKEN_FILE:
+    "the wrapper sets it to a temp folder of its own with --claude-token",
 };
 const exempt = (v) => v in EXEMPT || v.endsWith("_BIN"); // *_BIN names an executable, not a home path
 
