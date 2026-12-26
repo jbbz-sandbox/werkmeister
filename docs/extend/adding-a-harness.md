@@ -34,12 +34,15 @@ Code. The generic `mcp` harness has no session store werkmeister reads, so it us
 | `hooks` | `true` | `true` | `"own"` | `true` | `false` |
 | `agents` | yes | no | no | no | no |
 | `questionTool` | `AskUserQuestion` | none | `question` | none | none |
+| `permissionProbe` | yes | no | no | no | no |
 | `devcontainer` | yes | no | no | no | no |
 
 - `importStub` is a file holding only `@AGENTS.md`, for a harness that reads its own name first.
 - `settingsFile` is the Claude-shaped settings file that takes `model`; `werkmeister machine migrate`
   writes the model there.
 - With no `questionTool`, a human check asks its questions as a plain-text block.
+- With no `permissionProbe`, init and `werkmeister machine migrate` remove `.werkmeister/bin/claude-probe`,
+  which reads only Claude Code's permission denials, and the generated rules say no probe exists.
 - `devcontainer: false` means init removes a generated `.devcontainer/devcontainer.json`: the
   generated one installs Claude Code only.
 - `notice()` returns text appended to the instructions file, or `""`.

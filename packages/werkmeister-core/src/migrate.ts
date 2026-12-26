@@ -55,7 +55,12 @@ import {
   writeWorkspaceModel,
   writeWorkspaceSettings,
 } from "./harness/claude/hooks_gen.js";
-import { harnessLayoutById, parseHarnessId } from "./harness/layout.js";
+import {
+  harnessLayoutById,
+  hasPermissionProbe,
+  parseHarnessId,
+  writePermissionProbe,
+} from "./harness/layout.js";
 import { issueIdOf, ProjectError, projectTracker, resolveProject } from "./issue_tracker.js";
 import { TRACKER_IDS } from "./issue_trackers/types.js";
 import { isJiraPlaceholder } from "./jira_auth.js";
@@ -70,10 +75,10 @@ import { jiraTokenName, normalizeSite } from "./projects.js";
 import { syncRegistry } from "./registry_sync.js";
 import { pluginSkillsDir, syncRootWorkspace } from "./root_workspace.js";
 import {
+  claudeProbe,
   TEMP_HOME_SCRIPT,
   tempHomeWrapper,
   workspaceScripts,
-  writeClaudeProbe,
   writeFixtureWrapper,
   writeTempHomeWrapper,
 } from "./temp_home.js";
@@ -553,7 +558,13 @@ function modelStep(wsRoot: string, checkOnly: boolean): Step {
 function nounGroupSteps(wsRoot: string, checkOnly: boolean): Step[] {
   const dirs = workspaceDirs(wsRoot).filter((d) => fs.existsSync(path.join(d, DOT_DIR)));
   const stale = dirs.filter(workspaceStale);
+  // SW-1560: outside workspaceStale, which reads .claude/settings.json: most of these workspaces have none.
+  const probes = dirs.filter((d) => !hasPermissionProbe(d) && fs.existsSync(claudeProbe(d)));
   if (!checkOnly) {
+    for (const dir of probes) {
+      writePermissionProbe(dir);
+      commitRecord(dir, "chore: remove claude-probe", workspaceScripts(dir));
+    }
     for (const dir of stale) {
       // The gate and PR guard belong to the strategy: re-spell the ones it has, add none.
       const hooks = fs.readFileSync(path.join(dir, ".claude", "settings.json"), "utf8");
@@ -563,7 +574,7 @@ function nounGroupSteps(wsRoot: string, checkOnly: boolean): Step[] {
       if (fs.existsSync(tempHomeWrapper(dir))) {
         writeTempHomeWrapper(dir);
         writeFixtureWrapper(dir);
-        writeClaudeProbe(dir);
+        writePermissionProbe(dir);
       }
       // All tracked: left uncommitted, a run's `git commit -a` swept them into a stage commit (SW-1244).
       commitRecord(
@@ -592,6 +603,15 @@ function nounGroupSteps(wsRoot: string, checkOnly: boolean): Step[] {
         ? `${checkOnly ? "would rewrite" : "rewrote"} ${stale.length}: ${names(stale)}`
         : "every workspace uses the noun-group spellings",
     },
+    ...(probes.length
+      ? [
+          {
+            label: "claude-probe",
+            ok: true,
+            detail: `${checkOnly ? "would remove" : "removed"} it from ${probes.length} on a harness it can't test; run \`werkmeister workspace init\` there to refresh the rules that name it: ${names(probes)}`,
+          },
+        ]
+      : []),
     secretsStep(checkOnly),
     {
       label: "Claude Desktop config",

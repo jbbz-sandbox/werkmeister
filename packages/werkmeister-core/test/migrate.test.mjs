@@ -4,6 +4,7 @@
 // launchctl are stubbed at the options seam; nothing reaches the real home.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -647,6 +648,45 @@ test("SW-842: workspace_ask_rules: false leaves a workspace without asks as it i
   );
   // SW-577 adds the default model too; only the permissions must be untouched.
   assert.deepEqual(perms(), before);
+});
+
+test("SW-1560: migrate removes and commits a stale claude-probe on codex, with no .claude/ there; claude keeps its own", async () => {
+  const { claudeProbe, writeClaudeProbe, writeTempHomeWrapper } = await import(
+    "../dist/temp_home.js"
+  );
+  movedHome();
+  const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" });
+  const [cx, cl] = ["codex", "claude"].map((harness) => {
+    const ws = path.join(features, harness);
+    write(
+      path.join(ws, ".werkmeister", "workspace.yml"),
+      `feature: ${harness}\nharness: ${harness}\nmodel: m\n`,
+    );
+    write(path.join(ws, ".env"), `FEATURE=${harness}\n`);
+    writeTempHomeWrapper(ws);
+    writeClaudeProbe(ws);
+    git(ws, "init", "-q");
+    git(ws, "config", "user.name", "t");
+    git(ws, "config", "user.email", "t@example.invalid");
+    git(ws, "add", "-A");
+    git(ws, "commit", "-qm", "run");
+    return ws;
+  });
+
+  const checked = (await run({ checkOnly: true })).find((s) => s.label === "claude-probe");
+  assert.match(checked.detail, /^would remove it from 1 .*: codex$/);
+  assert.ok(fs.existsSync(claudeProbe(cx)), "--check removes nothing");
+
+  const step = (await run()).find((s) => s.label === "claude-probe");
+  assert.match(
+    step.detail,
+    /^removed it from 1 .*run `werkmeister workspace init` there.*: codex$/,
+  );
+  assert.ok(!fs.existsSync(claudeProbe(cx)));
+  assert.ok(!fs.existsSync(path.join(cx, ".claude")), "no Claude settings written");
+  assert.doesNotMatch(git(cx, "ls-files"), /claude-probe/);
+  assert.ok(fs.existsSync(claudeProbe(cl)));
+  assert.ok(!(await run()).some((s) => s.label === "claude-probe"), "a re-run has nothing to do");
 });
 
 // SW-842, SW-828: asks werkmeister recorded while they were on are stale once they are off; migrate removes them.
