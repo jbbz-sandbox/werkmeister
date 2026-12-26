@@ -17,7 +17,8 @@ export const TEMP_HOME_SCRIPT = `#!/bin/sh
 # --no-wait first does what WERKMEISTER_NO_WAIT=1 does, without an env assignment (SW-367),
 # and exports it, so a with-temp-home nested under it skips its wait too (SW-425).
 # --claude-token, only first: a probe's claude logs in with the caller's CLAUDE_CODE_OAUTH_TOKEN (dropped below with
-# CLAUDE_CODE_*) and keeps the temp HOME, since its tool calls, hooks and MCP servers inherit its HOME (SW-1207).
+# CLAUDE_CODE_*), or else the macOS Keychain item claude-code-oauth-token (SW-1497), and keeps the temp HOME, since its
+# tool calls, hooks and MCP servers inherit its HOME (SW-1207).
 claude_token= claude_bin=
 [ "\${1:-}" != --claude-token ] || {
   claude_token=\${CLAUDE_CODE_OAUTH_TOKEN:-}
@@ -67,18 +68,22 @@ fi
 # 75: the wait is spent and load is still over, so running would pile on (SW-540); any other failure runs.
 } || { s=$?; [ "$s" -ne 75 ] || exit 75; }
 tmp=$(mktemp -d) || exit 1
+# The token's own 0700 folder, outside the temp HOME a probe's model works in (SW-1501); made before TMPDIR moves there.
+token_dir=
+[ -z "$claude_token" ] || token_dir=$(mktemp -d) || { rm -rf "$tmp"; exit 1; }
 # os.tmpdir() scratch from the wrapped command goes with the temp HOME (SW-799); HOME = TMPDIR is also how a test entry knows the HOME is this temp one (SW-662).
 export TMPDIR="$tmp"
 # A probe guards itself at load time on this, equal to HOME only under the wrapper (SW-1049).
 export WERKMEISTER_TEMP_HOME="$tmp"
-trap 'rm -rf "$tmp"' EXIT
+trap 'rm -rf "$tmp" \${token_dir:+"$token_dir"}' EXIT
 trap 'exit 130' HUP INT TERM
 if [ -n "$claude_token" ]; then
   # The token sits in a 0600 file, not the env, so a probe whose model prints its env shows none; no updater, no telemetry.
-  mkdir -p "$tmp/.claude-token/bin" && (umask 077 && printf '%s' "$claude_token" >"$tmp/.claude-token/token") &&
-    printf '#!/bin/sh\\nCLAUDE_CODE_OAUTH_TOKEN=$(cat "$WERKMEISTER_CLAUDE_TOKEN_FILE") DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 exec "$WERKMEISTER_CLAUDE_BIN" "$@"\\n' >"$tmp/.claude-token/bin/claude" &&
+  # env -u: claude's tools inherit no path to that file either (SW-1501).
+  mkdir -p "$tmp/.claude-token/bin" && (umask 077 && printf '%s' "$claude_token" >"$token_dir/token") &&
+    printf '#!/bin/sh\\nCLAUDE_CODE_OAUTH_TOKEN=$(cat "$WERKMEISTER_CLAUDE_TOKEN_FILE") DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 exec env -u WERKMEISTER_CLAUDE_TOKEN_FILE "$WERKMEISTER_CLAUDE_BIN" "$@"\\n' >"$tmp/.claude-token/bin/claude" &&
     chmod +x "$tmp/.claude-token/bin/claude" || exit 1
-  export WERKMEISTER_CLAUDE_TOKEN_FILE="$tmp/.claude-token/token" WERKMEISTER_CLAUDE_BIN="$claude_bin" PATH="$tmp/.claude-token/bin:$PATH"
+  export WERKMEISTER_CLAUDE_TOKEN_FILE="$token_dir/token" WERKMEISTER_CLAUDE_BIN="$claude_bin" PATH="$tmp/.claude-token/bin:$PATH"
   # A model with tools runs here: nothing the caller set may point it at the daemon, a real Claude config or another key,
   # nor its Bash tool's login zsh at the real HOME's dotfiles (SW-1494).
   unset WERKMEISTER_HOST WERKMEISTER_MCP_PORT WERKMEISTER_MCP_TOKEN CLAUDE_CONFIG_DIR ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN COREPACK_HOME DOCKER_CONFIG ZDOTDIR
