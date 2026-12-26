@@ -4,10 +4,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-/** git with the caller's GIT_DIR/GIT_WORK_TREE/GIT_COMMON_DIR dropped (SW-520, as in run-tests.sh). */
+/** git with the caller's repo variables dropped (SW-520, as in run-tests.sh). */
 function git(repoRoot, args) {
   const env = { ...process.env };
-  for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"]) delete env[k];
+  for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"]) delete env[k];
   return execFileSync("git", args, {
     cwd: repoRoot,
     env,
