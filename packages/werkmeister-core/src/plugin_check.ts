@@ -18,7 +18,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { sandboxRoot } from "./config.js";
+import { pluginSkillsDir } from "./root_workspace.js";
 
 export const PLUGIN_NAME = "werkmeister";
 
@@ -30,11 +30,42 @@ export const REFRESH_HINT =
   "werkmeister ops skills";
 
 function defaultRepoPluginDir(): string {
-  return path.join(sandboxRoot(), "plugins", PLUGIN_NAME);
+  return path.dirname(pluginSkillsDir());
 }
 
 function defaultClaudePluginsDir(): string {
   return path.join(os.homedir(), ".claude", "plugins");
+}
+
+/** A JSON file's object, or null when it is missing, unreadable or not an object. */
+export function readJson(p: string): Record<string, any> | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(fs.readFileSync(p, "utf8"));
+  } catch {
+    return null;
+  }
+  return typeof data === "object" && data !== null && !Array.isArray(data)
+    ? (data as Record<string, any>)
+    : null;
+}
+
+/**
+ * The `CLAUDE_CODE_PLUGIN_DIRS` entry that loads plugin *name* from a checkout, or null.
+ * Reads the process env, then `env` in ~/.claude/settings.json: setup runs in a plain
+ * terminal, which never sees the settings env Claude Code applies (SW-237).
+ */
+export function pluginDirHolding(name: string): string | null {
+  const dirs = [
+    process.env.CLAUDE_CODE_PLUGIN_DIRS,
+    readJson(path.join(os.homedir(), ".claude", "settings.json"))?.env?.CLAUDE_CODE_PLUGIN_DIRS,
+  ]
+    .filter((v): v is string => typeof v === "string")
+    .flatMap((v) => v.split(":"));
+  return (
+    dirs.find((d) => d && readJson(path.join(d, ".claude-plugin", "plugin.json"))?.name === name) ??
+    null
+  );
 }
 
 /** The version in the repo's plugin manifest, or null if unreadable. */
@@ -198,6 +229,9 @@ export function pluginDriftWarnings(
 
   const [installedVersion, installPath] = installedPlugin(claudePluginsDir);
   if (installPath === null) {
+    if (pluginDirHolding(PLUGIN_NAME)) {
+      return []; // loaded from a checkout, so there is no install to miss
+    }
     if (installedPlugin(claudePluginsDir, LEGACY_PLUGIN_NAME)[1] !== null) {
       return [
         `the ${LEGACY_PLUGIN_NAME} plugin was renamed ${PLUGIN_NAME}, and only the old one is ` +

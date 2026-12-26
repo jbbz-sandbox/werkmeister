@@ -75,7 +75,13 @@ import {
   standardsDirPath,
 } from "./global_config.js";
 import { projectTracker, type TrackerAuth } from "./issue_tracker.js";
-import { LEGACY_PLUGIN_NAME, PLUGIN_NAME, pluginDriftWarnings } from "./plugin_check.js";
+import {
+  LEGACY_PLUGIN_NAME,
+  PLUGIN_NAME,
+  pluginDirHolding,
+  pluginDriftWarnings,
+  readJson,
+} from "./plugin_check.js";
 import { ProcError, run } from "./proc.js";
 import { loadProjects, type Project, projectProblems, projectScope } from "./projects.js";
 import { syncRegistry } from "./registry_sync.js";
@@ -619,18 +625,6 @@ function defaultInteractiveRunner(cmd: string[]): number {
   }
 }
 
-function readJson(p: string): Record<string, any> | null {
-  let data: unknown;
-  try {
-    data = JSON.parse(fs.readFileSync(p, "utf8"));
-  } catch {
-    return null;
-  }
-  return typeof data === "object" && data !== null && !Array.isArray(data)
-    ? (data as Record<string, any>)
-    : null;
-}
-
 /** The marketplace registry, `{}` when absent/unreadable (fresh machine). */
 export function knownMarketplaces(claudePluginsDir: string): Record<string, any> {
   return readJson(path.join(claudePluginsDir, "known_marketplaces.json")) || {};
@@ -658,24 +652,6 @@ export function installedVersion(claudePluginsDir: string, spec: PluginSpec): st
     }
   }
   return null;
-}
-
-/**
- * The `CLAUDE_CODE_PLUGIN_DIRS` entry that loads plugin *name* from a checkout, or null.
- * Reads the process env, then `env` in ~/.claude/settings.json: setup runs in a plain
- * terminal, which never sees the settings env Claude Code applies (SW-237).
- */
-export function pluginDirHolding(name: string): string | null {
-  const dirs = [
-    process.env.CLAUDE_CODE_PLUGIN_DIRS,
-    readJson(claudeUserSettingsPath())?.env?.CLAUDE_CODE_PLUGIN_DIRS,
-  ]
-    .filter((v): v is string => typeof v === "string")
-    .flatMap((v) => v.split(":"));
-  return (
-    dirs.find((d) => d && readJson(path.join(d, ".claude-plugin", "plugin.json"))?.name === name) ??
-    null
-  );
 }
 
 /**
@@ -2790,7 +2766,6 @@ export async function runSetup(options: RunSetupOptions = {}): Promise<Step[]> {
   const reposRoot = options.reposRoot ?? getReposRoot();
   const claudePluginsDir =
     options.claudePluginsDir ?? path.join(os.homedir(), ".claude", "plugins");
-  const repoPluginDir = options.repoPluginDir ?? path.join(sandboxRoot(), "plugins", PLUGIN_NAME);
   const runner = options.runner ?? defaultRunner;
 
   const steps: Step[] = [];
@@ -2824,7 +2799,7 @@ export async function runSetup(options: RunSetupOptions = {}): Promise<Step[]> {
     for (const spec of REQUIRED_PLUGINS) {
       let driftProbe: (() => string[]) | null = null;
       if (spec.name === PLUGIN_NAME) {
-        driftProbe = () => pluginDriftWarnings(repoPluginDir, claudePluginsDir);
+        driftProbe = () => pluginDriftWarnings(options.repoPluginDir, claudePluginsDir);
       }
       const synced = syncPlugin(spec, claudePluginsDir, runner, checkOnly, driftProbe);
       steps.push(...synced);
