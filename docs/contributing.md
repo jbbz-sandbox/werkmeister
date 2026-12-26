@@ -18,6 +18,8 @@ pnpm turbo run build --filter=werkmeister
 apps/cli/werkmeister --help
 ```
 
+To run your machine on the checkout (the global CLI, the plugin, the VS Code extension and the daemon), run `/install-from-repo` in a Claude Code session in the clone, or follow [Install from a clone](../README.md#install-from-a-clone).
+
 After the first build, `apps/cli/werkmeister` is self-contained. Rebuild (`pnpm turbo run build --filter=werkmeister`) after pulling changes to `apps/cli/src/`.
 
 Docs pages name commands, flags, paths and MCP tools the code must still have; `pnpm run docs:check` fails when one drifts, and `pnpm run docs:gen` rewrites the generated regions. See [docs-sync.md](docs-sync.md). How to write a page: [Writing docs](docs-style.md).

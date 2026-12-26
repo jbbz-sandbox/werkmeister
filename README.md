@@ -47,40 +47,106 @@ Every workspace here can also be run as a Werkmeister service of its own, so a f
 workspace can develop Werkmeister inside Werkmeister — see "Self-hosting the Werkmeister repo"
 in [docs/configuration.md](docs/configuration.md).
 
-## Install the CLI from a clone
+## Install from a clone
 
-To run the CLI you are developing, link the checkout onto your PATH:
-
-```bash
-git clone https://github.com/jbbz-sandbox/werkmeister.git
-cd werkmeister
-corepack enable            # pnpm, at the version package.json pins
-pnpm install && pnpm run build
-pnpm setup                 # once per machine: a global bin dir on PATH (open a new shell after)
-(cd apps/cli && pnpm link --global)   # puts `werkmeister` and `w9r` on PATH, pointing into apps/cli
-werkmeister machine setup
-```
-
-The global `werkmeister` is a symlink into this checkout, not a copy, so a rebuild
-(`pnpm run build`) after a pull is all it takes to update it. `setup` records
-this checkout as `werkmeister_root`, so don't move or delete it while it is linked.
-Until you rebuild, it keeps running the old bundle, so the CLI
-prints a one-line stderr warning when `apps/cli/dist` was built from a
-different commit than the checkout's `HEAD`. The warning names both SHAs and
-the rebuild command, `pnpm turbo run build --filter=werkmeister`.
-It never shows on a published install, which has no `.git`, and the `internal` hook commands
-skip it. To skip the global link, run `apps/cli/werkmeister` from the checkout instead. To remove
-the link, delete its shims: `rm "$PNPM_HOME"/{werkmeister,w9r,sandbox}` <!-- name-check: ignore -->
-(pnpm 10's `pnpm remove --global` refuses with `ERR_PNPM_GLOBAL_BIN_DIR_NOT_IN_PATH`).
-
-A linked CLI doesn't offer to install the VS Code extension. Only the published
-package ships the `.vsix`, so build and install it yourself:
+This runs everything from your checkout: the CLI, the Claude Code plugin, the
+VS Code extension and the host daemon. Clone the repo somewhere permanent, then
+let Claude Code do the install:
 
 ```bash
-cd packages/werkmeister-vscode
-pnpm run build && pnpm run package --out werkmeister-vscode.vsix
-code --install-extension werkmeister-vscode.vsix --force
+git clone https://github.com/jbbz-sandbox/werkmeister.git ~/repos/werkmeister
+cd ~/repos/werkmeister
+claude
 ```
+
+In that session, run `/install-from-repo`. It checks the machine, asks before it
+replaces an npm or marketplace install, and verifies the result. The skill is in
+[.claude/skills/install-from-repo](.claude/skills/install-from-repo/SKILL.md).
+
+### By hand
+
+You need Git, Node.js 22.18 or later, and Docker with Compose v2.
+
+1. Put `pnpm` on PATH, at the version `package.json` pins, and build:
+
+   ```bash
+   corepack enable pnpm
+   pnpm install --frozen-lockfile && pnpm run build
+   ```
+
+   If `corepack enable` fails with `EACCES`, put the shim in npm's global folder:
+   `corepack enable --install-directory "$(npm prefix -g)/bin" pnpm`.
+
+2. Link the CLI and the plugin:
+
+   ```bash
+   WERKMEISTER_REPO="$PWD" bash plugins/werkmeister/skills/install-check/check.sh --fix
+   ```
+
+   This runs `npm link` in `apps/cli`, which puts `werkmeister` and `w9r` on PATH
+   and replaces an npm install. It also adds `plugins/werkmeister` to
+   `CLAUDE_CODE_PLUGIN_DIRS` in `~/.claude/settings.json`, so Claude Code loads the
+   plugin from the checkout. It reports the drift it fixed and exits 1.
+
+3. If you had the plugin from the marketplace, remove it. An installed copy
+   overrides the one in your checkout:
+
+   ```bash
+   claude plugin uninstall werkmeister@werkmeister
+   ```
+
+4. Set up the machine. Do this after step 2: setup skips the marketplace plugin
+   when it finds the plugin folder from your checkout.
+
+   ```bash
+   werkmeister machine setup            # a new machine: the guided wizard
+   ```
+
+   On a machine that is already set up, keep your answers and move the paths and
+   the daemon to the checkout:
+
+   ```bash
+   werkmeister machine config --write
+   werkmeister daemon install
+   ```
+
+5. Build and install the VS Code extension. Setup can't do this from a checkout,
+   because only the published package ships the `.vsix`:
+
+   ```bash
+   pnpm --filter werkmeister-vscode install:local
+   ```
+
+   On a remote machine, run it in VS Code's own terminal.
+
+6. Check the result. It should end with `RESULT clean`:
+
+   ```bash
+   bash plugins/werkmeister/skills/install-check/check.sh
+   ```
+
+Then restart Claude Code, reload the VS Code window and open a new shell.
+
+### Update or remove it
+
+The global `werkmeister` is a symlink into this checkout, so don't move or delete
+the clone while it is linked. To pull `main`, rebuild and sync the registry, run:
+
+```bash
+bash plugins/werkmeister/skills/install-check/check.sh --pull
+```
+
+Run it between waves of work, because it changes the CLI under running
+workspaces. On a remote machine, repeat step 5 as well: the script only finds an
+extension under `~/.vscode`.
+
+After a pull without a rebuild, the CLI keeps running the old bundle. It prints a
+one-line warning on stderr that names both commits and the rebuild command,
+`pnpm turbo run build --filter=werkmeister`.
+
+To run the CLI without linking it, use `apps/cli/werkmeister` from the checkout.
+To remove the link, run `npm rm -g werkmeister`, and take `plugins/werkmeister`
+out of `CLAUDE_CODE_PLUGIN_DIRS`.
 
 Linking replaces any registry install of the CLI, and the reverse is also
 true. See the caveat at the end of the next section.
@@ -208,10 +274,10 @@ approves it in the Actions tab.
 The CLI's machine configuration lives in `~/.werkmeister`, not in this checkout —
 it describes your machine (where your repos are, which services exist, which
 hostnames the ingress terminates), so it is not something the repo can ship.
-On a fresh clone, seed it before anything else:
+[Install from a clone](#install-from-a-clone) covers when to run the wizard. To run
+it on its own from a built checkout:
 
 ```bash
-corepack enable && pnpm install && pnpm run build
 apps/cli/werkmeister machine setup            # guided wizard
 ```
 
