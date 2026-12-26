@@ -8,7 +8,6 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import { sandboxHome } from "werkmeister-core/config";
 import { run as procRun } from "werkmeister-core/proc";
 
@@ -33,7 +32,9 @@ export interface CurrencyDeps {
   waveOpen?: boolean;
 }
 
-const cliRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+// SW-1547: this module is in dist/ when bundled (one folder below the package), in src/lib/ otherwise (two).
+const above = path.resolve(import.meta.dirname, "..");
+const cliRoot = fs.existsSync(path.join(above, "package.json")) ? above : path.dirname(above);
 
 /** `install-check`'s `check.sh --pull` writes it at a wave's start; the next wave's overwrites it. */
 export const waveFile = () => path.join(sandboxHome(), "wave.json");
