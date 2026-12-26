@@ -9,6 +9,7 @@
  *   gate    run the pre-PR gate, change nothing; --tests: only its lint and test rows, on the uncommitted tree;
  *           --revert-only: only its revert-alone row (SW-1337)
  *   open    gate each `approved` PR file, push, open the PR, record its URL
+ *           gate and open --detach: run outside this session and follow the log (SW-1563)
  *   push    force-push an open PR's rebased branch with a lease (rule 5, SW-717)
  *   rebase  rebase onto origin/<base>, running the registry's regenerate: at each commit (SW-1292)
  *   thread  reply to a review thread on the open PR and resolve it, or --ask and leave it open (SW-1458)
@@ -39,6 +40,7 @@ import { installPrWatchSchedule, uninstallPrWatchSchedule } from "werkmeister-co
 import { findRecordRoot } from "werkmeister-core/pr_guard";
 import { stopGateOnSignal } from "werkmeister-core/pr_lifecycle";
 import { error } from "../lib/config.js";
+import { followDetached, recordDetached } from "../lib/detach.js";
 
 export async function run(args: Record<string, unknown>): Promise<void> {
   // Only `pr watch` takes --install/--uninstall (SW-186 gave each verb its own flags).
@@ -55,6 +57,12 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     error("Not inside a workspace (no .werkmeister/workspace.yml above the current directory).");
     process.exit(1);
   }
+  if (args.detach) {
+    // Not process.exit: the log's last lines may still be on their way to a pipe.
+    process.exitCode = await followDetached(ws, process.argv.slice(2));
+    return;
+  }
+  recordDetached(ws, process.argv.slice(2));
   const repo = (args.repo as string | null) ?? undefined;
   if (args.action === "thread") {
     const given = (["fixed", "declined", "outdated", "ask"] as const).filter(
