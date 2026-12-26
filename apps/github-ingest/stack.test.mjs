@@ -101,14 +101,23 @@ test("user poller role: only the broker may assume it, only with the gh_user_id 
   assert.deepEqual(trust.Condition, { Null: { "aws:RequestTag/gh_user_id": "false" } });
 });
 
-test("user poller role: receive/delete on werkmeister-ingest-${gh_user_id} only", () => {
+test("user poller role: receive/delete on the tagged user's queues only, one per machine", () => {
   const statements = policyFor(userPollerId());
   assert.equal(statements.length, 1);
   assert.deepEqual(statements[0].Action, ["sqs:ReceiveMessage", "sqs:DeleteMessage"]);
-  assert.match(
-    arnText(statements[0].Resource),
-    /:werkmeister-ingest-\$\{aws:PrincipalTag\/gh_user_id\}$/,
+  const own = "werkmeister-ingest-${aws:PrincipalTag/gh_user_id}";
+  const names = statements[0].Resource.map((r) => arnText(r).replace(/^.*?:(?=werkmeister-)/, ""));
+  assert.deepEqual(names, [own, `${own}-*`]);
+
+  // The names as IAM reads them for user 583: the tag filled in, `*` any text.
+  const patterns = names.map(
+    (n) => new RegExp(`^${n.replace("${aws:PrincipalTag/gh_user_id}", "583").replace("*", ".*")}$`),
   );
+  const reaches = (queue) => patterns.some((p) => p.test(`werkmeister-ingest-${queue}`));
+  const uuid = "0b9c1d7e-1111-4222-8333-444455556666";
+  for (const mine of ["583", `583-${uuid}`]) assert.ok(reaches(mine), mine);
+  for (const other of ["5831", `5831-${uuid}`, `58-${uuid}`, `1583-${uuid}`, uuid])
+    assert.ok(!reaches(other), other);
 });
 
 test("broker: public URL; allowlist, table, DLQ and role in env; no Scan, no reserved concurrency", () => {
@@ -132,6 +141,10 @@ test("broker: public URL; allowlist, table, DLQ and role in env; no Scan, no res
   assert.ok(!actions.includes("dynamodb:Scan"));
   const sqsStmt = statements.find((s) => [s.Action].flat().includes("sqs:CreateQueue"));
   assert.match(arnText(sqsStmt.Resource), /:werkmeister-ingest-\*$/);
+  assert.deepEqual(
+    statements.filter((s) => [s.Action].flat().includes("sqs:DeleteQueue")),
+    [sqsStmt],
+  );
   const sts = statements.find((s) => [s.Action].flat().includes("sts:AssumeRole"));
   assert.deepEqual(sts.Resource, { "Fn::GetAtt": [userPollerId(), "Arn"] });
 });

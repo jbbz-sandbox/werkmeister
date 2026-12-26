@@ -19,6 +19,7 @@ let secrets: string;
 let config: string;
 let lines: string[];
 let requests: string[];
+let machine: string | undefined;
 let exit: MockInstance<typeof process.exit>;
 
 function fakeFetch(sessionStatus = 200) {
@@ -36,7 +37,8 @@ function fakeFetch(sessionStatus = 200) {
       });
     if (u === "https://github.com/login/oauth/access_token")
       return json(200, { access_token: "ghu_1", expires_in: 28800, refresh_token: "ghr_1" });
-    if (u === "https://b.example/session")
+    if (u === "https://b.example/session") {
+      machine = JSON.parse(String(init.body)).machine;
       return sessionStatus === 200
         ? json(200, {
             queueUrl: "https://sqs.us-east-1.amazonaws.com/1/werkmeister-ingest-583231",
@@ -49,6 +51,7 @@ function fakeFetch(sessionStatus = 200) {
             },
           })
         : json(sessionStatus, { error: "not allowed", login: "octo" });
+    }
     throw new Error(`unexpected request ${u}`);
   });
 }
@@ -86,7 +89,9 @@ it("stores the refresh token under the temp HOME, saves the flags, drops the old
   await run(ARGS);
   expect(exit).not.toHaveBeenCalled();
   expect(secrets.startsWith(os.tmpdir())).toBe(true);
-  expect(fs.readFileSync(secrets, "utf8")).toBe("OTHER=keep\nGITHUB_INGEST_REFRESH_TOKEN=ghr_1\n");
+  expect(fs.readFileSync(secrets, "utf8")).toBe(
+    `OTHER=keep\nGITHUB_INGEST_REFRESH_TOKEN=ghr_1\nGITHUB_INGEST_MACHINE_ID=${machine}\n`,
+  );
   expect(fs.statSync(secrets).mode & 0o777).toBe(0o600);
   const yaml = fs.readFileSync(config, "utf8");
   expect(yaml).toContain("broker_url: https://b.example/");
@@ -97,6 +102,18 @@ it("stores the refresh token under the temp HOME, saves the flags, drops the old
   expect(lines.join("\n")).not.toContain("ghr_1");
 });
 
+it("a second sign-in replaces the machine id, so a copied ~/.werkmeister gets its own queue", async () => {
+  fakeFetch();
+  await run(ARGS);
+  const copied = machine;
+  await run(ARGS);
+  expect(copied).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  expect(machine).not.toBe(copied);
+  const text = fs.readFileSync(secrets, "utf8");
+  expect(text).toContain(`GITHUB_INGEST_MACHINE_ID=${machine}\n`);
+  expect(text).not.toContain(copied);
+});
+
 it("refused or failed at the broker: exit 1, nothing saved, so the daemon stays on the key pair", async () => {
   for (const status of [403, 502]) {
     fakeFetch(status);
@@ -105,6 +122,7 @@ it("refused or failed at the broker: exit 1, nothing saved, so the daemon stays 
     expect(requests).toContain("POST https://b.example/session");
     const text = fs.readFileSync(secrets, "utf8");
     expect(text).not.toContain("GITHUB_INGEST_REFRESH_TOKEN");
+    expect(text).not.toContain("GITHUB_INGEST_MACHINE_ID");
     expect(text).toContain("GITHUB_INGEST_ACCESS_KEY_ID=AKIAOLD");
     expect(fs.readFileSync(config, "utf8")).not.toContain("broker_url");
   }

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { loadConfig } from "./config.js";
 import { INGEST_SECRET_KEYS, writeSecret } from "./global_config.js";
 import { getSecretsPath, loadSecrets } from "./secrets.js";
@@ -61,10 +62,12 @@ export function parseIngestMessage(body: string): IngestMessage | null {
 }
 
 // SW-1382: sign in with the GitHub App's device flow and trade the user token at the broker
-// for 1-hour keys on the user's own queue. Tokens and device codes are never logged.
+// for 1-hour keys on the user's own queues. Tokens and device codes are never logged.
 
 /** secrets.env name of the App user's refresh token (`ghr_…`); it never belongs in config.yaml. */
 export const INGEST_REFRESH_TOKEN = "GITHUB_INGEST_REFRESH_TOKEN";
+/** secrets.env name of the UUID the broker names this machine's queue after (SW-1554); not a secret. */
+export const INGEST_MACHINE_ID = "GITHUB_INGEST_MACHINE_ID";
 
 const GITHUB = "https://github.com";
 const EARLY_MS = 5 * 60_000;
@@ -193,15 +196,17 @@ export async function deviceLogin(o: {
   }
 }
 
-/** One `POST /session` at the broker with a GitHub App user token. */
+/** One `POST /session` at the broker with a GitHub App user token, for this machine's own queue. */
 export async function brokerSession(
   brokerUrl: string,
   accessToken: string,
+  machine: string,
   f: typeof fetch = fetch,
 ): Promise<BrokerSession> {
   const res = await f(new URL("session", brokerUrl.endsWith("/") ? brokerUrl : `${brokerUrl}/`), {
     method: "POST",
-    headers: { authorization: `Bearer ${accessToken}` },
+    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    body: JSON.stringify({ machine }),
   });
   const body = (await res.json().catch(() => ({}))) as Record<string, any>;
   if (res.status !== 200) throw new BrokerError(res.status, body.login);
@@ -210,6 +215,15 @@ export async function brokerSession(
     region: String(body.region),
     credentials: { ...body.credentials, expiration: new Date(body.credentials.expiration) },
   };
+}
+
+/** This machine's id, made on first use: a machine signed in before SW-1554 has none yet. */
+function machineId(): string {
+  const stored = loadSecrets(getSecretsPath())[INGEST_MACHINE_ID];
+  if (stored) return stored;
+  const id = randomUUID();
+  writeSecret(INGEST_MACHINE_ID, id);
+  return id;
 }
 
 /**
@@ -230,6 +244,7 @@ export function brokerSessions(
   const now = deps.now ?? Date.now;
   const readToken = deps.readToken ?? (() => loadSecrets(getSecretsPath())[INGEST_REFRESH_TOKEN]);
   const writeToken = deps.writeToken ?? ((t: string) => writeSecret(INGEST_REFRESH_TOKEN, t));
+  const ask = () => brokerSession(cfg.brokerUrl, (user as UserToken).accessToken, machineId(), f);
   let user: UserToken | undefined;
   let session: BrokerSession | undefined;
   let inFlight: Promise<BrokerSession> | undefined;
@@ -254,14 +269,14 @@ export function brokerSessions(
   const renew = async (): Promise<BrokerSession> => {
     if (!user || user.expiresAt - EARLY_MS <= now()) await refresh();
     try {
-      return await brokerSession(cfg.brokerUrl, (user as UserToken).accessToken, f);
+      return await ask();
     } catch (e) {
       if (!(e instanceof BrokerError) || e.status !== 401) throw e;
     }
     // GitHub may revoke an access token early; one refresh and one retry, then give up.
     await refresh();
     try {
-      return await brokerSession(cfg.brokerUrl, (user as UserToken).accessToken, f);
+      return await ask();
     } catch (e) {
       if (e instanceof BrokerError && e.status === 401)
         throw new IngestSignInExpired("the broker rejected a fresh token");

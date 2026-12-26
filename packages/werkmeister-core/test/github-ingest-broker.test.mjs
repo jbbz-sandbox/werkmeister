@@ -201,14 +201,23 @@ test("two concurrent current() calls spend the refresh token once", async () => 
   assert.equal(calls.filter((x) => x.key === REFRESH).length, 1);
 });
 
-test("the default token store is secrets.env: read, and the rotated token written back (0600)", async () => {
+test("a machine signed in before SW-1554: no new sign-in, one id made, kept in secrets.env (0600) and sent", async () => {
   const c = clock();
   fs.writeFileSync(secrets, "OTHER=keep\nGITHUB_INGEST_REFRESH_TOKEN=ghr_0\n");
   const { f, calls } = fake({ [REFRESH]: [token(1)], [SESSION]: [session(c.t)] });
-  await brokerSessions({ brokerUrl: BROKER, clientId: "x" }, { fetch: f, now: c.now }).current();
+  const start = () =>
+    brokerSessions({ brokerUrl: BROKER, clientId: "x" }, { fetch: f, now: c.now }).current();
+  await start();
   assert.equal(calls[0].body.refresh_token, "ghr_0");
-  assert.equal(fs.readFileSync(secrets, "utf8"), "OTHER=keep\nGITHUB_INGEST_REFRESH_TOKEN=ghr_1\n");
+  const { machine } = calls[1].body;
+  assert.match(machine, /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  assert.equal(
+    fs.readFileSync(secrets, "utf8"),
+    `OTHER=keep\nGITHUB_INGEST_REFRESH_TOKEN=ghr_1\nGITHUB_INGEST_MACHINE_ID=${machine}\n`,
+  );
   assert.equal(fs.statSync(secrets).mode & 0o777, 0o600);
+  await start(); // a daemon restart
+  assert.deepEqual(calls.at(-1).body, { machine });
   fs.rmSync(secrets);
 });
 

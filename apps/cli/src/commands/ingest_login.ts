@@ -5,11 +5,13 @@
  * (SW-1382). Stores the refresh token in secrets.env, never an AWS key pair.
  */
 
+import { randomUUID } from "node:crypto";
 import { loadConfig } from "werkmeister-core/config";
 import {
   BrokerError,
   brokerSession,
   deviceLogin,
+  INGEST_MACHINE_ID,
   INGEST_REFRESH_TOKEN,
   isHttpsUrl,
 } from "werkmeister-core/github_ingest";
@@ -63,9 +65,11 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     error("GitHub gave no refresh token: turn on user token expiration in the App's settings.");
     process.exit(1);
   }
+  // A new id at every sign-in: a ~/.werkmeister copied from another machine holds that machine's id.
+  const machine = randomUUID();
   let queueUrl: string;
   try {
-    queueUrl = (await brokerSession(brokerUrl, tokens.accessToken)).queueUrl;
+    queueUrl = (await brokerSession(brokerUrl, tokens.accessToken, machine)).queueUrl;
   } catch (e) {
     if (e instanceof BrokerError && e.status === 403)
       error(
@@ -78,6 +82,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   // Only now, once the broker accepted this machine: broker_url switches the daemon to the
   // broker on its next restart, so it must never be saved for a sign-in that can't work.
   writeSecret(INGEST_REFRESH_TOKEN, tokens.refreshToken);
+  writeSecret(INGEST_MACHINE_ID, machine);
   if (args.broker_url || args.client_id) {
     cfg.github_ingest = { ...block, broker_url: brokerUrl, client_id: clientId };
     save(cfg);

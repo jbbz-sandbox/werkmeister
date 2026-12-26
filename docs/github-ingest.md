@@ -1,6 +1,6 @@
 # GitHub push events (GitHub App → AWS → daemon)
 
-Without this, werkmeister learns about GitHub events by polling: `werkmeister pr watch` runs every 10 minutes ([Workspace lifecycle](workspace-lifecycle.md)). With it, a GitHub event reaches the daemon within seconds, and events wait in a queue while the laptop sleeps or the daemon is down. The 10-minute schedule stays as the fallback.
+Without this, werkmeister learns about GitHub events by polling: `werkmeister pr watch` runs every 10 minutes ([Workspace lifecycle](workspace-lifecycle.md)). With it, a GitHub event reaches the daemon within seconds, and events wait in a queue while the laptop sleeps or the daemon is down ([for up to a day](#several-machines)). The 10-minute schedule stays as the fallback.
 
 ```
 GitHub App webhook ─▶ Lambda function URL ─▶ SQS queue ─(5 failed receives)─▶ DLQ
@@ -18,16 +18,16 @@ The infra code is in `apps/github-ingest` (AWS CDK). The daemon side is `apps/we
 
 ## Setup
 
-One person, the stack's owner, deploys the stack and owns the GitHub App. Up to a handful of allowed GitHub users then share it: each one gets their own queue and only the events of repos they can read. Each machine signs in with GitHub; no machine holds an AWS key pair.
+One person, the stack's owner, deploys the stack and owns the GitHub App. Up to a handful of allowed GitHub users then share it: each one gets only the events of repos they can read, on a queue for each of their machines. Each machine signs in with GitHub; no machine holds an AWS key pair.
 
 ```
                      ┌─ ingest Lambda: checks the signature, looks up the repo's subscribers ─┐
-GitHub App webhook ─▶┘                                                                        └─▶ werkmeister-ingest-<github user id> (+ DLQ)
+GitHub App webhook ─▶┘                                                                        └─▶ werkmeister-ingest-<github user id>-<machine id> (+ DLQ)
                                                                                                           ▲ receive/delete, 1-hour keys
 werkmeister daemon ─ device-flow sign-in (once) ─ hourly POST /session to the broker Lambda ──────────────┘
 ```
 
-The broker checks the caller's GitHub user against the stack's `AllowedUserIds`, subscribes them to every repo they can read through the App, creates their queue, and returns keys that reach only that queue. Losing access to a repo takes effect at the next hourly session; uninstalling the App, removing a repo from it or revoking the App takes effect within seconds.
+The broker checks the caller's GitHub user against the stack's `AllowedUserIds`, subscribes the machine to every repo they can read through the App, creates the machine's queue, and returns keys that reach only that user's queues. Losing access to a repo takes effect at the next hourly session; uninstalling the App, removing a repo from it or revoking the App takes effect within seconds.
 
 ### 1. AWS: deploy the stack (owner)
 
@@ -65,15 +65,24 @@ werkmeister machine ingest-login --broker-url <BrokerUrl> --client-id <Client ID
 werkmeister daemon restart
 ```
 
-`ingest-login` prints a code to enter at https://github.com/login/device. Then it checks the broker once. When the broker answers, it stores the GitHub refresh token in `~/.werkmeister/secrets.env` (owner-only) as `GITHUB_INGEST_REFRESH_TOKEN`, saves `broker_url` and `client_id` under `github_ingest:` in `~/.werkmeister/config.yaml`, and removes any old `GITHUB_INGEST_ACCESS_KEY_ID`/`GITHUB_INGEST_SECRET_ACCESS_KEY` lines from secrets.env. If your GitHub user isn't on `AllowedUserIds`, or the broker can't be reached, it says so and saves nothing.
+`ingest-login` prints a code to enter at https://github.com/login/device. Then it checks the broker once. When the broker answers, it stores the GitHub refresh token in `~/.werkmeister/secrets.env` (owner-only) as `GITHUB_INGEST_REFRESH_TOKEN` with a new `GITHUB_INGEST_MACHINE_ID`, saves `broker_url` and `client_id` under `github_ingest:` in `~/.werkmeister/config.yaml`, and removes any old `GITHUB_INGEST_ACCESS_KEY_ID`/`GITHUB_INGEST_SECRET_ACCESS_KEY` lines from secrets.env. If your GitHub user isn't on `AllowedUserIds`, or the broker can't be reached, it says so and saves nothing.
 
 The daemon log (`~/.werkmeister/sandbox-mcp.log`) should then show `github ingest: polling via broker …`. <!-- name-check: ignore: the daemon's real log file name --> The daemon keeps the GitHub access token in memory, gets fresh 1-hour AWS keys from the broker before the old ones expire, and writes each rotated refresh token back to secrets.env.
 
 If GitHub stops accepting the sign-in (unused for six months, or you revoked the App), the log shows `github ingest: sign-in expired; run werkmeister machine ingest-login` and polling stops; the 10-minute `pr watch` schedule carries on. Run `ingest-login` again, then `werkmeister daemon restart`.
 
-Your queue serves one machine: a second machine signed in as the same GitHub user would take events meant for the first. The machine that misses an event still catches up on the 10-minute schedule.
-
 With `broker_url` set, the daemon ignores the key-pair settings below. Remove `broker_url` (and restore the key pair) to go back.
+
+### Several machines
+
+Sign in on each machine. Each one gets its own queue, named after `GITHUB_INGEST_MACHINE_ID` in its secrets.env, and its own copy of every event. Don't copy that line to another machine: two machines with the same id share a queue, and each event reaches only one of them. `ingest-login` always makes a new id.
+
+A machine you stop using needs no sign-out:
+
+- **After 24 hours** without a session, its subscriptions expire and it gets no new events. A machine that was off for longer catches up on the 10-minute schedule.
+- **After 15 days**, the next session of any of your other machines deletes its queue, which is empty by then. If it was your last machine, the empty queue stays; delete it with `aws sqs delete-queue` if you like.
+
+**Upgrading a stack from before queues were per machine:** deploy the stack first (step 1), then update werkmeister on each machine and run `werkmeister daemon restart`. Nobody signs in again: the daemon makes the machine's id and moves to its own queue. Until a machine is updated it stays on the old `werkmeister-ingest-<github user id>` queue, which serves only one machine. In the other order everything works too, but the old queue may stay behind, empty.
 
 ### Older setup: one queue and a key pair
 
@@ -127,9 +136,9 @@ To turn it off, delete either line. werkmeister doesn't manage which repos the A
 
 ## Cost
 
-One poller makes 2,592,000 s ÷ 20 s ≈ 130k receive requests a month, however many repos there are. Each event adds about three requests (send, receive, delete) and one Lambda invocation. That's well within the SQS free tier (1M requests) and the Lambda free tier (1M invocations). Events from repos with no workspace still cross the queue before the daemon ignores them. The function URL is public: a bad signature is rejected cheaply, but every request is still an invocation.
+One poller makes 2,592,000 s ÷ 20 s ≈ 130k receive requests a month, however many repos there are. Each event adds one Lambda invocation, and about three requests (send, receive, delete) for each machine that gets it. That's well within the SQS free tier (1M requests) and the Lambda free tier (1M invocations). Events from repos with no workspace still cross the queue before the daemon ignores them. The function URL is public: a bad signature is rejected cheaply, but every request is still an invocation.
 
-Each signed-in user's queue costs its own ~130k polls a month, so the free tier covers about 7 queues. The broker adds one Lambda call per user per hour (about 730 a month), and the Subscriptions table is provisioned at 1 read and 1 write unit, inside DynamoDB's always-free allowance. The broker URL is public too: a request without a token GitHub accepts gets a 401, a user not on `AllowedUserIds` a 403.
+Each signed-in machine polls its own queue, about 130k requests a month, so the free tier covers about 7 machines across all users. A retired machine's queue has no poller. The broker adds one Lambda call per machine per hour (about 730 a month), and the Subscriptions table is provisioned at 1 read and 1 write unit, inside DynamoDB's always-free allowance. The broker URL is public too: a request without a token GitHub accepts gets a 401, a user not on `AllowedUserIds` a 403.
 
 ## Alternatives to the AWS backend
 
