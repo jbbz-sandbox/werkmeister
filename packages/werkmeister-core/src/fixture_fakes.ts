@@ -87,9 +87,9 @@ if [ "$tool" = gh ]; then
       exit "$a" ;;
     "api user") out octo ;;
     "api "*)
-      # The gate's merge row (SW-457): any other \`gh api\` path still falls through to unhandled.
-      case "$2" in */rules/branches/*) show rules.json ;; *) fail "fake gh: unhandled: $*" ;; esac ;;
-    "search prs") out '[]' ;;
+      # The gate's merge row (SW-457), pr watch's inline comments (SW-1510): any other \`gh api\` path still falls through to unhandled.
+      case "$2" in */rules/branches/*) show rules.json ;; repos/*/pulls/*/comments) out '[]' ;; *) fail "fake gh: unhandled: $*" ;; esac ;;
+    "search prs"|"run list") out '[]' ;;
     "pr list") ;;
     "pr create")
       [ "$(get prCreate 0)" = 0 ] || fail "fake gh: pr create failed (fixture)"
