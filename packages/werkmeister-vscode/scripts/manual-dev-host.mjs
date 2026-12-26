@@ -6,8 +6,9 @@
 //   fixture and 501s every other tool. Without it a temp HOME still reaches the real daemon's 127.0.0.1:3002.
 // - WERKMEISTER_BIN (and `werkmeister`, `w9r`, `claude`, `codex`, `opencode` on PATH) are stubs that log
 //   their argv and exit 0, so Up, Stop, Restart, Close out and session terminals reach nothing real.
-// - HOME, WERKMEISTER_WORKSPACES_ROOT (one empty folder per fixture row), --user-data-dir and
-//   --extensions-dir are temp; every inherited WERKMEISTER_* is dropped and WERKMEISTER_FIXTURE=1 is set.
+// - HOME, WERKMEISTER_WORKSPACES_ROOT (one folder per fixture row, holding its stage outputs; the path
+//   is printed), --user-data-dir and --extensions-dir are temp; every inherited WERKMEISTER_* is dropped
+//   and WERKMEISTER_FIXTURE=1 is set.
 // When the window closes it prints every daemon and CLI call, then deletes the temp folder.
 import { spawn } from "node:child_process";
 import {
@@ -75,7 +76,16 @@ export function prepare(kind, daemonUrl, base = tmpdir()) {
     ["home", "workspaces", "user-data", "extensions", "bin"].map((d) => [d, join(root, d)]),
   );
   for (const d of Object.values(dirs)) mkdirSync(d);
-  for (const w of snapshot(kind).statuses) mkdirSync(join(dirs.workspaces, w.name));
+  const { statuses, outputs = {} } = snapshot(kind);
+  for (const { name } of statuses) {
+    mkdirSync(join(dirs.workspaces, name));
+    // SW-1522: the view reads stage outputs from the folder, not from the daemon.
+    for (const { stage, file, proposed } of outputs[name] ?? []) {
+      const dir = join(dirs.workspaces, name, "stages", stage, "output");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, file), `status: ${proposed ? "proposed" : "decided"}\n`);
+    }
+  }
   const log = join(root, "cli-calls.log");
   writeFileSync(log, "");
   for (const name of ["werkmeister", "w9r", "claude", "codex", "opencode"]) {
@@ -104,6 +114,7 @@ async function main(kind = "busy") {
   const daemon = await startFixtureDaemon(kind);
   const run = prepare(kind, daemon.url);
   console.log(`fixture daemon ${daemon.url}, temp folder ${run.root}`);
+  console.log(`workspaces ${run.dirs.workspaces}`);
   try {
     const code = spawn(
       "code",

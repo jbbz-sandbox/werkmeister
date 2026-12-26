@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { prepare, startFixtureDaemon } from "../scripts/manual-dev-host.mjs";
 import { snapshot } from "../scripts/snapshot-fixture.mjs";
@@ -60,4 +61,21 @@ test("prepare: temp HOME, workspaces root and VS Code dirs, a folder per row, an
   );
   execFileSync(run.env.WERKMEISTER_BIN, ["feature", "down", "sw-101-login"]);
   assert.equal(readFileSync(run.log, "utf8"), "werkmeister feature down sw-101-login\n");
+});
+
+// SW-1522: the view reads stage outputs from the workspace folder, not from the daemon.
+test("prepare: each fixture stage output is a file in its row's folder, gates marked proposed", (t) => {
+  const run = prepare("busy", "http://127.0.0.1:1");
+  t.after(() => rmSync(run.root, { recursive: true, force: true }));
+  const rows = Object.entries(snapshot("busy").outputs);
+  assert.ok(rows.length);
+  for (const [name, outputs] of rows)
+    for (const { stage, file, proposed } of outputs) {
+      const path = join(run.env.WERKMEISTER_WORKSPACES_ROOT, name, "stages", stage, "output", file);
+      assert.equal(
+        readFileSync(path, "utf8"),
+        `status: ${proposed ? "proposed" : "decided"}\n`,
+        path,
+      );
+    }
 });
