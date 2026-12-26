@@ -131,7 +131,7 @@
     "test": "sh ./run-tests.sh",
     "test:changed": "node test-changed.mjs",
     "test:coverage": "node ../../scripts/coverage-run.mjs -- sh ./run-tests.sh",
-    "test:no-match": "sh ../../scripts/require-temp-home.sh && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR && WERKMEISTER_GH_BIN=$PWD/test/no-gh.sh node --test --test-concurrency=3 --test-name-pattern=__nomatch__ test/*.test.mjs"
+    "test:no-match": "sh ../../scripts/require-temp-home.sh && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE && WERKMEISTER_GH_BIN=$PWD/test/no-gh.sh node --test --test-concurrency=3 --test-name-pattern=__nomatch__ test/*.test.mjs"
   },
   "dependencies": {
     "@types/dockerode": "^4.0.1",
