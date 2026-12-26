@@ -11,6 +11,9 @@ set -euo pipefail
 # AFTER sourcing env.sh so a stale value there can never win.
 WERKMEISTER_ROOT="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 export WERKMEISTER_ROOT
+# A fixture run under `node --test` counts as pinned too (SW-1526); any other test run keeps the
+# SW-239 guard. NODE_TEST_CONTEXT stays: the CLI's Docker and telepresence test guards read it.
+[ -z "${NODE_TEST_CONTEXT:-}" ] || [ -z "${WERKMEISTER_FIXTURE:-}" ] || export WERKMEISTER_ROOT_PINNED=1
 
 # Running out of npx's cache (`npx werkmeister setup`) — install
 # globally and hand off, rather than running from here.
