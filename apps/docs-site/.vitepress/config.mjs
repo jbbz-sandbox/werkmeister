@@ -146,7 +146,11 @@ export default defineConfig({
     },
     // Extra dev-server hosts, comma-separated: the workspace service sets it for
     // its Caddy hostname. Unset keeps Vite's localhost-only default.
-    server: { allowedHosts: process.env.DOCS_ALLOWED_HOSTS?.split(",") },
+    server: {
+      allowedHosts: process.env.DOCS_ALLOWED_HOSTS?.split(","),
+      // The root is the whole repo: a build beside it would reload every page it writes, and OOM the two (SW-1565).
+      watch: { ignored: ["**/dist/**", "**/coverage/**", "**/apps/docs-site/sdk/**"] },
+    },
   },
   markdown: {
     // The default github themes miss 4.5:1 on the theme's code ground (comments 3.7:1 by day): SW-1500.
