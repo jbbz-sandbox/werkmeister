@@ -717,6 +717,7 @@ function followUpsCheck(ws: string): GateCheck | null {
     if (!fs.existsSync(p)) continue;
     let heading = "";
     let body: string[] = [];
+    let alternatives: string[] = [];
     let optionLines: string[] = [];
     const flush = () => {
       // The option the answer names ("option B") still speaks for it.
@@ -726,6 +727,7 @@ function followUpsCheck(ws: string): GateCheck | null {
             new RegExp(`^\\s*(?:[-*+]|\\d+[.)])\\s+\\**${chosen}\\b`, "i").test(l),
           )
         : [];
+      if (/\balternative\b/i.test(body.join("\n"))) picked.push(...alternatives);
       const text = [...body, ...picked].join("\n");
       if (
         /status:\s*decided/i.test(text) &&
@@ -739,11 +741,23 @@ function followUpsCheck(ws: string): GateCheck | null {
     };
     // SW-1192: an `Options:` list holds every option, chosen or not; only the decided answer promises.
     let options = false;
+    let alternative = false; // inside an `Alternative:` paragraph: an option nobody chose (SW-1540)
     for (const line of fs.readFileSync(p, "utf8").split("\n")) {
+      if (!line.trim() || HEADING.test(line.trim())) alternative = false;
+      else if (/^\s*([-*+]\s+)?(\*\*)?alternatives?(\*\*)?:/i.test(line)) alternative = true;
+      // The decision itself, right below: it ends the paragraph and speaks for the answer.
+      else if (alternative && DECISION_LINE.test(line)) alternative = options = false;
+      if (alternative) {
+        options = true;
+        alternatives.push(line);
+        optionLines.push(line); // a lettered option in the same list can still be the chosen one
+        continue;
+      }
       if (HEADING.test(line.trim())) {
         flush();
         heading = line.trim();
         body = [];
+        alternatives = [];
         optionLines = [];
         options = false;
       } else if (OPTIONS_HEAD.test(line)) options = true;
@@ -764,6 +778,10 @@ function followUpsCheck(ws: string): GateCheck | null {
       : "every promised follow-up names its issue",
   };
 }
+
+/** `Decided:`, also with a note before the colon: `**Decided (approved in chat 2026-12-26):**`. */
+const DECISION_LINE =
+  /^\s*([-*+]\s+)?(\*\*)?(status|decided|decision|answer|chosen)(\*\*)?(\s*\([^)]*\))?(\*\*)?:/i;
 
 function exerciseFile(ws: string): string | null {
   if (!fs.existsSync(path.join(ws, "stages"))) {
