@@ -72,14 +72,15 @@ export function stubRun(table) {
   return { run, calls, raw };
 }
 
-// SW-329 wraps each gate exec in the inline temp-HOME script, and SW-1101 sets TURBO_RUN_SUMMARY; matchers read the bare `sh -c <cmd>`.
+// SW-329 wraps each gate exec in the inline temp-HOME script, SW-1552 that in the stdin guard, and SW-1101 sets TURBO_RUN_SUMMARY; matchers read the bare `sh -c <cmd>`.
 export function bare(args) {
   const i = args.indexOf(TEMP_HOME_SCRIPT);
   if (i < 0) return args;
   const head = args
-    .slice(0, i - 2)
+    .slice(0, i - 4)
     .filter(
-      (a, j, all) => a !== "TURBO_RUN_SUMMARY=true" && all[j + 1] !== "TURBO_RUN_SUMMARY=true",
+      (a, j, all) =>
+        a !== "-i" && a !== "TURBO_RUN_SUMMARY=true" && all[j + 1] !== "TURBO_RUN_SUMMARY=true",
     );
   const tail = args.slice(i + 4);
   // A test row's `timeout -k <k> <n>` (SW-1338): T3–T5 in gate-timeout.test.mjs read it from `raw`.

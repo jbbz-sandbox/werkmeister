@@ -59,7 +59,7 @@ import { syncRegistry } from "../dist/registry_sync.js";
 import { withReporter } from "../dist/reporter.js";
 import { removeWorkspace, WorkspaceError } from "../dist/sandbox.js";
 import { lowMemory as lowMemoryNote } from "../dist/scheduler_state.js";
-import { TEMP_HOME_SCRIPT } from "../dist/temp_home.js";
+import { STDIN_GUARD, TEMP_HOME_SCRIPT } from "../dist/temp_home.js";
 import { withFakeGh, withSandboxHome, writeSessions } from "./fixtures.mjs";
 import {
   API_EXEC,
@@ -2046,14 +2046,15 @@ test("gate: test, lint and release commands run through the temp-HOME wrapper in
     assert.deepEqual(failed(await gate(ws, d)), []);
     const execs = d.raw.filter((c) => c.startsWith("docker exec "));
     assert.ok(execs.length >= 2, d.raw.join("\n"));
-    const head = `sh -c ${TEMP_HOME_SCRIPT} with-temp-home --no-wait --clean-home `;
-    const wrapped = `${head}sh -c `;
+    // Under the stdin guard, which needs -i, so a killed gate's row ends too (SW-1552).
+    const head = `sh -c ${STDIN_GUARD} stdin-guard ${TEMP_HOME_SCRIPT} with-temp-home --no-wait --clean-home `;
+    const wrapped = `-i feat-api ${head}sh -c `;
     // Lint and release keep the bare form; only the test row gets its time limit (SW-1338).
     for (const c of execs.filter((c) => !c.includes("npm test -w api")))
       assert.ok(c.includes(wrapped), c);
     assert.ok(
       execs.includes(
-        `docker exec -e TURBO_RUN_SUMMARY=true feat-api ${head}timeout -k 10 1800 sh -c npm test -w api`,
+        `docker exec -e TURBO_RUN_SUMMARY=true -i feat-api ${head}timeout -k 10 1800 sh -c npm test -w api`,
       ),
       execs.join("\n"),
     );
