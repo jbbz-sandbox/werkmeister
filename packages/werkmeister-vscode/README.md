@@ -52,16 +52,15 @@ and terminal naming. What neither can reach is in [MANUAL-CHECKLIST.md](https://
 
 `werkmeister machine setup` installs it (section 8): the published CLI package ships the
 `.vsix`, at the CLI's version. A CLI run from a checkout (`./werkmeister` or
-`pnpm link --global` in `apps/cli`) has no `.vsix`, so `setup` skips it. Build and install
+`npm link` in `apps/cli`) has no `.vsix`, so `setup` skips it. Build and install
 it yourself from this directory:
 
 ```bash
-pnpm run build && pnpm run package --out werkmeister-vscode.vsix
-code --install-extension werkmeister-vscode.vsix --force
+pnpm run install:local
 ```
 
-`--force` replaces an installed copy, even one at the same version. Reload
-VS Code windows to pick it up.
+It builds, packages and runs `code --install-extension … --force`, which replaces an
+installed copy, even one at the same version. Reload VS Code windows to pick it up.
 
 ## Not included
 
