@@ -138,6 +138,7 @@ function vars(ctx: InitContext, stages: Stage[]): IcmVars {
     autonomous: isTrue(ctx.inputs["autonomous"]),
     group: list(ctx.inputs["group"]),
     questionTool: harnessLayoutFor(ctx.workspaceRoot).questionTool,
+    permissionProbe: harnessLayoutFor(ctx.workspaceRoot).permissionProbe,
   };
 }
 

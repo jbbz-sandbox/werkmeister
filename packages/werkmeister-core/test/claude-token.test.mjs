@@ -548,6 +548,7 @@ test("the host-script rule says keep the temp HOME and log in with a token, in t
     standards: "",
     autonomous: false,
     group: [],
+    permissionProbe: true,
   };
   for (const [wt, name] of [
     ["feature", "implement"],

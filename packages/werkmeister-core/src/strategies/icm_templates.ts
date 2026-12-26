@@ -13,7 +13,12 @@
 import { COMPOSE_FILE } from "../compose_file.js";
 import type { StageRole } from "../config.js";
 import { generatedFileCheck } from "../generated_file_check.js";
-import { APPROVAL_NOTE, CHAT_APPROVAL, HOST_SCRIPT_RULE } from "../pr_rules.js";
+import {
+  APPROVAL_NOTE,
+  CHAT_APPROVAL,
+  HOST_SCRIPT_RULE,
+  HOST_SCRIPT_RULE_NO_PROBE,
+} from "../pr_rules.js";
 import { warn } from "../reporter.js";
 import { findWorkflow, loadWorkflow, WorkflowError } from "./icm_external.js";
 
@@ -32,6 +37,8 @@ export interface IcmVars {
   group: string[];
   /** The harness's question tool (`HarnessLayout.questionTool`); absent → plain text. */
   questionTool?: string;
+  /** `HarnessLayout.permissionProbe`: the host-script rule names claude-probe; absent → says there is none. */
+  permissionProbe?: boolean;
 }
 
 export interface Contract {
@@ -179,9 +186,9 @@ const diffCheck = (doc: string) =>
 const HOST_SCRIPT_REVIEW =
   " Before giving the person a host script, start a fresh subagent with the review step's brief over that script file (its path in place of the worktree's commits), fix its **Must fix** findings, and record its result in `review.md`: a script the person runs on the host is reviewed code first.";
 // SW-1438: sw-1429's browser check opened `localhost:<port>`, which skips Caddy, routing and TLS; the routed host is the standard.
-const MANUAL_STEP =
+const manualStep = ({ permissionProbe }: IcmVars) =>
   "Before asking for approval, list the exercise rows only a person can run (a real VS Code window, a device, a browser). Ask the person for each one's result, one question per row (pass / fail / not run). Each question states the URL to open, how to reach this workspace's copy and the visible before → after that means PASS; a question that only lists pages to open is not asked. The URL is the routed host, `https://<service>.<local domain>/` (name https: Caddy answers http with a redirect to it), with this workspace's `X-Feature=<feature>` cookie (the `feature:` in `workspace.yml`, not the folder name), set by the werkmeister `open-feature` tool called with an explicit `url:` or by the `/__werkmeister` selector on that host; without the cookie the host serves another workspace's copy. Use the container's published port, `localhost:<port>` from `werkmeister-context.md`, only as a deviation recorded in `exercise.md` with its reason. Write the answer into `exercise.md`: PASS or FAIL in the table, and for a row not run a `MANUAL: not run (person's reason)` line under it (the table's result cell stays PASS or FAIL). An approval that skips this keeps those rows MANUAL, and the PR file says why. " +
-  HOST_SCRIPT_RULE +
+  (permissionProbe ? HOST_SCRIPT_RULE : HOST_SCRIPT_RULE_NO_PROBE) +
   HOST_SCRIPT_REVIEW;
 
 const SKIPPED = "every skipped test by name with its skip reason and where it ran instead";
@@ -650,7 +657,7 @@ const feature: Stage[] = [
         REVIEW_DELTA,
         `Reload the running code: ${v.restart}. ${RELOAD_RULE} ${HOSTNAME_RULE} ${STATIC_PAGE_RULE} ${NARROW_VIEWPORT_RULE} Then exercise the change as the How-to-validate section of \`werkmeister-context.md\` describes for each service touched, and capture the output. ${NO_SERVICE_RULE} ${PROBE_RULE} ${EXERCISE_WORKAROUND} ${TIMING_CLAIM}`,
         `Write \`output/exercise.md\`: \`git diff --stat\` for each repo you touched, the host and \`pr gate --tests\` exit codes and summary lines, ${PER_SERVICE}, ${SKIPPED}, any deviation from \`spec.md\` with its reason, and the exercise checks as ${exerciseFormat("evidence")}.`,
-        MANUAL_STEP,
+        manualStep(v),
       ],
       outputs: [
         v.group.length
@@ -796,7 +803,7 @@ const bugfix: Stage[] = [
           v,
         ),
         // SW-1066: a host script for the person is reviewed code first (sw-1016's listed real workspaces); the review's exercise.md rewrite (SW-579) now precedes every MANUAL answer.
-        MANUAL_STEP,
+        manualStep(v),
       ],
       outputs: [
         "`output/exercise.md`",
@@ -878,7 +885,7 @@ const refactor: Stage[] = [
         REVIEW_DELTA,
         `After the last step, reload and exercise the service: ${v.restart}. ${RELOAD_RULE} ${HOSTNAME_RULE} ${STATIC_PAGE_RULE} ${NARROW_VIEWPORT_RULE} ${NO_SERVICE_RULE} ${PROBE_RULE} ${EXERCISE_WORKAROUND} ${TIMING_CLAIM}`,
         `Write \`output/exercise.md\`: \`git diff --stat\` per repo, the test result after each step, the \`pr gate --tests\` exit code, ${PER_SERVICE}, ${SKIPPED}, and the final exercise checks as ${exerciseFormat("evidence")}.`,
-        MANUAL_STEP,
+        manualStep(v),
       ],
       outputs: [
         v.group.length

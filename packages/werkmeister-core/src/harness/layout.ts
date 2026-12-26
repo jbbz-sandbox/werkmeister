@@ -4,7 +4,10 @@
  * of the context layer ask `harnessLayoutFor`, and a workspace's sessions `harnessFor`;
  * neither caller names a harness.
  */
+import * as fs from "node:fs";
+
 import { success, warn } from "../reporter.js";
+import { claudeProbe, writeClaudeProbe } from "../temp_home.js";
 import { readWorkspaceField } from "../workspace_fields.js";
 import { claudeAdapter } from "./claude/index.js";
 import { codexAdapter } from "./codex/adapter.js";
@@ -30,6 +33,7 @@ export const claudeLayout: HarnessLayout = {
   hooks: { available: true },
   agents: true,
   questionTool: "AskUserQuestion",
+  permissionProbe: true,
   devcontainer: true,
   settingsFile: ".claude/settings.json",
   notice: () => "",
@@ -97,6 +101,18 @@ export function harnessFor(workspaceRoot: string): HarnessAdapter {
 /** True when the workspace takes Claude Code hooks. Pure: writes and prints nothing (SW-538). */
 export function hooksAvailable(workspaceRoot: string): boolean {
   return harnessLayoutFor(workspaceRoot).hooks.available === true;
+}
+
+/** True when claude-probe can test the workspace's permission rules (SW-1560). An unknown harness reads as claude. */
+export function hasPermissionProbe(workspaceRoot: string): boolean {
+  return REGISTRY[harnessIdOf(workspaceRoot)].permissionProbe === true;
+}
+
+/** Write claude-probe where the harness can use it, else remove a stale copy; returns its path when written. */
+export function writePermissionProbe(workspaceRoot: string): string | null {
+  if (hasPermissionProbe(workspaceRoot)) return writeClaudeProbe(workspaceRoot);
+  fs.rmSync(claudeProbe(workspaceRoot), { force: true });
+  return null;
 }
 
 /**

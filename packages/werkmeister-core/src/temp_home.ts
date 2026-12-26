@@ -220,13 +220,9 @@ export function fixtureWrapper(workspaceRoot: string): string {
   return path.join(dotDir(workspaceRoot), "bin", "with-fixture-workspace");
 }
 
-/** The generated scripts, relative to *workspaceRoot*, as the record branch tracks them. */
+/** The generated scripts' folder, relative to *workspaceRoot*, for the record branch: the folder, so a removed script is committed too (SW-1560). */
 export function workspaceScripts(workspaceRoot: string): string[] {
-  return [
-    tempHomeWrapper(workspaceRoot),
-    fixtureWrapper(workspaceRoot),
-    claudeProbe(workspaceRoot),
-  ].map((p) => path.relative(workspaceRoot, p));
+  return [path.relative(workspaceRoot, path.dirname(tempHomeWrapper(workspaceRoot)))];
 }
 
 /** Write the wrapper, executable, over any earlier copy; returns its path. */

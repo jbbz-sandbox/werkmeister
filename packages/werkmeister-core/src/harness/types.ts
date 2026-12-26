@@ -115,6 +115,8 @@ export interface HarnessLayout {
   readonly agents: boolean;
   /** The tool a human check asks its questions with. Absent means the questions are a plain-text block. */
   readonly questionTool?: string;
+  /** Whether `.werkmeister/bin/claude-probe` can test this harness's permission rules; when false or absent, init removes a stale copy. */
+  readonly permissionProbe?: boolean;
   /** Whether the generated `.devcontainer/devcontainer.json` runs this harness; when false, init removes a generated one. */
   readonly devcontainer: boolean;
   /** Workspace-relative Claude-shaped settings file that takes `model` (`.claude/settings.json`); absent when the harness has none. */

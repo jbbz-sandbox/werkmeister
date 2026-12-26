@@ -57,7 +57,7 @@ import { SandboxError, WorkspaceError } from "./errors.js";
 import { workspaceUnder } from "./gate.js";
 import { generateWorkspaceCompose, seedWorkspaceMetadataEnv } from "./generate.js";
 import { candidateWorkspaceRoots, loadPaths, loadWorkspaceRepo } from "./global_config.js";
-import { harnessLayoutFor, parseHarnessId } from "./harness/layout.js";
+import { harnessLayoutFor, parseHarnessId, writePermissionProbe } from "./harness/layout.js";
 import { HARNESS_IDS } from "./harness/types.js";
 import {
   fetchIssueSnapshot,
@@ -102,12 +102,7 @@ import {
   strategyById,
 } from "./strategies/index.js";
 import type { IssueRef } from "./strategies/types.js";
-import {
-  workspaceScripts,
-  writeClaudeProbe,
-  writeFixtureWrapper,
-  writeTempHomeWrapper,
-} from "./temp_home.js";
+import { workspaceScripts, writeFixtureWrapper, writeTempHomeWrapper } from "./temp_home.js";
 import { REPOS_DIR, repoDir, repoRel } from "./workspace_layout.js";
 import {
   _INPUT_FIELDS,
@@ -959,7 +954,8 @@ async function initWorkspaceUntimed(
   success(`Wrote ${envPath}`);
   success(`Wrote ${writeTempHomeWrapper(workspaceRoot)}`);
   success(`Wrote ${writeFixtureWrapper(workspaceRoot)}`);
-  success(`Wrote ${writeClaudeProbe(workspaceRoot)}`);
+  const probe = writePermissionProbe(workspaceRoot);
+  if (probe) success(`Wrote ${probe}`);
   // pr-rules.md redirects `pr open` and `pr gate` here, and a shell redirect makes no folder (SW-1091).
   fs.mkdirSync(logsDir(workspaceRoot), { recursive: true });
   // Before the strategy: the cursor harness writes the token into .cursor/mcp.json.
