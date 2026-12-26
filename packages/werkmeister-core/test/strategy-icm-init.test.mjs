@@ -210,7 +210,7 @@ test("init writes the icm layer and nothing of jit's", async () => {
     // SW-568: the pr open log goes to the absolute workspace path, so a drifted cwd cannot write it into a code worktree.
     assert.match(
       fs.readFileSync(path.join(root, "_shared", "pr-rules.md"), "utf8"),
-      /`werkmeister pr open > <absolute workspace path>\/\.werkmeister\/logs\/pr-open\.log 2>&1`/,
+      /`werkmeister pr open --detach > <absolute workspace path>\/\.werkmeister\/logs\/pr-open\.log 2>&1`/,
       "SW-568",
     );
     assert.match(

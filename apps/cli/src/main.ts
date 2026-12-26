@@ -1648,8 +1648,13 @@ const SPECS: CommandSpec[] = [
   },
   ...(
     [
-      ["gate", "Run the pre-PR gate", ["[repo]"], ["wait", "tests", "revert-only", "json"]],
-      ["open", "Gate, push and open each approved PR file", ["[repo]"], ["wait", "json"]],
+      [
+        "gate",
+        "Run the pre-PR gate",
+        ["[repo]"],
+        ["wait", "tests", "revert-only", "detach", "json"],
+      ],
+      ["open", "Gate, push and open each approved PR file", ["[repo]"], ["wait", "detach", "json"]],
       [
         "push",
         "Force-push an open PR's rebased branch with a lease (rule 5); refuses anything but this workspace's own clean branch",
@@ -1747,6 +1752,13 @@ const SPECS: CommandSpec[] = [
               "Only the revert-alone row: reverts each commit alone in a throwaway worktree",
             ).conflicts("tests"),
           );
+        if (has("detach"))
+          cmd.addOption(
+            new Option(
+              "--detach",
+              "Run outside this session and follow the log: the run survives this command being stopped, and the same command follows it again",
+            ).conflicts("json"),
+          );
         if (has("autosquash"))
           cmd.option(
             "--autosquash",
@@ -1788,6 +1800,7 @@ const SPECS: CommandSpec[] = [
           tests: Boolean(o.tests),
           revertOnly: Boolean(o.revertOnly),
           autosquash: Boolean(o.autosquash),
+          detach: Boolean(o.detach),
           json: Boolean(o.json),
           install: Boolean(o.install),
           uninstall: Boolean(o.uninstall),

@@ -137,7 +137,7 @@ const TEST_TAIL =
   // SW-526: a background job's notice carries the exit code; a trailing echo would make it always read 0.
   'Redirect output to a file as one group, so every command in an `&&` chain lands there. For a background job (`run_in_background`) write background: `{ <test command>; } > <log> 2>&1` and read the exit code from the job\'s completion notice; for a foreground call write foreground: `{ <test command>; } > <log> 2>&1; echo "exit $?"`. Read back only the failing slice. ' +
   // SW-764: a stalled background job sends no notice, so waiting on one never ends by itself.
-  "For a background test or gate job you wait on, check its log's last-write time: after 10 minutes with no write, stop it and rerun it once, then tell the person if it stalls again. " +
+  "For a background test or gate job you wait on, check its log's last-write time: after 10 minutes with no write, stop it and rerun it once, then tell the person if it stalls again; stop a `--detach` gate with the `kill <pid>` its log prints. " +
   BACKGROUND_LOG;
 // SW-1021: per-row gate logs reached the record only at `pr open` (sw-1008); SW-1244: stage record files by name.
 const GATE_LOGS =
