@@ -128,8 +128,8 @@ export function makeHandler(deps) {
  * @param {() => number} [now]
  */
 export function makeSubs(ddb, C, table, now = Date.now) {
-  /** Delete every row a query returns; `index` picks the byUser index. */
-  async function dropWhere(key, value, index) {
+  /** Every row where `key` is `value`; `index` picks the byUser index. */
+  async function rowsWhere(key, value, index) {
     const out = await ddb.send(
       new C.QueryCommand({
         TableName: table,
@@ -138,10 +138,15 @@ export function makeSubs(ddb, C, table, now = Date.now) {
         ExpressionAttributeValues: { ":v": { S: value } },
       }),
     );
-    for (const i of out.Items ?? [])
-      await ddb.send(
-        new C.DeleteItemCommand({ TableName: table, Key: { repo: i.repo, user_id: i.user_id } }),
-      );
+    return out.Items ?? [];
+  }
+  async function dropWhere(key, value, index) {
+    // The "@<user id>" row stays: the broker needs it to delete the machine's queue later.
+    for (const i of await rowsWhere(key, value, index))
+      if (!i.repo.S.startsWith("@"))
+        await ddb.send(
+          new C.DeleteItemCommand({ TableName: table, Key: { repo: i.repo, user_id: i.user_id } }),
+        );
   }
   return {
     /** @param {string} repo */
@@ -164,8 +169,12 @@ export function makeSubs(ddb, C, table, now = Date.now) {
     async dropRepos(repos) {
       for (const r of repos) await dropWhere("repo", r);
     },
-    /** @param {string} userId */
-    dropUser: (userId) => dropWhere("user_id", userId, "byUser"),
+    /** Each machine's rows, and the plain ones of a client from before SW-1554. @param {string} userId */
+    async dropUser(userId) {
+      const machines = (await rowsWhere("repo", `@${userId}`)).map((i) => i.user_id.S);
+      for (const member of new Set([userId, ...machines]))
+        await dropWhere("user_id", member, "byUser");
+    },
   };
 }
 

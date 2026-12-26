@@ -1,7 +1,12 @@
 // SW-1382: POST /session trades a GitHub App user token (ghu_) for 1-hour keys that reach only
-// the caller's own queue. The token is the trust boundary: GitHub says who the caller is.
+// the caller's own queues. The token is the trust boundary: GitHub says who the caller is.
+// SW-1554: each machine has its own queue and rows, under `user_id` = `<user id>#<machine id>`.
+// A client that sends no machine id (before SW-1554) keeps the plain `<user id>` rows and queue.
 
 const DAY_S = 86400;
+// Rows expire after a day and SQS keeps a message 14 days, so a queue unused this long is empty.
+const STALE_S = 15 * DAY_S;
+const MACHINE_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const GH = "https://api.github.com";
 
 /**
@@ -10,8 +15,13 @@ const GH = "https://api.github.com";
  *   allowed: Set<string>,
  *   region: string,
  *   github: { user(token: string): Promise<{ id: number, login: string } | null>, repos(token: string): Promise<string[]> },
- *   subs: { list(userId: string): Promise<string[]>, put(row: { repo: string, user_id: string, queue_url: string, expires_at: number }): Promise<void>, del(repo: string, userId: string): Promise<void> },
- *   queues: { ensure(userId: string): Promise<string> },
+ *   subs: {
+ *     list(member: string): Promise<string[]>,
+ *     put(row: { repo: string, user_id: string, queue_url: string, expires_at?: number, last_seen?: number }): Promise<void>,
+ *     del(repo: string, member: string): Promise<void>,
+ *     machines(marker: string): Promise<{ user_id: string, queue_url: string, last_seen: number }[]>,
+ *   },
+ *   queues: { ensure(suffix: string): Promise<string>, remove(queueUrl: string): Promise<void> },
  *   sts: { assume(userId: string): Promise<Keys> },
  *   now?: () => number,
  * }} BrokerDeps
@@ -23,9 +33,48 @@ const json = (statusCode, body) => ({
   body: JSON.stringify(body),
 });
 
+/** The body's machine id: undefined without a body (an older client), null when it isn't a UUID. */
+function machineOf(event) {
+  if (!event.body) return undefined;
+  try {
+    const raw = Buffer.from(event.body, event.isBase64Encoded ? "base64" : "utf8");
+    const { machine } = JSON.parse(raw.toString("utf8"));
+    return typeof machine === "string" && MACHINE_ID.test(machine) ? machine : null;
+  } catch {
+    return null;
+  }
+}
+
 /** @param {BrokerDeps} deps */
 export function makeBroker(deps) {
   const now = deps.now ?? Date.now;
+
+  /** Rewrite one machine's rows to `repos`. Its marker row has no expires_at: the sweep needs it. */
+  async function subscribe(machine, marker, repos, nowS) {
+    await deps.subs.put({ repo: marker, ...machine, last_seen: nowS });
+    for (const repo of repos) await deps.subs.put({ repo, ...machine, expires_at: nowS + DAY_S });
+    const current = new Set([marker, ...repos]);
+    // Rows for repos the user can no longer read go now, not at their expires_at.
+    for (const repo of await deps.subs.list(machine.user_id))
+      if (!current.has(repo)) await deps.subs.del(repo, machine.user_id);
+  }
+
+  /** Delete the queues of the user's machines not seen for STALE_S; a failure waits for the next session. */
+  async function sweep(marker, nowS) {
+    try {
+      for (const m of await deps.subs.machines(marker)) {
+        if (m.last_seen > nowS - STALE_S) continue;
+        // shortcut: a machine returning at this very moment loses its queue until its next hourly
+        // session, make the row delete conditional on last_seen if that is ever seen.
+        await deps.queues.remove(m.queue_url);
+        await deps.subs.del(marker, m.user_id);
+        console.log(`swept: ${m.queue_url}`);
+      }
+    } catch (e) {
+      console.error(`sweep failed: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
   return async (event) => {
     const http = event.requestContext?.http ?? {};
     if (http.method !== "POST" || (event.rawPath ?? http.path) !== "/session")
@@ -33,6 +82,8 @@ export function makeBroker(deps) {
     const auth = event.headers?.authorization ?? "";
     const token = /^Bearer (\S+)$/.exec(auth)?.[1];
     if (!token) return json(401, { error: "missing bearer token" });
+    const machine = machineOf(event);
+    if (machine === null) return json(400, { error: "bad machine id" });
     try {
       const user = await deps.github.user(token);
       if (!user) return json(401, { error: "github rejected the token" });
@@ -40,14 +91,13 @@ export function makeBroker(deps) {
       if (!deps.allowed.has(id)) return json(403, { error: "not allowed", login: user.login });
 
       const repos = await deps.github.repos(token);
-      const queueUrl = await deps.queues.ensure(id);
-      const expires_at = Math.floor(now() / 1000) + DAY_S;
-      for (const repo of repos)
-        await deps.subs.put({ repo, user_id: id, queue_url: queueUrl, expires_at });
-      const current = new Set(repos);
-      // Rows for repos the user can no longer read go now, not at their expires_at.
-      for (const repo of await deps.subs.list(id))
-        if (!current.has(repo)) await deps.subs.del(repo, id);
+      const member = machine ? `${id}#${machine}` : id;
+      const queueUrl = await deps.queues.ensure(machine ? `${id}-${machine}` : id);
+      const nowS = Math.floor(now() / 1000);
+      // A repo name always has a "/", so this key can't be one.
+      const marker = `@${id}`;
+      await subscribe({ user_id: member, queue_url: queueUrl }, marker, repos, nowS);
+      await sweep(marker, nowS);
       const keys = await deps.sts.assume(id);
       console.log(`session: user_id=${id} login=${user.login} repos=${repos.length}`);
       return json(200, {
@@ -122,11 +172,11 @@ export function makeAws(clients, C, env) {
   const table = env.TABLE_NAME;
   return {
     queues: {
-      async ensure(userId) {
+      async ensure(suffix) {
         // Same attributes as the shared queue, so CreateQueue on an existing one is a no-op.
         const out = await clients.sqs.send(
           new C.CreateQueueCommand({
-            QueueName: `${env.QUEUE_PREFIX}${userId}`,
+            QueueName: `${env.QUEUE_PREFIX}${suffix}`,
             Attributes: {
               MessageRetentionPeriod: "1209600",
               VisibilityTimeout: "120",
@@ -138,6 +188,14 @@ export function makeAws(clients, C, env) {
           }),
         );
         return out.QueueUrl;
+      },
+      async remove(queueUrl) {
+        try {
+          await clients.sqs.send(new C.DeleteQueueCommand({ QueueUrl: queueUrl }));
+        } catch (e) {
+          // Already gone: an earlier sweep stopped before it deleted the row.
+          if (e?.name !== "QueueDoesNotExist") throw e;
+        }
       },
     },
     sts: {
@@ -159,18 +217,34 @@ export function makeAws(clients, C, env) {
       },
     },
     subs: {
-      async list(userId) {
+      async list(member) {
         const out = await clients.ddb.send(
           new C.QueryCommand({
             TableName: table,
             IndexName: "byUser",
             KeyConditionExpression: "user_id = :u",
-            ExpressionAttributeValues: { ":u": { S: userId } },
+            ExpressionAttributeValues: { ":u": { S: member } },
           }),
         );
         return (out.Items ?? []).map((i) => i.repo.S);
       },
-      async put({ repo, user_id, queue_url, expires_at }) {
+      async machines(marker) {
+        const out = await clients.ddb.send(
+          new C.QueryCommand({
+            TableName: table,
+            KeyConditionExpression: "repo = :r",
+            ExpressionAttributeValues: { ":r": { S: marker } },
+            // The caller's last_seen was just written: an older copy would sweep its own queue.
+            ConsistentRead: true,
+          }),
+        );
+        return (out.Items ?? []).map((i) => ({
+          user_id: i.user_id.S,
+          queue_url: i.queue_url.S,
+          last_seen: Number(i.last_seen.N),
+        }));
+      },
+      async put({ repo, user_id, queue_url, expires_at, last_seen }) {
         await clients.ddb.send(
           new C.PutItemCommand({
             TableName: table,
@@ -178,16 +252,17 @@ export function makeAws(clients, C, env) {
               repo: { S: repo },
               user_id: { S: user_id },
               queue_url: { S: queue_url },
-              expires_at: { N: String(expires_at) },
+              ...(expires_at && { expires_at: { N: String(expires_at) } }),
+              ...(last_seen && { last_seen: { N: String(last_seen) } }),
             },
           }),
         );
       },
-      async del(repo, userId) {
+      async del(repo, member) {
         await clients.ddb.send(
           new C.DeleteItemCommand({
             TableName: table,
-            Key: { repo: { S: repo }, user_id: { S: userId } },
+            Key: { repo: { S: repo }, user_id: { S: member } },
           }),
         );
       },

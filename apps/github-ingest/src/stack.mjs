@@ -7,7 +7,10 @@ import * as sqs from "aws-cdk-lib/aws-sqs";
 
 const LAMBDA_DIR = fileURLToPath(new URL("../lambda", import.meta.url));
 const FOURTEEN_DAYS = Duration.days(14);
-/** Per-user queues are `werkmeister-ingest-<github user id>`, created by the broker at runtime. */
+/**
+ * Queues are `werkmeister-ingest-<github user id>-<machine id>`, created by the broker at runtime;
+ * a client from before SW-1554 sends no machine id and gets `werkmeister-ingest-<github user id>`.
+ */
 export const USER_QUEUE_PREFIX = "werkmeister-ingest-";
 /** The STS session tag the broker sets; the poller role's policy reads it back. */
 export const USER_TAG = "gh_user_id";
@@ -17,8 +20,9 @@ export const USER_TAG = "gh_user_id";
  *
  * Multi-user path (docs/superpowers/specs/2026-12-02-github-ingest-auth-design.md): a broker
  * Lambda trades a GitHub App user token for 1-hour keys on the poller role, scoped by session
- * tag to the caller's own queue, and a Subscriptions table maps each repo to the users who
- * can read it. The single-user queue and IAM user stay until every machine has moved.
+ * tag to the caller's own queues (one per machine, SW-1554), and a Subscriptions table maps each
+ * repo to the machines of the users who can read it. The single-user queue and IAM user stay until
+ * every machine has moved.
  */
 export class IngestStack extends Stack {
   /**
@@ -71,7 +75,7 @@ export class IngestStack extends Stack {
       writeCapacity: 1,
     });
 
-    // Every per-user queue, and the policy-variable form scoped to the caller's own one.
+    // Every per-user queue, and the policy-variable form scoped to the caller's own ones.
     const userQueues = this.formatArn({ service: "sqs", resource: `${USER_QUEUE_PREFIX}*` });
     const ownQueue = this.formatArn({
       service: "sqs",
@@ -136,8 +140,14 @@ export class IngestStack extends Stack {
     );
     broker.addToRolePolicy(
       new iam.PolicyStatement({
-        // CreateQueue is idempotent for matching attributes; GetQueueUrl covers a rerun.
-        actions: ["sqs:CreateQueue", "sqs:GetQueueUrl", "sqs:SetQueueAttributes"],
+        // CreateQueue is idempotent for matching attributes; GetQueueUrl covers a rerun;
+        // DeleteQueue removes the queue of a machine unused for 15 days.
+        actions: [
+          "sqs:CreateQueue",
+          "sqs:GetQueueUrl",
+          "sqs:SetQueueAttributes",
+          "sqs:DeleteQueue",
+        ],
         resources: [userQueues],
       }),
     );
@@ -150,12 +160,13 @@ export class IngestStack extends Stack {
         .withConditions({ Null: { [`aws:RequestTag/${USER_TAG}`]: "false" } })
         .withSessionTags(),
       maxSessionDuration: Duration.hours(1),
-      description: "Receive/delete on the caller's own werkmeister-ingest-<id> queue.",
+      description: "Receive/delete on the caller's own werkmeister-ingest-<id> queues.",
     });
     userPoller.addToPolicy(
       new iam.PolicyStatement({
         actions: ["sqs:ReceiveMessage", "sqs:DeleteMessage"],
-        resources: [ownQueue],
+        // The "-" keeps user 583 out of user 5831's queues.
+        resources: [ownQueue, `${ownQueue}-*`],
       }),
     );
     broker.addToRolePolicy(

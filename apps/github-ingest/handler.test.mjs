@@ -279,6 +279,15 @@ test("makeSubs: the real Query/DeleteItem inputs for lookup, repo drop and user 
       "QueryCommand",
       {
         TableName: "Subs",
+        IndexName: undefined,
+        KeyConditionExpression: "repo = :v",
+        ExpressionAttributeValues: { ":v": { S: "@1" } },
+      },
+    ],
+    [
+      "QueryCommand",
+      {
+        TableName: "Subs",
         IndexName: "byUser",
         KeyConditionExpression: "user_id = :v",
         ExpressionAttributeValues: { ":v": { S: "1" } },

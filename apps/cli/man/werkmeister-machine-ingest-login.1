@@ -18,9 +18,9 @@ Signs this machine in to a shared github\-ingest stack with the GitHub App's dev
 .IP 2. 3
 Asks the broker for a session, to check that this GitHub user may use the stack
 .IP 3. 3
-When the broker answers, stores the refresh token in \fB~/.werkmeister/secrets.env\fR as \fBGITHUB_INGEST_REFRESH_TOKEN\fR (owner\-only), saves \fB\-\-broker\-url\fR/\fB\-\-client\-id\fR, when given, under \fBgithub_ingest:\fR in config.yaml, and removes the old \fBGITHUB_INGEST_ACCESS_KEY_ID\fR/\fBGITHUB_INGEST_SECRET_ACCESS_KEY\fR lines from secrets.env, since the daemon no longer needs them
+When the broker answers, stores the refresh token in \fB~/.werkmeister/secrets.env\fR as \fBGITHUB_INGEST_REFRESH_TOKEN\fR (owner\-only) with a new \fBGITHUB_INGEST_MACHINE_ID\fR, which gives this machine its own event queue, saves \fB\-\-broker\-url\fR/\fB\-\-client\-id\fR, when given, under \fBgithub_ingest:\fR in config.yaml, and removes the old \fBGITHUB_INGEST_ACCESS_KEY_ID\fR/\fBGITHUB_INGEST_SECRET_ACCESS_KEY\fR lines from secrets.env, since the daemon no longer needs them
 .PP
-No AWS key pair is ever written. The daemon trades the stored token at the broker each hour for 1\-hour keys that reach only your own queue.
+No AWS key pair is ever written. The daemon trades the stored token at the broker each hour for 1\-hour keys that reach only your own machines' queues.
 .PP
 \fBWhen to use:\fR
 .IP \(bu 3
