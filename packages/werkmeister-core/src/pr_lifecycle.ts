@@ -704,6 +704,9 @@ function stagesCheck(ws: string): GateCheck {
 
 const ISSUE_KEY = /\b[A-Z][A-Z0-9]+-\d+\b|#\d+\b|\/issues\/\d+/;
 
+/** `Options:`, or a few words ending in `options:` (SW-1550); those need the colon, or a wrapped sentence matches. */
+const OPTIONS_HEAD = /^\s*(\*\*)?(options:?(\*\*)?:?|([\w']+ ){1,3}options(:(\*\*)?|\*\*:))\s*$/i;
+
 /** SW-490: a decided question that defers work to a follow-up must name its issue, or nobody files it. */
 function followUpsCheck(ws: string): GateCheck | null {
   const stages = path.join(ws, "stages");
@@ -743,7 +746,7 @@ function followUpsCheck(ws: string): GateCheck | null {
         body = [];
         optionLines = [];
         options = false;
-      } else if (/^\s*(\*\*)?options:?(\*\*)?:?\s*$/i.test(line)) options = true;
+      } else if (OPTIONS_HEAD.test(line)) options = true;
       else if (options && (!line.trim() || /^\s+\S|^\s*([-*+]|\d+[.)])\s/.test(line)))
         optionLines.push(line);
       else {
