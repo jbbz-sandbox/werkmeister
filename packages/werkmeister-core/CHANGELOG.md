@@ -1,5 +1,13 @@
 # sandbox-core
 
+## 0.132.2
+
+### Patch Changes
+
+- f45442a: SW-1501: `with-temp-home --claude-token` keeps its token file outside the temporary HOME, and the commands Claude starts no longer inherit the file's path, so a probe's model isn't handed your OAuth token. Rerun `werkmeister workspace init` in a workspace to regenerate its script.
+- b26ce42: SW-1510: a `with-fixture-workspace … --then pr watch` run reads clean: the fake `gh` answers `run list` and a PR's inline comments with none, so the "merge queue runs unread" and "inline review comments unread" lines are gone.
+- 0339c7b: SW-1560: `werkmeister workspace init` writes `.werkmeister/bin/claude-probe` only in Claude Code workspaces. In a Codex, Cursor, OpenCode or generic MCP workspace, init and `werkmeister machine migrate` remove an old copy, and the generated rules say no permission probe exists for that harness instead of naming Claude's.
+
 ## 0.132.1
 
 ### Patch Changes
