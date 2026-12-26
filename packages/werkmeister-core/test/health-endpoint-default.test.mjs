@@ -64,3 +64,30 @@ test("compose: each health_endpoint renders its own healthcheck, and none always
     fs.rmSync(ws, { recursive: true, force: true });
   }
 });
+
+// SW-1528: `up --wait` (feature up --service, the gate) fails on an unhealthy container, and
+// nothing listens in an idle one, so a TCP check there would block its `test:`.
+test("compose: an idle service gets no healthcheck, a listening one keeps its TCP check (SW-1528)", async () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "health-idle-ws-"));
+  fs.mkdirSync(path.join(ws, "demo-repo"));
+  const svc = (name, offset, type, command) =>
+    `  ${name}:\n    type: ${type}\n    repo: demo-repo\n    image: alpine:3\n    command: ${command}\n    port_offset: ${offset}\n    internal_port: 5432\n    health_endpoint: ""\n`;
+  const idle = ["cli", "library", "extension"];
+  const services = `services:\n${idle.map((t, i) => svc(t, i + 2, t, "sleep infinity")).join("")}${svc("api", 5, "api", "nc -lk -p 5432")}`;
+  try {
+    const compose = await withSandboxHome(
+      async () =>
+        YAML.parse(
+          fs.readFileSync(generateFeatureCompose("f", 1, [...idle, "api"], null, ws), "utf8"),
+        ),
+      { services },
+    );
+    for (const t of idle) {
+      assert.match(compose.services[t].command.join(" "), /exec sleep infinity/, t);
+      assert.equal(compose.services[t].healthcheck, undefined, t);
+    }
+    assert.match(compose.services.api.healthcheck.test.join(" "), /nc -z 127\.0\.0\.1 5432/);
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});
