@@ -1,6 +1,6 @@
 {
   "name": "werkmeister",
-  "version": "0.131.2",
+  "version": "0.132.0",
   "license": "Apache-2.0",
   "description": "Human-gated software factory CLI: one agent per ticket, each in its own git worktree and containers",
   "type": "module",
