@@ -1972,10 +1972,13 @@ async function gateChecks(
         : undefined;
     let regenerated = "";
     let notRegenerated = "";
-    let undone = false;
+    let undone = "";
     if (regen && rebased) {
       const container = containerOf(feature, regen[0]);
       let up = false;
+      const at = async (ref: string) =>
+        (await deps.run("git", ["-C", dir, "rev-parse", ref])).stdout.trim();
+      const [rebasedTo, before] = [await at("HEAD"), await at("ORIG_HEAD")];
       try {
         const ps = await deps.run("docker", ["ps", "--format", "{{.Names}}\t{{.State}}"]);
         touchExecMarker(ws);
@@ -1987,12 +1990,17 @@ async function gateChecks(
         const files = await regenerateRebased(ws, dir, `origin/${base}`, container, regen, deps);
         regenerated = `; both sides changed generated ${generated.join(", ")}: ran ${regen[0]}'s regenerate:, ${files.length ? `amended ${files.join(", ")} into the commit that last touched each` : "no diff"}`;
       } catch (e) {
-        // A rerun on the rebased branch would find it up to date and skip this, so a start that may pass
-        // later undoes the rebase. --keep: an edit made during the wait survives.
-        undone =
-          !up &&
-          (await deps.run("git", ["-C", dir, "reset", "-q", "--keep", "ORIG_HEAD"])).code === 0;
-        if (undone) startFailed(`start ${regen[0]}`, e);
+        // A rerun on the rebased branch would find it up to date and skip this, so a failure that may pass
+        // later undoes the rebase. --keep: an edit made during the wait survives. A commit made meanwhile stays.
+        if (
+          (!up || e instanceof RegenerateDropped) &&
+          (await at("HEAD")) === rebasedTo &&
+          (await deps.run("git", ["-C", dir, "reset", "-q", "--keep", before])).code === 0
+        )
+          undone = up
+            ? `the regenerate of ${generated.join(", ")} did not finish`
+            : `${regen[0]} did not start to regenerate ${generated.join(", ")}`;
+        if (undone) startFailed(`${up ? "regenerate" : "start"} ${regen[0]}`, e);
         else
           notRegenerated = `. \`pr open\` could not regenerate it: ${e instanceof Error ? e.message : String(e)}`;
       }
@@ -2019,7 +2027,7 @@ async function gateChecks(
         : pushed
           ? `${commits}; ${branch} is already pushed, so \`pr watch\` flags a conflict; after a rebase \`werkmeister pr push\` force-pushes it with a lease (rule 5)${also}`
           : undone
-            ? `${commits}; not run — fix the rows above first: ${regen?.[0]} did not start to regenerate ${generated.join(", ")}, so the rebase was undone`
+            ? `${commits}; not run — fix the rows above first: ${undone}, so the rebase was undone`
             : !current
               ? `${rebased ? `rebased onto origin/${base} (was ${commits})` : `${commits} — \`git -C ${repoRel(ws, file.dir)} rebase --no-update-refs origin/${base}\``}; both sides changed generated ${generated.join(", ")}: regenerate it with the repo's generator (\`.werkmeister/werkmeister-context.md\` names it), amend it into its ticket's commit, then rerun (rule 5)${notRegenerated}`
               : rebased?.code === 0
@@ -5670,13 +5678,17 @@ function ownVolumes(ws: string): Set<string> {
   }
 }
 
-/** The `docker` arguments that run *entry*'s `regenerate:` on worktree *dir*, or the line that says why it can't. */
+/**
+ * The `docker` arguments that run *entry*'s `regenerate:` on worktree *dir* (or on *copy*, a copy of it), or the
+ * line that says why it can't.
+ */
 async function regenerateArgs(
   ws: string,
   dir: string,
   container: string,
   entry: RegenerateEntry,
   deps: Deps,
+  copy?: string,
 ): Promise<string[] | string> {
   const inspect = await deps.run("docker", ["inspect", container]);
   let found: ContainerInspect = {};
@@ -5700,7 +5712,7 @@ async function regenerateArgs(
     "run",
     "--rm",
     "-v",
-    `${source}:/app`,
+    `${copy ?? source}:/app`,
     ...own.flatMap((m) => ["-v", `${m.Name}:${m.Destination}`]),
     ...env.flatMap((e) => ["-e", e]),
     ...(WorkingDir ? ["-w", WorkingDir] : []),
@@ -5722,10 +5734,14 @@ async function regenerateArgs(
   ];
 }
 
+/** The regenerate stopped on something a rerun may not meet: a changed worktree, a failed copy, a killed container. */
+class RegenerateDropped extends Error {}
+
 /**
  * SW-1279: after `pr open`'s own rebase, run *entry*'s `regenerate:` on the rebased HEAD and fold each file it
  * changes into the branch commit that last touched it. Returns those files, none when all were current.
- * On a throw HEAD and the tracked files are as the rebase left them.
+ * SW-1558: all of it in a copy, so an edit made in the worktree meanwhile is neither committed nor lost. On a
+ * throw the worktree and HEAD are as they were found.
  */
 async function regenerateRebased(
   ws: string,
@@ -5735,31 +5751,99 @@ async function regenerateRebased(
   entry: RegenerateEntry,
   deps: Deps,
 ): Promise<string[]> {
-  const git = async (...args: string[]) => {
-    const r = await deps.run("git", ["-C", dir, "-c", "core.hooksPath=/dev/null", ...args]);
+  const run = async (...args: string[]) => {
+    // SW-1125: no auto gc or maintenance in the shared clone every workspace's worktree uses.
+    const quiet = ["core.hooksPath=/dev/null", "maintenance.auto=false", "gc.auto=0"];
+    const r = await deps.run("git", [...quiet.flatMap((c) => ["-c", c]), ...args]);
     if (r.code) throw new Error(`git ${args.join(" ")}: ${(r.stderr || r.stdout).trim()}`);
     return r.stdout.trim();
   };
-  const args = await regenerateArgs(ws, dir, container, entry, deps);
+  const here = (...args: string[]) => run("-C", dir, ...args);
+  // In the workspace, not the temp folder: a `pr open` inside a container shares only this path with the host.
+  const tmp = path.join(dotDir(ws), ".gate", `regenerate-${path.basename(dir)}`);
+  const copy = path.join(tmp, "app");
+  // Beside the copy, not in it: the branch's own build must not reach the git config used here.
+  const gitDir = path.join(tmp, "git");
+  const git = (...args: string[]) =>
+    run("-C", copy, `--git-dir=${gitDir}`, `--work-tree=${copy}`, ...args);
+  const args = await regenerateArgs(ws, dir, container, entry, deps, copy);
   if (typeof args === "string") throw new Error(args);
-  // The start before this can wait for minutes: an edit made meanwhile must not be amended in, or reset away below.
-  const edited = await git("status", "--porcelain");
-  if (edited) throw new Error(`the worktree changed while the container started:\n${edited}`);
-  const head = await git("rev-parse", "HEAD");
+  const image = args[args.indexOf("--entrypoint") + 2] as string;
+  const discard = async () => {
+    const [uid, gid] = [process.getuid?.() ?? 0, process.getgid?.() ?? 0];
+    // On a Linux host what the container wrote is root's.
+    if (uid && fs.existsSync(tmp))
+      await deps.run("docker", [
+        ...["run", "--rm", "--network", "none", "--pull", "never", "-u", "0:0"],
+        ...["-v", `${tmp}:/copy`, "--entrypoint", "chown", image, "-Rh", `${uid}:${gid}`, "/copy"],
+      ]);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  };
+  await discard(); // left by a run that was killed
+  // The start before this can wait for minutes, and copying takes seconds: start from a worktree that is its HEAD.
+  const edited = await here("status", "--porcelain");
+  if (edited)
+    throw new RegenerateDropped(`the worktree changed while the container started:\n${edited}`);
+  const [head, base, before] = (await here("rev-parse", "HEAD", onto, "ORIG_HEAD")).split("\n") as [
+    string,
+    string,
+    string,
+  ];
   try {
-    const run = await deps.run("docker", args);
-    if (run.code)
-      throw new Error(
-        `${entry[0]}'s regenerate: exited ${run.code}\n${failedRowExcerpt(run.stdout + run.stderr, 15)}`,
+    fs.mkdirSync(copy, { recursive: true });
+    await run("clone", "-q", "--bare", "--shared", dir, gitDir);
+    // The identity, signing and ignore rules the person set for this repo only.
+    const common = await here("rev-parse", "--path-format=absolute", "--git-common-dir");
+    await git("config", "include.path", path.join(common, "config"));
+    // As the worktree resolves them: a global `includeIf "gitdir:…"` does not match the copy's git folder.
+    const who = await deps.run("git", [
+      ...["-C", dir, "config", "--null", "--get-regexp", "^(user|author|committer|gpg|commit)\\."],
+    ]);
+    for (const entry of who.stdout.split("\0").filter(Boolean)) {
+      const [key = "", ...value] = entry.split("\n");
+      await git("config", "--add", key, value.join("\n"));
+    }
+    if (fs.existsSync(path.join(common, "info")))
+      fs.cpSync(path.join(common, "info"), path.join(gitDir, "info"), { recursive: true });
+    await git("update-ref", "--no-deref", "HEAD", head);
+    // The ignored files too: the build needs each package's node_modules, which only the root one is a volume for.
+    const copyWorktree = async () => {
+      fs.rmSync(copy, { recursive: true, force: true });
+      await fs.promises.cp(dir, copy, {
+        recursive: true,
+        verbatimSymlinks: true,
+        preserveTimestamps: true,
+        mode: fs.constants.COPYFILE_FICLONE,
+        // cp throws on a socket or a pipe, which a dev server may keep here.
+        filter: (src) => {
+          const s = fs.lstatSync(src, { throwIfNoEntry: false });
+          const copied = s?.isFile() || s?.isDirectory() || s?.isSymbolicLink();
+          return Boolean(copied) && src !== path.join(dir, ".git");
+        },
+      });
+    };
+    // A watcher can delete a file mid-copy: once more, then stop.
+    await copyWorktree()
+      .catch(copyWorktree)
+      .catch((e: Error) => {
+        throw new RegenerateDropped(`cannot copy the worktree: ${e.message}`);
+      });
+    await git("reset", "-q");
+    const late = await git("status", "--porcelain");
+    if (late) throw new RegenerateDropped(`the worktree changed while it was copied:\n${late}`);
+    const ran = await deps.run("docker", args);
+    // docker's own failure, and a kill for lack of memory, may pass on a rerun.
+    if (ran.code)
+      throw new ([125, 137].includes(ran.code) ? RegenerateDropped : Error)(
+        `${entry[0]}'s regenerate: exited ${ran.code}\n${failedRowExcerpt(ran.stdout + ran.stderr, 15)}`,
       );
     const changed = await git("diff", "--name-only");
     const added = await git("ls-files", "--others", "--exclude-standard");
     const files = `${changed}\n${added}`.split("\n").filter(Boolean);
-    if (!files.length) return [];
     // From before the rebase (ORIG_HEAD), by subject: a change both sides made alike is gone from the rebased commit.
     const bySubject = new Map<string, string[]>();
     for (const f of files) {
-      const subject = await git("log", "-1", "--format=%s", `${onto}..ORIG_HEAD`, "--", f);
+      const subject = await git("log", "-1", "--format=%s", `${base}..${before}`, "--", f);
       if (!subject)
         throw new Error(
           `${entry[0]}'s regenerate: also changed ${f}, which no commit of this branch touches`,
@@ -5768,38 +5852,43 @@ async function regenerateRebased(
     }
     for (const [subject, own] of bySubject)
       await git("commit", "-q", "-m", `fixup! ${subject}`, "--", ...own);
-    const tree = await git("rev-parse", "HEAD^{tree}");
-    await git(
-      "-c",
-      "sequence.editor=true",
-      "-c",
-      "core.editor=true",
-      // SW-1125: no auto gc or maintenance in the shared clone every workspace's worktree uses.
-      "-c",
-      "maintenance.auto=false",
-      "-c",
-      "gc.auto=0",
-      "rebase",
-      "-q",
-      // Before git 2.44 `--autosquash` needs `-i`; the no-op sequence editor keeps it non-interactive.
-      "-i",
-      "--autosquash",
-      "--no-update-refs",
-      onto,
-    );
-    // The rebase dropped that commit as empty, so nothing took the fixup.
-    if (await countFolds(dir, onto, deps))
-      throw new Error(`no commit left to amend ${files.join(", ")} into`);
-    // Two commits with one subject: git amends the older, and a union merge then mangles the file without a stop.
-    if ((await git("rev-parse", "HEAD^{tree}")) !== tree)
-      throw new Error(`amending ${files.join(", ")} changed the result`);
+    if (files.length) {
+      const tree = await git("rev-parse", "HEAD^{tree}");
+      await git(
+        "-c",
+        "sequence.editor=true",
+        "-c",
+        "core.editor=true",
+        "rebase",
+        "-q",
+        // Before git 2.44 `--autosquash` needs `-i`; the no-op sequence editor keeps it non-interactive.
+        "-i",
+        "--autosquash",
+        "--no-update-refs",
+        base,
+      );
+      // The rebase dropped that commit as empty, so nothing took the fixup.
+      if (await countFolds(gitDir, base, deps))
+        throw new Error(`no commit left to amend ${files.join(", ")} into`);
+      // Two commits with one subject: git amends the older, and a union merge then mangles the file without a stop.
+      if ((await git("rev-parse", "HEAD^{tree}")) !== tree)
+        throw new Error(`amending ${files.join(", ")} changed the result`);
+    }
+    // An edit or a commit made meanwhile stops here, also with no diff: the tests after this read the worktree.
+    const now = await here("status", "--porcelain");
+    if (now || (await here("rev-parse", "HEAD")) !== head)
+      throw new RegenerateDropped(
+        `the worktree changed while ${entry[0]}'s regenerate: ran, so its result was dropped${now && `:\n${now}`}`,
+      );
+    if (files.length) {
+      await here("fetch", "-q", "--no-tags", gitDir, "HEAD");
+      // --keep refuses to overwrite an edit made since that check.
+      await here("reset", "-q", "--keep", await git("rev-parse", "HEAD"));
+    }
     return files;
-  } catch (e) {
-    // Fails with no rebase in progress, which is fine.
-    await deps.run("git", ["-C", dir, "rebase", "--abort"]);
-    // The tree was clean before the command ran, so this drops only what it wrote.
-    await git("reset", "-q", "--hard", head);
-    throw e;
+  } finally {
+    // A copy that can't go is not the gate's failure: the next run, or close-out, removes it.
+    await discard().catch(() => {});
   }
 }
 

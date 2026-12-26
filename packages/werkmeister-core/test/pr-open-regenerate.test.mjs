@@ -38,10 +38,11 @@ function fakeDocker(fx) {
       `if [ "$1 $#" = "inspect 2" ]; then printf '%s' '${inspect}'; exit 0; fi`,
       // The fixture's `ps` never lists a started container, so the gate would start and stop it twice.
       `case " $* " in " compose "*" up "*) echo demo-lib >> '${path.join(path.dirname(real), "running")}' ;; esac`,
-      `[ "$1" = run ] || exec '${real}' "$@"`,
+      `case " $* " in "run "*|" run "*":/app "*) ;; *) exec '${real}' "$@" ;; esac`,
       `echo "run regenerate" >> '${fx.dockerLog}'`,
-      `cd '${fx.repo}' && while [ "$1" != img ]; do shift; done; shift`,
-      'exec sh "$@"',
+      // SW-1558: in the folder mounted at /app, a copy of the worktree.
+      'while [ "$1" != img ]; do case "$1" in *:/app) app=${1%:/app} ;; esac; shift; done; shift',
+      'cd "$app" && exec sh "$@"',
       "",
     ].join("\n"),
     { mode: 0o755 },
