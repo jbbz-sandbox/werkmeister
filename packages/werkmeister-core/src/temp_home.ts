@@ -150,6 +150,14 @@ done
 exit "$status"
 `;
 
+/**
+ * `docker exec -i <container> sh -c STDIN_GUARD <$0> <sh script> <args...>` runs `sh -c <sh script> <args...>`, and TERMs it
+ * when stdin closes: docker leaves an exec running after its client dies, but closes its stdin, even on SIGKILL (SW-1552).
+ * The script itself reads /dev/null, as without -i.
+ */
+export const STDIN_GUARD =
+  'exec 3<&0 </dev/null; (cat <&3 >/dev/null; kill -s TERM $$) >/dev/null 2>&1 & exec 3<&-; exec sh -c "$@"';
+
 export function tempHomeWrapper(workspaceRoot: string): string {
   return path.join(dotDir(workspaceRoot), "bin", "with-temp-home");
 }

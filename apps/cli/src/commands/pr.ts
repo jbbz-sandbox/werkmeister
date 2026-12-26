@@ -37,6 +37,7 @@ import {
 } from "werkmeister-core";
 import { installPrWatchSchedule, uninstallPrWatchSchedule } from "werkmeister-core/machine_setup";
 import { findRecordRoot } from "werkmeister-core/pr_guard";
+import { stopGateOnSignal } from "werkmeister-core/pr_lifecycle";
 import { error } from "../lib/config.js";
 
 export async function run(args: Record<string, unknown>): Promise<void> {
@@ -73,6 +74,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     error("Usage: werkmeister pr new <worktree> --slug <slug>");
     process.exit(1);
   }
+  if (args.action === "gate" || args.action === "open") stopGateOnSignal(ws);
   const result =
     args.action === "adopt"
       ? await adoptPr(ws, {

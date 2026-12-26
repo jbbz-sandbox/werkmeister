@@ -149,7 +149,7 @@ import {
 } from "./scheduler_state.js";
 import { getServicePort } from "./slots.js";
 import { repoDirs } from "./standards.js";
-import { TEMP_HOME_SCRIPT } from "./temp_home.js";
+import { STDIN_GUARD, TEMP_HOME_SCRIPT } from "./temp_home.js";
 import { readTurboTasks, recordTestRuns } from "./test_runs.js";
 import { childEnv, shellQuote, toolBin } from "./tool_bins.js";
 import { writeUsageSnapshot } from "./usage_snapshot.js";
@@ -999,6 +999,21 @@ function saveGatePass(ws: string, dir: string, pass: GatePass | null): void {
 }
 
 /**
+ * End this process when it is signalled, its gate's markers with it, so a stopped gate neither reads as a run
+ * in flight nor records the row its signal ended (SW-1552). For the CLI only: the MCP daemon also runs gates,
+ * and has other workspaces' requests to finish first.
+ */
+export function stopGateOnSignal(ws: string): void {
+  for (const signal of ["SIGTERM", "SIGHUP", "SIGINT"] as const)
+    process.on(signal, () => {
+      for (const marker of [lastExecMarker(ws), gateRunningMarker(ws)])
+        fs.rmSync(marker, { force: true });
+      process.stderr.write(`gate stopped by ${signal}; the running row stops too\n`);
+      process.exit(128 + os.constants.signals[signal]);
+    });
+}
+
+/**
  * The pre-PR gate for one repo. A container it had to start for the repo's
  * tests is stopped again, pass or fail; what was running before stays (SW-34).
  * One it recreated from the branch's settings is recreated from compose.yml (SW-118).
@@ -1729,9 +1744,12 @@ async function gateChecks(
           "exec",
           "-e",
           "TURBO_RUN_SUMMARY=true",
+          "-i",
           container,
           "sh",
           "-c",
+          STDIN_GUARD,
+          "stdin-guard",
           TEMP_HOME_SCRIPT,
           "with-temp-home",
           "--no-wait",
