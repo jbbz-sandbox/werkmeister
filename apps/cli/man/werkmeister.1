@@ -119,7 +119,7 @@ File a new issue and print its URL (Jira)
 Move the workspace's issue (or \e<ref>) to in progress and fast\-forward its worktrees
 .TP
 \fBissue ready\fR
-List a project's open work in priority order. The project is \-\-project, else the workspace's, else its issue's Jira key, else the default or only one
+List a project's open work in priority order. The project is \-\-project, else the workspace's, else its issue's Jira key, else the default or only one. With next_wave.machine in config.yaml, leaves out work labelled for another machine
 .TP
 \fBissue search\fR <terms...>
 List a project's open issues that match the words, to comment on or relate one before filing. The project is chosen as for ready: inside a workspace with no projects: entry, its issue's Jira key

@@ -23,7 +23,8 @@
  *         Exits 0 when the tracker refuses or a fetch fails; exits 1 when no project fits the issue,
  *         naming `--project <name>` or `werkmeister project add`.
  * ready:  a project's open work in priority order: its board's ready column in
- *         board rank, else the scope's open issues (SW-104). The project is
+ *         board rank, else the scope's open issues (SW-104), less what is labelled for another
+ *         machine when config.yaml sets next_wave.machine (SW-1577). The project is
  *         --project (a name, or a Jira key on the site of the project that holds it), else the workspace's,
  *         else its issue's Jira key (SW-1374), else the default one, else the only one. search picks
  *         its project the same way; a Jira project with no key has no backlog to read.
@@ -63,6 +64,8 @@ import {
   savedAttachmentPath,
 } from "werkmeister-core/issue_tracker";
 import { loadProjects } from "werkmeister-core/projects";
+import { raw } from "werkmeister-core/reporter";
+import { isForMachine, waveLabels, waveMachine } from "werkmeister-core/wave_machine";
 import { loadConfigFile, readAutonomous } from "werkmeister-core/workspace_prompts";
 import { listRepoWorktrees, syncToBase } from "werkmeister-core/worktrees";
 import { checkCliCurrent, readWaveCommit } from "../lib/cli_currency.js";
@@ -226,6 +229,12 @@ export async function saveAttachments(
 
 async function ready(args: Record<string, unknown>): Promise<void> {
   const project = projectFrom(args);
+  let machine: string | null;
+  try {
+    machine = waveMachine();
+  } catch (e) {
+    fail(`${(e as Error).message} (config.yaml; see werkmeister machine config --check)`);
+  }
   let issues: Issue[];
   try {
     issues = await projectTracker(project).listReady(project.board);
@@ -239,7 +248,20 @@ async function ready(args: Record<string, unknown>): Promise<void> {
     // A Jira key with no projects: entry has the default project's statuses.
     const configured = loadProjects().some((p) => p.name === project.name);
     const s = issueStatuses(configured ? { project: project.name } : undefined);
-    issues = issues.filter((i) => issuePosition(i, s) === 0);
+    // Only GitHub keeps a status in a label: a Jira label named like one (`done`) says nothing.
+    const position = (i: Issue) =>
+      issuePosition(project.tracker === "jira" ? { ...i, labels: undefined } : i, s);
+    issues = issues.filter((i) => position(i) === 0);
+  }
+  if (machine) {
+    const others = issues.filter((i) => !isForMachine(i, machine));
+    issues = issues.filter((i) => isForMachine(i, machine));
+    // On stderr, so --json stays clean. Naming the labels also shows up a mistyped one.
+    if (others.length)
+      raw(
+        `Left out ${others.length} labelled for another machine (${[...new Set(others.flatMap(waveLabels))].sort().join(", ")})\n`,
+        "stderr",
+      );
   }
   if (args.json) console.log(JSON.stringify(issues, null, 2));
   else if (!issues.length) success(`Nothing ready in ${project.name}.`);

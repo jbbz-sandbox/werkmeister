@@ -44,7 +44,7 @@ export interface Project {
 }
 
 /** Same as workspace.schema.json's `project`. */
-const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+export const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const JIRA_KEY_RE = /^[A-Z][A-Z0-9]+$/;
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 /** A checkout under repos_root: one path segment. */

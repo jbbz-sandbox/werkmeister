@@ -15,9 +15,16 @@ First, release the last wave (SW-1229): call the `check-in` werkmeister MCP tool
 
 Before any create: bring the CLI to the latest release, or main on the dev link (`install-check`'s `check.sh --pull`), then run `werkmeister registry sync`. Note the old version or commit for rollback. `check.sh --pull` also records the wave's start commit, so mid-wave `issue start` runs don't read the link as stale when main moves (SW-1261). Do it only here, at the start of the wave: never between staggered starts or after a merge mid-wave, and never from a feature workspace session, since it changes contracts under running workspaces.
 
+**A wave on several machines (SW-1577)**, only when `next_wave.machine` is set (`werkmeister machine config` prints it):
+
+- Every machine builds the CLI from the same `main` commit. After the rebuild and before the first create, show this machine's (`git rev-parse HEAD` in the werkmeister checkout) and ask the person whether the other machines show the same one.
+- The wave has one release, once every PR from every machine has merged. `/check-in`, its `release` included, sees only this machine's workspaces: ask the person whether the other machines' PRs are merged before the release goes out.
+- Run `/check-in` on each machine.
+
 ## 1. Read the tickets
 
 - Open tickets, in priority order. `werkmeister issue ready --project <name> --json`, which lists the project's board's ready column in board rank when the project has a board, else the scope's open issues (users guide § Projects). With no projects, say so and point at `werkmeister project add`. For Jira REST calls of your own, `eval "$(werkmeister project env <name>)"` first for `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN`. In Progress and In Review tickets are left out either way: creating a workspace moves its ticket to In Progress, so another machine's workspace already holds them. Then `werkmeister issue view <ref>` per ticket for its description and comments. Read the summary and description of each; the description decides the classification below. Keep this order: it decides who goes first in step 3.
+- Machine labels: with `next_wave.machine` set, `issue ready` has already left out the work labelled `wave-<name>` for another machine, and says on stderr how much. Never add it back. A ticket's `labels` are in the JSON; step 3 asks about the ones with no machine.
 - Links: `werkmeister issue view` prints none. On Jira read every ticket's in one call, `GET /rest/api/3/search/jql?jql=key in (<refs>)&fields=issuelinks&maxResults=100` (URL-encode the JQL); on GitHub use the "blocked by" relationships and the refs in the body. An `is blocked by` link to a ticket that isn't Done makes the ticket **Blocked**, whatever its description says.
 - Already in flight: `werkmeister workspace list` (the CLI, a plain table of workspace, issue and labels) — any ticket that already has a workspace is not in this wave.
 - Recently merged: `gh pr list --state merged` — a ticket that "waits for X" is unblocked only if X is merged (or released, if it says so).
@@ -52,6 +59,10 @@ Then check what each candidate reaches, not only what it names. A candidate's im
 Two candidates whose impact sets share a file (test files and CHANGELOGs excepted), or a candidate and a workspace in flight, never start as separate parallel workspaces. Members of one triage group are already one candidate (**Groups first**, above), so they never overlap each other here; an overlap between separate candidates is **sequenced**: the higher-ranked one starts and the other is deferred to a later wave, naming the shared file. Don't make a new group here: that is triage's.
 
 Show each overlap in the wave table (an `Overlap` column: the shared file and `sequenced`) and each sequenced ticket in the deferred list. Tickets with no overlap start as before. No Graphify MCP connected: still compare the candidates that have a `Touches:` comment, and use the `git grep` fallback above for the symbols the others name; write `impact check partial: no Graphify MCP` above the wave table, not "skipped", and run the rest of next-wave unchanged.
+
+### Unassigned leads (SW-1577)
+
+Only when `next_wave.machine` is set. Each candidate left in the wave (a group's lead, or a ticket in no group) should carry exactly one `wave-*` label, this machine's. First drop the members of another machine's group: triage labels only the lead, so when the lead was left out, its members still show here, with no label or with an old one of their own. For each candidate that leads no group, labelled or not, read the open tickets it "relates to" (step 1's links; on GitHub, the issues that mention it) with `werkmeister issue view`: when one's newest `Grouped PR` comment names the candidate, it is a member and goes where that lead goes, never a candidate here. Then, for the ones left with no `wave-*` label or with several, ask the person one question that names them all: start them here, or leave them for `/triage` to label.
 
 ### Assign the wave, before any create (SW-1304)
 

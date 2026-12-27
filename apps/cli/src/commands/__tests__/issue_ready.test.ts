@@ -8,13 +8,27 @@ const s = vi.hoisted(() => ({
   asked: [] as Array<{ project?: string; board?: unknown }>,
   ready: null as null | Array<Record<string, unknown>>,
   errors: [] as string[],
+  config: {} as Record<string, unknown>,
+  raw: [] as Array<[string, string | undefined]>,
+}));
+// The real next_wave parsing and filter, on a stub config.
+vi.mock("werkmeister-core/wave_machine", async (real) => {
+  const core = await real<typeof import("werkmeister-core/wave_machine")>();
+  return { ...core, waveMachine: () => core.waveMachine(s.config) };
+});
+vi.mock("werkmeister-core/reporter", async (real) => ({
+  ...(await real<typeof import("werkmeister-core/reporter")>()),
+  raw: (chunk: string, stream?: string) => s.raw.push([chunk, stream]),
 }));
 vi.mock("../../lib/config.js", () => ({
   error: (m: string) => s.errors.push(m),
   success: () => {},
   warn: () => {},
 }));
-vi.mock("werkmeister-core/projects", () => ({ loadProjects: () => s.projects }));
+vi.mock("werkmeister-core/projects", async (real) => ({
+  ...(await real<typeof import("werkmeister-core/projects")>()),
+  loadProjects: () => s.projects,
+}));
 vi.mock("werkmeister-core/gate", () => ({ findWorkspaceRoot: () => s.workspace }));
 vi.mock("werkmeister-core/global_config", () => ({ candidateWorkspaceRoots: () => [] }));
 vi.mock("werkmeister-core/workspace_prompts", () => ({ loadConfigFile: () => ({}) }));
@@ -54,6 +68,8 @@ beforeEach(() => {
     asked: [],
     ready: null,
     errors: [],
+    config: {},
+    raw: [],
   });
   log = vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(process, "exit").mockImplementation((code) => {
@@ -122,6 +138,50 @@ it("a Jira board lists its ready column as given: a claim moves the issue out of
   s.ready = [{ ref: "SW-2", status: "Selected", statusCategory: "indeterminate" }];
   await run({ action: "ready", project: "acme", json: true });
   expect(JSON.parse(String(log.mock.calls[0][0]))).toHaveLength(1);
+});
+
+const refs = () => JSON.parse(String(log.mock.calls[0][0])).map((i: { ref: string }) => i.ref);
+
+// SW-1577: a wave on two machines.
+const TWO_MACHINES = [
+  { ref: "SW-1", status: "To Do", labels: ["wave-mac"] },
+  { ref: "SW-2", status: "To Do", labels: ["wave-ec2"] },
+  { ref: "SW-3", status: "To Do", labels: ["metrics"] },
+];
+
+it("next_wave.machine leaves out another machine's work and says so on stderr only", async () => {
+  s.projects = [{ name: "sw", tracker: "jira", board }];
+  s.ready = TWO_MACHINES;
+  s.config = { next_wave: { machine: "ec2" } };
+  await run({ action: "ready", project: "sw", json: true });
+  expect(refs()).toEqual(["SW-2", "SW-3"]);
+  expect(s.raw).toEqual([["Left out 1 labelled for another machine (wave-mac)\n", "stderr"]]);
+});
+
+it("no next_wave: every ready issue is listed, labelled or not", async () => {
+  s.projects = [{ name: "sw", tracker: "jira", board }];
+  s.ready = TWO_MACHINES;
+  await run({ action: "ready", project: "sw", json: true });
+  expect(refs()).toEqual(["SW-1", "SW-2", "SW-3"]);
+  expect(s.raw).toEqual([]);
+});
+
+it("an invalid next_wave: exit 1 naming it, before the tracker is asked", async () => {
+  s.projects = [{ name: "sw", tracker: "jira", board }];
+  s.config = { next_wave: { labels: ["wave-ec2"] } };
+  await expect(run({ action: "ready", project: "sw", json: true })).rejects.toThrow("exit 1");
+  expect(s.errors.join("\n")).toMatch(/^next_wave\.machine must be .*machine config --check\)$/);
+  expect(s.asked).toEqual([]);
+});
+
+it("no board, Jira: a label spelled like a status does not hide the issue", async () => {
+  s.projects = [{ name: "sw", tracker: "jira" }];
+  s.ready = [
+    { ref: "SW-1", status: "To Do", statusCategory: "new", labels: ["closed"] },
+    { ref: "SW-2", status: "Doing", statusCategory: "indeterminate", labels: [] },
+  ];
+  await run({ action: "ready", project: "sw", json: true });
+  expect(refs()).toEqual(["SW-1"]);
 });
 
 it("several projects and none picked: exit 1 listing them", async () => {

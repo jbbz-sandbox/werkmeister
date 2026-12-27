@@ -87,6 +87,39 @@ test("Jira, no board: next-wave's JQL over the project", () =>
     );
   }));
 
+// SW-1577: SW's board held 119 To Do issues, so a lead labelled for a machine sat past the first 100.
+test("Jira: ready work past the first page is listed, with a board and without; search stays at one page", () =>
+  withJiraToken(async () => {
+    const calls = [];
+    globalThis.fetch = async (url) => {
+      const u = new URL(String(url));
+      calls.push(u.pathname);
+      if (u.pathname.endsWith("/configuration"))
+        return Response.json({
+          columnConfig: { columns: [{ name: "Ready", statuses: [{ id: "10" }] }] },
+        });
+      const second = u.searchParams.get("startAt") === "2" || u.searchParams.has("nextPageToken");
+      return Response.json({
+        total: 3,
+        ...(second ? {} : { nextPageToken: "p=2" }),
+        issues: second
+          ? [issue("SW-3", "Ready")]
+          : [issue("SW-1", "Ready"), issue("SW-2", "Ready")],
+      });
+    };
+    const tracker = jiraTracker(SCOPE, "sw");
+    const refs = (issues) => issues.map((i) => i.ref);
+    assert.deepEqual(refs(await tracker.listReady({ id: "42", ready: "Ready" })), [
+      "SW-1",
+      "SW-2",
+      "SW-3",
+    ]);
+    assert.deepEqual(refs(await tracker.listReady()), ["SW-1", "SW-2", "SW-3"]);
+    calls.length = 0;
+    assert.deepEqual(refs(await tracker.searchOpen("x")), ["SW-1", "SW-2"]);
+    assert.equal(calls.length, 1);
+  }));
+
 test("Jira without a token for its site: listing ready work names the fix", () =>
   withSandboxHome(async () => {
     await assert.rejects(

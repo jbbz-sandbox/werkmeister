@@ -22,6 +22,7 @@ BOARD = [ticket('SW-1', 'Task', ['Grouped PR (triage 2026-12-02): SW-1 leads one
          ticket('SW-2', 'Story'), ticket('SW-3', 'Bug'),
          ticket('SW-4', 'Task', ['Grouped PR (triage 2026-12-02): SW-4 leads one workspace and one PR for SW-5.']),
          ticket('SW-5', 'Task')]
+BOARD[3]['fields']['labels'] = ['metrics', 'wave-ec2']  # SW-4's machine (SW-1577)
 
 
 class FakeJira(http.server.BaseHTTPRequestHandler):
@@ -63,6 +64,10 @@ class MixedGroups(unittest.TestCase):
         self.assertIn('mixed work types (feature lead): SW-3 (Bug): split it', lines['SW-1'])
         self.assertNotIn('SW-2 (Story)', lines['SW-1'])
         self.assertNotIn('mixed', lines['SW-4'])
+        self.assertTrue(lines['SW-4'].endswith('; machine: ec2'), lines['SW-4'])
+        self.assertNotIn('machine:', lines['SW-1'])
+        order = r.stdout.split('## Board order')[1].split('\n## ')[0]
+        self.assertIn('| contracts | ec2 | SW-4 |', order)
 
 
 if __name__ == '__main__':
