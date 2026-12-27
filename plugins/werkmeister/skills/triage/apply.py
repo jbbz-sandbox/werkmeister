@@ -9,6 +9,7 @@ plan.json (every key optional):
    "priorities": {"SW-1": "High"},
    "new_components": {"<name>": "<what it covers>"},       # made before any ticket is given one
    "components": {"SW-1": "<name>"},
+   "machines": {"SW-1": "ec2"},                           # labelled wave-ec2, any other wave-* label removed; a lead's group members lose theirs
    "links": [{"type": "Blocks", "from": "SW-1", "to": "SW-2"}],   # reads "SW-1 blocks SW-2"; Duplicate: "from duplicates to"
    "groups": {"SW-1": ["SW-2", "SW-3"]},                   # lead: its FULL member list; closed members are dropped
    "close": [{"key": "SW-4", "duplicate_of": "SW-5", "comment": "why"}],
@@ -34,14 +35,23 @@ def linked(info, a_key, b_key, typ):
 
 def writes(plan, info, done_transition, date):
     """(first, rest, notes): first = component creates, rest = every other write; both lists of (method, path, body).
-    info: key -> {'done': bool, 'links': [...]}; done_transition: key -> transition id."""
+    info: key -> {'done': bool, 'links': [...], 'labels': [...]}; done_transition: key -> transition id."""
     first = [('POST', '/rest/api/3/component', {'project': plan['project'], 'name': n, 'description': d})
              for n, d in plan.get('new_components', {}).items()]
     rest, notes = [], []
-    fields = {}  # one PUT per issue for its priority and component
-    for k, p in plan.get('priorities', {}).items(): fields.setdefault(k, {})['priority'] = {'name': p}
-    for k, c in plan.get('components', {}).items(): fields.setdefault(k, {})['components'] = [{'name': c}]
-    rest += [('PUT', f'/rest/api/3/issue/{k}', {'fields': v}) for k, v in fields.items()]
+    edits = {}  # one PUT per issue for its priority, component and machine label
+    field = lambda k: edits.setdefault(k, {}).setdefault('fields', {})
+    for k, p in plan.get('priorities', {}).items(): field(k)['priority'] = {'name': p}
+    for k, c in plan.get('components', {}).items(): field(k)['components'] = [{'name': c}]
+    label = {k: f'wave-{m}' for k, m in plan.get('machines', {}).items()}  # the prefix: WAVE_LABEL_PREFIX in core's wave_machine.ts
+    # only the lead carries the label: a member with its own would be started alone on that machine
+    waved = lambda k: any(l.lower().startswith('wave-') for l in info.get(k, {}).get('labels', []))
+    label |= {m: None for lead, ms in plan.get('groups', {}).items() if lead in label or waved(lead) for m in ms if m != lead and not info.get(m, {}).get('done')}
+    for k, want in label.items():
+        have = info.get(k, {}).get('labels', [])
+        ops = ([] if want is None or want in have else [{'add': want}]) + [{'remove': l} for l in have if l.lower().startswith('wave-') and l != want]
+        if ops: edits.setdefault(k, {})['update'] = {'labels': ops}
+    rest += [('PUT', f'/rest/api/3/issue/{k}', v) for k, v in edits.items()]
     link = lambda typ, frm, to: ('POST', '/rest/api/3/issueLink', {'type': {'name': typ}, 'inwardIssue': {'key': frm}, 'outwardIssue': {'key': to}})
     rest += [link(l['type'], l['from'], l['to']) for l in plan.get('links', []) if not linked(info, l['from'], l['to'], l['type'])]
     for lead, members in plan.get('groups', {}).items():
@@ -85,6 +95,17 @@ if a.self_test:
     assert ('POST', '/rest/api/3/issue/SW-5/transitions') in paths and ('PUT', '/rest/api/3/issue/SW-1') in paths
     _, rest, _ = writes({'priorities': {'SW-1': 'Low'}, 'components': {'SW-1': 'ui'}}, {}, {}, 'd')
     assert rest == [('PUT', '/rest/api/3/issue/SW-1', {'fields': {'priority': {'name': 'Low'}, 'components': [{'name': 'ui'}]}})], rest
+    # SW-1577: one PUT with the priority; other labels stay; a right label is not written again
+    has = {'SW-1': {'labels': ['wave-mac', 'metrics']}, 'SW-2': {'labels': ['wave-ec2']}}
+    _, rest, _ = writes({'priorities': {'SW-1': 'Low'}, 'machines': {'SW-1': 'ec2', 'SW-2': 'ec2', 'SW-3': 'mac'}}, has, {}, 'd')
+    assert rest == [('PUT', '/rest/api/3/issue/SW-1', {'fields': {'priority': {'name': 'Low'}}, 'update': {'labels': [{'add': 'wave-ec2'}, {'remove': 'wave-mac'}]}}),
+                    ('PUT', '/rest/api/3/issue/SW-3', {'update': {'labels': [{'add': 'wave-mac'}]}})], rest
+    # a ticket that joins a group loses its own machine label, or that machine would start it alone; the lead's may be in the plan or already set
+    has = {'SW-4': {'labels': ['wave-ec2']}, 'SW-5': {'labels': ['wave-mac', 'docs']}, 'SW-6': {'labels': ['wave-mac'], 'done': True}}
+    puts = lambda p: [w for w in writes(p, has, {}, 'd')[1] if w[0] == 'PUT']
+    assert puts({'machines': {'SW-4': 'ec2'}, 'groups': {'SW-4': ['SW-5', 'SW-6']}}) == [('PUT', '/rest/api/3/issue/SW-5', {'update': {'labels': [{'remove': 'wave-mac'}]}})]
+    assert puts({'groups': {'SW-4': ['SW-5']}}) == [('PUT', '/rest/api/3/issue/SW-5', {'update': {'labels': [{'remove': 'wave-mac'}]}})]
+    assert puts({'groups': {'SW-7': ['SW-5']}}) == []  # a lead with no machine: nothing to follow
     _, _, notes = writes({'close': [{'key': 'SW-9'}]}, {}, {}, 'd')
     assert 'left open' in notes[0]
     print('self-test ok')
@@ -104,14 +125,15 @@ def call(method, path, body=None):
 
 pool = cf.ThreadPoolExecutor(8)
 keys = sorted({k for g_ in plan.get('groups', {}).items() for k in [g_[0], *g_[1]]}
-              | {l['from'] for l in plan.get('links', [])} | {c['key'] for c in plan.get('close', [])})
+              | {l['from'] for l in plan.get('links', [])} | {c['key'] for c in plan.get('close', [])} | set(plan.get('machines', {})))
 info = {}
 def search(chunk):
     q = urllib.parse.quote(f"key in ({','.join(chunk)})")
-    return call('GET', f'/rest/api/3/search/jql?jql={q}&fields=status,issuelinks&maxResults=100')['issues']
+    return call('GET', f'/rest/api/3/search/jql?jql={q}&fields=status,issuelinks,labels&maxResults=100')['issues']
 for issues in pool.map(search, [keys[i:i + 100] for i in range(0, len(keys), 100)]):
     for i in issues:
-        info[i['key']] = {'done': i['fields']['status']['statusCategory']['key'] == 'done', 'links': i['fields']['issuelinks']}
+        info[i['key']] = {'done': i['fields']['status']['statusCategory']['key'] == 'done', 'links': i['fields']['issuelinks'],
+                          'labels': i['fields'].get('labels') or []}
 def done_id(k):
     ts = call('GET', f'/rest/api/3/issue/{k}/transitions')['transitions']
     t = next((t for t in ts if t['name'] == 'Done'), None) or next((t for t in ts if t['to']['statusCategory']['key'] == 'done'), None)

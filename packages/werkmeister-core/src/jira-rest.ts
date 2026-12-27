@@ -125,6 +125,7 @@ export interface JiraRestIssue {
     summary?: string;
     description?: string | null;
     status?: { name?: string; statusCategory?: { key?: string } };
+    labels?: string[];
     issuetype?: { name?: string };
     assignee?: { displayName?: string; accountId?: string } | null;
     comment?: {
@@ -214,23 +215,32 @@ export async function fetchStatusesRest(
   }
 }
 
-// ponytail: one page of 100; paginate when a project or board column holds more.
-const READY_PAGE = "fields=summary,status&maxResults=100";
+/** What the ready list reads; labels say which machine starts an issue (SW-1577). */
+export const READY_FIELDS = "summary,status,labels";
 
-/** The issues a JQL search returns, in its order. Null without creds; throws on HTTP failure. */
+/**
+ * The issues a JQL search returns, in its order: the first 100, or with *allPages* every one.
+ * Null without creds; throws on HTTP failure.
+ */
 export async function searchIssuesRest(
   scope: TrackerScope,
   jql: string,
-  // SW-1312: `issue search` also reads description, to match the files a PR changed.
-  fields = "summary,status",
+  fields: string,
+  allPages = false,
 ): Promise<JiraRestIssue[] | null> {
   const creds = jiraCredsFor(scope);
   if (!creds) return null;
-  const data = await jiraGet<{ issues?: JiraRestIssue[] }>(
-    creds,
-    `/rest/api/2/search/jql?jql=${encodeURIComponent(jql)}&fields=${fields}&maxResults=100`,
-  );
-  return data.issues ?? [];
+  const issues: JiraRestIssue[] = [];
+  let next = "";
+  do {
+    const data = await jiraGet<{ issues?: JiraRestIssue[]; nextPageToken?: string }>(
+      creds,
+      `/rest/api/2/search/jql?jql=${encodeURIComponent(jql)}&fields=${fields}&maxResults=100${next}`,
+    );
+    issues.push(...(data.issues ?? []));
+    next = data.nextPageToken ? `&nextPageToken=${encodeURIComponent(data.nextPageToken)}` : "";
+  } while (allPages && next);
+  return issues;
 }
 
 /**
@@ -254,11 +264,15 @@ export async function boardColumnRest(
   const ids = (col.statuses ?? []).flatMap((s) => (s.id ? [s.id] : []));
   if (!ids.length) return [];
   const jql = encodeURIComponent(`status in (${ids.join(",")})`);
-  const data = await jiraGet<{ issues?: JiraRestIssue[] }>(
-    creds,
-    `/rest/agile/1.0/board/${board}/issue?jql=${jql}&${READY_PAGE}`,
-  );
-  return data.issues ?? [];
+  const issues: JiraRestIssue[] = [];
+  for (;;) {
+    const page = await jiraGet<{ issues?: JiraRestIssue[]; total?: number }>(
+      creds,
+      `/rest/agile/1.0/board/${board}/issue?jql=${jql}&fields=${READY_FIELDS}&maxResults=100&startAt=${issues.length}`,
+    );
+    issues.push(...(page.issues ?? []));
+    if (!page.issues?.length || issues.length >= (page.total ?? 0)) return issues;
+  }
 }
 
 export interface JiraBoard {

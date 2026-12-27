@@ -749,7 +749,7 @@ Move the workspace's issue (or \<ref>) to in progress and fast-forward its workt
 
 #### werkmeister issue ready
 
-List a project's open work in priority order. The project is --project, else the workspace's, else its issue's Jira key, else the default or only one
+List a project's open work in priority order. The project is --project, else the workspace's, else its issue's Jira key, else the default or only one. With next_wave.machine in config.yaml, leaves out work labelled for another machine
 
 `werkmeister issue ready`
 

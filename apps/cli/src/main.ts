@@ -1824,7 +1824,7 @@ const SPECS: CommandSpec[] = [
       ],
       [
         "ready",
-        "List a project's open work in priority order. The project is --project, else the workspace's, else its issue's Jira key, else the default or only one",
+        "List a project's open work in priority order. The project is --project, else the workspace's, else its issue's Jira key, else the default or only one. With next_wave.machine in config.yaml, leaves out work labelled for another machine",
         ["project", "json"],
       ],
       [

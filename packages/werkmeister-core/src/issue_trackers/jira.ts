@@ -18,6 +18,7 @@ import {
   jiraAccount,
   jiraMyself,
   linkIssueRest,
+  READY_FIELDS,
   searchIssuesRest,
   updateIssueRest,
 } from "../jira-rest.js";
@@ -101,6 +102,7 @@ function fromRest(r: JiraRestIssue, scope: TrackerScope): Issue {
     title: str(f.summary),
     status: str(f.status?.name),
     statusCategory: category(f.status?.statusCategory?.key),
+    ...(f.labels ? { labels: f.labels } : {}),
     type: str(f.issuetype?.name),
     assignee: str(f.assignee?.displayName),
     description: f.description ? wikiToMarkdown(String(f.description)) : str(f.description),
@@ -351,6 +353,8 @@ export function jiraTracker(scope: TrackerScope, projectName: string): IssueTrac
             scope,
             // To Do only: In Progress / In Review are another workspace's, maybe on another machine (SW-1320).
             `project = ${key} AND statusCategory = "To Do" ORDER BY priority DESC, rank ASC`,
+            READY_FIELDS,
+            true,
           );
       return (issues ?? fail()).map((r) => fromRest(r, scope));
     },
@@ -361,6 +365,7 @@ export function jiraTracker(scope: TrackerScope, projectName: string): IssueTrac
       const issues = await searchIssuesRest(
         scope,
         `project = ${key} AND statusCategory != Done AND text ~ "${quoted}" ORDER BY updated DESC`,
+        // SW-1312: description, to match the files a PR changed.
         "summary,status,description",
       );
       return (issues ?? fail()).map((r) => fromRest(r, scope));

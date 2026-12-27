@@ -44,6 +44,7 @@ import {
 import { SandboxError } from "./errors.js";
 import { projectProblems } from "./projects.js";
 import { info, warn } from "./reporter.js";
+import { waveMachineProblems } from "./wave_machine.js";
 
 /**
  * One input a command collects. Pure data: it declares what to ask and how to
@@ -874,7 +875,7 @@ export function check(cfg: GlobalConfig): string[] {
   if (standardsProblem) {
     problems.push(standardsProblem);
   }
-  problems.push(...projectProblems(cfg));
+  problems.push(...projectProblems(cfg), ...waveMachineProblems(cfg));
 
   const envPath = envShPath();
   if (!fs.existsSync(envPath)) {

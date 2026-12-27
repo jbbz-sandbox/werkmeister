@@ -1,0 +1,44 @@
+// SW-1577: the two-machine rules live in the skills, so no root CLAUDE.md has to hold them.
+
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { test } from "node:test";
+
+const skill = (name) =>
+  fs.readFileSync(
+    path.resolve(import.meta.dirname, `../../../plugins/werkmeister/skills/${name}/SKILL.md`),
+    "utf8",
+  );
+const between = (text, from, to) => {
+  assert.ok(text.includes(from) && text.includes(to), `${from} … ${to}`);
+  return text.slice(text.indexOf(from), text.indexOf(to));
+};
+
+test("next-wave: one commit, one release, and check-in per machine, only with the setting", () => {
+  const step0 = between(skill("next-wave"), "**A wave on several machines", "## 1. Read");
+  assert.match(step0, /only when `next_wave\.machine` is set/);
+  assert.match(step0, /builds the CLI from the same `main` commit/);
+  assert.match(step0, /one release, once every PR from every machine has merged/);
+  assert.match(step0, /Run `\/check-in` on each machine/);
+});
+
+test("next-wave never adds back another machine's work, and asks about unassigned leads, not members", () => {
+  const text = skill("next-wave");
+  assert.match(between(text, "- Machine labels:", "- Links:"), /Never add it back/);
+  const ask = between(text, "### Unassigned leads", "### Assign the wave");
+  assert.match(ask, /drop the members of another machine's group/);
+  assert.match(ask, /each candidate that leads no group, labelled or not/);
+  assert.match(ask, /goes where that lead goes, never a candidate here/);
+  assert.match(ask, /ask the person one question that names them all/);
+});
+
+test("triage proposes a machine per group and writes only wave-* labels", () => {
+  const text = skill("triage");
+  const propose = between(text, "Then the **machines**", "Then the **known-issues pass**");
+  assert.match(propose, /only with `next_wave\.machines`/);
+  assert.match(propose, /the label sits on its lead, never on a member/);
+  assert.match(propose, /change the same files go to the same machine/);
+  assert.match(text, /machines: the plan's `machines`.*Never `set`/);
+  assert.match(text, /machines: `gh issue edit N -R <owner\/repo> --add-label wave-<machine>`/);
+});

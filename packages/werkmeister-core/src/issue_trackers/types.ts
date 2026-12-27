@@ -86,7 +86,7 @@ export interface Issue {
   status?: string;
   /** Jira's status category; GitHub: `done` when closed. Where the issue sits, whatever the status is named. */
   statusCategory?: "new" | "indeterminate" | "done";
-  /** GitHub labels, where its `status:` label lives. */
+  /** The issue's labels. GitHub: its `status:` label is one of them. Jira: set by `listReady` only. */
   labels?: string[];
   /** Jira's issue type name, e.g. `Bug`; GitHub: the labels, comma-joined. */
   type?: string;

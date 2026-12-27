@@ -483,6 +483,33 @@ workspace_ask_rules: true      # default false
 
 The `--exec-runs` asks always stay: with no ask, the pre-approved `with-fixture-workspace:*` and built-CLI allow rules would run the registry's rows on the host with no prompt at all. Only the YAML boolean `true` turns the `node --test` asks on. A missing key, `false`, a string such as `"true"` or `on`, or an unparseable file leaves them off. Each workspace's next `workspace init`, `feature up`, `feature up --service` or `machine migrate` then adds or removes them to match, removing only the ones werkmeister recorded writing (`.werkmeister/claude-permissions.json`) and keeping any you added by hand. `machine setup` and `machine config` keep the key when they rewrite config.yaml. There is no per-workspace override: `.werkmeister/workspace.yml` is in the agent-editable record folder, so the agent could turn its own asks off.
 
+### ~/.werkmeister/config.yaml: next_wave
+
+<a id="next-wave-machine"></a>Runs one wave on several machines: each machine starts only the tickets meant for it. Leave it out when one machine runs the whole wave.
+
+```yaml
+next_wave:
+  machine: mac                 # this machine starts work labelled wave-mac
+  machines:                    # optional: read by /triage, so only the machine that runs it needs this
+    mac: anything, and work that needs a person at hand
+    ec2: only changes in the werkmeister repo, and Linux-only bugs
+```
+
+Names are lowercase letters, digits and single hyphens. With `machine` set, `werkmeister issue ready` sorts tickets by their `wave-*` labels, on Jira and GitHub alike:
+
+| The ticket's `wave-*` labels | On machine `mac` |
+|---|---|
+| `wave-mac` | listed |
+| none | listed: no machine has it yet, so `/next-wave` asks before starting it |
+| `wave-mac` and another | listed, and `/next-wave` asks |
+| only others, such as `wave-ec2` | left out; a line on stderr says how many, and their labels |
+
+Any label starting with `wave-` counts as a machine label once `machine` is set. A group's label sits on its lead, and the whole group follows it.
+
+`/triage` gives each group and each ungrouped ticket a machine from the `machines` descriptions, and writes the labels after you approve. An invalid setting stops `issue ready`, and `werkmeister machine config --check` names what is wrong.
+
+This replaces a hand-written "Two-machine waves" section in the root `CLAUDE.md`: once each machine has the setting, delete that section. The rules it held about building from one commit and releasing once are in the `/next-wave` skill.
+
 ### Optional integrations
 
 None of these are required; each turns on only when configured.
@@ -626,7 +653,8 @@ are `priority:` and `status:` labels. Jira needs the site's REST token (`JIRA_AP
 [Issue trackers § Jira](issue-trackers.md#jira-api-token)); the scripts get it through
 `eval "$(werkmeister project env <name>)"`. A GitHub board needs the `read:project` token scope
 (`gh auth refresh -s read:project`); triage also needs `project` to reorder it (`gh auth refresh -s project`).
-`issue ready` reads one page: 100 issues on Jira, 200 board items on GitHub.
+`issue ready` reads every issue on Jira. On GitHub it stops at 200 board items, or 100 issues per repo with no board.
+With [`next_wave.machine`](#next-wave-machine) set, it leaves out work labelled for another machine.
 
 `werkmeister machine config --check` names each invalid project; an invalid project is skipped with a
 warning. `werkmeister infra connect` and `setup --check` print one sign-in line per project.

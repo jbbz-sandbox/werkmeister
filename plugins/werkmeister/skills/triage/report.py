@@ -161,7 +161,7 @@ def gh_fields(nodes, components):
             'issuetype': {'name': 'Epic' if i['subIssues']['totalCount'] else (i.get('issueType') or {}).get('name') or 'Issue'},
             'parent': None,  # the --epic-steps rule reads "relates to" links, which GitHub doesn't have
             'issuelinks': [{'type': {'name': 'Blocks'}, 'inwardIssue': {'key': ref(b)}} for b in i['blockedBy']['nodes']],
-            'components': [{'name': l} for l in labels if l in components],
+            'components': [{'name': l} for l in labels if l in components], 'labels': labels,
             'created': i['createdAt'], 'updated': i['updatedAt'],
             # shortcut: updatedAt stands in for the status-change time; read the label's timeline event if In Review ages mislead.
             'statuscategorychangedate': i['updatedAt'],
@@ -355,7 +355,7 @@ if a.tracker == 'github':
     ref_re = GH_REF
 else:
     # Open issues in board order (board order = rank)
-    F = 'summary,status,priority,issuetype,created,updated,statuscategorychangedate,issuelinks,description,parent,components' + (',comment' if a.details else '')
+    F = 'summary,status,priority,issuetype,created,updated,statuscategorychangedate,issuelinks,description,parent,components,labels' + (',comment' if a.details else '')
     jql = urllib.parse.quote('statusCategory != Done')
     issues, start = [], 0
     while True:
@@ -368,6 +368,7 @@ else:
 rank = {k: n for n, k in enumerate(f)}
 cat = lambda k: f[k]['status']['statusCategory']['key']  # new / indeterminate / done
 comp = lambda k: ', '.join(c['name'] for c in f[k].get('components') or [])  # the grouping key (SKILL.md § Components)
+machine = lambda k: ', '.join(l[5:] for l in f[k].get('labels') or [] if l.lower().startswith('wave-'))  # WAVE_LABEL_PREFIX in core's wave_machine.ts
 link = lambda k: f[k].get('url') or f'{BASE}/browse/{k}'
 row = lambda k: f"| [{k}]({link(k)}) | {f[k]['issuetype']['name']} | {f[k]['priority']['name']} | {f[k]['status']['name']} | {comp(k)} | {f[k]['summary'][:80]} |"
 HEAD = '| Key | Type | Priority | Status | Component | Summary |\n|---|---|---|---|---|---|'
@@ -408,9 +409,9 @@ if a.tracker == 'jira':  # SW-1399: how many tickets runs and post-mortems file,
            + '\n'.join(f'| {m} | {r} | {c} |' for m, r, c in run_filed_weeks(found, now.date())) + '\n')
 if a.details:
     open_keys = set(rank)
-    board = [f"| {n} | [{k}]({link(k)}) | {f[k]['issuetype']['name']} | {f[k]['priority']['name']} | {f[k]['status']['name']} | {comp(k)} | {f[k]['summary'][:90]} | "
+    board = [f"| {n} | [{k}]({link(k)}) | {f[k]['issuetype']['name']} | {f[k]['priority']['name']} | {f[k]['status']['name']} | {comp(k)} | {machine(k)} | {f[k]['summary'][:90]} | "
              + '; '.join(link_text(l, open_keys) for l in f[k]['issuelinks']) + ' |' for n, k in enumerate(rank, 1)]
-    md += (f"\n## Board order ({len(board)})\n\n| # | Key | Type | Priority | Status | Component | Summary | Links |\n|---|---|---|---|---|---|---|---|\n"
+    md += (f"\n## Board order ({len(board)})\n\n| # | Key | Type | Priority | Status | Component | Machine | Summary | Links |\n|---|---|---|---|---|---|---|---|---|\n"
            + '\n'.join(board) + '\n')
     groups = []
     for k in rank:
@@ -418,7 +419,7 @@ if a.details:
         if m is None: continue
         shipped = [x for x in m if x not in open_keys]
         mixed = ', '.join(f"{x} ({f[x]['issuetype']['name']})" for x in mixed_members(k, m, f))
-        groups.append(f"- {k} ({comp(k)}, {len(m) + 1} tickets) ← {', '.join(m)}" + (f"; closed, drop from the group: {', '.join(shipped)}" if shipped else '')
+        groups.append(f"- {k} ({comp(k)}, {len(m) + 1} tickets) ← {', '.join(m)}" + (f"; machine: {machine(k)}" if machine(k) else '') + (f"; closed, drop from the group: {', '.join(shipped)}" if shipped else '')
                       + (f"; mixed work types ({work_type(f[k])} lead): {mixed}: split it (SKILL.md step 3)" if mixed else ''))
     md += lst('Open groups (newest Grouped PR comment on each lead)', groups)
     md += f"\n## New tickets in full ({len(new)})\n" + ''.join(
