@@ -28,7 +28,10 @@ before(async () => {
   process.env.DOCKER_HOST = `tcp://127.0.0.1:${engine.address().port}`;
   caddy = await import("../dist/caddy.js");
 });
-after(() => engine.close());
+after(() => {
+  engine.closeAllConnections(); // core's keep-alive socket held the process ~4 s
+  engine.close();
+});
 
 // What reloadProxy's generate step leaves in a home before the reload.
 function seedCaddyfile(home) {

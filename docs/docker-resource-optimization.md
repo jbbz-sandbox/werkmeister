@@ -67,13 +67,13 @@ counts one container.
 
 | | Memory | CPUs |
 |---|---|---|
-| Admission cost (compose: setup 512M/2.0, `werkmeister-core` 1088M/3.0) | 1600 MiB | 5.0 |
+| Admission cost (compose: setup 512M/2.0, `werkmeister-core` 1088M/4.0) | 1600 MiB | 6.0 |
 | Features that fit the 7.8 GiB engine (budget 6.8 GiB, 12 CPUs) | 4 | 2 |
 | Features that fit a 4 GiB engine (budget 3 GiB, 4 CPUs) | 1 | 0 |
 
 On this laptop two features of this shape fit, and a third waits: CPU runs out
 at two, memory at four. On a 4-CPU engine a feature of this shape does not fit at
-all, because it asks for 5 CPUs; lower `cpus` on `werkmeister-core` in
+all, because it asks for 6 CPUs; lower `cpus` on `werkmeister-core` in
 `services.yaml`, or give the engine more CPUs.
 Agent sessions run outside Docker ([Sizing a machine](#sizing-a-machine) has the numbers), so the laptop's own
 memory, not the engine's, limits how many sessions run beside them.

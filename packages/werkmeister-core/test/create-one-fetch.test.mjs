@@ -51,9 +51,9 @@ test("a remote that never answers fails the repo check within the timeout, namin
     git("config", "protocol.ext.allow", "always");
     git("remote", "add", "origin", "ext::sh -c sleep% 30");
     const start = Date.now();
-    const problem = repoSourceProblem(src, { timeout: 3 });
+    const problem = repoSourceProblem(src, { timeout: 1 });
     assert.ok(Date.now() - start < 20_000, `took ${Date.now() - start} ms`);
-    assert.match(problem ?? "", /^app: `git fetch origin` timed out after 3 s/);
+    assert.match(problem ?? "", /^app: `git fetch origin` timed out after 1 s/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

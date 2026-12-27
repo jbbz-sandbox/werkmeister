@@ -84,12 +84,16 @@ test("budgetStatus answers with running null while Docker never does", async () 
   const { budgetStatus } = await import("../dist/budget_status.js");
   await withHungDocker(async () => {
     let timer;
+    process.env.WERKMEISTER_TIMEOUT_SCALE = "0.2"; // 1 s of silence, not 5
     const status = await Promise.race([
       budgetStatus(),
       new Promise((resolve) => {
         timer = setTimeout(resolve, DEADLINE_MS, "no answer");
       }),
-    ]).finally(() => clearTimeout(timer));
+    ]).finally(() => {
+      clearTimeout(timer);
+      delete process.env.WERKMEISTER_TIMEOUT_SCALE;
+    });
     assert.notEqual(status, "no answer", `still waiting after ${DEADLINE_MS} ms`);
     assert.equal(status.running, null);
     assert.equal(status.json.docker_silent, true);

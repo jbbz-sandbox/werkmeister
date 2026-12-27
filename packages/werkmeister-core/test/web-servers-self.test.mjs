@@ -80,7 +80,8 @@ test("with a relocated config, start() and stop() leave the machine's server alo
   process.env.HOME = home;
   process.env.WERKMEISTER_CONFIG_FILE = path.join(home, "scratch", "config.yaml");
   // Stands for the host's server: a listener this test owns, with no PID file the moved home can see.
-  const held = net.createServer().listen(0, "127.0.0.1");
+  // It hangs up, so start()'s health check fails at once instead of after its 2 s limit.
+  const held = net.createServer((socket) => socket.destroy()).listen(0, "127.0.0.1");
   await new Promise((resolve) => held.once("listening", resolve));
   const { port } = held.address();
   try {
