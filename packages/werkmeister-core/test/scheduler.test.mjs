@@ -295,14 +295,14 @@ test("a gate that released its own containers is admitted for the whole set once
 });
 
 // T4: SW-675 "Done when": six workspaces on a 6-CPU budget, each needing the 3-CPU core, all reach
-// pr open with no question to a person: a start that waits 10 min exits 75 and the agent reruns it.
+// pr open with no question to a person: a start that waits 20 min exits 75 and the agent reruns it.
 // One sits on a person's question for an hour holding core; the reaper takes it. A gate (core + cli +
 // docs-site = 5 CPUs) runs alone, so gates wait for working cores: reruns, never a deadlock.
 test("six workspaces on 6 CPUs all reach pr open with no person, only reruns", () => {
   const six = { memory: 4 * G, cpus: 6, preempt: true, idleStop: 10 };
   const CORE = { memory: 0.75 * G, cpus: 3 };
   const GATE = { memory: 1.8 * G, cpus: 2 };
-  const SERVICE_WAIT_MIN = 10;
+  const SERVICE_WAIT_MIN = 20;
   const ws = ["a", "b", "c", "d", "e", "f"].map((name, i) => ({
     name,
     phase: "want-core", // want-core → work → want-gate → gate → done; ask: on a question

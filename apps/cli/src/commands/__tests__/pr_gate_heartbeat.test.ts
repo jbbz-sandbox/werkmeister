@@ -68,6 +68,10 @@ it("pr gate --tests writes a heartbeat to its redirected log while it waits in t
     expect(text.indexOf("Waiting for capacity to start lib: position 1")).toBeLessThan(
       text.search(BEAT),
     );
+    // SW-1529: who holds the budget and the longest wait, before the first heartbeat.
+    const first = text.slice(0, text.search(BEAT));
+    expect(first).toMatch(/up to (29|30) min/);
+    expect(first).toContain("running: holder (6 CPUs");
   } finally {
     gate.kill("SIGTERM");
     await exited;

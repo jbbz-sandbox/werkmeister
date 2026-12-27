@@ -61,7 +61,7 @@ export interface Waiter {
 }
 
 /** How long the queue head waits before backfill stops passing it and a plain `up` head may preempt (SW-675). */
-// Well inside the 10-min service wait, so a service start reaches it before it times out (SW-675 review).
+// Well inside the 20-min service wait, so a service start reaches it before it times out (SW-675 review).
 export const STARVE_MS = 5 * 60_000;
 
 export type Decision =
