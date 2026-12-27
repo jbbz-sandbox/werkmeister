@@ -183,6 +183,7 @@ import {
   workspaceState,
 } from "./workspace_state.js";
 import { revokeWorkspaceToken } from "./workspace_token.js";
+import { reclaimFiles } from "./worktree_removal.js";
 import { editorTarget, hasGit, listRepoWorktrees } from "./worktrees.js";
 
 export type {
@@ -3203,41 +3204,6 @@ async function keepUntracked(dir: string, tarball: string): Promise<string[] | s
 }
 
 /**
- * SW-1559: a service container runs as root, so on a Linux host what it wrote in the mounted worktrees is root's
- * and a delete stops there, partway. Give *target* back to this user from a container, in an image the workspace
- * already has. Throws, with nothing deleted, when some file is still another user's.
- */
-async function reclaimFiles(name: string, target: string): Promise<void> {
-  const uid = process.getuid?.() ?? 0;
-  if (!uid) return;
-  const foreign = async () =>
-    (await runCapture("find", [target, "!", "-uid", String(uid), "-print", "-quit"])).stdout.trim();
-  if (!(await foreign())) return;
-  const owner = `${uid}:${process.getgid?.() ?? uid}`;
-  let why = "compose.yml names no image";
-  const compose = await fs.readFile(path.join(target, "compose.yml"), "utf8").catch(() => "");
-  const services = Object.values(
-    (parseYaml(compose)?.services ?? {}) as Record<string, { image?: string }>,
-  );
-  for (const image of new Set(services.map((s) => s.image))) {
-    if (!image) continue;
-    const r = await runCapture("docker", [
-      ...["run", "--rm", "--network", "none", "--pull", "never", "-u", "0:0"],
-      // -h: change a symlink itself, never the file it points at.
-      ...["-v", `${target}:${target}`, "--entrypoint", "chown", image, "-Rh", owner, target],
-    ]).catch((e: Error) => ({ code: null, stderr: e.message }));
-    why = `${image}: ${stripAnsi(r.stderr).trim() || `chown exited ${r.code}`}`;
-    if (r.code === 0) break;
-  }
-  const left = await foreign();
-  if (left)
-    throw new WorkspaceError(
-      `Workspace '${name}' NOT deleted: its containers left files another user owns (${left}), and a container could not chown them (${why}). ` +
-        `Run \`sudo chown -Rh ${owner} ${target}\`, then close it again.`,
-    );
-}
-
-/**
  * Hand off a workspace, then tear it down. The "handoff": commit + push every
  * branch (the sandbox-workspace root branch AND each repo subdir) so the work
  * survives on the remote and can be picked up elsewhere. Only once every push
@@ -3376,7 +3342,9 @@ export async function removeWorkspace(
   }
 
   // 3. Delete the directory, then prune the now-dangling worktree registrations.
-  await reclaimFiles(name, target);
+  const stuck = await reclaimFiles(target, target);
+  if (stuck)
+    throw new WorkspaceError(`Workspace '${name}' NOT deleted: ${stuck}, then close it again.`);
   await fs.rm(target, { recursive: true, force: true });
   revokeWorkspaceToken(name);
   for (const src of sources) {

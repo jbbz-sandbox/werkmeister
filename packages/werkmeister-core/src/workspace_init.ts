@@ -117,10 +117,10 @@ import {
 } from "./workspace_prompts.js";
 import { validateArchetypeSkills, writeArchetypeSkills } from "./workspace_skills.js";
 import { mintWorkspaceToken, workspaceTokenFile } from "./workspace_token.js";
+import { removeWorktree } from "./worktree_removal.js";
 import {
   commitRecord,
   createWorktree,
-  removeWorktree,
   repoSourceProblem,
   resolveRepos,
   worktreeIsDirty,
@@ -609,12 +609,12 @@ function checkRepoSources(
 }
 
 /** Create missing repo worktrees and remove ones no longer desired. */
-function reconcileWorktrees(
+async function reconcileWorktrees(
   workspaceRoot: string,
   desiredRepos: string[],
   force: boolean,
   sourcesFetched = false,
-): void {
+): Promise<void> {
   const reposRoot = getReposRoot();
   const desired = desiredRepos.filter((r) => r !== WORKSPACE_ROOT_REPO);
   const desiredSet = new Set(desired);
@@ -643,7 +643,8 @@ function reconcileWorktrees(
   const branch = workspaceBranch(workspaceRoot);
 
   for (const repo of toRemove) {
-    const [ok, message] = removeWorktree(
+    const [ok, message] = await removeWorktree(
+      workspaceRoot,
       path.join(reposRoot, repo),
       repoDir(workspaceRoot, repo),
       branch,
@@ -672,7 +673,8 @@ function reconcileWorktrees(
     error(message);
     warn("Rolling back worktrees created this run...");
     for (const [dest, src] of [...created].reverse()) {
-      removeWorktree(src, dest, branch);
+      const [ok, why] = await removeWorktree(workspaceRoot, src, dest, branch);
+      if (!ok) warn(`Could not remove worktree '${path.basename(dest)}': ${why}`);
     }
     // Not `fail()`: the rollback's own warnings belong between the `[err]` line
     // and the abort, exactly as they printed before.
@@ -880,7 +882,7 @@ async function initWorkspaceUntimed(
     if (unknown.length) {
       warn(`Unknown service(s) in workspace.yml (no owning repo): ${unknown.join(", ")}`);
     }
-    reconcileWorktrees(
+    await reconcileWorktrees(
       workspaceRoot,
       desiredRepos,
       Boolean(args["force"]),
