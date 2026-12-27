@@ -1480,13 +1480,14 @@ async function grantedNudge(feature: string, last: LastStop | null): Promise<str
     (c) => c.status !== "running" && !isOneShotService(c.service, c.role),
   );
   // Say why it was down at all (SW-702): nothing else tells the session who stopped it.
-  const why = last
-    ? `Werkmeister had stopped it (${last.why})` +
-      (last.killed.length
-        ? `, killing ${last.killed.map((c) => `\`${c}\``).join(", ")}: rerun them`
-        : "") +
-      ". "
-    : "";
+  const why =
+    last && !last.asked
+      ? `Werkmeister had stopped it (${last.why})` +
+        (last.killed.length
+          ? `, killing ${last.killed.map((c) => `\`${c}\``).join(", ")}: rerun them`
+          : "") +
+        ". "
+      : "";
   if (!stopped.length) return why + GRANTED_NUDGE;
   return (
     `${why}Capacity freed: this workspace started, but these containers are still stopped: ${stopped.map((c) => c.name).join(", ")}. ` +
@@ -1845,6 +1846,15 @@ export function killedNudge(why: string, killed: string[]): string {
 }
 
 /**
+ * Record a stop someone asked for (SW-1581): the PR gate reads a killed row with no stop on record as out of
+ * memory. With none of *containers* up it takes nothing down, and the record of the stop that did stays.
+ */
+function recordAskedStop(workspace: string, containers: ContainerStatus[], why: string): void {
+  if (containers.some((c) => ["running", "paused"].includes(c.status)))
+    writeLastStop(workspace, { at: new Date().toISOString(), why, killed: [], asked: true });
+}
+
+/**
  * Stop *feature*'s containers, leaving them and its slot in place so
  * `restart`/`up` can resume it.
  *
@@ -1866,17 +1876,22 @@ export async function stop(
     return { feature, slot: null };
   }
   const slot = await requireSlot(feature);
-  // *why* marks a stop nobody in the workspace asked for: name what it kills to the session (SW-856).
-  const workspace = why ? workspaceForFeature(feature) : null;
-  if (why && workspace) {
-    const names = (await getContainerStatus(feature))
-      .filter((c) => c.status === "running")
-      .map((c) => c.name);
-    const killed = await runningExecCommands(names);
+  const workspace = workspaceForFeature(feature);
+  if (workspace) {
+    const containers = await getContainerStatus(feature);
     // Best effort: a folder gone, or unseen from a container (SW-860), must not block the stop.
     try {
-      writeLastStop(workspace, { at: new Date().toISOString(), why, killed });
-      if (killed.length) writeNudge(workspace, killedNudge(why, killed));
+      if (why) {
+        // *why* marks a stop nobody in the workspace asked for: name what it kills to the session (SW-856).
+        const killed = await runningExecCommands(
+          containers.filter((c) => c.status === "running").map((c) => c.name),
+        );
+        writeLastStop(workspace, { at: new Date().toISOString(), why, killed });
+        if (killed.length) writeNudge(workspace, killedNudge(why, killed));
+      } else {
+        const asked = "a `feature stop`, Stop on its card, or the session's auto-stop";
+        recordAskedStop(workspace, containers, asked);
+      }
     } catch (e) {
       warn(`Could not tell '${feature}' why it stopped: ${(e as Error).message}`);
     }
@@ -1903,6 +1918,15 @@ export async function restart(feature: string): Promise<RestartResult> {
 
   const workspace = workspaceForFeature(feature);
   refusePaused(feature, workspace);
+  if (workspace) {
+    const containers = await getContainerStatus(feature);
+    // Best effort, as in stop().
+    try {
+      recordAskedStop(workspace, containers, "a `feature restart`");
+    } catch (e) {
+      warn(`Could not record the restart of '${feature}': ${(e as Error).message}`);
+    }
+  }
   info(`Restarting containers for '${feature}' (slot ${slot})...`);
   const restarted = workspace
     ? await withStartRecord(workspace, "restart", () => composeRestart(feature))

@@ -792,11 +792,13 @@ export function clearWaiting(root: string): void {
   fs.rmSync(waitingPath(root), { force: true });
 }
 
-/** Why werkmeister last stopped this workspace on its own (SW-702): preemption or the idle reaper. */
+/** Werkmeister's last stop of this workspace: its own (SW-702), preemption or the idle reaper, or one *asked* for. */
 export interface LastStop {
   at: string;
   why: string;
   killed: string[];
+  /** Someone asked for it, so no session needs telling; the PR gate reads it (SW-1581). */
+  asked?: true;
 }
 
 const lastStopPath = (root: string) => path.join(dotDir(root), "last-stop.json");
@@ -821,6 +823,7 @@ export function readLastStop(root: string): LastStop | null {
       at: String(o.at),
       why: o.why,
       killed: Array.isArray(o.killed) ? o.killed.map(String) : [],
+      ...(o.asked === true && { asked: true as const }),
     };
   } catch {
     return null;

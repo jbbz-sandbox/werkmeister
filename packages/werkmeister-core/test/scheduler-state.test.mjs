@@ -858,6 +858,18 @@ test("the grant's nudge names why werkmeister stopped the feature and what it ki
     },
   ));
 
+test("the grant's nudge doesn't report a stop someone asked for (SW-1581)", () =>
+  queuedBehindHolders(
+    (fx) =>
+      writeLastStop(path.join(fx.root, "ws", "big"), {
+        at: "2026-11-18T00:00:00Z",
+        why: "a `feature stop`",
+        killed: [],
+        asked: true,
+      }),
+    (_started, ws) => assert.match(readNudge(ws) ?? "", /^Capacity freed/),
+  ));
+
 // Review (SW-702): a record no grant reported (its session had ended) was told on a much later, unrelated grant.
 test("a start drops a stop record no grant reported, so a later grant can't report it stale (SW-702)", () =>
   queuedBehindHolders(undefined, async (_started, ws) => {

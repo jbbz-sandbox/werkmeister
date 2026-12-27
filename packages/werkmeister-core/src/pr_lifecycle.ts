@@ -1844,23 +1844,33 @@ async function gateChecks(
       lines.push(loadNote(load, cores));
     }
     // SW-1576: killed again on its retry, a rerun won't help, even when its container went down with it.
-    const killedTwice =
-      why && firstCode === 137 && res.code === 137 && !timedOut && !stopSince(began);
+    const killedFirst =
+      why && firstCode === 137 && res.code !== 0 && !timedOut && !stopSince(began, startedBefore);
+    const killedTwice = killedFirst && res.code === 137;
     const gone =
       res.code && !killedTwice ? await stoppedUnder(container, began, startedBefore) : null;
-    if (killedTwice) {
+    // SW-1581: or its retry found the container down, and werkmeister recorded no stop.
+    if (killedTwice || (killedFirst && gone?.down)) {
       // Before the load note, which stays last (SW-209).
       lines.splice(
         -1,
         0,
-        `killed twice (exit 137), probably out of memory: check ${container}'s memory limit`,
+        killedTwice
+          ? `killed twice (exit 137), probably out of memory: check ${container}'s memory limit`
+          : `killed (exit 137), then ${container} was down for the retry and werkmeister recorded no stop: ` +
+              "probably out of memory, or something outside werkmeister stopped it. Check its memory limit",
       );
+      killedIn.add(container);
+      add(name, false, lines.join("\n"));
+    } else if (gone?.down && killedIn.has(container) && !stopSince(began, startedBefore)) {
+      // The killed row took it down: "rerun" here would contradict that row (SW-1581).
+      lines.splice(-1, 0, `${container} went down in the killed row above`);
       add(name, false, lines.join("\n"));
     } else if (gone) {
       // Its container stopped under it: not the change's verdict, so the gate exits 75 (SW-998), and the
       // rows it leaves unrun are its consequence, as after a NO_CAPACITY start.
       capacityShort = true;
-      lines.push(gone);
+      lines.push(gone.note);
       push({ name, ok: false, detail: lines.join("\n"), retry: true });
     } else {
       const { load, limit } =
@@ -1894,17 +1904,29 @@ async function gateChecks(
     }
     return res;
   };
-  /** Werkmeister's stop record, unless it is from before *began*: an earlier stop, which a restart leaves. */
-  const stopSince = (began: number) => {
+  /** Containers a row was killed in, probably out of memory. */
+  const killedIn = new Set<string>();
+  /**
+   * Werkmeister's stop record, unless it is from before the row *began* and before its container last started:
+   * an earlier stop, which a restart leaves. One in between is under way: it takes containers down in turn, each
+   * with Docker's 10 s grace, so it can reach the row's after the row began (SW-1581). Five minutes back at most:
+   * a stop that failed leaves its record beside a container still up.
+   */
+  const stopSince = (began: number, startedBefore: string | undefined) => {
     const stop = readLastStop(ws);
-    return stop && Date.parse(stop.at) >= began ? stop : null;
+    const started = Date.parse(startedBefore ?? "") || began;
+    const since = Math.min(began, Math.max(started, began - 5 * 60_000));
+    return stop && Date.parse(stop.at) >= since ? stop : null;
   };
-  /** Who stopped *container* during a row that *began* then, from werkmeister's stop record; null while it runs. */
+  /**
+   * Who stopped *container* during a row that *began* then, from werkmeister's stop record; null while it runs.
+   * *down*: it is still stopped, not restarted.
+   */
   const stoppedUnder = async (
     container: string,
     began: number,
     startedBefore: string | undefined,
-  ): Promise<string | null> => {
+  ): Promise<{ down: boolean; note: string } | null> => {
     const state = await deps.run("docker", [
       "inspect",
       "-f",
@@ -1915,19 +1937,23 @@ async function gateChecks(
     // SW-1435: Docker's restart policy or a recreate brings it back `running`, and the exec is lost with it.
     // Compared with the row's own pre-exec read, not `began`: the Docker VM's clock is not the host's.
     if (status === "running" && startedBefore && startedAt && startedAt !== startedBefore)
-      return (
-        `${container} restarted while this row ran: at ${startedAt}, by Docker's restart policy or a recreate ` +
-        "(werkmeister starts no container during the rows). The change didn't fail: rerun `werkmeister pr open`."
-      );
+      return {
+        down: false,
+        note:
+          `${container} restarted while this row ran: at ${startedAt}, by Docker's restart policy or a recreate ` +
+          "(werkmeister starts no container during the rows). The change didn't fail: rerun `werkmeister pr open`.",
+      };
     if (!["exited", "dead"].includes(status ?? "")) return null;
-    const last = stopSince(began);
-    return (
-      `${container} stopped while this row ran: ` +
-      (last
-        ? `werkmeister stopped it at ${last.at} (${last.why})`
-        : "werkmeister recorded no stop (a `feature stop`, the session's auto-stop, or Docker did)") +
-      ". The change didn't fail: rerun `werkmeister pr open`."
-    );
+    const last = stopSince(began, startedBefore);
+    return {
+      down: true,
+      note:
+        `${container} stopped while this row ran: ` +
+        (last
+          ? `werkmeister stopped it at ${last.at} (${last.why})`
+          : "werkmeister recorded no stop (Docker or something else outside werkmeister did)") +
+        ". The change didn't fail: rerun `werkmeister pr open`.",
+    };
   };
 
   const dir = repoDir(ws, file.dir);
