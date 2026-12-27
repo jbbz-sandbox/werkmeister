@@ -681,6 +681,7 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
       // os.homedir() reads HOME, so tokens, locks and anything else under ~ stay in the fixture.
       HOME: home,
       CODEX_HOME: path.join(home, ".codex"),
+      GROK_HOME: path.join(home, ".grok"),
       WERKMEISTER_CONFIG_FILE: configFile,
       WERKMEISTER_FIXTURE: "1",
       WERKMEISTER_GH_BIN: fakes.gh,

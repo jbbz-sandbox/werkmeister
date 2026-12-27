@@ -14,7 +14,7 @@ host daemon. The workspace's `harness` (in `.werkmeister/workspace.yml`, set by
 | Question tool (stage human checks) | `AskUserQuestion` | `AskUserQuestion` | none: a numbered plain-text block | none: a numbered plain-text block | `question` | none: a numbered plain-text block |
 | MCP server | plugin `.mcp.json` | daemon over `host.docker.internal` | daemon, registered by you | daemon, via `.codex/config.toml` | `opencode.json` | `.cursor/mcp.json` |
 | Hooks | `.claude/settings.json` | same | **unavailable** | `.codex/hooks.json` | `.opencode/plugins/werkmeister.js` (partial) | `.cursor/hooks.json` |
-| Session tools and Workspaces pane | yes | yes | no | yes | yes (limited) | agent state and Continue only |
+| Session tools and Workspaces pane | yes | yes | no | yes | yes (limited) | yes, except sending (Grok 2.x) |
 
 Details for the rows above:
 
@@ -22,7 +22,7 @@ Details for the rows above:
 
 - **MCP server.** Claude Code (plugin): the plugin's `.mcp.json` (`werkmeister internal mcp`, a stdio proxy to the daemon). Claude Code (devcontainer): `http://host.docker.internal:3002/mcp` with the workspace token, registered by `postCreateCommand`. Generic MCP harness: the daemon at `http://127.0.0.1:3002/mcp`, registered by you (below). Codex CLI: the daemon, registered by `workspace init` in `.codex/config.toml` (below). OpenCode: `mcp.werkmeister` in the workspace's `opencode.json`, written by `workspace init`. Cursor: `mcpServers.werkmeister` in the workspace's `.cursor/mcp.json`, written by `workspace init` with the workspace token ([Cursor](#cursor-grok-build)).
 - **Hooks.** Claude Code: session start, standards gate, PR guard, agent state, auto-stop. Generic MCP harness: `workspace init` and `werkmeister feature up` print `hooks: unavailable on mcp (…)`, the `hooks` MCP tool returns `hooks: "unavailable: …"`, and `AGENTS.md` carries the note. Codex CLI: the same hooks; see [Codex](#codex) for what differs. OpenCode: standards gate, PR guard and agent state; session-start context and auto-stop do not run (no such OpenCode events), and `workspace init` prints `hooks: partial on opencode (…)`. Cursor: the same hooks as Claude Code, in `.cursor/hooks.json`; Grok runs them once the folder is trusted ([Cursor](#cursor-grok-build)).
-- **Session tools** (`claude-transcript`, `claude-send`, `claude-resume`, `refine-prompt`, `pr-reconcile`) **and the Workspaces pane.** Generic MCP harness: the daemon still lists them, but they answer for Claude sessions only. Codex CLI: yes, from `~/.codex/sessions` ([Sessions](#sessions)); `refine-prompt` and `pr-reconcile` still run Claude Code. OpenCode: yes, over `opencode run`; the dashboard's live chat tail does not follow OpenCode sessions, and token totals read as zero. Cursor: `claude-resume`, Continue and New Session open `grok`, and the card reads the hooks' agent state; the other session tools don't read Grok sessions yet.
+- **Session tools** (`claude-transcript`, `claude-send`, `claude-resume`, `refine-prompt`, `pr-reconcile`) **and the Workspaces pane.** Generic MCP harness: the daemon still lists them, but they answer for Claude sessions only. Codex CLI: yes, from `~/.codex/sessions` ([Sessions](#sessions)); `refine-prompt` and `pr-reconcile` still run Claude Code. OpenCode: yes, over `opencode run`; the dashboard's live chat tail does not follow OpenCode sessions, and token totals read as zero. Cursor: `claude-transcript`, usage and the dashboard's live chat tail read Grok 2.x sessions, `claude-resume`, Continue and New Session open `grok`, and the card reads the hooks' agent state; `claude-send` and `pr-reconcile` are not supported.
 
 Examples of a generic MCP harness: GitHub Copilot CLI. Codex and Cursor have their own
 harnesses with hooks (`harness: codex`, `harness: cursor`).
@@ -254,13 +254,17 @@ before the rename runs only Cursor's own flat hook entries, so the hooks do not 
 standards gate also reads the file from `path` and the PR guard knows Grok's shell tool names
 (`run_terminal_command`, `run_terminal_cmd`, `Shell`), since Grok passes its own tool names to hooks.
 
-Sessions: Continue opens `grok --continue` (the folder's last session), and New Session, Start work
-and `claude-resume` open a fresh `grok`. `claude-resume` can't pick a session by id until werkmeister
-reads Grok sessions. The Workspaces card's state comes from the hooks. `claude-transcript`,
-`claude-send`, usage and the dashboard's live tail don't read Grok sessions yet: werkmeister doesn't read
-Grok's session store (`~/.grok/sessions/…`) yet. Model tiers don't apply: a cursor workspace
-records no model, so Grok uses its own default. A `model:` that is a Grok model id (not a tier name)
-reaches `grok -m`.
+Sessions: Continue opens `grok --continue` (the folder's last session), `claude-resume` opens
+`grok --resume <id>`, and New Session and Start work open a fresh `grok`. The Workspaces card's state
+comes from the hooks. `claude-transcript`, usage and the dashboard's live tail read what Grok 2.x keeps
+under `~/.grok/agent-host/` (`$GROK_HOME` moves `~/.grok`), for sessions started in the workspace or a
+code worktree. Older builds (Grok 1.x) keep sessions elsewhere, so theirs don't show. Messages carry no times, so
+active minutes read as unknown. Grok records no cost: the dollar figure uses the built-in `grok-4.7`
+rates, without the higher rate for prompts over 200K tokens, and a row in
+`~/.werkmeister/model-pricing.yaml` overrides them. Werkmeister can't send to a Grok session yet:
+`claude-send` says so, and when a PR needs work `werkmeister pr watch` reports that it could not resume
+the session, so continue it yourself. Model tiers don't apply: a cursor workspace records no model, so
+Grok uses its own default. A `model:` that is a Grok model id (not a tier name) reaches `grok -m`.
 
 Checked on Grok 1.0.116: `grok --help` lists `--trust`, `--continue`, `--resume`, `-m` and the
 headless `-p`; `grok inspect` loads `.cursor/mcp.json` in an untrusted folder, and in a trusted one

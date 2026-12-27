@@ -116,7 +116,7 @@ Where each harness keeps its sessions:
 | Claude Code | `~/.claude/projects/<cwd, each non-alphanumeric character as ->/<id>.jsonl` |
 | Codex | `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl` (`~/.codex` by default) |
 | OpenCode | `opencode session list --format json` and `opencode session export <id>` |
-| Cursor | not read (agent state from hooks only) |
+| Cursor | `~/.grok/agent-host/projects/<cwd, each run of non-alphanumeric characters as ->/agent-transcripts/<id>/<id>.jsonl`, with the cwd in `sessions/<id>/meta.json` and the tokens in `sessions/<id>/usage.json` (Grok 2.x; `$GROK_HOME` moves `~/.grok`) |
 
 ## Usage reporting
 

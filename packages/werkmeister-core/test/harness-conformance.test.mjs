@@ -9,9 +9,10 @@ import path from "node:path";
 import { test } from "node:test";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "harness-conformance-")));
-// Session stores live under HOME and CODEX_HOME; point both into the temp root before dist loads.
+// Session stores live under HOME, CODEX_HOME and GROK_HOME; point all into the temp root before dist loads.
 process.env.HOME = path.join(root, "home");
 process.env.CODEX_HOME = path.join(root, "codex");
+process.env.GROK_HOME = path.join(root, "grok");
 const bin = path.join(root, "bin");
 for (const d of [process.env.HOME, process.env.CODEX_HOME, bin])
   fs.mkdirSync(d, { recursive: true });
@@ -165,6 +166,30 @@ const SEEDS = {
     );
     // shortcut in opencode/transcript.ts: no token totals for OpenCode sessions.
     return { sessionId: "s-opencode", tokens: false };
+  },
+  cursor(dir) {
+    // The files Grok 2.0.25 writes.
+    const store = path.join(process.env.GROK_HOME, "agent-host");
+    const slug = dir.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const session = path.join(store, "sessions", "s-cursor");
+    const transcript = path.join(store, "projects", slug, "agent-transcripts", "s-cursor");
+    for (const d of [session, transcript]) fs.mkdirSync(d, { recursive: true });
+    const line = (role, text) =>
+      JSON.stringify({ role, message: { content: [{ type: "text", text }] } });
+    fs.writeFileSync(
+      path.join(transcript, "s-cursor.jsonl"),
+      `${line("user", "<user_query>\nhi\n</user_query>")}\n${line("assistant", "ok")}\n`,
+    );
+    fs.writeFileSync(
+      path.join(session, "meta.json"),
+      JSON.stringify({ sessionId: "s-cursor", createdAtMs: 1, workspacePaths: [dir] }),
+    );
+    const usage = { inputTokens: 10, cachedReadTokens: 0, outputTokens: 20 };
+    fs.writeFileSync(
+      path.join(session, "usage.json"),
+      JSON.stringify({ session: { turnCount: 1, modelUsage: { "grok-4.7": usage } }, turns: [] }),
+    );
+    return { sessionId: "s-cursor", tokens: true };
   },
 };
 
