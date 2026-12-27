@@ -388,7 +388,7 @@ export const _WIZARD_PROMPTS: readonly PromptSpec[] = [
     help:
       "What kind of work this is; selects the phase sequence and the " +
       "pre-implementation gate in AGENTS.md. Types from `~/.werkmeister/workflows/` and " +
-      "repos' `.werkmeister/workflows/` are listed too.",
+      "the repos' and organization repo's `.werkmeister/workflows/` are listed too.",
     acceptEmpty: false,
     // Lowercase-hyphen, not the built-ins: a workflow on a repo branch isn't in the choices (SW-1077).
     pattern: "^[a-z0-9]+(-[a-z0-9]+)*$",

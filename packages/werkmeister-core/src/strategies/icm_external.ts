@@ -3,7 +3,8 @@
  * `<work_type>/` holding `workflow.yaml` (the stage list) and `stages/<name>.md` (each
  * stage's contract, in the same sections as a rendered stage CONTEXT.md and icm-architect's
  * stage template). Looked up in each repo's `.werkmeister/workflows/`, then
- * `~/.werkmeister/workflows/`; the first match replaces the built-in of that name whole.
+ * `~/.werkmeister/workflows/`, then the organization repo's `.werkmeister/workflows/`;
+ * the first match replaces the built-in of that name whole.
  */
 
 import { createHash } from "node:crypto";
@@ -16,6 +17,7 @@ import { STAGE_ROLES } from "../archetypes.js";
 import { getReposRoot, loadReposConfig, type StageRole, sandboxHome } from "../config.js";
 import { DOT_DIR } from "../dot_dir.js";
 import { SandboxError } from "../errors.js";
+import { standardsDirPath } from "../global_config.js";
 import { repoDirs } from "../standards.js";
 import type { Contract, IcmVars, Stage } from "./icm_templates.js";
 
@@ -52,13 +54,13 @@ function realPath(p: string): string {
   }
 }
 
-/** The grants a workflow in *dir* may ask for: USER_GRANTS under `~/.werkmeister/workflows/`, else ALLOWED_GRANTS. */
+/** The grants a workflow in *dir* may ask for: USER_GRANTS directly in `~/.werkmeister/workflows/`, else ALLOWED_GRANTS. */
 export function grantsFor(dir: string): string[] {
   // SW-1122: by real path, so a symlink from there into a repo gets a repo's grants. userDir keeps
-  // `workflows` unresolved, so a root linked into a repo counts as the repo.
+  // `workflows` unresolved, so a root linked into a repo counts as the repo. SW-1595: a direct child
+  // only, so an organization repo cloned inside the folder doesn't count as the person's own.
   const userDir = path.join(realPath(path.resolve(sandboxHome())), "workflows");
-  const rel = path.relative(userDir, realPath(path.resolve(dir)));
-  return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? USER_GRANTS : ALLOWED_GRANTS;
+  return path.dirname(realPath(path.resolve(dir))) === userDir ? USER_GRANTS : ALLOWED_GRANTS;
 }
 
 const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -73,12 +75,23 @@ const SECTIONS: Record<string, keyof Contract> = {
 };
 const LISTS = new Set<keyof Contract>(["inputs", "process", "outputs"]);
 
+/**
+ * The workflow folders outside a workspace's repos, highest precedence first: the person's, then the
+ * organization repo's, which is the checkout `overrides.standards_dir` names (SW-1595).
+ */
+export function sharedRoots(): string[] {
+  return [
+    path.join(sandboxHome(), "workflows"),
+    path.join(standardsDirPath(), ".werkmeister", "workflows"),
+  ];
+}
+
 /** Where *workType* is looked up, highest precedence first. */
 export function workflowDirs(workspaceRoot: string | undefined, workType: string): string[] {
   const repos = workspaceRoot ? repoDirs(workspaceRoot) : [];
   return [
     ...repos.map((r) => path.join(r, ".werkmeister", "workflows", workType)),
-    path.join(sandboxHome(), "workflows", workType),
+    ...sharedRoots().map((r) => path.join(r, workType)),
   ];
 }
 
@@ -96,12 +109,12 @@ export function findWorkflow(workspaceRoot: string | undefined, workType: string
 }
 
 /**
- * The work types found in `~/.werkmeister/workflows/` and in each registered repo's checkout,
+ * The work types found in the `sharedRoots()` and in each registered repo's checkout,
  * sorted; for the create form's choices, so it lists folders and never validates them.
  */
 export function listWorkflowTypes(): string[] {
   const roots = [
-    path.join(sandboxHome(), "workflows"),
+    ...sharedRoots(),
     ...Object.keys(loadReposConfig()).map((r) =>
       path.join(getReposRoot(), r, ".werkmeister", "workflows"),
     ),

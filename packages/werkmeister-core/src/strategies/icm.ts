@@ -13,7 +13,7 @@ import * as path from "node:path";
 import { stringify as stringifyYaml } from "yaml";
 import { candidateServiceNames, stageTextBlocks } from "../archetypes.js";
 import { COMPOSE_FILE } from "../compose_file.js";
-import { dotDir, IDLE_SERVICE_TYPES, loadArchetypes, sandboxHome } from "../config.js";
+import { dotDir, IDLE_SERVICE_TYPES, loadArchetypes } from "../config.js";
 import { logsDir } from "../dot_dir.js";
 import { standardsDirPath, standardsDirProblem } from "../global_config.js";
 import {
@@ -43,6 +43,7 @@ import {
   findWorkflow,
   loadWorkflow,
   readWorkflowLock,
+  sharedRoots,
   TEMPLATE_CHANGED,
   USER_GRANTS,
   WORKFLOW_LOCK,
@@ -624,12 +625,13 @@ function init(ctx: InitContext): void {
   const wt = (ctx.inputs["work_type"] ?? "").trim().toLowerCase();
   const [ext, ...shadowed] = workflowCandidates(root, wt);
   if (ext) {
-    const user = path.join(sandboxHome(), "workflows", wt);
+    const shared = sharedRoots().map((r) => path.join(r, wt));
     const replaces = Object.hasOwn(ICM_TEMPLATES, wt) ? ` (replaces the built-in ${wt})` : "";
+    const overridden = shadowed.filter((d) => shared.includes(d));
     info(
-      `work_type "${wt}": workflow from ${ext}${replaces}${shadowed.includes(user) ? `; shadows ${user}` : ""}.`,
+      `work_type "${wt}": workflow from ${ext}${replaces}${overridden.length ? `; shadows ${overridden.join(" and ")}` : ""}.`,
     );
-    for (const dir of shadowed.filter((d) => d !== user))
+    for (const dir of shadowed.filter((d) => !shared.includes(d)))
       warn(`work_type "${wt}": ${dir} is shadowed by ${ext} (repos are searched in name order).`);
   } else if (wt && !Object.hasOwn(ICM_TEMPLATES, wt))
     warn(
