@@ -26,6 +26,7 @@ import {
 } from "werkmeister-core/fragment_detect";
 import type { Runner } from "werkmeister-core/machine_setup";
 import { RegistryError } from "werkmeister-core/registry_sync";
+import { defaultStandards } from "werkmeister-core/standards";
 import { Colors, error, info, success, warn } from "../lib/config.js";
 import { claudeResolver, SdkMissingError } from "../lib/harness/claude/assist_resolver.js";
 import { confirm } from "../lib/wizard.js";
@@ -45,6 +46,8 @@ export interface DetectDeps {
   reposRoot: string;
   localPath: string;
   portsPerSlot: number;
+  /** Proposed as `repo.standards` in a new fragment. */
+  standards: string[];
   cwd: string;
 }
 
@@ -61,6 +64,10 @@ function printFields(fields: Record<string, FieldValue>): void {
 }
 
 function printPlan(plan: Plan): void {
+  if (plan.standards) {
+    console.log(`\n  ${Colors.BOLD}repo${Colors.RESET}`);
+    printFields({ standards: plan.standards });
+  }
   for (const s of plan.services) {
     console.log(
       `\n  ${Colors.BOLD}${s.name}${Colors.RESET} ${Colors.DIM}(${s.dir})${Colors.RESET}`,
@@ -119,6 +126,7 @@ export async function runDetect(args: DetectArgs, deps: DetectDeps): Promise<num
       runner: deps.runner,
       localPath: deps.localPath,
       portsPerSlot: deps.portsPerSlot,
+      standards: deps.standards,
     });
   } catch (e) {
     if (e instanceof AllocationError || e instanceof RegistryError) {
@@ -214,6 +222,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
       reposRoot: getReposRoot(),
       localPath: servicesLocalYamlPath(),
       portsPerSlot: portsPerSlot(),
+      standards: defaultStandards(),
       cwd: process.cwd(),
     },
   );

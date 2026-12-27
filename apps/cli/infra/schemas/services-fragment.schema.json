@@ -56,6 +56,14 @@
           "type": "string",
           "description": "The command an agent runs on the files it touched before running tests, so formatting lands in its own commit; `{files}` is replaced with those files, and without it the command runs as written (e.g. `pnpm exec biome check --write {files}`, `uv run ruff format {files}`, `./gradlew spotlessApply`). The gate also runs it on the branch's changed files before `lint`: `pr gate --tests` names what it rewrote, and `pr gate` fails until those rewrites are committed."
         },
+        "standards": {
+          "$ref": "#/definitions/names",
+          "description": "Coding standards for this repo, by `domain:`. Replaces the default set (the modules marked `universal:` in the standards tree); `[]` means no default set, and leaving the key out keeps it. Services' archetypes and the repo's own `.werkmeister/standards/` still add theirs (docs/registry-fragments.md)."
+        },
+        "standards_remove": {
+          "$ref": "#/definitions/names",
+          "description": "Coding standards this repo opts out of, by `domain:`, whether the default set, an archetype or the repo's own tree brings them in."
+        },
         "no_service_paths": {
           "type": "array",
           "items": { "type": "string" },

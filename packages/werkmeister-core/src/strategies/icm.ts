@@ -27,7 +27,13 @@ import { buildIssuesReportMd } from "../issues_report.js";
 import { buildPrRulesMd, CHAT_APPROVAL } from "../pr_rules.js";
 import { info, success, warn } from "../reporter.js";
 import { deferMachineSteps, RUN_LIMITS } from "../run_start.js";
-import { loadStandardsModules, repoDirs, resolveActiveStandards } from "../standards.js";
+import {
+  exceptSuffix,
+  loadStandardsModules,
+  type ResolvedStandards,
+  repoDirs,
+  resolveStandards,
+} from "../standards.js";
 import { repoRel } from "../workspace_layout.js";
 import {
   _INPUT_FIELDS,
@@ -72,9 +78,7 @@ const PONYTAIL_ROW =
   "if it is not listed, make the smallest change that fully solves the task " +
   "| any code edit |";
 
-interface Resolved {
-  active: string[];
-  notActive: string[];
+interface Resolved extends ResolvedStandards {
   modules: Record<string, Record<string, any>>;
 }
 
@@ -144,17 +148,17 @@ function vars(ctx: InitContext, stages: Stage[]): IcmVars {
 }
 
 // The same resolution jit's step 5b makes; the gate manifest is not written.
-function resolveStandards(ctx: InitContext): Resolved {
+function workspaceStandards(ctx: InitContext): Resolved {
   const modules = loadStandardsModules(null, repoDirs(ctx.workspaceRoot));
   if (!Object.keys(modules).length) {
     warn(
       standardsDirProblem() ||
         `no standard modules found in ${standardsDirPath()} — _shared/standards.md lists none`,
     );
-    return { active: [], notActive: [], modules };
+    return { active: [], notActive: [], exceptRepos: {}, modules };
   }
   const [servicesConfig, reposConfig] = loadSandboxServiceConfigs(ctx.workspaceRoot);
-  const [active, notActive] = resolveActiveStandards(
+  const resolved = resolveStandards(
     ctx.repos.map(([name]) => name),
     servicesConfig,
     reposConfig,
@@ -162,7 +166,7 @@ function resolveStandards(ctx: InitContext): Resolved {
     modules,
     list(ctx.meta["SERVICES"]),
   );
-  return { active, notActive, modules };
+  return { ...resolved, modules };
 }
 
 function appliesWhen(meta: Record<string, any>): string {
@@ -189,7 +193,8 @@ function renderStandards(r: Resolved): string {
     "| Standard | Read | Applies when |",
     "|---|---|---|",
     ...r.active.map(
-      (d) => `| ${d} | \`${standardsPath(r.modules[d])}\` | ${appliesWhen(r.modules[d])} |`,
+      (d) =>
+        `| ${d} | \`${standardsPath(r.modules[d])}\` | ${appliesWhen(r.modules[d])}${exceptSuffix(r.exceptRepos[d])} |`,
     ),
     PONYTAIL_ROW,
     "",
@@ -479,7 +484,7 @@ function renderBrief(ctx: InitContext): string {
 function render(ctx: InitContext): Record<string, string> {
   const stages = templateFor(ctx.inputs["work_type"] ?? "", ctx.workspaceRoot);
   const dirs = stageDirs(stages);
-  const r = resolveStandards(ctx);
+  const r = workspaceStandards(ctx);
   const base = vars(ctx, stages);
   const files: Record<string, string> = {
     "_shared/standards.md": renderStandards(r),

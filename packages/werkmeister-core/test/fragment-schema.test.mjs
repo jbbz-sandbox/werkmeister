@@ -352,3 +352,13 @@ test("core validate says a probe pins the CLI's root and never drops NODE_TEST_C
     /drops `NODE_TEST_CONTEXT` from the child env|minus `NODE_TEST_CONTEXT`/,
   );
 });
+
+test("repo: standards and standards_remove take a list of names, empty included (SW-937)", () => {
+  const ok = (repo) => validate({ ...withoutRepo, repo });
+  assert.ok(ok({}));
+  assert.ok(ok({ standards: [] }));
+  assert.ok(ok({ standards: ["engineering"], standards_remove: ["comments"] }));
+  for (const bad of ["engineering", null, [""]]) assert.equal(ok({ standards: bad }), false);
+  assert.equal(ok({ standards_remove: [1] }), false);
+  assert.equal(ok({ standard: [] }), false);
+});

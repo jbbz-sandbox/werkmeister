@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
 
-import { planFragment, renderFragment } from "../dist/fragment_detect/index.js";
+import { planFragment, planSummary, renderFragment } from "../dist/fragment_detect/index.js";
 import { fixture, noTools } from "./fragment-detect-helpers.mjs";
 
 const opts = (root) => ({
@@ -315,4 +315,26 @@ test("a local service the existing DATABASE_URL names covers the compose datasto
   );
   // Without the local service, the datastore is still proposed.
   assert.ok(run({ "docker-compose.yml": compose }).infrastructure.postgres);
+});
+
+test("a new fragment proposes repo.standards as a guess; an existing one is not given it (SW-937)", () => {
+  const files = { Dockerfile: "FROM node:22\nEXPOSE 3000\n" };
+  const run = (root, standards) => {
+    const plan = planFragment(root, { ...opts(root), standards });
+    return { plan, ...renderFragment(plan) };
+  };
+  const root = fixture(files, "app");
+  const first = run(root, ["comments", "engineering"]);
+  assert.match(
+    first.yaml,
+    /\nrepo:\n {2}standards: # guessed: the default set; .+\n {4}- comments\n {4}- engineering\n/,
+  );
+  assert.ok(first.added.includes("repo.standards"));
+  assert.deepEqual(planSummary(first.plan).standards.value, ["comments", "engineering"]);
+  assert.equal(parse(run(root, []).yaml).repo, undefined, "no default set, no key");
+
+  const existing = { ...files, ".werkmeister/services.yaml": "services:\n  app:\n    path: .\n" };
+  const second = run(fixture(existing, "app"), ["comments"]);
+  assert.ok(second.changed, "the scan still filled other gaps");
+  assert.equal(parse(second.yaml).repo, undefined);
 });

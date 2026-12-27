@@ -16,6 +16,9 @@ URL 404s, and either one outranks the local mapping (the merge also rejects `$sc
 an unexpected top-level key):
 
 ```yaml
+repo:                             # optional; settings for the whole repo
+  standards: [engineering]        # optional; replaces the default coding standards, [] for none. See "Choosing standards"
+  standards_remove: [comments]    # optional; standards this repo never gets
 services:
   my-api:
     path: services/my-api         # within the repo; `.` for the whole repo; a `..` segment fails the merge
@@ -76,6 +79,42 @@ Rules:
 
 Per-machine values (`k8s_context`, a bigger `memory_limit` on your laptop) go in
 `~/.werkmeister/services.local.yaml`, which merges last.
+
+## Choosing standards
+
+The standards tree marks some modules `universal:`. They are the default set: a repo gets them until its fragment says otherwise. Two keys on the `repo:` block change that, both lists of `domain:` names:
+
+| Key | What it does |
+|---|---|
+| `standards` | Replaces the default set. `[]` means no default set. Leave the key out to keep it |
+| `standards_remove` | Drops a standard from this repo, whatever asks for it |
+
+To keep everything except the comment rules:
+
+```yaml
+repo:
+  standards_remove: [comments]
+```
+
+**What a repo gets**, in order:
+
+1. `standards`, or the default set when the key is missing.
+2. The `standards:` of its services' [archetypes](#archetypes): the services the workspace selects, or all of the repo's when it selects none.
+3. The repo's own standards in `.werkmeister/standards/`.
+4. Standards whose `task_signatures` match the workspace's task text, only when `standards` is missing.
+5. Minus `standards_remove`.
+
+So `standards: []` does not switch off what an archetype asks for. The built-in `node-tool` asks for `engineering` and `testing`. A repo that wants no standards at all removes those by name too, or uses an archetype without `standards:`.
+
+**Several repos in one workspace.** Each repo is resolved on its own and the results are joined, so one repo's opt-out never changes another's rules. A standard that only some of the repos opted out of stays in the workspace's table, and its row names the repos it does not apply to.
+
+**One workspace only.** `standards_override: {add: [...], remove: [...]}` in `.werkmeister/workspace.yml` applies after the repos' choices and can remove any standard.
+
+**Your own standard can't replace a shared one.** A module in `.werkmeister/standards/` with the name of a module in the standards tree is an error in `werkmeister standards check`. Remove the shared one by name and give yours another name. The check also reports a name in either key that no module has.
+
+**When it takes effect.** A workspace reads both keys from its own branch's fragment. For other workspaces, merge the change and run `werkmeister registry sync`. An existing workspace's standards table updates at its next `werkmeister workspace init`. In a JIT workspace the skills and the edit gate update earlier, when its next session starts, so until that init the table can name a skill that is gone.
+
+**Repos from before these keys** need no edit: without the keys they keep the default set. `werkmeister machine detect` writes `standards:` with the default set into a new fragment, marked `# guessed:`, and never adds it to an existing one.
 
 ## Archetypes
 

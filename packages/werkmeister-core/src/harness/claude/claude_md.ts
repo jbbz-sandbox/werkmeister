@@ -39,7 +39,7 @@ import { issueLink } from "../../issue_tracker.js";
 import { HOST_SCRIPT_RULE, HOST_SCRIPT_RULE_NO_PROBE } from "../../pr_rules.js";
 import { standardsSource, standardsUrl } from "../../skill_gen.js";
 import { getServicePort } from "../../slots.js";
-import { universalStandards } from "../../standards.js";
+import { exceptSuffix, universalStandards } from "../../standards.js";
 import { renderIssueRef } from "../../strategies/issue_section.js";
 import type { IssueRef } from "../../strategies/types.js";
 import { repoDir, repoRel } from "../../workspace_layout.js";
@@ -169,8 +169,9 @@ export function buildStandardsRoutingSection(
   modules: Record<string, Record<string, any>>,
   repoNames: string[],
   workType: string = "",
+  exceptRepos: Record<string, string[]> = {},
 ): string {
-  const universal = universalStandards(modules);
+  const universal = universalStandards(modules).filter((k) => active.includes(k));
   const rows: string[] = [];
   for (const key of active) {
     const meta = modules[key] ?? {};
@@ -180,7 +181,7 @@ export function buildStandardsRoutingSection(
     } else {
       loadsOn = ((meta["applies_to"] || []) as string[]).map((g) => `\`${g}\``).join(", ") || "—";
     }
-    rows.push(`| ${key} | \`w9r-${key}-standard\` | ${loadsOn} |`);
+    rows.push(`| ${key} | \`w9r-${key}-standard\` | ${loadsOn}${exceptSuffix(exceptRepos[key])} |`);
   }
 
   const reposLabel = repoNames.length > 0 ? repoNames.join(", ") : "none discovered";
@@ -192,9 +193,9 @@ export function buildStandardsRoutingSection(
   const treeUrl = standardsUrl(standardsSource(), "", "tree");
   const sourceLine = treeUrl ? `\n> Module source: ${treeUrl}` : "";
 
-  // Named from the tree's own universal set rather than spelled out: an org
-  // whose base is not comments+engineering would otherwise read a phase-entry
-  // instruction listing skills its workspace does not have. `w9r-ponytail` is a
+  // Named from the active universal set rather than spelled out: an org whose
+  // base is not comments+engineering, or a repo that opted out of one, would
+  // otherwise read an instruction listing skills its workspace does not have. `w9r-ponytail` is a
   // vendored entry skill, not a standard, so it stays literal.
   const universalSkills = ["`w9r-ponytail`", ...universal.map((k) => `\`w9r-${k}-standard\``)].join(
     " + ",

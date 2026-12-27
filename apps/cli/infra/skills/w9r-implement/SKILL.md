@@ -15,10 +15,10 @@ in context before the first generation pass — loading them after code exists i
    - `w9r-ponytail` — the decision ladder (does this need to exist? already in the codebase?
      stdlib first? simplest thing that works). If it isn't listed, say so once and
      continue.
-   - `w9r-comments-standard` — the universal comment rubric.
-   - `w9r-engineering-standard` — the universal architectural constraints (fit,
-     additive/reversible change, performance budgets, PR sizing). Ungated: it
-     applies to any code edit, not a specific file type.
+   - every row of that block whose "Loads on" says "any code edit". Usually these are
+     `w9r-comments-standard` (the comment rubric) and `w9r-engineering-standard` (fit,
+     additive/reversible change, performance budgets, PR sizing). A repo can opt out, so
+     load only the ones listed, and skip one for files in a repo its row excepts.
 3. **Read the workspace notes** in `.werkmeister/notes/` before the first edit: every
    `decision` and `contract` note plus the latest `handoff` note (skip
    `status: superseded`; missing/empty directory → continue).

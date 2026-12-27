@@ -81,6 +81,16 @@ test("a repo's modules are active in its workspace, and standards_override.remov
   ]);
 });
 
+test("standards_override.remove drops a universal standard (SW-937)", () => {
+  const { global, repo } = fixture();
+  const modules = loadStandardsModules(global, [repo]);
+  const wc = { standards_override: { remove: ["comments"] } };
+  assert.deepEqual(resolveActiveStandards(["fhir"], {}, {}, wc, modules, [], {}), [
+    ["smart"],
+    ["comments", "config"],
+  ]);
+});
+
 test("standards check covers repo trees under repos_root and reports a domain clash", () => {
   const { tmp, global, repo } = fixture();
   write(repo, { ".werkmeister/standards/bad.md": "---\nsummary: no domain\n---\n" });

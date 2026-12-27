@@ -71,11 +71,13 @@ it under OPEN QUESTIONS; do not silently expand your own mandate.
   three answer it. If it balloons, stop and report what you have plus what is
   still open.
 - Validate against the code standards — named, not loaded. Check each option
-  against \`w9r-engineering-standard\` (architectural fit, additive/reversible
-  change, performance budgets, PR sizing) and any domain standard the change
-  would touch. Do not load those skills — this phase is read-only; name them
-  as the validation target. An option that violates a standard is not viable:
-  fix it or record the violation as a tradeoff.
+  against the standards the workspace \`AGENTS.md\` "Standards routing" table
+  lists: those that load on any code edit (usually \`w9r-engineering-standard\`:
+  architectural fit, additive/reversible change, performance budgets, PR
+  sizing) and any domain standard the change would touch. Do not load those
+  skills — this phase is read-only; name them as the validation target. An
+  option that violates a standard is not viable: fix it or record the
+  violation as a tradeoff.
 - Deliverable shape — converge on something a human can act on. Options
   analysis (default): scope & givens · existing prior art · options (approach,
   tradeoffs, standards fit, evidence tags) · recommendation if requested · open

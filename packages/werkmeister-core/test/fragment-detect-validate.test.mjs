@@ -33,6 +33,14 @@ test("a generated fragment is valid", () => {
   assert.deepEqual(validateFragment(renderFragment(plan), plan, path.dirname(root)), []);
 });
 
+test("a generated fragment that proposes repo.standards is valid (SW-937)", () => {
+  const root = fixture(SHOP, "shop");
+  const plan = planFragment(root, { ...opts(root), standards: ["comments"] });
+  const rendered = renderFragment(plan);
+  assert.ok(rendered.added.includes("repo.standards"));
+  assert.deepEqual(validateFragment(rendered, plan, path.dirname(root)), []);
+});
+
 test("a service name another repo already has fails the trial merge", () => {
   const root = fixture(SHOP, "shop");
   const other = path.join(path.dirname(root), "legacy", ".werkmeister");

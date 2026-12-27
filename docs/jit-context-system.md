@@ -86,8 +86,8 @@ standard bodies. They are **not** loadable standards.
 **Repo standards.** A repo can also carry standards that apply only to its own code, in
 `<repo>/.werkmeister/standards/`. That folder uses the same two shapes and frontmatter as
 the global tree. A workspace that checks out the repo loads them on top of the global tree,
-and they are active there without an archetype selecting them; `standards_override.remove`
-can still drop one. Workspaces without the repo never see them. Each one's generated skill
+and they are active there without an archetype selecting them; the repo's `standards_remove` or
+the workspace's `standards_override.remove` can still drop one. Workspaces without the repo never see them. Each one's generated skill
 links to that repo's checkout. A repo module whose `domain` the global tree also has is
 dropped, so the global module wins. `werkmeister standards check` validates every main
 checkout's tree under `paths.repos_root` and reports such a clash.
@@ -104,6 +104,7 @@ applies_to:                # required; non-empty list of globs — the file gate
   - "**/*.tsx"
   - "**/components/**"
 phase: [implement, review] # optional; MUST be a list if present; default [implement, review]
+universal: 1               # optional; an integer: part of the default set, in this load order (§3.3)
 task_signatures:           # optional; case-insensitive substrings matched against task text (§4.3)
   - "federation"
   - "apollo gateway"
@@ -126,20 +127,23 @@ task_signatures:           # optional; case-insensitive substrings matched again
   Eligibility is computed from *content shape* — a STANDARD.md carrying both `## Rules` and
   `## Don't` (`packages/werkmeister-core/src/graduate.ts::eligibleDomains`), not a fixed list.
 
-### 3.3 Universal standards
+### 3.3 Universal standards: the default set
 
-`UNIVERSAL_STANDARDS = ["comments", "engineering"]` (`packages/werkmeister-core/src/standards.ts`). Tuple
-order is semantic (base first). Universals are always active in every workspace, ungated by
-file type (`applies_to: ["**/*"]`), never listed in any archetype's `standards:`, loaded at
-implement-phase entry, and always included in post-compaction re-injection when anything
-changed.
+A module with `universal: <n>` in its frontmatter belongs to the default set (`comments` and
+`engineering` in the example tree). `<n>` is its load order, base first
+(`packages/werkmeister-core/src/standards.ts::universalStandards`). A repo gets the default set until its
+fragment sets `repo.standards`, and a repo or a workspace can remove any of them by name
+([Choosing standards](registry-fragments.md#choosing-standards)). While active, a universal
+standard is ungated by file type, loaded at implement-phase entry, and included in
+post-compaction re-injection when anything changed.
 
 ## 4. Resolution semantics
 
-### 4.1 Workspace activation (init time) — `resolveActiveStandards`
+### 4.1 Workspace activation (init time) — `resolveStandards`
 
-The registry is `~/.werkmeister/services.yaml`, whose `archetypes:` block is the single control
-surface. The built-in ones ship with werkmeister, and a repo's fragment may
+The registry is `~/.werkmeister/services.yaml`. Two parts of it choose standards: the `archetypes:`
+block, per kind of service, and each repo's `standards` and `standards_remove`
+([Choosing standards](registry-fragments.md#choosing-standards)). The built-in ones ship with werkmeister, and a repo's fragment may
 [add its own](registry-fragments.md#archetypes). An archetype bundles what a service *type*
 contributes to a workspace:
 
@@ -165,16 +169,29 @@ Resolution:
 services.yaml:  repos.<repo>.services  →  service.archetype  →  archetypes.<name>.standards
 ```
 
-1. Candidate services = the workspace's **selected** services (declared intent) if any, else
-   the union of services across the workspace's repos. Selected-wins matters for monorepos: a
-   repo spanning ui+graphql+api would otherwise activate everything for every workspace.
-2. Union each candidate service's archetype `standards:` keys. A legacy bare `standards: [ui]`
-   on a service is normalized into an anonymous archetype by
+For each repo in the workspace, on its own:
+
+1. Start with the repo's `standards` when set (`[]` included), else the default set (§3.3).
+2. Add the archetype `standards:` keys of its candidate services: the workspace's **selected**
+   services (declared intent) that belong to it, or all of its services when the workspace
+   selects none. Selected-wins matters for monorepos: a repo spanning ui+graphql+api would
+   otherwise activate everything for every workspace. A legacy bare `standards: [ui]` on a
+   service is normalized into an anonymous archetype by
    `packages/werkmeister-core/src/archetypes.ts` — both forms coexist.
-3. Apply `.werkmeister/workspace.yml` `standards_override: {add: [...], remove: [...]}` — the
-   durable per-workspace edit surface that survives regeneration.
-4. Add `UNIVERSAL_STANDARDS`; intersect with modules that actually exist.
-5. Output `(active, notActive)`, universals first in tuple order.
+3. Add the repo's own modules (§3), and the task-text matches (§4.3) when `standards` is not set.
+4. Subtract the repo's `standards_remove`.
+
+Then for the workspace:
+
+5. Join the repos' results. A standard that a repo opted out of but another repo keeps stays
+   active, and its table row names the repo it does not apply to. The edit gate (§6) and the
+   post-compaction reminder (§4.2) work per workspace, so either can still name such a standard
+   for a change in the repo that opted out.
+6. Apply `.werkmeister/workspace.yml` `standards_override: {add: [...], remove: [...]}` — the
+   durable per-workspace edit surface that survives regeneration. It removes any standard,
+   universal ones included.
+7. Intersect with modules that actually exist. Output `active` (universals first, in load
+   order), `notActive` and `exceptRepos`.
 
 A service's own `test:` overrides its archetype's template
 (`archetypes.ts::serviceTestCommand`) — the test command is a property of the repo's tooling,
@@ -185,8 +202,9 @@ inside the workspace.
 
 Changed paths = (merge-base vs `origin/main`|`main` diff) ∪ uncommitted (`git status
 --porcelain`), unioned across every git repo/worktree directly under the workspace root.
-Each non-universal module matches if any changed path fnmatches any `applies_to` glob;
-universals append whenever anything changed. The git layer is best-effort with a 5s timeout
+Only the standards active in the workspace's `.werkmeister/standards.json` count; without that
+file, every module does. Each non-universal module matches if any changed path fnmatches any
+`applies_to` glob; universals append whenever anything changed. The git layer is best-effort with a 5s timeout
 and never raises — it feeds a session-launch hook.
 
 Known accepted limitation: `fnmatch` keeps `/` literal, so repo-root files under-match
@@ -198,6 +216,8 @@ Distinct from the edit-time gate, and it fires *earlier*. The workspace's starti
 names libraries and concepts up front ("federation", "RemoteGraphQLDataSource"), so a domain
 the service selection did not imply gets surfaced **before any code is authored** — the window
 the gate structurally misses, since a `Write` payload already contains the drafted file.
+
+A repo that sets `repo.standards` gets only what it asked for, so this matching skips it (§4.1).
 
 Case-insensitive substring match of each module's `task_signatures` against the task text. A
 coarse net at the gate's altitude, deliberately not an import parser.
@@ -445,7 +465,7 @@ builtins-only.
 **The manifest is a compilation, not a second source of truth.**
 `buildStandardsManifest`/`writeStandardsManifest` emit `.werkmeister/standards.json` (`domain →
 {applies_to, summary}` for every active non-universal standard, the active universal keys, and
-`phase_gate` when the work type has one) from the same `resolveActiveStandards` output that
+`phase_gate` when the work type has one) from the same `resolveStandards` output that
 produces the AGENTS.md routing table. It cannot diverge from the table. The one exception is
 `phase_gate`: only `werkmeister workspace init` introduces it, alongside the AGENTS.md that explains
 it. `werkmeister skills sync` recompiles `phase_gate` from `.werkmeister/workspace.yml`'s `work_type`

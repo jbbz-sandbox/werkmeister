@@ -68,7 +68,7 @@ The hand-built `icm-ws2` maps onto existing data with no new inputs:
 | `CONTEXT.md` (pipeline table) | a stage template keyed by `work_type` |
 | `BRIEF.md` | `starting_prompt` verbatim |
 | `_shared/issues-report.md` | `buildIssuesReportMd` (`issues_report.ts`) — shared with jit's `.werkmeister/issues-report.md` |
-| `_shared/standards.md` | `resolveActiveStandards` → rows pointing at `<standards_dir>/<domain>/STANDARD.md` (pointers, not copies) |
+| `_shared/standards.md` | `resolveStandards` → rows pointing at `<standards_dir>/<domain>/STANDARD.md` (pointers, not copies) |
 | `stages/NN_*/CONTEXT.md` + `output/.gitkeep` | the same template; contracts reference `.werkmeister/werkmeister-context.md` for infra facts |
 | nothing in `.claude/`, no `.werkmeister/notes/` | — |
 
