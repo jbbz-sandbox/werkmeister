@@ -11,9 +11,11 @@ import { test } from "node:test";
 import { SandboxError } from "werkmeister-core/errors";
 import { withSandboxHome } from "../../packages/werkmeister-core/test/fixtures.mjs";
 import {
+  attachHint,
   clientUiOf,
   FEATURE_HEADER,
   launcherOf,
+  openedIn,
   resolveFeature,
   resolveWorkspace,
   SCOPE_HEADER,
@@ -125,6 +127,16 @@ test("a scoped token resolves its own workspace and refuses any other (SW-184)",
       code: "SCOPE",
     });
   });
+});
+
+test("a reply names where the session opened, and how to attach in tmux (SW-1580)", () => {
+  const reply = (o) => `Opened ${openedIn(o)}.${attachHint(o)}`;
+  assert.equal(reply({ launcher: "terminal" }), "Opened Terminal.");
+  assert.equal(reply({ launcher: "vscode" }), "Opened a VS Code terminal.");
+  assert.equal(
+    reply({ launcher: "terminal", attach: "tmux attach -t '=ab'" }),
+    "Opened tmux. Attach to it: tmux attach -t '=ab'",
+  );
 });
 
 test("launcherOf and clientUiOf read only what the session proxy sends (SW-344)", () => {

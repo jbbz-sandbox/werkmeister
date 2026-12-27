@@ -1502,8 +1502,10 @@ async function press($: EngineInterface, action: Action, name: string): Promise<
   if (action === "logs" || action === "feature") {
     try {
       if (action === "logs") {
-        await core($, "follow-logs", { name });
-        $.ui.toast(`Following ${name}'s logs in a Terminal window`);
+        const { attach } = await core<{ attach?: string }>($, "follow-logs", { name });
+        $.ui.toast(
+          `Following ${name}'s logs in ${attach ? `tmux: ${attach}` : "a Terminal window"}`,
+        );
       } else {
         await core($, "open-feature", { name });
         $.ui.toast(`Opening ${name}'s feature in the browser`);
@@ -1566,8 +1568,10 @@ async function press($: EngineInterface, action: Action, name: string): Promise<
         $.ui.toast(`Opening ${name} in VS Code`);
         return;
       }
-      await core($, "claude-resume", { name });
-      $.ui.toast(`Resuming "${row.sessionTitle ?? name}" in a Terminal window`);
+      const { attach } = await core<{ attach?: string }>($, "claude-resume", { name });
+      $.ui.toast(
+        `Resuming "${row.sessionTitle ?? name}" in ${attach ? `tmux: ${attach}` : "a Terminal window"}`,
+      );
     } catch (err) {
       await $.state.set(NOTE, (err as Error).message);
     }

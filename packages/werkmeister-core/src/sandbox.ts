@@ -166,7 +166,7 @@ import {
 } from "./pr_state.js";
 import { workspaceServices } from "./registry_sync.js";
 import { collectingReporter, info, warn, withReporter } from "./reporter.js";
-import { DASHBOARD, status as webStatus } from "./web_servers.js";
+import { DAEMON_SUPERVISOR_ENV, DASHBOARD, status as webStatus } from "./web_servers.js";
 import { provisionWorkspace, WorkspaceInitError } from "./workspace_init.js";
 import {
   computePromptSpec,
@@ -4283,13 +4283,64 @@ export async function getK8sForwardsHealth(): Promise<{
  * Fully interactive — streaming, permission prompts, the works.
  */
 /**
- * Open a macOS Terminal window running `script` (a shell command line). The
- * AppleScript-embedding escape is applied here. `bringToFront` (default) also
- * `activate`s Terminal; pass false to open the window in the background without
+ * Run `script` in a detached tmux session, for hosts without Terminal.app (SW-1580). Returns the command that
+ * attaches to it. A tmux session gets the tmux server's environment, maybe another Claude session's, so its CLAUDE*
+ * variables are dropped; the login profile is then read as Terminal does, this process's PATH first.
+ */
+async function openTmuxRunning(script: string, name: string): Promise<string> {
+  // tmux turns . and : in a session name into _.
+  const session = name.replace(/[.:]/g, "_");
+  // Quoted: zsh reads a bare =word as a command's path.
+  const attach = `tmux attach -t '=${session}'`;
+  const clear =
+    'for v in $(compgen -e CLAUDE); do [ "$v" = CLAUDE_CODE_PLUGIN_DIRS ] || unset "$v"; done';
+  // A failed command leaves a shell open with its error on screen, as a Terminal window does; 130 is a person's Ctrl-C.
+  const login = `PATH=${shellQuote(process.env.PATH ?? "")}:$PATH; { ${script}; } || [ $? = 130 ] || exec bash -l`;
+  // shortcut: tmux refuses a command over about 16 KB, so a very long prompt fails to open; pass it in a file then.
+  const command = [
+    ...["tmux", "new-session", "-d", "-s", session],
+    ...["bash", "-c", `${clear}; exec bash -lc "$1"`, "werkmeister", login],
+  ];
+  const env = { ...process.env };
+  // A tmux server this starts would live in the daemon's systemd service and die at its next restart, with every
+  // session in it; its own scope outlives that. The service's own variables stay out of it too.
+  if (env[DAEMON_SUPERVISOR_ENV] === "systemd") {
+    command.unshift("systemd-run", "--user", "--scope", "--quiet");
+    for (const k of [DAEMON_SUPERVISOR_ENV, "PORT", "HOST"]) delete env[k];
+  }
+  await execFileAsync("tmux", ["-V"]).catch(() => {
+    throw new WorkspaceError(
+      "Could not open a terminal: tmux is not installed. Install it (e.g. sudo apt install tmux) and try again.",
+    );
+  });
+  try {
+    await execFileAsync(command[0], command.slice(1), { env });
+  } catch (e) {
+    const err = e as Error & { stderr?: string };
+    const why = err.stderr?.trim() || err.message;
+    throw new WorkspaceError(
+      `Could not open tmux session ${session}: ${why}` +
+        (why.includes("duplicate session")
+          ? `. It is still open, maybe on the shell a failed command left (type exit there to start again): ${attach}`
+          : ""),
+    );
+  }
+  return attach;
+}
+
+/**
+ * Open a terminal running `script` (a shell command line): a macOS Terminal window, or elsewhere the tmux session
+ * `name`, whose attach command it returns. The AppleScript-embedding escape is applied here. `bringToFront`
+ * (default) also `activate`s Terminal; pass false to open the window in the background without
  * stealing focus (the PR-reconcile launch, which is meant to be watched from the
  * browser chat panel). Factored out of {@link resumeClaudeInTerminal}.
  */
-async function openTerminalRunning(script: string, bringToFront = true): Promise<void> {
+async function openTerminalRunning(
+  script: string,
+  name: string,
+  bringToFront = true,
+): Promise<string | undefined> {
+  if (process.platform !== "darwin") return openTmuxRunning(script, name);
   // Escape for embedding inside an AppleScript double-quoted string.
   const osaScript = script.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   const commands = [`tell application "Terminal" to do script "${osaScript}"`];
@@ -4305,33 +4356,36 @@ async function openTerminalRunning(script: string, bringToFront = true): Promise
 }
 
 /**
- * Run `script` in the launcher {@link claudeLauncher} picks: Terminal.app, or
+ * Run `script` in the launcher {@link claudeLauncher} picks: a terminal
+ * ({@link openTerminalRunning}; always, off macOS, where nothing opens `uri`), or
  * VS Code via `uri` (the extension's URI handler rebuilds the command from the
  * URI's fields, so no shell text travels through the URI). Returns which one ran.
  */
 async function openClaudeSession(
   script: string,
   uri: string,
+  name: string,
   bringToFront = true,
   launcher: Launcher = claudeLauncher(),
-): Promise<Launcher> {
-  if (launcher === "terminal") {
-    await openTerminalRunning(script, bringToFront);
-    return launcher;
+): Promise<{ launcher: Launcher; attach?: string }> {
+  if (launcher === "terminal" || process.platform !== "darwin") {
+    const attach = await openTerminalRunning(script, name, bringToFront);
+    return { launcher: "terminal", ...(attach && { attach }) };
   }
   try {
     await execFileAsync("open", [uri]);
   } catch (e) {
     throw new WorkspaceError(`Could not open VS Code: ${(e as Error).message}`);
   }
-  return launcher;
+  return { launcher };
 }
 
 /**
  * Opens a workspace's Claude session for a person to work in: the newest
  * session, the one named by `sessionId`, or a new one when `fresh` is true.
- * Runs in-process and opens a macOS Terminal window or VS Code; it returns once
- * the window is opened, not when the session ends.
+ * Runs in-process and opens a macOS Terminal window or VS Code, or on other systems
+ * a detached tmux session named after the workspace; it returns once
+ * that is open, not when the session ends.
  *
  * @param name - The workspace's folder name.
  * @param sessionId - The session to resume; omit for the newest one.
@@ -4339,8 +4393,8 @@ async function openClaudeSession(
  * @param prompt - A first message to send to the session.
  * @param launcher - `"terminal"` or `"vscode"`; omit to pick the one the caller runs in
  * (the `WERKMEISTER_LAUNCHER` environment variable overrides it).
- * @throws {@link WorkspaceError} when `name` is not a workspace, or Terminal or
- * VS Code could not be opened.
+ * @throws {@link WorkspaceError} when `name` is not a workspace, or Terminal,
+ * VS Code or tmux could not be opened.
  *
  * @example
  * ```ts
@@ -4363,6 +4417,8 @@ export async function resumeClaudeInTerminal(
   sessionId: string | null;
   /** Where it opened. */
   launcher: Launcher;
+  /** The command that attaches to its tmux session; absent when a window opened. */
+  attach?: string;
 }> {
   const target = await resolveSessionDir(name);
   const resumeId = fresh ? null : (await getClaudeTranscript(name, 1, sessionId)).sessionId;
@@ -4370,20 +4426,21 @@ export async function resumeClaudeInTerminal(
   const opened = await openClaudeSession(
     `cd ${shellQuote(target)} && ${harnessFor(target).resumeCommand(resumeId, model, prompt)}`,
     claudeLaunchUri({ workspace: path.basename(target), sessionId: resumeId, prompt }),
+    path.basename(target),
     true,
     launcher,
   );
-  return { path: target, sessionId: resumeId, launcher: opened };
+  return { path: target, sessionId: resumeId, ...opened };
 }
 
 /**
- * Opens a macOS Terminal window that follows a workspace's container logs.
- * Runs in-process; the window runs `werkmeister feature logs <feature>`, so the
- * `werkmeister` CLI must be on the Terminal's `PATH`. Returns once the window is open.
+ * Opens a macOS Terminal window, or on other systems a detached tmux session, that
+ * follows a workspace's container logs. Runs in-process; it runs `werkmeister feature logs <feature>`, so the
+ * `werkmeister` CLI must be on the terminal's `PATH`. Returns once it is open.
  *
  * @param name - The workspace's folder name.
  * @throws {@link WorkspaceError} when `name` is not a workspace, its `.env` has
- * no `FEATURE`, or Terminal could not be opened.
+ * no `FEATURE`, or Terminal or tmux could not be opened.
  *
  * @example
  * ```ts
@@ -4394,8 +4451,10 @@ export async function resumeClaudeInTerminal(
  * ```
  */
 export async function followLogsInTerminal(name: string): Promise<{
-  /** The feature (from the workspace's `.env`) whose logs the Terminal follows. */
+  /** The feature (from the workspace's `.env`) whose logs the terminal follows. */
   feature: string;
+  /** The command that attaches to its tmux session; absent when a window opened. */
+  attach?: string;
 }> {
   const target = await resolveWorkspaceDir(name);
   const feature = await readEnvValue(target, "FEATURE");
@@ -4405,8 +4464,11 @@ export async function followLogsInTerminal(name: string): Promise<{
     );
   }
   // ponytail: `werkmeister` must be on the Terminal's PATH, as `claude` already is for Continue in Terminal.
-  await openTerminalRunning(`werkmeister feature logs ${shellQuote(feature)}`);
-  return { feature };
+  const attach = await openTerminalRunning(
+    `werkmeister feature logs ${shellQuote(feature)}`,
+    `${feature}-logs`,
+  );
+  return { feature, ...(attach && { attach }) };
 }
 
 // A canonical GitHub PR URL, e.g. https://github.com/org/repo/pull/1234.
@@ -4486,7 +4548,7 @@ const RECONCILE_PROMPT =
  * recommendation to approve or request changes. It only analyses; it never
  * approves, comments on or changes anything. Runs in-process: it gathers the
  * issue, the PR and its diff with the `gh` CLI, then opens the session in a
- * background macOS Terminal window or in VS Code, and returns without waiting
+ * background macOS Terminal window, in VS Code or in tmux, and returns without waiting
  * for it. Read its answer with {@link getClaudeTranscript} and the returned
  * `sessionKey`.
  *
@@ -4497,9 +4559,10 @@ const RECONCILE_PROMPT =
  *   default picks from the environment you run in.
  * @returns `sessionKey` (pass it as the name to {@link getClaudeTranscript}),
  *   `slug` (`<repo>-<number>`), `issue` (the {@link Issue} it checked against;
- *   `ref` is `""` when none was found) and `launcher` (where it opened).
- * @throws {@link WorkspaceError} when `url` is not a GitHub PR URL, or Terminal
- *   or VS Code couldn't be opened.
+ *   `ref` is `""` when none was found), `launcher` (where it opened) and, in tmux,
+ *   `attach` (the command that shows it).
+ * @throws {@link WorkspaceError} when `url` is not a GitHub PR URL, or Terminal,
+ *   VS Code or tmux couldn't be opened.
  *
  * @example
  * ```ts
@@ -4524,6 +4587,8 @@ export async function launchPrReconcile(
   issue: Issue;
   /** Where the session window opened. */
   launcher: Launcher;
+  /** The command that attaches to its tmux session; absent when a window opened. */
+  attach?: string;
 }> {
   if (!isValidPrUrl(url)) {
     throw new WorkspaceError(`Refusing to reconcile a non-GitHub-PR URL: ${url}`);
@@ -4551,10 +4616,11 @@ export async function launchPrReconcile(
   const opened = await openClaudeSession(
     reconcileLaunch(slug).command,
     reconcileLaunchUri(slug),
+    `reconcile-${slug}`,
     false, // background: watched from the browser chat panel, don't steal focus
     launcher,
   );
-  return { sessionKey: `${RECONCILE_PREFIX}${slug}`, slug, issue, launcher: opened };
+  return { sessionKey: `${RECONCILE_PREFIX}${slug}`, slug, issue, ...opened };
 }
 
 /** The reconcile session dir and command line for *slug*; exported so the VS Code extension runs the same one. */

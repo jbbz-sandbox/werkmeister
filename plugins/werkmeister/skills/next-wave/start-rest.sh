@@ -26,8 +26,19 @@ for i in "${!ALL[@]}"; do
   [ "${ALL[$i]}" = -- ] && { START=("${ALL[@]:$((i + 1))}"); unset 'ALL[i]'; break; }
 done
 
+# Only macOS has `open -a Terminal`; anywhere else each session runs in tmux (SW-1580).
+MUX=
+if [ "$(uname)" != Darwin ]; then
+  MUX=1
+  command -v tmux >/dev/null || { echo "stopped: tmux is not installed; install it (e.g. sudo apt install tmux) and rerun"; exit 2; }
+fi
+
 # Any live session counts, with or without --remote-control (SW-1369): VS Code and Desktop sessions run without it.
 live() { werkmeister internal session-live "$1" >/dev/null 2>&1; }
+# Claude Code's hooks run only once its trust prompt is answered, so a bare process with no session record hasn't begun.
+begun() { werkmeister internal session-live "$1" 2>/dev/null | grep -q '^session '; }
+# tmux turns . and : in a session name into _. Quoted: zsh reads a bare =word as a command's path.
+attach() { echo "tmux attach -t '=${1//[.:]/_}'"; }
 # 0 is live, 3 is free; anything else (an older global werkmeister without the command) would read every
 # workspace as free, so the cap and the no-relaunch rule would silently stop holding.
 werkmeister internal session-live "$S" >/dev/null 2>&1
@@ -52,12 +63,18 @@ launch() {
     printf '\n%s\n' "$(cat "$D/.werkmeister/next-wave-decisions.txt")" >>"$S/$W.prompt"
   case "${WERKMEISTER_LAUNCHER:-}" in vscode|terminal) L=$WERKMEISTER_LAUNCHER ;;
     *) [ "${CLAUDE_CODE_ENTRYPOINT:-}" = claude-vscode ] || [ "${TERM_PROGRAM:-}" = vscode ] && L=vscode || L=terminal ;; esac
-  if [ "$L" = vscode ]; then
+  if [ -z "$MUX" ] && [ "$L" = vscode ]; then
     open "vscode://jbbz.werkmeister-vscode/claude?$(js "console.log('workspace=' + encodeURIComponent(b) + '&mode=new&remote_control=1&prompt=' + encodeURIComponent(fs.readFileSync(a, 'utf8')))" "$S/$W.prompt" "$W")"
   else
     m=$(js "console.log(j().model || '')" "$S/$W.json")
     printf '#!/bin/bash\ncd %q && exec claude "$(cat %q)" --remote-control %q%s\n' "$D" "$S/$W.prompt" "$W" "${m:+ --model $m}" >"$S/$W.command"
-    chmod +x "$S/$W.command" && open -a Terminal "$S/$W.command"
+    chmod +x "$S/$W.command" || return 1
+    [ -n "$MUX" ] || { open -a Terminal "$S/$W.command"; return; }
+    # A tmux session gets the tmux server's environment, maybe another Claude session's: drop its CLAUDE* variables,
+    # then read the login profile as Terminal does, this PATH first.
+    tmux new-session -d -s "${W//[.:]/_}" bash -c \
+      'for v in $(compgen -e CLAUDE); do [ "$v" = CLAUDE_CODE_PLUGIN_DIRS ] || unset "$v"; done; exec bash -lc "$1" "$@"' \
+      start-rest 'PATH=$1:$PATH; exec "$2"' "$PATH" "$S/$W.command"
   fi
 }
 
@@ -79,11 +96,18 @@ for D in "${START[@]}"; do
   fi
   # A window that opened late during the waits above is a session already: never a second launch.
   live "$D" && { echo "skipped $W: it already has a live session"; continue; }
-  launch "$D" || { echo "skipped $W: its start prompt could not be made"; continue; }
+  launch "$D" || { echo "skipped $W: its start prompt could not be made, or its session could not be opened"; continue; }
   ok=
   for _ in $(seq 12); do
-    live "$D" && { ok=1; break; }
+    begun "$D" && { ok=1; break; }
     sleep "$CONFIRM"
   done
-  [ -n "$ok" ] && echo "started $W" || echo "not confirmed $W: no session after 60 s"
+  if [ -n "$ok" ]; then
+    echo "started $W${MUX:+ · attach: $(attach "$W")}"
+  elif live "$D"; then
+    [ -n "$MUX" ] && how="Answer it: $(attach "$W")" || how="Answer it in the session's window"
+    echo "needs a person $W: its session is open but hasn't begun, probably at Claude Code's trust prompt. $how"
+  else
+    echo "not confirmed $W: no session after 60 s"
+  fi
 done

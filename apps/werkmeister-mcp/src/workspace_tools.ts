@@ -67,8 +67,10 @@ import { DASHBOARD, start as startWebApp } from "werkmeister-core/web_servers";
 import { z } from "zod";
 import { registerClaudeTools } from "./harness/claude/tools.js";
 import {
+  attachHint,
   clientUiOf,
   launcherOf,
+  openedIn,
   type ReqHeaders,
   resolveWorkspace,
   scopeOfHeaders,
@@ -879,7 +881,7 @@ export function registerWorkspaceTools(server: McpServer): void {
       title: "Reconcile PR with Issue",
       description:
         "Gather a PR's issue, description, and diff, then launch a headless, tool-restricted " +
-        "`claude -p` session (context handed off at spawn) in a background Terminal window (or a " +
+        "`claude -p` session (context handed off at spawn) in a background Terminal window (tmux when not on macOS; or a " +
         "VS Code terminal when the calling session runs in VS Code: `TERM_PROGRAM=vscode`, " +
         "`CLAUDE_CODE_ENTRYPOINT=claude-vscode`, or `WERKMEISTER_LAUNCHER=vscode`) to reconcile the two. Returns " +
         "the `sessionKey` the dashboard chat panel streams from (a `reconcile:<repo>-<number>` key).",
@@ -896,6 +898,7 @@ export function registerWorkspaceTools(server: McpServer): void {
         slug: z.string(),
         issue: issueSchema,
         launcher: z.enum(["terminal", "vscode"]),
+        attach: z.string().optional(),
       }),
     },
     async (args, extra): Promise<CallToolResult> => {
@@ -909,7 +912,7 @@ export function registerWorkspaceTools(server: McpServer): void {
           content: [
             {
               type: "text",
-              text: `Launched reconcile session ${result.sessionKey} for ${args.url} in ${result.launcher === "vscode" ? "a VS Code terminal" : "Terminal"}.`,
+              text: `Launched reconcile session ${result.sessionKey} for ${args.url} in ${openedIn(result)}.${attachHint(result)}`,
             },
           ],
           structuredContent: result as unknown as Record<string, unknown>,
