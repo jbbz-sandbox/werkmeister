@@ -8138,13 +8138,12 @@ test("runGate: a row whose container stopped under it names the stop and asks fo
   }
 });
 
-// SW-1197: a passing tested gate on a clean tree is recorded per worktree; `pr open` reuses it on the
-// same HEAD, origin/<base> and lint and test commands, and a failed `gh pr create` keeps it.
+// SW-1197: a passing tested gate is recorded per worktree; `pr open` reuses it on the same files (SW-1610,
+// gate-reuse-tree.test.mjs), origin/<base> and lint and test commands, and a failed `gh pr create` keeps it.
 const SHA = (c) => c.repeat(40);
-const keyed = ({ head = "a", base = "b", dirty = "" } = {}) => [
-  [/rev-parse --verify -q HEAD$/, { stdout: `${SHA(head)}\n` }],
+const keyed = ({ tree = "a", base = "b" } = {}) => [
+  [/write-tree$/, { stdout: `${SHA(tree)}\n` }],
   [/rev-parse --verify -q origin\/main$/, { stdout: `${SHA(base)}\n` }],
-  [/status --porcelain$/, { stdout: dirty }],
 ];
 const API_CHANGE = [/diff --name-only abc$/, { stdout: "apps/api/x.ts\n" }];
 const CREATED = [/^gh pr create/, { stdout: "https://github.com/o/app/pull/9\n" }];
@@ -8157,7 +8156,7 @@ function reuseWorkspace() {
   return ws;
 }
 
-test("gate --tests: a pass on a clean tree records HEAD, origin/<base> and the commands in the workspace (SW-1197)", async () => {
+test("gate --tests: a pass records the tree, origin/<base> and the commands in the workspace (SW-1197)", async () => {
   const ws = reuseWorkspace();
   try {
     const g = await gateT(ws, deps([MERGE_BASE, API_CHANGE, ...keyed()]));
@@ -8165,21 +8164,10 @@ test("gate --tests: a pass on a clean tree records HEAD, origin/<base> and the c
     const file = passFile(ws);
     assert.ok(file.startsWith(ws + path.sep), `${file} is under the workspace`);
     const rec = JSON.parse(fs.readFileSync(file, "utf8"));
-    assert.equal(rec.head, SHA("a"));
+    assert.equal(rec.tree, SHA("a"));
     assert.equal(rec.base_sha, SHA("b"));
     assert.equal(rec.by, "pr gate --tests");
     assert.deepEqual(rec.commands, ["lint: ", "api: npm test -w api"]);
-  } finally {
-    clean(ws);
-  }
-});
-
-test("gate --tests: a pass on an uncommitted tree writes no record (SW-1197)", async () => {
-  const ws = reuseWorkspace();
-  try {
-    const d = deps([MERGE_BASE, API_CHANGE, ...keyed({ dirty: " M apps/api/x.ts\n" })]);
-    assert.equal((await gateT(ws, d)).ok, true);
-    assert.equal(fs.existsSync(passFile(ws)), false);
   } finally {
     clean(ws);
   }
@@ -8213,7 +8201,7 @@ test("openPrs: a matching recorded pass skips the lint and test rows, still runs
     assert.ok(r.ok, out);
     assert.match(
       out,
-      /✓ tests: reused the passing gate from \S+ \(pr gate --tests\) on HEAD a{12}, origin\/main b{12}, same lint and test commands; \.werkmeister\/logs\/gate-pass-app\.json/,
+      /✓ tests: reused the passing gate from \S+ \(pr gate --tests\): same files \(tree a{12}\), origin\/main b{12}, same lint and test commands; \.werkmeister\/logs\/gate-pass-app\.json/,
     );
     for (const row of ["acceptance", "base", "clean"]) assert.match(out, new RegExp(`✓ ${row}:`));
     assert.deepEqual(testExecs(d), []);
@@ -8279,28 +8267,6 @@ test("openPrs: a matching recorded pass skips the format row too (SW-1197, SW-14
   }
 });
 
-test("gate --tests: a pass whose format rewrote a file records no pass for HEAD (SW-1197, SW-1496)", async () => {
-  const ws = reuseWorkspace();
-  const over = { repos: { app: { ...REGISTRY.repos.app, format: "pnpm fmt {files}" } } };
-  fs.mkdirSync(path.join(ws, "app", "apps", "api"), { recursive: true });
-  fs.writeFileSync(path.join(ws, "app", "apps", "api", "x.ts"), "");
-  try {
-    const d = deps([MERGE_BASE, API_CHANGE, ...keyed()], over);
-    const inner = d.run;
-    d.run = async (bin, args, ...rest) => {
-      const r = await inner(bin, args, ...rest);
-      if (bin !== "git" || !args.includes("hash-object")) return r;
-      return { ...r, stdout: d.calls.some((c) => c.includes("pnpm fmt")) ? "bbb\n" : "aaa\n" };
-    };
-    const g = await gateT(ws, d);
-    assert.equal(g.ok, true, g.lines.join("\n"));
-    assert.ok(g.lines.some((l) => /✓ format: rewrote apps\/api\/x\.ts/.test(l)));
-    assert.equal(fs.existsSync(passFile(ws)), false);
-  } finally {
-    clean(ws);
-  }
-});
-
 test("openPrs: a failed gh pr create keeps pr open's own recorded pass; the retry runs no test row (SW-1197)", async () => {
   const ws = reuseWorkspace();
   try {
@@ -8325,7 +8291,7 @@ test("openPrs: a failed gh pr create keeps pr open's own recorded pass; the retr
 });
 
 for (const [what, table, over, why] of [
-  ["a new commit", keyed({ head: "c" }), {}, "HEAD moved"],
+  ["a changed file", keyed({ tree: "c" }), {}, "the files changed"],
   ["a move of origin/<base>", keyed({ base: "d" }), {}, "origin/main moved"],
   [
     "a changed registry test command",

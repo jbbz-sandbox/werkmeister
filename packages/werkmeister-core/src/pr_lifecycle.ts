@@ -998,9 +998,10 @@ function readEnv(ws: string, key: string): string {
   }
 }
 
-/** SW-1197: a passing tested gate on one worktree, which `pr open` reuses on the same HEAD, base and commands. */
+/** SW-1197: a passing tested gate on one worktree, which `pr open` reuses on the same files, base and commands. */
 interface GatePass {
-  head: string;
+  /** SW-1610: the git tree of the files it tested, committed or not, so committing them keeps the pass. */
+  tree: string;
   base: string;
   base_sha: string;
   commands: string[];
@@ -1008,7 +1009,7 @@ interface GatePass {
   at: string;
   by: "pr gate --tests" | "pr gate" | "pr open";
 }
-type GateKey = Omit<GatePass, "at" | "by"> & { clean: boolean };
+type GateKey = Omit<GatePass, "at" | "by">;
 /** What gateChecks hands back to runGate: the key once it reached the rows, and whether it reused a pass. */
 type PassState = { key?: GateKey; reused?: boolean };
 
@@ -1019,7 +1020,8 @@ const commandsSha = (commands: string[]) =>
 function readGatePass(ws: string, dir: string): GatePass | null {
   try {
     const p = JSON.parse(fs.readFileSync(gatePassPath(ws, dir), "utf8")) as GatePass;
-    return typeof p.head === "string" && typeof p.commands_sha256 === "string" ? p : null;
+    // A record from before SW-1610 has no `tree`.
+    return typeof p.tree === "string" && typeof p.commands_sha256 === "string" ? p : null;
   } catch {
     return null;
   }
@@ -1120,16 +1122,24 @@ export async function runGate(
     result.checks.unshift(snapshot);
   } finally {
     clearInterval(beat);
-    // A dirty-tree pass tested the uncommitted tree, not HEAD: it neither writes nor drops the record.
+    // A pass whose files changed while the rows ran tested neither version: it neither writes nor drops the record.
     // SW-1277: a --tests table row reads the record branch, not the code, and `pr open` rechecks it, so it keeps the test pass.
     const passed = !!result?.checks.every(
       (c) => c.ok || (testsOnly && RECHECKED_ROWS.includes(c.name)),
     );
     if (passed) macLoadReruns(ws, file.stem, null);
-    if (pass.key && !pass.reused && !(passed && !pass.key.clean)) {
-      const { clean: _clean, ...key } = pass.key;
+    if (pass.key && !pass.reused) {
       const by = testsOnly ? "pr gate --tests" : rebase ? "pr open" : "pr gate";
-      saveGatePass(ws, file.dir, passed ? { ...key, at: new Date().toISOString(), by } : null);
+      const now = passed ? await treeOrNone(repoDir(ws, file.dir), deps) : "";
+      if (!passed) saveGatePass(ws, file.dir, null);
+      else if (now && now === pass.key.tree)
+        saveGatePass(ws, file.dir, { ...pass.key, at: new Date().toISOString(), by });
+      else if (now)
+        result.checks.push({
+          name: "tests",
+          ok: true,
+          detail: "the files changed while the gate ran: no pass recorded, `pr open` runs it again",
+        });
     }
     fs.rmSync(path.join(ws, GATE_COMPOSE_FILE), { force: true });
     const feature = String(loadConfigFile(ws, null)["feature"] ?? readEnv(ws, "FEATURE")).trim();
@@ -1401,9 +1411,42 @@ export function verifiedNoChange(body: string): Set<string> {
 const WIP_KEEP = 5;
 const SHA = /^[0-9a-f]{40,64}$/;
 
+/** Runs git in *dir* and returns its trimmed output; throws git's first error line. */
+const gitOrThrow =
+  (dir: string, deps: Pick<Deps, "run">, env?: Record<string, string>) =>
+  async (...args: string[]) => {
+    const r = await deps.run("git", ["-C", dir, ...args], undefined, env);
+    if (r.code !== 0)
+      throw new Error(r.stderr.trim().split("\n")[0] || `git ${args[0]} exit ${r.code}`);
+    return r.stdout.trim();
+  };
+const sha = (s: string) => {
+  if (!SHA.test(s)) throw new Error("no tree");
+  return s;
+};
+
+/**
+ * The git tree of *dir*'s files as they are on disk, untracked ones included: what `HEAD^{tree}` is once they
+ * are all committed. Through a temporary index, so the worktree and its index stay untouched.
+ */
+async function diskTree(dir: string, deps: Pick<Deps, "run">): Promise<string> {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "wm-wip-"));
+  try {
+    const git = gitOrThrow(dir, deps, { GIT_INDEX_FILE: path.join(tmp, "index") });
+    await git("read-tree", "HEAD");
+    await git("add", "-A");
+    return sha(await git("write-tree"));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** diskTree, or "" when git fails: the gate then neither records nor reuses a pass (SW-1610). */
+const treeOrNone = (dir: string, deps: Pick<Deps, "run">) => diskTree(dir, deps).catch(() => "");
+
 /**
  * SW-1350: saves *dir*'s uncommitted tree, untracked files included, to `refs/werkmeister/wip/<workspace>/<time>`
- * in its source repo, through a temporary index so the worktree and its index stay untouched. sw-403 lost most of
+ * in its source repo, leaving the worktree and its index untouched. sw-403 lost most of
  * a worktree mid-gate with its work only on disk. Never fails the gate: the row is always ok.
  */
 export async function snapshotWip(
@@ -1413,31 +1456,15 @@ export async function snapshotWip(
   keep = WIP_KEEP,
 ): Promise<GateCheck> {
   const row = (detail: string): GateCheck => ({ name: "snapshot", ok: true, detail });
-  let tmp = "";
   // A fixed identity: commit-tree fails on a machine or container with no user.name.
-  const env = {
-    GIT_INDEX_FILE: "",
+  const git = gitOrThrow(dir, deps, {
     GIT_AUTHOR_NAME: "werkmeister",
     GIT_AUTHOR_EMAIL: "werkmeister@localhost",
     GIT_COMMITTER_NAME: "werkmeister",
     GIT_COMMITTER_EMAIL: "werkmeister@localhost",
-  };
-  const git = async (...args: string[]) => {
-    const r = await deps.run("git", ["-C", dir, ...args], undefined, env);
-    if (r.code !== 0)
-      throw new Error(r.stderr.trim().split("\n")[0] || `git ${args[0]} exit ${r.code}`);
-    return r.stdout.trim();
-  };
-  const sha = (s: string) => {
-    if (!SHA.test(s)) throw new Error("no tree");
-    return s;
-  };
+  });
   try {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "wm-wip-"));
-    env.GIT_INDEX_FILE = path.join(tmp, "index");
-    await git("read-tree", "HEAD");
-    await git("add", "-A");
-    const tree = sha(await git("write-tree"));
+    const tree = await diskTree(dir, deps);
     if (tree === (await git("rev-parse", "HEAD^{tree}"))) return row("nothing uncommitted");
     const prefix = `refs/werkmeister/wip/${workspace}/`;
     const list = async () =>
@@ -1462,8 +1489,6 @@ export async function snapshotWip(
     return row(
       `could not save uncommitted changes — ${e instanceof Error ? e.message : String(e)}`,
     );
-  } finally {
-    if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -2515,37 +2540,33 @@ async function gateChecks(
     const r = await deps.run("git", ["-C", dir, "rev-parse", "--verify", "-q", ref]);
     return r.code ? "" : r.stdout.trim();
   };
-  const head = await rev("HEAD");
+  const tree = await treeOrNone(dir, deps);
   const baseSha = await rev(`origin/${base}`);
-  const tree = await deps.run("git", ["-C", dir, "status", "--porcelain"]);
-  if (head && baseSha && tree.code === 0) {
+  if (tree && baseSha) {
     const key = {
-      head,
+      tree,
       base,
       base_sha: baseSha,
       commands,
       commands_sha256: commandsSha(commands),
-      clean: !tree.stdout.trim(),
     };
     pass.key = key;
     const was = reuse ? readGatePass(ws, file.dir) : null;
     const stale = !was
       ? null
-      : was.head !== head
-        ? "HEAD moved"
-        : was.base !== base || was.base_sha !== baseSha
-          ? `origin/${base} moved`
+      : was.base !== base || was.base_sha !== baseSha
+        ? `origin/${base} moved`
+        : was.tree !== tree
+          ? "the files changed"
           : was.commands_sha256 !== key.commands_sha256
             ? "test commands changed"
-            : !key.clean
-              ? "the tree is uncommitted now"
-              : null;
+            : null;
     if (was && !stale) {
       pass.reused = true;
       add(
         "tests",
         true,
-        `reused the passing gate from ${was.at} (${was.by}) on HEAD ${head.slice(0, 12)}, origin/${base} ${baseSha.slice(0, 12)}, same lint and test commands; ${path.relative(ws, gatePassPath(ws, file.dir))}`,
+        `reused the passing gate from ${was.at} (${was.by}): same files (tree ${tree.slice(0, 12)}), origin/${base} ${baseSha.slice(0, 12)}, same lint and test commands; ${path.relative(ws, gatePassPath(ws, file.dir))}`,
       );
     } else if (stale) add("tests", true, `rerunning — ${stale} since the recorded pass`);
   }
@@ -2618,7 +2639,7 @@ async function gateChecks(
       add(`start ${svc}`, false, `not started with the branch's ${fields.join(", ")}: ${notHere}`);
     }
     // SW-627: a rewritten `test:` changes no compose field, so every touched service is checked, not only `changed`.
-    // A reused pass is the same HEAD a person's terminal gated, so nothing branch-supplied runs here (SW-1197).
+    // A reused pass is the same files and commands a person's terminal gated, so nothing branch-supplied runs here (SW-1197).
     for (const svc of reused ? [] : touched) {
       // No skip_tests exception: a branch-rewritten `test:` is refused even for a skipped service.
       if (refused.has(svc) || !hostAccess(mounted[svc], ws)) continue;
@@ -2893,8 +2914,8 @@ async function gateChecks(
         const list = rewrote.join(", ");
         if (testsOnly) {
           row.detail = `rewrote ${list}: left in the tree, commit them with the change\n${row.detail}`;
-          // The rows below test the rewrite, not HEAD: no SW-1197 pass for HEAD, or a discarded rewrite would ship.
-          if (pass.key) pass.key.clean = false;
+          // The rows below test the rewrite, so the pass is for its tree: a discarded rewrite reruns the gate.
+          if (pass.key) pass.key.tree = await treeOrNone(dir, deps);
         } else {
           // The tree must be clean and committed here, so lint and tests on it would test the wrong commit.
           // shortcut: the row's gate.row event was already recorded ok; record rows after a post-check if the dashboard's per-row counts matter.
