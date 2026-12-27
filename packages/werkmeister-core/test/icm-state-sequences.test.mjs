@@ -13,16 +13,18 @@ const vars = {
   group: [],
 };
 
-test("bugfix reproduce asks what new state is keyed to and walks it through three sequences", () => {
+test("bugfix reproduce asks what new state is keyed to and walks it through four sequences", () => {
   const { process } = templateFor("bugfix")
     .find((s) => s.name === "reproduce")
     .contract(vars);
-  const rule = process.find((step) => step.includes("When the fix adds persisted state (a file"));
+  const rule = process.find((step) =>
+    step.includes("When the change adds persisted state (a file"),
+  );
   assert.match(rule, /list each write and each clear point .* give each clear point a test\./);
   assert.match(rule, /say what the state is keyed to/);
   assert.match(
     rule,
-    /before the decision is proposed, walk it through three sequences: a second item while the first holder still runs, a second holder after the first has expired, and an item that never clears\./,
+    /before the decision or spec is proposed, walk it through four sequences: a second item while the first holder still runs, a second holder after the first has expired, an item that never clears, and an item that changes after the write/,
   );
   assert.match(rule, /give each sequence that applies a test\./);
 });

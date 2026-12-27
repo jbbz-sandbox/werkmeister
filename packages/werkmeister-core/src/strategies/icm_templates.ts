@@ -373,9 +373,10 @@ const GATE_ROUTES =
 
 // SW-931: sw-909's admit reservation file named one clear point; startService never cleared it.
 // SW-1584: sw-1556's hold clock listed both but was shared by all items, so it carried over to a later one; three extra review rounds.
+// SW-1607: sw-1577's approved feature spec wrote a tracker label that stayed on a ticket after it joined another group.
 const STATE_CLEAR_POINTS =
-  " When the fix adds persisted state (a file, a record field, a marker), list each write and each clear point (every path that ends what the state stands for: success, failure, the other entry points to the same lifecycle) and give each clear point a test." +
-  " Also say what the state is keyed to (the item, the holder, the session) and, before the decision is proposed, walk it through three sequences: a second item while the first holder still runs, a second holder after the first has expired, and an item that never clears. Write down what the state does in each, and give each sequence that applies a test.";
+  " When the change adds persisted state (a file, a record field, a marker, a label or field written to an outside system, such as a tracker), list each write and each clear point (every path that ends what the state stands for: success, failure, the other entry points to the same lifecycle) and give each clear point a test." +
+  " Also say what the state is keyed to (the item, the holder, the session) and, before the decision or spec is proposed, walk it through four sequences: a second item while the first holder still runs, a second holder after the first has expired, an item that never clears, and an item that changes after the write (it joins a group, moves or is renamed). Write down what the state does in each, and give each sequence that applies a test.";
 
 // SW-1050: sw-1024's reaper hold waited on a nudge a session might never take, holding capacity for a day.
 // SW-1373: sw-1363's 10-minute lock bound was shorter than `start-<feature>`'s hold over a whole compose up.
@@ -620,6 +621,7 @@ const feature: Stage[] = [
         // SW-111: SW-104's spec defined a config shape but not how a machine that already had one adds a second.
         "In `spec.md`, answer: how does an existing user turn this on? Name the setup or config path (a setup command, a config key or file) and the doc that describes it, or say none is needed. Map the answer to a criterion as in step 3; a missing answer is a defect in this stage.",
         LITERAL_VALUES_AT_SOURCE,
+        `Settle stored state in \`spec.md\`, or say the change adds none; a missing answer is a defect in this stage.${STATE_CLEAR_POINTS}`,
         PREAPPROVED_IN_STAGE,
       ],
       outputs: [`\`output/spec.md\`${FIRST_LINE}`, "Any artifact from step 2, in the repo"],
