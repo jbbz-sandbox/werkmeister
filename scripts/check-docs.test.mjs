@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -169,6 +169,21 @@ test("listFiles includes untracked files and skips gitignored ones", () => {
   for (const f of ["tracked.md", "new.md", "ign.md"]) writeFileSync(join(root, f), "# T\n");
   execFileSync("git", ["add", "tracked.md"], { cwd: root });
   assert.deepEqual(listFiles(root).sort(), [".gitignore", "new.md", "tracked.md"]);
+});
+
+test("a tracked .md deleted but not staged is not read (SW-1503)", () => {
+  const root = mkdtempSync(join(tmpdir(), "check-docs-"));
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  for (const f of ["képt.md", "gone.md"]) writeFileSync(join(root, f), "# T\n");
+  execFileSync("git", ["add", "."], { cwd: root });
+  rmSync(join(root, "gone.md"));
+  // git quotes a non-ASCII name without -z, which would drop it from the check.
+  assert.deepEqual(listFiles(root), ["képt.md"]);
+  // The check reads every listed file.
+  assert.deepEqual(
+    listFiles(root).flatMap((rel) => jiraKeyLines(rel, readFileSync(join(root, rel), "utf8"))),
+    [],
+  );
 });
 
 // SW-715: the key check ran only in docs-site's test row, so a key in a page or a *.help.md passed every local check.

@@ -143,16 +143,21 @@ export function newerThanBuild(main, files) {
   return files.filter((f) => statSync(f).mtimeMs > built);
 }
 
+/** `git ls-files`, less the tracked files deleted from disk but not staged (SW-1503). */
+export function gitFiles(root, ...args) {
+  // -z: a quoted non-ASCII name would look missing and be skipped.
+  return execFileSync("git", ["ls-files", "-z", ...args], { cwd: root, encoding: "utf8" })
+    .split("\0")
+    .filter((f) => f && existsSync(join(root, f)));
+}
+
 const CLI_MAIN = join(ROOT, "apps/cli/dist/main.js");
 
 /** The `*.help.md` files newer than the CLI build; `null` when there is no build. */
 export function staleHelps(main = CLI_MAIN) {
   if (!existsSync(main)) return null;
   // shortcut: only *.help.md is compared, not option text in main.ts; widen if that goes stale too.
-  const helps = execFileSync("git", ["ls-files", "*.help.md"], { cwd: ROOT, encoding: "utf8" })
-    .split("\n")
-    .filter(Boolean)
-    .map((f) => join(ROOT, f));
+  const helps = gitFiles(ROOT, "*.help.md").map((f) => join(ROOT, f));
   return newerThanBuild(main, helps);
 }
 
@@ -447,9 +452,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     });
   }
   const regions = await loadRegions();
-  const docs = execFileSync("git", ["ls-files", "*.md"], { cwd: ROOT, encoding: "utf8" })
-    .split("\n")
-    .filter(Boolean);
+  const docs = gitFiles(ROOT, "*.md");
   let failed = false;
   for (const rel of docs) {
     const before = readFileSync(join(ROOT, rel), "utf8");

@@ -21,6 +21,7 @@ import {
   CLI_PACKAGE,
   cliReference,
   fill,
+  gitFiles,
   loadRegions,
   MAN_DIR,
   manPages,
@@ -383,12 +384,7 @@ export function isIgnored(p, cwd) {
 
 /** Tracked and untracked-but-not-ignored files, so a new file is checked before its first commit (SW-200). */
 export function listFiles(root) {
-  return execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], {
-    cwd: root,
-    encoding: "utf8",
-  })
-    .split("\n")
-    .filter(Boolean);
+  return gitFiles(root, "--cached", "--others", "--exclude-standard");
 }
 
 /**
@@ -481,15 +477,22 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     (f) => f !== "apps/docs-site/index.md" && !f.startsWith("apps/docs-site/sdk/"),
   );
   const sdk = await import(pathToFileURL(join(ROOT, "packages/werkmeister-core/dist/sdk.js")).href);
+  // These are read by name, not from listFiles, so a deleted one is reported (SW-1503).
+  const parity = "docs/sdk-parity.md";
+  const missing = [parity, ...published].filter((rel) => !files.has(rel));
+  const pagesOnDisk = published.filter((rel) => files.has(rel));
   const problems = [
+    ...missing.map((rel) => `${rel}: missing from disk, but docs:check reads it`),
     ...docs.flatMap((rel) => checkDoc(rel, readFileSync(join(ROOT, rel), "utf8"), ctx)),
-    ...checkSdkParity(readFileSync(join(ROOT, "docs/sdk-parity.md"), "utf8"), {
-      tools: mcpTools(mcpSource()).map((t) => t.name),
-      commands: cliReference(),
-      sdk: new Set(Object.keys(sdk)),
-    }),
-    ...published.flatMap((rel) => jiraKeyLines(rel, readFileSync(join(ROOT, rel), "utf8"))),
-    ...published.flatMap((rel) => phraseLines(rel, readFileSync(join(ROOT, rel), "utf8"))),
+    ...(files.has(parity)
+      ? checkSdkParity(readFileSync(join(ROOT, parity), "utf8"), {
+          tools: mcpTools(mcpSource()).map((t) => t.name),
+          commands: cliReference(),
+          sdk: new Set(Object.keys(sdk)),
+        })
+      : []),
+    ...pagesOnDisk.flatMap((rel) => jiraKeyLines(rel, readFileSync(join(ROOT, rel), "utf8"))),
+    ...pagesOnDisk.flatMap((rel) => phraseLines(rel, readFileSync(join(ROOT, rel), "utf8"))),
     // Every docs/*.md, SKIP's records too, and every site page in a docs/ subfolder.
     ...tracked
       .filter((rel) => /^docs\/[^/]+\.md$/.test(rel) || site.PAGES.includes(rel))
