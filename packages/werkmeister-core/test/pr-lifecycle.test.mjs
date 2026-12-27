@@ -2378,7 +2378,7 @@ test("openPrs: an unpushed branch behind origin/<base> rebases, then tests and o
       at(/fetch -q origin main$/),
       at(/rev-list --count HEAD\.\.origin\/main$/),
       at(/status --porcelain$/),
-      at(/rebase -q origin\/main$/),
+      at(/ rebase -q --no-update-refs /),
       at(/^docker exec/),
       at(/push -u origin/),
       at(/^gh pr create/),
@@ -2460,7 +2460,7 @@ test("openPrs: a rebase that conflicts aborts, names the files, pushes and opens
       BEHIND,
       UNPUSHED,
       ON_BRANCH,
-      [/rebase -q origin\/main$/, { code: 1, stderr: "CONFLICT (content)\n" }],
+      [/ rebase -q --no-update-refs /, { code: 1, stderr: "CONFLICT (content)\n" }],
       [/diff --name-only --diff-filter=U$/, { stdout: "apps/api/x.ts\n" }],
     ]);
     const r = await open(ws, d);
@@ -2470,8 +2470,8 @@ test("openPrs: a rebase that conflicts aborts, names the files, pushes and opens
       /✗ base: 3 commits behind origin\/main; auto-rebase onto origin\/main conflicts in apps\/api\/x\.ts — aborted, branch unchanged/,
     );
     assert.ok(
-      d.calls.some((c) => /rebase --abort$/.test(c)),
-      "aborts the rebase",
+      !d.calls.some((c) => /rebase --abort$|reset -q --keep/.test(c)),
+      "the worktree is not touched (SW-1586)",
     );
     assert.deepEqual(
       d.calls.filter((c) => /^docker exec|push -u origin|^gh pr create/.test(c)),
@@ -8392,7 +8392,7 @@ test("pr autosquash's fold turns off auto gc and maintenance for its rebase (SW-
     await autosquash(ws, undefined, d);
     const rebase = d.calls.find((c) => / rebase -q -i --autosquash /.test(c));
     assert.ok(rebase, d.calls.join("\n"));
-    assert.match(rebase, /-c maintenance\.auto=false -c gc\.auto=0 rebase /);
+    assert.match(rebase, /-c maintenance\.auto=false -c gc\.auto=0 .*rebase /);
   } finally {
     clean(ws);
   }
