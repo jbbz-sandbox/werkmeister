@@ -1034,7 +1034,7 @@ async function initWorkspaceUntimed(
   }
   // Archetype skills: the same union and lifecycle as .mcp.json, for either strategy (SW-1428).
   for (const err of validateArchetypeSkills(archetypes)) {
-    warn(err);
+    error(err);
   }
   const archetypeSkills = [
     ...new Set(Object.keys(present).flatMap((a) => archetypes[a]?.skills ?? [])),

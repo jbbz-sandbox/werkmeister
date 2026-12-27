@@ -103,13 +103,26 @@ Every field is optional:
 | `test`, `validate` | Defaults for the service's own keys (see "Test commands and validation guidance"). `test: none` is refused here: set it on the service |
 | `stages` | Default stage text (see "Stage text") |
 | `caches` | Build caches, by their name in `caches:` |
-| `skills` | Skill bundles that ship with werkmeister |
+| `skills` | Skills copied into the workspace, by folder name: ones that ship with werkmeister, or your organization's own (see below) |
 
 - **Names** hold lowercase letters, digits and `-`, and are shared by every repo on the machine. Any repo's service can use an archetype another repo declares.
 - **A name that is taken fails the sync**, naming both owners, whether a built-in or another repo's fragment has it.
 - **An archetype is written whole.** There is no way to extend another one: copy its fields under a new name.
 - **An unknown field or a malformed value fails the sync**, naming the file and the field.
 - **On one machine only**, put `archetypes:` in `~/.werkmeister/services.local.yaml`. There it may also change fields of an existing archetype, built-in ones included.
+
+**Your organization's own skills** go in the repo that `overrides.standards_dir` points at, one folder each:
+
+```
+<standards_dir>/.werkmeister/skills/<name>/SKILL.md
+```
+
+List `<name>` in an archetype's `skills:`. `werkmeister workspace init` copies the whole folder into each workspace that has a service of that archetype.
+
+- **A name that also ships with werkmeister is an error.** Init prints both folders, copies neither and carries on. Rename yours.
+- **A name found in neither place** is an error too, and init prints both paths it looked at.
+- **Names starting `w9r-` or `sb-`** are werkmeister's own and are refused.
+- **An edit to a skill** reaches a workspace the next time init runs there. A skill its archetypes no longer list is removed then. A skill of the same name that you installed yourself is left alone.
 
 A new or changed archetype reaches workspaces after its PR merges and the registry is synced. The PR gate doesn't wait for that: it uses the `test:` of the archetypes on the PR's own branch, and re-tests the repo's services whose archetype changed.
 
