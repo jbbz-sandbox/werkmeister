@@ -1,5 +1,14 @@
 # vscode-plugin
 
+## 0.135.0
+
+### Patch Changes
+
+- 80021a7: **Open terminal** and **Continue in Terminal** in the VS Code Workspaces view attach to the workspace's tmux session when one is running, as `/next-wave` starts them on Linux, instead of starting a second `claude --continue` beside it (SW-1609).
+- Updated dependencies [2682ac6]
+  - werkmeister-core@0.135.0
+  - werkmeister-ui@0.7.164
+
 ## 0.134.1
 
 ### Patch Changes

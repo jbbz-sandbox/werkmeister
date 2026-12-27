@@ -1,5 +1,21 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.135.0
+
+### Minor Changes
+
+- b3f696d: ICM work types also load from the organization repo, `<standards_dir>/.werkmeister/workflows/<type>/`, where `<standards_dir>` is the checkout `overrides.standards_dir` names (SW-1595). A type several repos share now lives in one place. A workspace repo's type and one in `~/.werkmeister/workflows/` still win over it, and it wins over the built-in; init names the folders it shadows. The create form lists these types, and they may ask only for the grants a repo's type may.
+
+### Patch Changes
+
+- 1a0d79b: When Docker stops answering, werkmeister says so. A `werkmeister pr gate` row that Docker cut off, or a start that failed while Docker was down, names Docker and its error, and the gate exits 75 (rerun) instead of failing. `werkmeister feature up` adds Docker as the cause, and what to do next, to "docker compose failed (exit N)".
+- d4a25c1: `werkmeister pr gate`: when a service's container can't start, for example because a secret is missing, its test and baseline rows give that reason. They no longer say "waiting on capacity" because another service's container stopped.
+- f9c18a4: `werkmeister pr autosquash` and the rebase `werkmeister pr open` does on a branch behind its base no longer erase an edit you make while they run (SW-1586). Both rebased in your worktree and ran `git rebase --abort` when the rebase stopped, which reset the edit away. They now rebase in a copy, as `pr rebase` does, and move the branch only if the worktree has not changed. If it has, they say so and leave the branch as it was.
+- ec38af8: `werkmeister pr open`'s closing `pr watch:` line now says what will wake a terminal session: the 10-minute schedule, pushed GitHub events, both or neither (SW-1593). It looked at the schedule only, so on a machine that receives events it said nothing would wake the session. The daemon's `/api/status`, and `daemonStatus` in the SDK, report the events side as `receivingEvents`: true while its last poll of the queue succeeded.
+- 7bb11a1: SW-1601: in a new `bugfix` or `incident` workspace, the stage contracts run the full `werkmeister pr gate --tests` once, in `03_exercise` after the last review round, instead of in `02_fix` before the review. `exercise.md` now records its result.
+- 2682ac6: SW-1603: a session that ends no longer stops its workspace's containers while a PR gate runs there (`werkmeister pr gate`, or the gate in `pr open`), as a detached one does: the auto-stop took them down mid-row. Every stop werkmeister makes now leaves a record that names what asked for it, and the gate prints it for a row the stop broke: `feature stop`, Stop on a card, the `stop` tool, the session's auto-stop, `pr open`, a merged PR, `feature down`, removing a service or a worktree, `machine clean --all`, and a gate stopping what it started. Restart the host daemon after upgrading: an older one doesn't name the auto-stop.
+- 4b831ff: SW-1607: the feature pipeline's `02_spec` contract asks when stored state is cleared and what happens to it later, as the bug pipeline's `01_reproduce` does. Both now also cover a label or field written to an outside system, and an item that changes after the write.
+
 ## 0.134.1
 
 ### Patch Changes
