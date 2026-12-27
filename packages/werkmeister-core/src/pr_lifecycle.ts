@@ -57,6 +57,7 @@ import { readEnvFile } from "./env_file.js";
 import { reserveRow, rowMemory, waitForRowMemory } from "./gate_rows.js";
 import { GATE_COMPOSE_FILE, renderGateCompose } from "./generate.js";
 import { appInstallationToken, refuseAppToken } from "./github_app.js";
+import { standardsDirPath } from "./global_config.js";
 import { updateNoteStatus } from "./graduate.js";
 import { elapsedText, startHeartbeat } from "./heartbeat.js";
 import { eachIssue, type IssueStatuses, issueStatuses, moveIssue } from "./issue_status.js";
@@ -873,6 +874,22 @@ export function mapTouched(files: string[], repo: RepoEntry): string[] {
 /** The changed files no mapping covers: each one makes the gate test every service (SW-563). */
 export function unmappedFiles(files: string[], repo: RepoEntry): string[] {
   return files.filter((f) => mappingFor(f, repo) === undefined);
+}
+
+/** SW-1444: *dir* is a worktree of the repo that holds the standards tree, and *files* are all in that tree. */
+async function inStandardsTree(dir: string, files: string[], deps: Deps): Promise<boolean> {
+  const locate = async (at: string) => {
+    const args = ["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-prefix"];
+    const r = await deps.run("git", ["-C", at, ...args]);
+    const [common = "", prefix = ""] = r.code ? [] : r.stdout.split("\n");
+    return { common, prefix };
+  };
+  const [here, tree] = [await locate(dir), await locate(standardsDirPath())];
+  return (
+    here.common !== "" &&
+    here.common === tree.common &&
+    files.every((f) => f.startsWith(tree.prefix))
+  );
 }
 
 type Rendered = {
@@ -2437,12 +2454,15 @@ async function gateChecks(
   // (no `repos:` entry), so zero tests would run unannounced (SW-278).
   if (unmapped.length && !touched.length) {
     const why = reason(skips["tests"]);
+    const docsOnly = !why && (await inStandardsTree(dir, unmapped, deps));
     add(
       "tests",
-      Boolean(why),
+      Boolean(why) || docsOnly,
       why
         ? `skipped: ${why}`
-        : `no service maps to ${unmappedList} — ` +
+        : docsOnly
+          ? `docs only: ${file.dir} is a worktree of the standards tree, no tests to run`
+          : `no service maps to ${unmappedList} — ` +
             `add a \`repos: { ${file.dir}: { services, path_mappings } }\` registry entry, or \`skip_tests: { tests: <reason> }\``,
     );
   } else if (unmapped.length) {
