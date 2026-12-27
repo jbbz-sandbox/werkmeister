@@ -40,10 +40,12 @@ test("every ICM test step says the same", () => {
     ["feature", "implement"],
     ["refactor", "implement"],
     ["bugfix", "fix"],
+    ["bugfix", "exercise"],
   ]) {
     const c = steps(wt, name);
     assert.match(c, TAIL, `${wt}/${name}`);
     assert.doesNotMatch(c, BANG_FOLLOW, `${wt}/${name}`);
-    assert.match(c, LOGS, `${wt}/${name}`);
+    // SW-1601: the bugfix fix stage runs no gate, so it has no gate logs to stage.
+    if (name !== "fix") assert.match(c, LOGS, `${wt}/${name}`);
   }
 });
