@@ -343,7 +343,7 @@ it("--workspace takes only a YAML mapping under the worktree (SW-464)", async ()
       await run([...args, "--version"], tmp);
       expect(process.exitCode).toBe(2);
       expect(error.mock.calls[0]?.[0]).toMatch(
-        /--workspace: a file under the worktree or the workspace's stages\/(, holding a YAML mapping$|; \/etc\/hosts is not under )/,
+        /--workspace: a file under the worktree or the workspace, (holding a YAML mapping$|never .*; \/etc\/hosts is not one under )/,
       );
     }
   } finally {
@@ -510,17 +510,12 @@ it("a file flag outside the worktree names the path and the base it must be unde
   fs.writeFileSync(path.join(tmp, "host.yml"), "a: 1\n");
   const ws = path.join(tmp, "ws");
   try {
-    // SW-1280: --workspace and --config also take a file under the workspace's stages/.
-    for (const [flag, where, or] of [
-      ["--workspace", "the worktree or the workspace's stages/", ", or as stages/<path>"],
-      ["--config", "the worktree or the workspace's stages/", ", or as stages/<path>"],
-      ["--services", "the worktree", ""],
-    ] as const) {
+    for (const flag of ["--workspace", "--config", "--services"]) {
       error.mockClear();
       await run([flag, path.join(tmp, "host.yml"), "--version"], ws);
       expect(process.exitCode, flag).toBe(2);
       expect(error.mock.calls[0]?.[0]).toBe(
-        `${flag}: a file under ${where}; ${path.join(tmp, "host.yml")} is not under ${ws} (${where}, as this process sees it): pass it relative to the worktree${or}`,
+        `${flag}: a file under the worktree or the workspace, never an .env*, a .git or the workspace token; ${path.join(tmp, "host.yml")} is not one under ${ws} (as this process sees them): pass it relative to either`,
       );
     }
   } finally {
@@ -633,12 +628,12 @@ describe("file flags across a workspace's worktrees", () => {
     }
   });
 
-  it("names a path outside every worktree, a folder that is no repo included", () => {
-    const base = ["api", "web", "werkmeister"].map(repo).join(" or ");
-    for (const p of [path.join(tmp, "secret"), path.join(ws, "code", "not-a-repo", "x.yml")]) {
-      expect(services(p)).toEqual({ bad: "--services", file: p, base });
-      expect(parse(["--workflow", p, "status"])).toEqual({ bad: "--workflow", file: p, base });
-    }
+  it("names a path outside the workspace, and the folders searched", () => {
+    const base = [...["api", "web", "werkmeister"].map(repo), ws].join(" or ");
+    const p = path.join(tmp, "secret");
+    expect(services(p)).toEqual({ bad: "--services", file: p, base });
+    expect(parse(["--workflow", p, "status"])).toEqual({ bad: "--workflow", file: p, base });
+    expect(services(path.join(ws, "code", "not-a-repo", "x.yml")).opts?.services).toBe("x\n");
   });
 
   it("searches the running build's own worktree first", () => {

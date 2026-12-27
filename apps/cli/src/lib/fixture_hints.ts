@@ -1,16 +1,14 @@
 // SW-926: out of fixture.ts, which sits at the 500-line limit (SW-1474).
-const STAGES_FLAGS = ["--workspace", "--config", "--running"];
 
-/** Why a file flag refused *file*, which is under none of its folders, *base* (SW-1083, SW-1280). */
+/** Why a file flag refused *file*, which is under none of the folders it may read, *base*, or is one of their secrets (SW-1083, SW-1241). */
 export function outsideHint(flag: string, file: string, base: string): string {
-  const stages = STAGES_FLAGS.includes(flag);
-  const where = stages ? "the worktree or the workspace's stages/" : "the worktree";
-  return `${flag}: a file under ${where}; ${file} is not under ${base} (${where}, as this process sees it): pass it relative to the worktree${stages ? ", or as stages/<path>" : ""}`;
+  return `${flag}: a file under the worktree or the workspace, never an .env*, a .git or the workspace token; ${file} is not one under ${base} (as this process sees them): pass it relative to either`;
 }
 
-/** What a refused option takes; one not listed here is a file under the worktree. */
+/** What a refused option takes; one not listed here is a file under the worktree or the workspace. */
 export const BAD_HINT: Record<string, string> = {
-  "--workflow": "--workflow: a folder under the worktree holding workflow.yaml (and stages/*.md)",
+  "--workflow":
+    "--workflow: a folder under the worktree or the workspace holding workflow.yaml (and stages/*.md)",
   "--workflow-in": "--workflow-in: only repo (the default is the temp HOME)",
   "--platform":
     "--platform: only darwin; the steps' CLI reads as macOS, the fixture's own setup doesn't",
@@ -45,11 +43,9 @@ export const BAD_HINT: Record<string, string> = {
   "--dirty":
     "--dirty: a path inside the code repo left with an uncommitted change, e.g. packages/lib/x.ts; repeat for more",
   "--running":
-    "--running: a file under the worktree or the workspace's stages/, one feature<TAB>workspace<TAB>startedAt<TAB>memoryBytes<TAB>nanoCpus[<TAB>execs[<TAB>asking 0|1]] line per container",
-  "--workspace":
-    "--workspace: a file under the worktree or the workspace's stages/, holding a YAML mapping",
-  "--config":
-    "--config: a file under the worktree or the workspace's stages/, holding a YAML mapping",
+    "--running: a file under the worktree or the workspace, one feature<TAB>workspace<TAB>startedAt<TAB>memoryBytes<TAB>nanoCpus[<TAB>execs[<TAB>asking 0|1]] line per container",
+  "--workspace": "--workspace: a file under the worktree or the workspace, holding a YAML mapping",
+  "--config": "--config: a file under the worktree or the workspace, holding a YAML mapping",
   "--workspace-field":
     '--workspace-field: <key>=<value>, the value one YAML scalar or list, e.g. issue_id=SW-2, autonomous=true or \'labels=[a, b]\'; quote empty text or text holding ": " or " #", e.g. \'task="fix: x"\'',
   "--services-from":

@@ -106,14 +106,15 @@ it("proves an app repo's own services.yaml fragment, given by absolute path", as
   expectOnlyTempHome(r.out, /generated (\S+) from 1 fragment/, before);
 }, 120_000);
 
-it("refuses a file outside the workspace's worktrees by name, the installed CLI's own checkout included", async () => {
+it("refuses a file outside the workspace by name, the installed CLI's own checkout included, and the workspace's .env", async () => {
   const own = path.join(REPO, "apps", "cli", "package.json");
-  const secret = path.join(tmp, "ws", "secret.yml");
-  fs.writeFileSync(secret, "a: caller-secret\n");
-  for (const file of [own, secret]) {
+  const secret = path.join(tmp, "secret.yml");
+  const env = path.join(tmp, "ws", ".env");
+  for (const file of [secret, env]) fs.writeFileSync(file, "a: caller-secret\n");
+  for (const file of [own, secret, env]) {
     const r = await harness(["--services", file, "--version"]);
     expect(r.code, r.out).toBe(2);
-    expect(r.out).toContain(`${file} is not under ${app} `);
+    expect(r.out).toContain(`${file} is not one under ${app} or ${path.join(tmp, "ws")} `);
     expect(r.out).not.toMatch(/caller-secret/);
   }
 }, 120_000);
