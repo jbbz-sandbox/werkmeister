@@ -37,7 +37,7 @@ import { MAC_LOAD, macArgs } from "../lib/fixture_darwin.js";
 import { workspaceField } from "../lib/fixture_field.js";
 import { servicesFrom } from "../lib/fixture_fragment.js";
 import { BAD_HINT, outsideHint } from "../lib/fixture_hints.js";
-import { flagBases, inside, resolveFlag, stagesDir } from "../lib/fixture_paths.js";
+import { flagBases, inside, resolveFlag } from "../lib/fixture_paths.js";
 import { restoreRecord } from "../lib/fixture_record.js";
 import { append, appendable, show, write } from "../lib/fixture_steps.js";
 
@@ -161,7 +161,7 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
     } else if (a === "--running" && argv[i + 1] !== undefined) {
       // fixturePreset checks each value; here only the shape: five tab-separated columns a line, six with the running execs (SW-856), seven with asking 0|1 (SW-1147).
       const p = argv[++i] as string;
-      const { file, refusal } = resolveFlag(bases, p, stagesDir());
+      const { file, refusal } = resolveFlag(bases, p);
       if (!file || !fs.existsSync(file)) return { bad: a, ...refusal };
       const rows = fs
         .readFileSync(file, "utf8")
@@ -253,7 +253,7 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
       else opts.change = p;
     } else if ((a === "--workspace" || a === "--config") && argv[i + 1] !== undefined) {
       const p = argv[++i] as string;
-      const { file, refusal } = resolveFlag(bases, p, stagesDir());
+      const { file, refusal } = resolveFlag(bases, p);
       if (!file) return { bad: a, ...refusal };
       let yml: unknown = null;
       try {
@@ -366,7 +366,8 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
               : outsideHint(parsed.bad, parsed.file, parsed.base as string)
             : parsed.bad.startsWith("--then-") && !BAD_HINT[parsed.bad]
               ? "--then-append|--then-write <path> <text>: after a werkmeister step, followed by --then or the end; <path> a .md in the fixture workspace (no .git), an existing file for --then-append, a stage output, stages/<stage>/output/<name>.md (not pr-*), in an existing folder for --then-write; --then-append also takes workflow:workflow.yaml / workflow:stages/<name>.md"
-              : (BAD_HINT[parsed.bad] ?? `${parsed.bad}: a file under the worktree`),
+              : (BAD_HINT[parsed.bad] ??
+                `${parsed.bad}: a file under the worktree or the workspace`),
       );
     console.error(`${USAGE}\n${INIT_FIRST}`);
     process.exitCode = 2;

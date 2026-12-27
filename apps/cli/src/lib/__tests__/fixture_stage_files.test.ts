@@ -124,36 +124,23 @@ describe("file flags under the workspace's stages/", () => {
       expect(parse([flag, p, "budget", "status"]).opts, p).toMatchObject(want);
   });
 
-  it("refuses a path that leaves stages/, naming where it may be", async () => {
-    fs.writeFileSync(path.join(ws, "outside.yml"), "model: opus\n");
-    fs.symlinkSync(path.join(ws, "outside.yml"), path.join(ws, OUT, "link.yml"));
-    for (const p of [
-      "outside.yml",
-      "stages/../outside.yml",
-      `${OUT}/link.yml`,
-      path.join(ws, "outside.yml"),
-    ])
+  it("refuses a path that leaves the workspace, naming where it may be", async () => {
+    fs.writeFileSync(path.join(tmp, "outside.yml"), "model: opus\n");
+    fs.symlinkSync(path.join(tmp, "outside.yml"), path.join(ws, OUT, "link.yml"));
+    for (const p of ["../outside.yml", `${OUT}/link.yml`, path.join(tmp, "outside.yml")])
       for (const flag of ["--workspace", "--config", "--running"])
         expect(await refusal([flag, p]), `${flag} ${p}`).toMatch(
-          /^--\w+: a file under the worktree or the workspace's stages\//,
+          /^--\w+: a file under the worktree or the workspace/,
         );
-    expect(await refusal(["--workspace", path.join(ws, "outside.yml")])).toContain(
-      path.join(ws, "stages"),
-    );
+    expect(await refusal(["--workspace", path.join(tmp, "outside.yml")])).toContain(ws);
   });
 
-  it("refuses every file when stages/ is itself a symlink", () => {
+  it("refuses every file when stages/ is a symlink out of the workspace", () => {
     const linked = path.join(tmp, "linked");
     fs.mkdirSync(linked);
     fs.symlinkSync(path.join(ws, "stages"), path.join(linked, "stages"));
     vi.stubEnv("WERKMEISTER_FIXTURE_WORKSPACE", linked);
     expect(parse(["--workspace", `${OUT}/ws.yml`, "status"])).toMatchObject({ bad: "--workspace" });
-  });
-
-  it("leaves the other file flags to the worktrees", () => {
-    expect(parse(["--services", path.join(ws, OUT, "ws.yml"), "status"])).toMatchObject({
-      bad: "--services",
-    });
   });
 
   it("refuses a relative path that a worktree holds too", () => {

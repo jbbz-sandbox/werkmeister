@@ -14,7 +14,31 @@ export function inside(base: string | null, p: string): string | null {
   const b = fs.realpathSync(base);
   let r = path.resolve(b, p);
   if (fs.existsSync(r)) r = fs.realpathSync(r);
-  return r.startsWith(b + path.sep) ? r : null;
+  return r.startsWith(b + path.sep) && !holdsSecret(r) ? r : null;
+}
+
+/** The real folder of the workspace the wrapper names, any file of which a flag may take (SW-1241); null outside one. */
+function workspaceDir(): string | null {
+  const ws = process.env["WERKMEISTER_FIXTURE_WORKSPACE"];
+  return ws && fs.existsSync(ws) ? fs.realpathSync(ws) : null;
+}
+
+/** The files init writes the workspace token to; the second on `harness: cursor`. */
+const TOKEN_FILES = [path.join(".werkmeister", "token"), path.join(".cursor", "mcp.json")];
+
+/**
+ * Whether *real* is a file no flag may read, since a run can print what it reads: an `.env*`, a `.git` or the
+ * workspace token, in that workspace or the running build's worktree (which a container mounts outside it, at /app).
+ */
+function holdsSecret(real: string): boolean {
+  return [workspaceDir(), cliWorktree()].some((root) => {
+    const rel = root ? path.relative(root, real) : "..";
+    if (rel.startsWith("..")) return false;
+    return (
+      rel.split(path.sep).some((s) => /^\.(env|git$)/i.test(s)) ||
+      TOKEN_FILES.includes(rel.toLowerCase())
+    );
+  });
 }
 
 const BUILD_ENTRY = path.join("apps", "cli", "dist", "main.js");
@@ -49,14 +73,6 @@ export function flagBases(): string[] {
   return own && repos.some((d) => sameDir(d, own)) ? [own, ...others] : others;
 }
 
-/** The real `stages/` of the workspace the wrapper names, where a run keeps its evidence files (SW-1280); null when absent or a symlink, which could lead anywhere. */
-export function stagesDir(): string | null {
-  const ws = process.env["WERKMEISTER_FIXTURE_WORKSPACE"];
-  if (!ws || !fs.existsSync(ws)) return null;
-  const dir = path.join(fs.realpathSync(ws), "stages");
-  return fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ? dir : null;
-}
-
 export interface FlagRefusal {
   /** Where a path outside every base resolved, and the bases (SW-1083). */
   file?: string;
@@ -66,28 +82,26 @@ export interface FlagRefusal {
 }
 
 /**
- * A file flag's *p* under one of *bases*, or under *stages* (`stagesDir()`) for a flag that takes it, where a
- * relative *p* starts with `stages/`; `file` is null when refused, and may not exist.
+ * A file flag's *p* under one of *bases* or the workspace folder (its `.werkmeister/fixture/`, a stage's
+ * `output/`…: SW-1241); `file` is null when refused, as a relative *p* in two of them is, and may not exist.
  */
 export function resolveFlag(
   bases: string[],
   p: string,
-  stages: string | null = null,
 ): { file: string | null; base: string | null; refusal: FlagRefusal } {
-  const hits = bases.flatMap((b) => {
+  const ws = workspaceDir();
+  const all = ws ? [...bases, ws] : bases;
+  const hits = all.flatMap((b) => {
     const file = inside(b, p);
     return file ? [{ file, base: b }] : [];
   });
-  const staged = stages && inside(stages, path.resolve(path.dirname(stages), p));
-  if (staged) hits.push({ file: staged, base: stages });
   const found = hits.filter((h) => fs.existsSync(h.file));
   // The running build's own worktree wins, as before SW-1166; no other worktree is a better guess than the next.
   if (found.length > 1 && !path.isAbsolute(p) && found[0]?.base !== cliWorktree())
     return { file: null, base: null, refusal: { matches: found.map((h) => h.file) } };
   const hit = found[0] ?? hits[0];
   if (hit) return { ...hit, refusal: {} };
-  const real = bases.map((b) => fs.realpathSync(b));
-  if (stages) real.push(stages);
+  const real = all.map((b) => fs.realpathSync(b));
   return {
     file: null,
     base: null,
