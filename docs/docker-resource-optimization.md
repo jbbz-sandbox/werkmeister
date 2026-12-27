@@ -49,7 +49,8 @@ container limited to 2G, one after the other, while `anon` in the container's
 rounded up to 64M. One `werkmeister-core` test failed in the bare container, so
 its peak is for a gate that ran to the end. The `cli` reservation is lower than
 this run's peak: a later run re-measured the gate row at 948 MiB on 2026-11-05 and set
-1088M. The Reservation column is what `.werkmeister/services.yaml` sets today.
+1088M. The Reservation column is what `.werkmeister/services.yaml` sets today, except for
+`werkmeister-core` and `cli`: see below the table.
 
 | Service | Cold gate | Peak anon | Reservation (was) |
 |---|---|---|---|
@@ -62,17 +63,18 @@ this run's peak: a later run re-measured the gate row at 948 MiB on 2026-11-05 a
 Idle `anon` was about 0 MiB and nothing was OOM-killed.
 
 Since 2026-11-13 `cli` is no longer a service: `werkmeister-core`'s row runs the CLI's
-suites too, so core takes `cli`'s 1088M reservation and a 3G limit, and the table below
+suites too, so core took `cli`'s 1088M reservation and a 3G limit. On 2026-12-27 that row
+peaked at 2151 MiB, so core now reserves 2496M (the peak plus 15%), and the table below
 counts one container.
 
 | | Memory | CPUs |
 |---|---|---|
-| Admission cost (compose: setup 512M/2.0, `werkmeister-core` 1088M/4.0) | 1600 MiB | 6.0 |
-| Features that fit the 7.8 GiB engine (budget 6.8 GiB, 12 CPUs) | 4 | 2 |
+| Admission cost (compose: setup 512M/2.0, `werkmeister-core` 2496M/4.0) | 3008 MiB | 6.0 |
+| Features that fit the 7.8 GiB engine (budget 6.8 GiB, 12 CPUs) | 2 | 2 |
 | Features that fit a 4 GiB engine (budget 3 GiB, 4 CPUs) | 1 | 0 |
 
-On this laptop two features of this shape fit, and a third waits: CPU runs out
-at two, memory at four. On a 4-CPU engine a feature of this shape does not fit at
+On this laptop two features of this shape fit, and a third waits: CPU and memory
+both run out at two. On a 4-CPU engine a feature of this shape does not fit at
 all, because it asks for 6 CPUs; lower `cpus` on `werkmeister-core` in
 `services.yaml`, or give the engine more CPUs.
 Agent sessions run outside Docker ([Sizing a machine](#sizing-a-machine) has the numbers), so the laptop's own

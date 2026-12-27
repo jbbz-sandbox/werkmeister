@@ -236,8 +236,8 @@ services:
     cpus: "4"
     # Measured 2026-11-12: a gate row peaked at 1.8 GiB (docker stats, page cache included) against the old 2G limit.
     memory_limit: 3G
-    # SW-283: cold gate row peaks at 948 MiB anon (2026-11-05); +15%, 64M steps.
-    memory_reservation: 1088M
+    # SW-1608: cold gate row peaks at 2151 MiB anon (2026-12-27); +15%, 64M steps.
+    memory_reservation: 2496M
     node_modules_volume: node-modules
     extra_volumes: &host_mounts
       - /var/run/docker.sock:/var/run/docker.sock
