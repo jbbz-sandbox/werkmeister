@@ -211,6 +211,27 @@ export async function waitForDocker(): Promise<void> {
   );
 }
 
+/** The docker CLI's words for a daemon it lost or can't reach. A bare `unexpected EOF` is not one: a registry pull ends so too. */
+const DOCKER_DROPPED =
+  /Error response from daemon: (No such exec instance|handle request: .*EOF)|error during connect: |Cannot connect to the Docker daemon|failed to connect to the docker API/;
+
+/**
+ * The docker CLI's own error, when it lost the daemon or can't reach it, else null (SW-1606).
+ * The last line only, where the CLI puts it: a gate row's own command can print the same words, but then
+ * with-temp-home's `exit <n>` line comes after them.
+ */
+export function dockerDropLine(stderr: string): string | null {
+  const last = stderr.trimEnd().split("\n").at(-1)?.trim() ?? "";
+  return DOCKER_DROPPED.test(last) ? last : null;
+}
+
+/** What a failed `docker compose` adds to its error line when Docker itself is the cause; else "" (SW-1606). */
+export function dockerDropAdvice(stderr: string): string {
+  return dockerDropLine(stderr)
+    ? ": Docker dropped or can't be reached. Wait until `docker info` answers, then run the same command again"
+    : "";
+}
+
 function unreachable(err: unknown): string {
   return `Can't reach the Docker engine: ${(err as Error).message}`;
 }

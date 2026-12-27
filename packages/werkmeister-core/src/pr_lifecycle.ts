@@ -50,6 +50,7 @@ import {
 import { writeContextSnapshot } from "./context_snapshot.js";
 import { recordGateCoverage, writeCoverageSnapshot } from "./coverage.js";
 import { daemonStatus } from "./daemon_client.js";
+import { dockerDropLine } from "./docker.js";
 import { logsDir } from "./dot_dir.js";
 import { readEnvFile } from "./env_file.js";
 import { reserveRow, rowMemory, waitForRowMemory } from "./gate_rows.js";
@@ -549,14 +550,16 @@ export interface GateCheck {
   name: string;
   ok: boolean;
   detail: string;
-  /** Failed only for want of capacity, or for a container a capacity-short start never brought up (SW-668). */
+  /** Failed only for want of capacity or Docker, or for a container that lack never brought up (SW-668, SW-1606). */
   retry?: true;
 }
 export interface GateResult {
   ok: boolean;
   checks: GateCheck[];
-  /** Failed, and every failure is a capacity wait: rerun, not a FAIL of the change (SW-668). */
+  /** Failed, and every failure is a capacity wait or Docker's: rerun, not a FAIL of the change (SW-668). */
   retry?: true;
+  /** Docker dropped or was unreachable under a row or a start (SW-1606). */
+  dockerDropped?: true;
   /** `none` when the release check ran and found nothing to bump: the merge ships without a tag (SW-193). */
   release?: "none";
 }
@@ -1591,6 +1594,7 @@ async function gateChecks(
     ? []
     : [stagesCheck(ws), ...(record ? [record] : []), ...(followUps ? [followUps] : [])];
   let capacityShort = false;
+  let dockerDropped = false;
   // SW-1389: read once per run, so every red row of the run that has the rerun gets it, and it counts once.
   const macRerunUsed = macLoadReruns(ws, file.stem) >= 1;
   let macRerunCounted = false;
@@ -1628,14 +1632,31 @@ async function gateChecks(
     checks.push(check);
   };
   const add = (name: string, ok: boolean, detail: string) => {
-    const waits = !ok && capacityShort && NO_CONTAINER.test(detail);
+    const waits = !ok && (capacityShort || dockerDropped) && NO_CONTAINER.test(detail);
+    const why = dockerDropped
+      ? "Docker dropped (see the row above)"
+      : "waiting on capacity (see the start row)";
     // The wait is the start row's; this one only never ran (SW-981).
-    push(
-      waits
-        ? { name, ok, detail: "not run: waiting on capacity (see the start row)", retry: true }
-        : { name, ok, detail },
-    );
+    push(waits ? { name, ok, detail: `not run: ${why}`, retry: true } : { name, ok, detail });
   };
+  /**
+   * Docker's part in a row or start that just failed, null when it had none (SW-1606): the docker CLI's own
+   * error in *stderr*, which outlives a daemon already back, else `docker info` failing now.
+   */
+  const dockerCause = async (stderr = ""): Promise<string | null> => {
+    const line = dockerDropLine(stderr);
+    let cause = line && `Docker dropped this row's command: ${line}`;
+    if (!cause) {
+      const cmd = ["info", "--format", "{{.ServerVersion}}"];
+      // A daemon that hangs is as gone as one that refuses; without a limit the gate would hang with it.
+      const r = await deps.run("docker", cmd, undefined, undefined, 30_000);
+      if (r.code) cause = `Docker is unreachable: ${r.stderr.trim().split("\n").at(-1)}`;
+    }
+    if (cause) dockerDropped = true;
+    return cause;
+  };
+  const DOCKER_RERUN =
+    "The change didn't fail: wait until `docker info` answers, then rerun `werkmeister pr open`.";
   /** The exercise and review table rows; `pr gate --tests` runs them only on a file already written (SW-1277). */
   const tableRows = (onlyIfPresent: boolean) => {
     const skipExercise = reason(file.fm["skip_exercise"]);
@@ -1670,7 +1691,7 @@ async function gateChecks(
   };
   // A capacity wait gives up, or fails to restart what it released (SW-675), only with these codes.
   let released = false;
-  const startFailed = (name: string, e: unknown, prefix = "") => {
+  const startFailed = async (name: string, e: unknown, prefix = "") => {
     const code = (e as { code?: string }).code ?? "";
     if (["NO_CAPACITY", "COMPOSE_UP_FAILED"].includes(code)) released = true;
     // HOST_LOAD: a setup start that waited out load or low memory is the host, not the change (SW-620).
@@ -1679,17 +1700,25 @@ async function gateChecks(
     const detail = prefix + (e instanceof Error ? e.message : String(e));
     // A second attempt that waited again is the same wait: one row (SW-981).
     if (capacity && checks.some((c) => c.name === name && c.detail === detail)) return;
+    // shortcut: a start cut off by a Docker already back reads red, since the error holds no compose stderr; carry it on COMPOSE_UP_FAILED if that recurs.
+    const docker = capacity || code === "MISSING_SECRETS" ? null : await dockerCause();
     push({
       name,
       ok: false,
-      detail,
-      ...(capacity && { retry: true as const }),
+      detail: docker ? `${detail}\n${docker}. ${DOCKER_RERUN}` : detail,
+      ...((capacity || docker) && { retry: true as const }),
     });
   };
   const done = (extra: Partial<GateResult> = {}): GateResult => {
     const ok = checks.every((c) => c.ok);
     const retry = !ok && checks.every((c) => c.ok || c.retry);
-    return { ok, checks, ...extra, ...(retry && { retry: true as const }) };
+    return {
+      ok,
+      checks,
+      ...extra,
+      ...(retry && { retry: true as const }),
+      ...(dockerDropped && { dockerDropped: true as const }),
+    };
   };
   // Admission prices reservations, not the host's live memory: Claude Code stops an idle background
   // gate when the Mac runs low, before any row runs, so exit 75 before starting anything (SW-620).
@@ -1863,12 +1892,15 @@ async function gateChecks(
       const { load, cores } = reading ?? deps.hostLoad();
       lines.push(loadNote(load, cores));
     }
+    const docker = res.code ? await dockerCause(res.stderr) : null;
     // SW-1576: killed again on its retry, a rerun won't help, even when its container went down with it.
+    // Not when Docker dropped: a daemon going down kills its containers' rows too (SW-1606).
     const killedFirst =
       why &&
       firstCode === 137 &&
       res.code !== 0 &&
       !timedOut &&
+      !docker &&
       !stopSince(container, began, startedBefore);
     const killedTwice = killedFirst && res.code === 137;
     const gone =
@@ -1886,6 +1918,10 @@ async function gateChecks(
       );
       killedIn.add(container);
       add(name, false, lines.join("\n"));
+    } else if (docker) {
+      // `gone` still says who stopped or restarted the container, when Docker is back to tell.
+      lines.push(`${docker}. ${gone?.note ?? DOCKER_RERUN}`);
+      push({ name, ok: false, detail: lines.join("\n"), retry: true });
     } else if (
       gone?.down &&
       killedIn.has(container) &&
@@ -2156,7 +2192,7 @@ async function gateChecks(
           undone = up
             ? `the regenerate of ${generated.join(", ")} did not finish`
             : `${regen[0]} did not start to regenerate ${generated.join(", ")}`;
-        if (undone) startFailed(`${up ? "regenerate" : "start"} ${regen[0]}`, e);
+        if (undone) await startFailed(`${up ? "regenerate" : "start"} ${regen[0]}`, e);
         else
           notRegenerated = `. \`pr open\` could not regenerate it: ${e instanceof Error ? e.message : String(e)}`;
       }
@@ -2603,7 +2639,7 @@ async function gateChecks(
     ),
     ...(fragment?.services ?? []),
   ]);
-  const startFailedOrSkipped = (svc: string, e: unknown) => {
+  const startFailedOrSkipped = async (svc: string, e: unknown) => {
     const ids = touched.filter((s) => toRendered(s) === svc);
     // A service this row covers counts too: skipping it would leave that one's change untested.
     const needed = touched.some(
@@ -2635,7 +2671,7 @@ async function gateChecks(
       started.push(containerOf(feature, pick));
       clearEarlierStart(pick);
     } catch (e) {
-      startFailedOrSkipped(pick, e);
+      await startFailedOrSkipped(pick, e);
     }
     return true;
   };
@@ -2697,7 +2733,7 @@ async function gateChecks(
         if (!wasRunning) started.push(container);
         running.add(container);
       } catch (e) {
-        startFailed(`start ${svc}`, e, "with the branch's container settings: ");
+        await startFailed(`start ${svc}`, e, "with the branch's container settings: ");
       }
     }
   }
@@ -2726,7 +2762,7 @@ async function gateChecks(
       started.push(containerOf(feature, svc));
       clearEarlierStart(svc);
     } catch (e) {
-      startFailedOrSkipped(svc, e);
+      await startFailedOrSkipped(svc, e);
     }
   }
   await dropStopped();
@@ -2760,7 +2796,7 @@ async function gateChecks(
       try {
         await startTimed(ws, feature, rerun);
       } catch (e) {
-        startFailed(`start ${rerun}`, e);
+        await startFailed(`start ${rerun}`, e);
       }
       await dropStopped();
     }
@@ -2771,7 +2807,7 @@ async function gateChecks(
         name: "containers",
         ok: false,
         detail: `${lost.join(", ")} stopped while a start above waited, so no row runs in it (see the start row)`,
-        ...(capacityShort ? { retry: true as const } : {}),
+        ...(capacityShort || dockerDropped ? { retry: true as const } : {}),
       });
     if (up.length)
       add(
@@ -2958,11 +2994,16 @@ async function gateChecks(
     // SW-1590: a busy host or an idle page answers late once; a page that is down times out again.
     const retried = r.detail === "timeout";
     if (retried) r = await deps.probe(port, health);
-    add(
-      `baseline ${svc}`,
-      r.ok,
-      `${what} → ${r.detail}${retried ? ", retried once after timeout" : ""}`,
-    );
+    const detail = `${what} → ${r.detail}${retried ? ", retried once after timeout" : ""}`;
+    // A daemon that dropped earlier in the run took this endpoint with it, back or not (SW-1606).
+    if (!r.ok && (dockerDropped || (await dockerCause())))
+      push({
+        name: `baseline ${svc}`,
+        ok: false,
+        detail: `${detail}\nDocker dropped during this gate. ${DOCKER_RERUN}`,
+        retry: true,
+      });
+    else add(`baseline ${svc}`, r.ok, detail);
   }
 
   // Only when no container could run it before the tests (SW-638).
@@ -3061,8 +3102,10 @@ function loadOnlyFailure(out: string): boolean {
 }
 
 export function formatGate(dir: string, g: GateResult): string[] {
+  const short = g.checks.some((c) => c.name === "memory" && !c.ok) ? "low memory" : "no capacity";
+  const why = g.dockerDropped ? "Docker dropped" : short;
   return [
-    `${dir}: gate ${g.ok ? "passed" : g.retry ? `retry later (${g.checks.some((c) => c.name === "memory" && !c.ok) ? "low memory" : "no capacity"})` : "FAILED"}`,
+    `${dir}: gate ${g.ok ? "passed" : g.retry ? `retry later (${why})` : "FAILED"}`,
     ...g.checks.map(
       (c) =>
         `  ${c.ok ? "✓" : c.retry ? "-" : "✗"} ${c.name}: ${c.detail.replace(/\n/g, "\n      ")}`,

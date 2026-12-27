@@ -35,7 +35,7 @@ import {
   staleInfraContainers,
 } from "./compose_infra.js";
 import { hostSessionSkipReason, sandboxHome, sharedProxySkipReason } from "./config.js";
-import { execCapture, projectContainers } from "./docker.js";
+import { dockerDropAdvice, execCapture, projectContainers } from "./docker.js";
 import { generateCaddyfile } from "./generate.js";
 import { configureGitHooksPath } from "./git_hooks.js";
 import { checkPortForwardHealth, ensurePortForwardsHealthy, refreshKubeconfig } from "./k8s.js";
@@ -51,7 +51,7 @@ function composeCmd(subcommand: string[]): boolean {
   try {
     const result = run(cmd, { capture: true, timeout: 120, env, cwd });
     if (result.status !== 0) {
-      error(`docker compose failed:\n${result.stderr.trim()}`);
+      error(`docker compose failed${dockerDropAdvice(result.stderr)}:\n${result.stderr.trim()}`);
       return false;
     }
     return true;
@@ -206,7 +206,7 @@ export async function startSharedInfra(signal?: AbortSignal): Promise<boolean> {
       cwd,
     });
     if (result.status !== 0) {
-      error(`docker compose failed:\n${result.stderr.trim()}`);
+      error(`docker compose failed${dockerDropAdvice(result.stderr)}:\n${result.stderr.trim()}`);
       return false;
     }
     // `up` recreates a container whose resolved binds changed, not one whose only drift is
@@ -224,7 +224,7 @@ export async function startSharedInfra(signal?: AbortSignal): Promise<boolean> {
         { capture: true, signal, env, cwd },
       );
       if (again.status !== 0) {
-        error(`docker compose failed:\n${again.stderr.trim()}`);
+        error(`docker compose failed${dockerDropAdvice(again.stderr)}:\n${again.stderr.trim()}`);
         return false;
       }
     }
