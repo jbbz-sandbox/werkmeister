@@ -1,5 +1,5 @@
 /**
- * werkmeister internal fixture [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--released] [--create-fails] [--tty] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--gh-files <path>[,<path>]...] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--jira-statuses <name>[,<name>]...] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <args> [--then <args> | --then-append <path> <text> | --then-write <path> <text>]...
+ * werkmeister internal fixture [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--released] [--create-fails] [--tty] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--gh-files <path>[,<path>]...] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--jira-statuses <name>[,<name>]...] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--workspace-field <key>=<value>]... [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <args> [--then <args> | --then-append <path> <text> | --then-write <path> <text>]...
  *
  * What `.werkmeister/bin/with-fixture-workspace` runs (SW-292): seeds a fixture in a temp folder,
  * runs this same build with each `<args>` from the fixture workspace (stopping at the first
@@ -32,12 +32,13 @@ import {
   seedFixture,
 } from "werkmeister-core/fixture_workspace";
 import YAML from "yaml";
-import { BAD_HINT } from "../lib/fixture_hints.js";
-import { flagBases, inside, resolveFlag } from "../lib/fixture_paths.js";
+import { workspaceField } from "../lib/fixture_field.js";
+import { BAD_HINT, outsideHint } from "../lib/fixture_hints.js";
+import { flagBases, inside, resolveFlag, stagesDir } from "../lib/fixture_paths.js";
 import { restoreRecord } from "../lib/fixture_record.js";
 
 const USAGE =
-  "usage: with-fixture-workspace [--no-wait] [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--released] [--create-fails] [--tty] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--gh-files <path>[,<path>]...] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--jira-statuses <name>[,<name>]...] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <werkmeister args> [--then <werkmeister args> | --then-append <path> <text> | --then-write <path> <text>]...\n(fixture options come first: the first other argument starts the werkmeister args)";
+  "usage: with-fixture-workspace [--no-wait] [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--released] [--create-fails] [--tty] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--gh-files <path>[,<path>]...] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--jira-statuses <name>[,<name>]...] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--workspace-field <key>=<value>]... [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <werkmeister args> [--then <werkmeister args> | --then-append <path> <text> | --then-write <path> <text>]...\n(fixture options come first: the first other argument starts the werkmeister args)";
 
 /** PR-file keys the pre-approved wrapper may set: none reaches a git or Claude call (SW-514). */
 const PR_KEYS = "skip_release|skip_exercise|skip_review|release|status|url";
@@ -87,6 +88,7 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
     workflow: undefined as FixtureWorkflow | undefined,
     workflowIn: undefined as "repo" | undefined,
   };
+  let fields: Record<string, unknown> | undefined;
   const print: string[] = [];
   let i = 0;
   for (; i < argv.length; i++) {
@@ -137,7 +139,7 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
     } else if (a === "--running" && argv[i + 1] !== undefined) {
       // fixturePreset checks each value; here only the shape: five tab-separated columns a line, six with the running execs (SW-856), seven with asking 0|1 (SW-1147).
       const p = argv[++i] as string;
-      const { file, refusal } = resolveFlag(bases, p);
+      const { file, refusal } = resolveFlag(bases, p, stagesDir());
       if (!file || !fs.existsSync(file)) return { bad: a, ...refusal };
       const rows = fs
         .readFileSync(file, "utf8")
@@ -220,7 +222,7 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
       opts.change = p;
     } else if ((a === "--workspace" || a === "--config") && argv[i + 1] !== undefined) {
       const p = argv[++i] as string;
-      const { file, refusal } = resolveFlag(bases, p);
+      const { file, refusal } = resolveFlag(bases, p, stagesDir());
       if (!file) return { bad: a, ...refusal };
       let yml: unknown = null;
       try {
@@ -228,6 +230,10 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
       } catch {}
       if (!yml || typeof yml !== "object" || Array.isArray(yml)) return { bad: a };
       opts[a === "--workspace" ? "workspace" : "config"] = yml as Record<string, unknown>;
+    } else if (a === "--workspace-field") {
+      const field = workspaceField(argv[++i] ?? "");
+      if (!field) return { bad: a };
+      fields = { ...fields, ...field };
     } else if (a === "--workflow" && argv[i + 1] !== undefined) {
       const { file: dir, base: wt, refusal } = resolveFlag(bases, argv[++i] as string);
       if (!dir) return { bad: a, ...refusal };
@@ -277,6 +283,7 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
     // Werkmeister args right after an edit, with no --then between them.
     else return { bad: "append" in last ? "--then-append" : "--then-write" };
   }
+  if (fields) opts.workspace = { ...opts.workspace, ...fields };
   if (opts.workflow && opts.workflowIn) opts.workflow.in = opts.workflowIn;
   return { opts, print, steps };
 }
@@ -364,15 +371,14 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
     if ("bad" in parsed)
       console.error(
         "matches" in parsed && parsed.matches
-          ? `${parsed.bad}: that path is in more than one worktree (${parsed.matches.join(", ")}): pass the absolute path of one`
+          ? `${parsed.bad}: that path is in more than one place (${parsed.matches.join(", ")}): pass the absolute path of one`
           : "file" in parsed && parsed.file
             ? parsed.bad === "--workflow"
               ? `--workflow: ${parsed.file} is not a folder under ${parsed.base} (the worktree, as this process sees it): pass a folder under it holding workflow.yaml`
-              : `${parsed.bad}: a file under the worktree; ${parsed.file} is not under ${parsed.base} (the worktree, as this process sees it): pass it relative to the worktree`
+              : outsideHint(parsed.bad, parsed.file, parsed.base as string)
             : parsed.bad.startsWith("--then-")
               ? "--then-append|--then-write <path> <text>: after a werkmeister step, followed by --then or the end; <path> a .md in the fixture workspace (no .git), an existing file for --then-append, a stage output, stages/<stage>/output/<name>.md (not pr-*), in an existing folder for --then-write; --then-append also takes workflow:workflow.yaml / workflow:stages/<name>.md"
-              : (BAD_HINT[parsed.bad] ??
-                `${parsed.bad}: a file under the worktree${parsed.bad === "--workspace" || parsed.bad === "--config" ? ", holding a YAML mapping" : ""}`),
+              : (BAD_HINT[parsed.bad] ?? `${parsed.bad}: a file under the worktree`),
       );
     console.error(`${USAGE}\n${INIT_FIRST}`);
     process.exitCode = 2;

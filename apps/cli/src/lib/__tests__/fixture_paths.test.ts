@@ -342,7 +342,7 @@ it("--workspace takes only a YAML mapping under the worktree (SW-464)", async ()
       await run([...args, "--version"], tmp);
       expect(process.exitCode).toBe(2);
       expect(error.mock.calls[0]?.[0]).toMatch(
-        /--workspace: a file under the worktree(, holding a YAML mapping$|; \/etc\/hosts is not under )/,
+        /--workspace: a file under the worktree or the workspace's stages\/(, holding a YAML mapping$|; \/etc\/hosts is not under )/,
       );
     }
   } finally {
@@ -509,12 +509,17 @@ it("a file flag outside the worktree names the path and the base it must be unde
   fs.writeFileSync(path.join(tmp, "host.yml"), "a: 1\n");
   const ws = path.join(tmp, "ws");
   try {
-    for (const flag of ["--workspace", "--config", "--services"]) {
+    // SW-1280: --workspace and --config also take a file under the workspace's stages/.
+    for (const [flag, where, or] of [
+      ["--workspace", "the worktree or the workspace's stages/", ", or as stages/<path>"],
+      ["--config", "the worktree or the workspace's stages/", ", or as stages/<path>"],
+      ["--services", "the worktree", ""],
+    ] as const) {
       error.mockClear();
       await run([flag, path.join(tmp, "host.yml"), "--version"], ws);
       expect(process.exitCode, flag).toBe(2);
       expect(error.mock.calls[0]?.[0]).toBe(
-        `${flag}: a file under the worktree; ${path.join(tmp, "host.yml")} is not under ${ws} (the worktree, as this process sees it): pass it relative to the worktree`,
+        `${flag}: a file under ${where}; ${path.join(tmp, "host.yml")} is not under ${ws} (${where}, as this process sees it): pass it relative to the worktree${or}`,
       );
     }
   } finally {
@@ -619,7 +624,7 @@ describe("file flags across a workspace's worktrees", () => {
       await run(["--services", "both.yml", "status"]);
       expect(process.exitCode).toBe(2);
       expect(error.mock.calls[0]?.[0]).toBe(
-        `--services: that path is in more than one worktree (${matches.join(", ")}): pass the absolute path of one`,
+        `--services: that path is in more than one place (${matches.join(", ")}): pass the absolute path of one`,
       );
     } finally {
       error.mockRestore();

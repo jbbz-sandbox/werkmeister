@@ -49,23 +49,37 @@ export function flagBases(): string[] {
   return own && repos.some((d) => sameDir(d, own)) ? [own, ...others] : others;
 }
 
+/** The real `stages/` of the workspace the wrapper names, where a run keeps its evidence files (SW-1280); null when absent or a symlink, which could lead anywhere. */
+export function stagesDir(): string | null {
+  const ws = process.env["WERKMEISTER_FIXTURE_WORKSPACE"];
+  if (!ws || !fs.existsSync(ws)) return null;
+  const dir = path.join(fs.realpathSync(ws), "stages");
+  return fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ? dir : null;
+}
+
 export interface FlagRefusal {
   /** Where a path outside every base resolved, and the bases (SW-1083). */
   file?: string;
   base?: string;
-  /** The files a relative path names in more than one worktree. */
+  /** The files a relative path names in more than one base. */
   matches?: string[];
 }
 
-/** A file flag's *p* under one of *bases*; `file` is null when refused, and may not exist. */
+/**
+ * A file flag's *p* under one of *bases*, or under *stages* (`stagesDir()`) for a flag that takes it, where a
+ * relative *p* starts with `stages/`; `file` is null when refused, and may not exist.
+ */
 export function resolveFlag(
   bases: string[],
   p: string,
+  stages: string | null = null,
 ): { file: string | null; base: string | null; refusal: FlagRefusal } {
   const hits = bases.flatMap((b) => {
     const file = inside(b, p);
     return file ? [{ file, base: b }] : [];
   });
+  const staged = stages && inside(stages, path.resolve(path.dirname(stages), p));
+  if (staged) hits.push({ file: staged, base: stages });
   const found = hits.filter((h) => fs.existsSync(h.file));
   // The running build's own worktree wins, as before SW-1166; no other worktree is a better guess than the next.
   if (found.length > 1 && !path.isAbsolute(p) && found[0]?.base !== cliWorktree())
@@ -73,6 +87,7 @@ export function resolveFlag(
   const hit = found[0] ?? hits[0];
   if (hit) return { ...hit, refusal: {} };
   const real = bases.map((b) => fs.realpathSync(b));
+  if (stages) real.push(stages);
   return {
     file: null,
     base: null,

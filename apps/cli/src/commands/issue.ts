@@ -40,6 +40,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { isFixture } from "werkmeister-core/config";
 import { findWorkspaceRoot } from "werkmeister-core/gate";
 import { candidateWorkspaceRoots } from "werkmeister-core/global_config";
 import { issuePosition, issueStatuses, startIssue } from "werkmeister-core/issue_status";
@@ -444,6 +445,8 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     (line.includes("not moved") || line === "no issue" ? warn : success)(`Issue: ${line}`);
     for (const r of syncToBase(await listRepoWorktrees(workspace)))
       (r.ok ? success : warn)(`Worktree: ${r.text}`);
+    // SW-1280: the check asks the real GitHub or npm.
+    if (isFixture()) return info("CLI: not checked in a fixture run");
     // SW-1293: the wave applies only while it runs; an unreadable workspaces root keeps it.
     const waveOpen = readWaveCommit()
       ? await (await import("werkmeister-core")).waveRunning().catch(() => true)
