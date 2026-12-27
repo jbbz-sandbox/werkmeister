@@ -215,7 +215,7 @@ export type PrStatus =
 export interface Deps {
   /** Runs a host command and resolves with its output and exit code; never rejects. The process runner; tests swap it, and its type is internal. */
   run: Run;
-  /** Runs the probe a `health_endpoint` names on a host port: a path, `redis`/`postgres`, or `""` for TCP. */
+  /** Runs the probe a `health_endpoint` names on a host port: a path, `redis`/`postgres`/`mysql`, or `""` for TCP. */
   probe: (
     port: number,
     health: string,

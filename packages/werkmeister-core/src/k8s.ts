@@ -330,19 +330,41 @@ function checkHttpHealth(
 }
 
 /**
+ * A login for a user `w9r` with no password, which the server refuses (SW-1055). Hanging up on its greeting
+ * instead counts as a connection error: with its host cache on, MariaDB 11 blocks a host at 100 of them.
+ * Layout: length 37, packet 1, capabilities (protocol 4.1, secure connection, long password), max packet,
+ * charset, 23 zero bytes, the user, an empty password. probe.sh sends the same bytes.
+ */
+const MYSQL_LOGIN = Buffer.concat([
+  Buffer.from([0x25, 0, 0, 1, 0x01, 0x82, 0, 0, 0, 0, 0, 0x01, 0x21]),
+  Buffer.alloc(23),
+  Buffer.from("w9r\0\0"),
+]);
+
+/**
  * Probes for forwards that speak a protocol rather than HTTP. A TCP connect
  * proves nothing about them: a stale `kubectl port-forward` accepts the
  * connection and never replies, which is exactly the failure that reads as
- * healthy while every query hangs (docs/known-issues.md). Both exchanges are
- * pre-authentication, so neither needs credentials.
+ * healthy while every query hangs (docs/known-issues.md). Each answer comes
+ * before authentication, so none needs credentials. `bye` is sent after a good
+ * answer, in place of a hang-up.
  */
-export const WIRE_PROBES: Record<string, { send: Buffer; ok: (reply: Buffer) => boolean }> = {
+export const WIRE_PROBES: Record<
+  string,
+  { send: Buffer; ok: (reply: Buffer) => boolean; bye?: Buffer }
+> = {
   redis: { send: Buffer.from("PING\r\n"), ok: (r) => r.toString("latin1").startsWith("+PONG") },
   // SSLRequest: length 8, code 80877103. Answered with a single 'S' or 'N'
   // byte — either one proves a live server on the other end.
   postgres: {
     send: Buffer.from([0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f]),
     ok: (r) => r[0] === 0x53 || r[0] === 0x4e,
+  },
+  // SW-1055: the server speaks first: a packet numbered 0 holding protocol version 10 (an error has 0xff there).
+  mysql: {
+    send: Buffer.alloc(0),
+    ok: (r) => r[3] === 0 && r[4] === 0x0a,
+    bye: MYSQL_LOGIN,
   },
 };
 
@@ -357,8 +379,9 @@ export function checkWireHealth(
     const sock = net.connect({ host: "127.0.0.1", port, timeout: timeoutMs });
     sock.on("connect", () => sock.write(probe.send));
     sock.once("data", (reply: Buffer) => {
-      sock.destroy();
       const ok = probe.ok(reply);
+      if (ok && probe.bye) sock.end(probe.bye);
+      else sock.destroy();
       resolve({ ok, detail: ok ? `${kind} ok` : `${kind} bad reply` });
     });
     sock.on("timeout", () => {
@@ -436,7 +459,7 @@ export interface ForwardStatus {
   listen_port: number;
   /** The port it forwards to in the cluster. */
   remote_port: number;
-  /** The probe its `health_endpoint` names: a path, `redis`/`postgres`, or `""` for TCP. */
+  /** The probe its `health_endpoint` names: a path, `redis`/`postgres`/`mysql`, or `""` for TCP. */
   health_path: string;
   /** `alive`, `dead`, `container_down` (the forwards container should run but doesn't) or `stopped`. */
   status: string;

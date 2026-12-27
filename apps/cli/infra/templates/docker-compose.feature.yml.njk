@@ -336,7 +336,8 @@ services:{% if not local_services | length %} {}{% endif %}
       interval: 5s
       timeout: 5s
       retries: 5
-      start_period: 5s
+{# SW-1055: a cold mysql:8 took up to 41s to accept connections; a pass inside the period still ends the wait #}
+      start_period: 60s
     networks:
       - feature-{{ feature_name }}
       - shared-network

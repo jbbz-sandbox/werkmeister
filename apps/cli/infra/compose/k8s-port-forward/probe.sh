@@ -13,9 +13,10 @@
 #   /path      HTTP GET, 2xx-4xx passes
 #   redis      RESP PING, must answer PONG
 #   postgres   pg_isready — a real startup handshake, no credentials needed
+#   mysql      the server's greeting, answered with a login it refuses
 #   (empty)    TCP connect only
 #
-# The empty case is the weak one and the reason the other two exist: a stale
+# The empty case is the weak one and the reason the named probes exist: a stale
 # `kubectl port-forward` accepts the connection and never replies, so a TCP
 # probe reports a dead forward as healthy (docs/known-issues.md).
 
@@ -51,6 +52,24 @@ check_health() {
                 return 0
             fi
             echo "pg:fail"
+            return 1
+            ;;
+        mysql)
+            # The server speaks first: packet number 0, protocol 10. bash's /dev/tcp, since `nc` can't read,
+            # check and then answer on one connection. The answer is a login for user `w9r` that the server
+            # refuses: hanging up instead counts toward its host block (MYSQL_LOGIN in werkmeister-core's k8s.ts).
+            if timeout 5 bash -c '
+                exec 3<>"/dev/tcp/127.0.0.1/$0" || exit 1
+                [[ "$(head -c5 <&3 | od -An -tx1 | tr -d " \n")" == ??????000a ]] || exit 1
+                { printf "\x25\x00\x00\x01\x01\x82\x00\x00\x00\x00\x00\x01\x21"
+                  printf "\x00%.0s" {1..23}
+                  printf "w9r\x00\x00"; } >&3
+                timeout 1 cat <&3 >/dev/null
+                exit 0' "$port" 2>/dev/null; then
+                echo "mysql:greeting"
+                return 0
+            fi
+            echo "mysql:fail"
             return 1
             ;;
         /*)
