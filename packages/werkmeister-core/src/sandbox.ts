@@ -4276,22 +4276,33 @@ export async function getK8sForwardsHealth(): Promise<{
   };
 }
 
-/**
- * Open a macOS Terminal window in the workspace directory resuming its newest
- * Claude Code session (`claude --resume <id>`), or starting fresh
- * (`claude --continue` picks the most recent; plain `claude` when none exist).
- * Fully interactive — streaming, permission prompts, the works.
- */
+/** The tmux session for *name*, and the command that attaches to it. */
+function tmuxNames(name: string): { session: string; attach: string } {
+  // tmux turns . and : in a session name into _.
+  const session = name.replace(/[.:]/g, "_");
+  // Quoted: zsh reads a bare =word as a command's path.
+  return { session, attach: `tmux attach -t ${shellQuote(`=${session}`)}` };
+}
+
+/** The command that attaches to *name*'s tmux session; undefined when none is running or tmux isn't installed (SW-1609). */
+export async function tmuxAttachCommand(name: string): Promise<string | undefined> {
+  const { session, attach } = tmuxNames(name);
+  try {
+    // `=` is an exact match: a bare name also matches a longer one, such as its `-logs` session.
+    await execFileAsync("tmux", ["has-session", "-t", `=${session}`], { timeout: 3_000 });
+    return attach;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Run `script` in a detached tmux session, for hosts without Terminal.app (SW-1580). Returns the command that
  * attaches to it. A tmux session gets the tmux server's environment, maybe another Claude session's, so its CLAUDE*
  * variables are dropped; the login profile is then read as Terminal does, this process's PATH first.
  */
 async function openTmuxRunning(script: string, name: string): Promise<string> {
-  // tmux turns . and : in a session name into _.
-  const session = name.replace(/[.:]/g, "_");
-  // Quoted: zsh reads a bare =word as a command's path.
-  const attach = `tmux attach -t '=${session}'`;
+  const { session, attach } = tmuxNames(name);
   const clear =
     'for v in $(compgen -e CLAUDE); do [ "$v" = CLAUDE_CODE_PLUGIN_DIRS ] || unset "$v"; done';
   // A failed command leaves a shell open with its error on screen, as a Terminal window does; 130 is a person's Ctrl-C.

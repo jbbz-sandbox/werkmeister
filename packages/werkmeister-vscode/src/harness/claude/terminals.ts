@@ -1,7 +1,7 @@
 /** A workspace session in a VS Code terminal (SW-187; every harness through its adapter since SW-1465): Continue, New Session and the URI handler. */
 import * as fs from "node:fs";
 import * as vscode from "vscode";
-import { listWorkspaces, reconcileLaunch, startArgs } from "werkmeister-core";
+import { listWorkspaces, reconcileLaunch, startArgs, tmuxAttachCommand } from "werkmeister-core";
 import { harness } from "werkmeister-core/harness";
 import { harnessFor, harnessIdOf } from "werkmeister-core/harness_layout";
 import { FOREMAN, isForemanTerminal } from "../../build-tree.js";
@@ -60,10 +60,16 @@ export function registerClaudeUriHandler(): vscode.Disposable {
   });
 }
 
-/** Continue and the card's Open terminal: the workspace's live session terminal if this window has one, else Continue in a new one. */
-export function focusSessionTerminal(ws: { name: string; path: string }): void {
+/**
+ * Continue and the card's Open terminal: the workspace's live session terminal if this window has one, else a new one
+ * attached to its tmux session (SW-1609), else Continue in a new one.
+ */
+export async function focusSessionTerminal(ws: { name: string; path: string }): Promise<void> {
+  // Before the terminals are read: a second press during this wait must find the first one's terminal.
+  const attach = await tmuxAttachCommand(ws.name);
   const open = liveSessionTerminal(vscode.window.terminals, ws.name, harnessIdOf(ws.path));
   if (open) open.show();
+  else if (attach) openClaudeTerminal(ws, attach);
   else openSessionTerminal(ws, "continue");
 }
 
