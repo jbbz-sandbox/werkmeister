@@ -53,8 +53,8 @@ test("a fixture with a local origin pushes there and opens through the fake gh",
     const { ok, lines } = await openPrs(fx.workspace, undefined, deps);
     assert.equal(ok, true, lines.join("\n"));
     assert.deepEqual(pushes, [
-      ["-C", fx.repo, "push", "--dry-run", "--no-verify", "origin", "me/demo"],
-      ["-C", fx.repo, "push", "-u", "origin", "me/demo"],
+      ["-C", fx.repo, "push", "--dry-run", "--no-verify", "origin", "--", "me/demo"],
+      ["-C", fx.repo, "push", "-u", "origin", "--", "me/demo"],
     ]);
     assert.equal(
       git(`${fx.root}/remotes/o/app.git`, "rev-parse", "me/demo"),
@@ -92,8 +92,8 @@ test("outside a fixture the push to GitHub runs as before, and its failure ends 
       const { ok, lines } = await openPrs(fx.workspace, undefined, deps);
       assert.equal(ok, false);
       assert.deepEqual(pushes, [
-        ["-C", fx.repo, "push", "--dry-run", "--no-verify", "origin", "me/demo"],
-        ["-C", fx.repo, "push", "-u", "origin", "me/demo"],
+        ["-C", fx.repo, "push", "--dry-run", "--no-verify", "origin", "--", "me/demo"],
+        ["-C", fx.repo, "push", "-u", "origin", "--", "me/demo"],
       ]);
       assert.ok(lines.includes("app: push failed — denied"), lines.join("\n"));
     },
