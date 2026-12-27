@@ -166,7 +166,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!found.length) {
       console.log(
         base
-          ? `No package's lines % dropped more than ${limit} points against ${base.commit?.slice(0, 8)}.`
+          ? `No package's lines % dropped more than ${limit} point${limit === 1 ? "" : "s"} against ${base.commit?.slice(0, 8)}.`
           : NO_BASELINE,
       );
     }

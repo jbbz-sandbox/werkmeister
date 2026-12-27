@@ -152,8 +152,8 @@ jobs:
       - run: sh scripts/require-clean-home.sh
         if: ${{ !cancelled() }}
 
-  # SW-405: coverage for every package, as a job summary and artifacts. On a PR, SW-1129's drop check warns
-  # when a package's lines % falls more than 1 point; nothing fails on the numbers, and it is not a required
+  # SW-405: coverage for every package, as a job summary and artifacts. On a PR, SW-1129's drop check fails
+  # the job when a package's lines % falls more than 1 point (SW-1152); it is not a required
   # check. Main pushes skip it like `test`; the merge-queue run of that commit is main's baseline, the one a
   # PR's summary compares against.
   coverage:
@@ -211,8 +211,8 @@ jobs:
           if gh pr view "$PR" --json labels --jq '.labels[].name' | grep -qx coverage-drop-ok; then
             echo "coverage-drop-ok label set: drop check skipped"; exit 0
           fi
-          # Warns first (SW-1129 D2): add --fail once two weeks of ci-main rows confirm the limit.
-          node scripts/coverage-summary.mjs --base base/summary.json --max-drop 1
+          # SW-1152: why 1 point is in docs/coverage.md § In CI.
+          node scripts/coverage-summary.mjs --base base/summary.json --max-drop 1 --fail
 
   # Gated on a green queue run of this commit or on this push's test jobs,
   # rather than repeating their checks: a publish cannot be taken back, and this
