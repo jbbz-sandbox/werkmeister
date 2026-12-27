@@ -1,5 +1,36 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.136.0
+
+### Minor Changes
+
+- 44b5110: An archetype's `skills:` can name your organization's own skills, not only the ones that ship with werkmeister. Put each in `.werkmeister/skills/<name>/` in the repo that `overrides.standards_dir` points at, and `werkmeister workspace init` copies it into the workspaces whose services use that archetype. A name that also ships with werkmeister is an error that names both folders, and neither is copied. Init now removes a skill it copied once no archetype of the workspace lists it, even when its source is gone, and prints a `skills:` name it can't find as an error instead of a warning (SW-1596).
+- 0e46229: SW-937: a repo chooses its coding standards in its `.werkmeister/services.yaml`. `repo.standards` replaces the default (`universal:`) set, with `[]` for none, and `repo.standards_remove` drops a standard by name, whether the default set, an archetype or the repo itself brings it in. `werkmeister standards check` reports a name in either key that no standard has, and `werkmeister machine detect` proposes the default set in a new fragment, marked as a guess.
+
+  Nothing changes until you edit your fragment. After a change merges, run `werkmeister registry sync`; then run `werkmeister workspace init` in an existing workspace to update its standards table. See "Choosing standards" in `docs/registry-fragments.md`.
+
+  Two fixes apply at once. `standards_override.remove` in `workspace.yml` now removes a `universal:` standard too, which it used to ignore. And after a compaction, a JIT workspace is reminded only of the standards active in it.
+
+### Patch Changes
+
+- 156aeeb: SW-1013: `with-fixture-workspace --jira --issue SW-595` takes a Jira key, resolved on the fixture's fake Jira.
+- c3660f1: SW-1216: `with-fixture-workspace` takes `--then-anyway <args>`, a step that runs even after an earlier one failed. A run that uses it prints each step's exit code and exits with the last one's. `with-fixture-workspace --help` lists every fixture option.
+- 08a1508: SW-1241: every `with-fixture-workspace` file option takes a file anywhere in the workspace, such as `.werkmeister/fixture/` or a stage's `output/`, except an `.env*`, a `.git` and the workspace token.
+- 8f213aa: SW-1254: `with-fixture-workspace --platform darwin [--mac-load <n>]` runs the fixture's CLI as macOS at that load, so a Mac-only path such as `budget.host_load_mac` can be exercised on Linux.
+- 0e92327: SW-1391: `with-fixture-workspace --dirty <path>` leaves an uncommitted change in the fixture's code worktree, so the gate can be run on a dirty one.
+- 1a851ca: SW-1420: `werkmeister pr watch` and `werkmeister pr status` now say when CI never started on a PR's head. GitHub can drop a push's event, and the PR then sits blocked with an empty check list. Once GitHub has no workflow run, check or status 5 minutes after the push, `pr watch` wakes the session with `CI never started on <head>` and the commands that push a new one (`pr rebase`, or an amend when main hasn't moved, then `pr push`), and `pr status` prints the same. If the new head gets no CI either, the session is told once to ask the person, not to push again. A PR that conflicts, or a repo with no workflow that runs on every PR to the base (a path filter counts as not every PR), gets no message.
+- 5b2b0b9: SW-1445: `werkmeister standards check --tree <dir>` checks another standards tree in place of the configured one, such as a branch before it merges.
+- abdf725: SW-1476: `with-fixture-workspace --config` takes `ingress.local_domain` and `ingress.remote_domain`, so generated hostnames can be checked under a machine's own domains.
+- d4fb9e7: SW-1525: `with-fixture-workspace --config` takes `projects:`, so project mapping and defaults can be checked in the fixture; a Jira project there can only point at the fake Jira.
+- 7560edb: Grok started in a code worktree of a `harness: cursor` workspace now loads werkmeister's hooks and MCP server, and a rule that points it to the workspace's `AGENTS.md` (SW-1537). `werkmeister workspace init` and `werkmeister feature up` write them into each worktree, ignored by git; a file the repo tracks itself is left alone with a warning. Run `grok --trust` once in each worktree. The worktree's `.cursor/mcp.json` holds a copy of the workspace token, which a container that mounts the worktree can read.
+
+  The standards gate also works now when a session's folder is a repo with its own `.werkmeister/`, on every harness that runs it. Before, it found no standards there and let every edit through.
+
+- 79d504e: On a `harness: cursor` workspace, `claude-transcript`, the session list, usage and the dashboard's live tail now read Grok sessions, and `claude-resume` can open one by id (SW-1538). It reads what Grok 2.x writes under `~/.grok/agent-host/`; sessions from Grok 1.x are not shown. Grok records no cost, so the dollar figure is an estimate from built-in `grok-4.7` rates, which a row in `~/.werkmeister/model-pricing.yaml` overrides. `claude-send` still can't send to Grok, so `werkmeister pr watch` reports that it could not resume the session when a PR needs work.
+- cd9f261: SW-747: `with-fixture-workspace --services-from <fragment> <svc>[,<svc>]` builds the fixture's registry from the current rows of a repo's `.werkmeister/services.yaml`, so they are no longer copied by hand.
+- a9f24ea: SW-859: `with-fixture-workspace --then-stop <feature>` takes a `--running` feature away between steps, so one command can show a queued feature starting once its holder stops.
+- 8008412: SW-884: `with-fixture-workspace --issue-body`, `--issue-title` and `--issue-comments` give the fake gh's issue its text, and `--print` reads the workspace a `workspace new` step made, so create-from-issue can be checked end to end.
+
 ## 0.135.0
 
 ### Minor Changes
