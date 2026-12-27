@@ -187,7 +187,8 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
     } else if (a === "--issue") {
       // Input hygiene: no leading dash or whitespace in what becomes gh's `-R <repo>` (gh is the fake here; `--workspace` refs are unchecked).
       const ref = argv[++i] ?? "";
-      if (!/^[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*#\d+$/.test(ref)) return { bad: a };
+      if (!/^([A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*#|[A-Z][A-Z0-9]+-)\d+$/.test(ref))
+        return { bad: a };
       opts.issue = ref;
     } else if (a === "--issue-title" && argv[i + 1] !== undefined) opts.issueTitle = argv[++i];
     else if ((a === "--issue-body" || a === "--issue-comments") && argv[i + 1] !== undefined) {
@@ -290,6 +291,8 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
       opts.workflowIn = "repo";
     } else break;
   }
+  // A Jira key resolves only on the fake Jira (SW-1013).
+  if (opts.issue && !opts.issue.includes("#") && !opts.jira) return { bad: "--issue" };
   const steps: Step[] = [[]];
   const anyway = new Set<number>();
   for (let j = i; j < argv.length; j++) {
