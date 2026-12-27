@@ -89,7 +89,7 @@ import {
   pluginTool,
 } from "../autonomous_deny.js";
 import { CODEX_HOOKS_FILE, CODEX_LAUNCH, writeCodexConfig } from "../codex/index.js";
-import { CURSOR_HOOKS_FILE, writeCursorMcp } from "../cursor/index.js";
+import { CURSOR_HOOKS_FILE, writeCursorMcp, writeCursorWorktrees } from "../cursor/index.js";
 import { parseHarnessId } from "../types.js";
 
 export { AUTONOMOUS_DENY };
@@ -1001,8 +1001,9 @@ export function writeWorkspaceSettings(workspaceRoot: string): void {
       );
     } else {
       writeCursorMcp(workspaceRoot);
+      writeCursorWorktrees(workspaceRoot);
       info(
-        "cursor: run `grok --trust` once in this folder so Grok loads AGENTS.md, the skills and the hooks (docs/harnesses.md § Cursor)",
+        "cursor: run `grok --trust` once in this folder so Grok loads AGENTS.md, the skills and the hooks, and once in each code worktree you start it in (docs/harnesses.md § Cursor)",
       );
     }
     return;
