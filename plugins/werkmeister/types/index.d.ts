@@ -242,6 +242,8 @@ declare module "claude-code" {
       wrapUpOpen: boolean;
       /** The `at` of the held wake the band last prompted this session for; '' when none. */
       wakePrompted: string;
+      /** The session was resumed and its transcript not yet checked for a cut-off question (SW-1582). */
+      resumed: boolean;
       /** How many items, waiting ones included, were left at the Stop guard's last block; 0 once a stop went through (SW-1185). */
       stopBlocked: number;
       /** Each background task running at the last stop, by id, and when a stop first saw it, in ms (SW-1556). */

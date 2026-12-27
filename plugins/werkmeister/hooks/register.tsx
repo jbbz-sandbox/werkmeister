@@ -1,4 +1,11 @@
-import type { Color, Elements, EngineInterface, Register, RenderSurface } from "claude-code";
+import type {
+  Color,
+  Elements,
+  EngineInterface,
+  Register,
+  RenderSurface,
+  SessionMessage,
+} from "claude-code";
 
 import type {
   Draft,
@@ -233,6 +240,12 @@ const WAKE_PROMPTED = { plugin: "werkmeister", key: "wakePrompted" } as const;
 const WRAP_UP_TOOL = "mcp__ccd_turn__wrap_up";
 export const HELD_WAKE_PROMPT =
   "pr watch held a PR update for this session while it was busy; it follows as context.";
+const RESUMED = { plugin: "werkmeister", key: "resumed" } as const;
+// shortcut: Claude Code's own wording on resume (2.1.304 to 2.1.358), as messages() carries no flag for it; if it changes, no question is asked again.
+const CUT_OFF = "[Tool call interrupted: the session ended before";
+const RESUME_FILLER = "No response requested.";
+export const CUT_OFF_PROMPT =
+  "The last session ended before the person answered your AskUserQuestion call, so it has no answer. Ask the same question again now with AskUserQuestion.";
 // The engine caps a dock at 45% of the terminal's columns, so asking for more takes the cap.
 const DOCK_MAX_COLUMNS = 1000;
 
@@ -1778,6 +1791,8 @@ async function bandTick($: EngineInterface, root: string): Promise<void> {
     ]);
     const row = buildRows(list, status, []).find((r) => r.path === root) ?? null;
     await $.state.set(BAND_ROW, row);
+    // One prompt a tick: this one's UserPromptSubmit hook delivers a held wake too.
+    if (await promptCutOffQuestion($, row)) return;
     await promptHeldWake($, row);
     await promptNudge($, row);
   } catch {
@@ -1785,6 +1800,52 @@ async function bandTick($: EngineInterface, root: string): Promise<void> {
   } finally {
     bandTicking = false;
   }
+}
+
+/** Whether the session's end cut off an AskUserQuestion call that no turn has picked up since. */
+function hasCutOffQuestion(rows: readonly SessionMessage[]): boolean {
+  const questions = new Set(
+    rows
+      .flatMap((r) => r.toolUses.filter((u) => u.tool === "AskUserQuestion"))
+      .map((u) => u.tool_use_id),
+  );
+  let open = false;
+  for (const r of rows) {
+    for (const t of r.toolResults ?? []) {
+      if (questions.has(t.tool_use_id)) open = t.text.startsWith(CUT_OFF);
+    }
+    if (r.role === "assistant" && r.text !== RESUME_FILLER) open = false;
+  }
+  return open;
+}
+
+/**
+ * On resume Claude Code marks a question the session's end cut off as interrupted and starts no turn, so the run
+ * waited until the person typed (SW-1582). One prompt per resume has the agent ask it again; same guards as
+ * {@link promptHeldWake}. True when it sent one.
+ */
+async function promptCutOffQuestion(
+  $: EngineInterface,
+  row: WorkspaceRow | null,
+): Promise<boolean> {
+  if (!row || row.paused) return false;
+  const [resumed, turn, asked] = await Promise.all([
+    $.state.get(RESUMED),
+    $.state.get(TURN_RUNNING),
+    $.state.get(WRAP_UP_OPEN),
+  ]);
+  if (!resumed.value || turn.value || asked.value) return false;
+  // An unreadable transcript must not hold back a wake or a "continue"; the next poll reads it again.
+  const rows = await $.session.messages().catch(() => null);
+  if (!rows) return false;
+  await $.state.set(RESUMED, false);
+  if (!hasCutOffQuestion(rows)) return false;
+  // Not awaited, as promptHeldWake: the prompt's turn must not hold the band's next poll.
+  void $.prompt.submit({ text: CUT_OFF_PROMPT }).catch(async (e: Error) => {
+    $.ui.log(`Cut-off question not asked again: ${e.message}`);
+    await $.state.set(RESUMED, true);
+  });
+  return true;
 }
 
 /**
@@ -1989,6 +2050,13 @@ export const register: Register = (on) => {
   on("turn.complete", async ($, e, next) => {
     if (e.agentId === undefined) await $.state.set(TURN_RUNNING, false);
     return next(e);
+  });
+  // Also heard for /resume inside a running session, which fires no session.start.
+  on("classic.SessionStart", async ($, e, next) => {
+    const r = await next(e);
+    // Only now: a message given with the resume starts its turn after these hooks, and may answer the question.
+    if (e.source === "resume") await $.state.set(RESUMED, true);
+    return r;
   });
   // A guard that fails lets the stop through: it must never trap a session.
   on("classic.Stop", async ($, e, next) => {
