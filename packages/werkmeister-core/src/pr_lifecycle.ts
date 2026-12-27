@@ -28,6 +28,7 @@ import {
   serviceTestCommand,
   withComposeMounts,
 } from "./archetypes.js";
+import { ciNeverStarted, startCiCommands } from "./ci_start.js";
 import { COMPOSE_FILE } from "./compose_file.js";
 import {
   type ArchetypeRegistry,
@@ -3659,6 +3660,15 @@ async function refreshPrStatusLocked(
           `${f.stem}: warning: ${f.fm["branch"]} has ${ahead} local commits PR head ${view.headRefOid?.slice(0, 7)} lacks; push them before it merges: git -C ${repoRel(ws, f.dir)} push --force-with-lease=${f.fm["branch"]}:${view.headRefOid} origin ${f.fm["branch"]}`,
         );
       if (opts.threads && view.state === "OPEN") lines.push(...(await threadLines(f, deps)));
+      const noCi =
+        view.state === "OPEN" ? await ciNeverStarted(repoDir(ws, f.dir), f, view, deps.run) : null;
+      if (typeof noCi === "string") lines.push(`${f.stem}: ${noCi}`);
+      else if (noCi) {
+        const c = startCiCommands(repoRel(ws, f.dir), view.baseRefName ?? "main");
+        lines.push(
+          `${f.stem}: CI never started on ${noCi.head} (${noCi.minutes} min after the push, no workflow run). Push a new head: ${c.fetch}, then ${c.rebase} (or, if there is nothing to rebase, ${c.amend}), then ${c.push}`,
+        );
+      }
       // reviewDecision stays empty on a repo that requires no review; latestReviews still says it.
       const changesRequested =
         view.reviewDecision === "CHANGES_REQUESTED" ||
@@ -4275,8 +4285,8 @@ export function callbackMessage(status: string, url: string, release?: string): 
 }
 
 // ---- Open-PR wakes (SW-160) ------------------------------------------------
-// While a PR is open, a pass also wakes its session on a failed check, a review or a
-// conflict, claimed in `notified_checks` / `notified_queue` / `notified_review` / `notified_conflict`.
+// While a PR is open, a pass also wakes its session on a failed check, a review, a conflict or CI that never
+// started, claimed in `notified_checks` / `notified_queue` / `notified_review` / `notified_conflict` / `notified_no_ci`.
 
 /**
  * A pull request as `gh pr view --json` reports it: the fields werkmeister
@@ -4383,7 +4393,8 @@ export interface PrView {
 export type WakeEvent =
   | { kind: "check"; name: string; cause: string }
   | { kind: "review"; quote: string; repo?: string; threads?: ReviewThread[] }
-  | { kind: "conflict"; base: string; moved: string; dir: string; branch: string; head: string };
+  | { kind: "conflict"; base: string; moved: string; dir: string; branch: string; head: string }
+  | { kind: "no-ci"; head: string; minutes: number; dir: string; base: string; retried: boolean };
 
 const FAILED_RUN = new Set(["FAILURE", "TIMED_OUT", "STARTUP_FAILURE"]);
 const FAILED_STATUS = new Set(["FAILURE", "ERROR"]);
@@ -4441,6 +4452,20 @@ const conflictSteps = (e: Extract<WakeEvent, { kind: "conflict" }>) =>
     "  and rerun the gate's tests.",
   ].join("\n");
 
+const startCiSteps = (e: Extract<WakeEvent, { kind: "no-ci" }>) => {
+  const c = startCiCommands(e.dir, e.base);
+  return [
+    "  Start it by pushing a new head; pushing the same commit again starts nothing:",
+    `    ${c.fetch}`,
+    `    ${c.rebase}`,
+    '  If it says "not clean", commit that work first: the amend below would fold staged edits into the last commit.',
+    '  If it says "nothing to rebase", or you can\'t run it, make the new head this way instead:',
+    `    ${c.amend}`,
+    "  Then push it, from the workspace root, exactly as written (no cd, && or pipe):",
+    `    ${c.push}`,
+  ].join("\n");
+};
+
 // SW-1458: the queue refuses a PR with an unresolved thread, outdated ones included.
 const threadSteps = (e: Extract<WakeEvent, { kind: "review" }>) =>
   e.threads?.length
@@ -4478,8 +4503,18 @@ export function wakeMessage(url: string, events: WakeEvent[]): string {
           ]
         : [],
     ),
+    ...events.flatMap((e) =>
+      e.kind === "no-ci"
+        ? [
+            e.retried
+              ? `CI never started on ${e.head} (PR ${url}) either: a new head did not help, so don't push another.\n  Ask the person to check that Actions is on and up (https://www.githubstatus.com) and that the last commit's message has no [skip ci].`
+              : `CI never started on ${e.head} (PR ${url}): ${e.minutes} min after the push GitHub has no workflow run, check or status for it.\n${startCiSteps(e)}`,
+          ]
+        : [],
+    ),
   ];
-  return `${blocks.join("\n\n")}\n\nFollow the workspace router; push the fix to the PR's branch.`;
+  const toPush = events.some((e) => e.kind !== "no-ci" || !e.retried);
+  return `${blocks.join("\n\n")}\n\nFollow the workspace router${toPush ? "; push the fix to the PR's branch" : ""}.`;
 }
 
 const quoteOf = (author: string | undefined, body: string, where = "") =>
@@ -4898,6 +4933,21 @@ async function wakeEvents(
     claim["notified_conflict"] = undefined;
   }
 
+  // Each new head this wake asks for is a new SHA, so once per head alone would push forever while CI can't start:
+  // the second head without CI goes to the person (`<sha> retried`), then nothing until CI runs again.
+  const [noCiHead, retried] = reason(f.fm["notified_no_ci"]).split(" ");
+  if (noCiHead && view.statusCheckRollup?.length) claim["notified_no_ci"] = undefined;
+  else if (noCiHead !== head && !retried) {
+    const dir = repoDir(ws, f.dir);
+    // A failed read is already in this pass's status lines; unclaimed, the next pass asks again.
+    const noCi = await ciNeverStarted(dir, f, view, deps.run);
+    if (noCi && typeof noCi !== "string") {
+      const base = view.baseRefName ?? "main";
+      events.push({ kind: "no-ci", ...noCi, dir, base, retried: !!noCiHead });
+      claim["notified_no_ci"] = noCiHead ? `${head} retried` : head;
+    }
+  }
+
   return { events, claim, lines, resolvedAsks };
 }
 
@@ -4991,6 +5041,7 @@ export async function claimCallbacks(
                 notified_queue: undefined,
                 notified_review: undefined,
                 notified_conflict: undefined,
+                notified_no_ci: undefined,
                 conflict_head: undefined,
                 // A settled PR's open questions can no longer be acted on (SW-1458).
                 review_asks: undefined,

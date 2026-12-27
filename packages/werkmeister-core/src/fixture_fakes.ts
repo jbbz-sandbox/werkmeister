@@ -86,6 +86,11 @@ if [ "$tool" = gh ]; then
       if [ "$a" = 0 ]; then out '  ✓ Logged in to github.com account octo (keyring)' >&2; else out 'You are not logged into any GitHub hosts.' >&2; fi
       exit "$a" ;;
     "api user") out octo ;;
+    "api repos/"*/activity*)
+      # When the PR's head was pushed (SW-1420): as the PR opened.
+      head=$(get headRefOid "")
+      [ -f "$dir/headGitDir" ] && head=$(git -C "$(get headGitDir)" rev-parse --verify -q "refs/heads/$(get headBranch)")
+      out "[{\\"after\\":\\"$head\\",\\"timestamp\\":\\"2026-01-02T03:04:05Z\\"}]" ;;
     "api "*)
       # The gate's merge row (SW-457), pr watch's inline comments (SW-1510): any other \`gh api\` path still falls through to unhandled.
       case "$2" in */rules/branches/*) show rules.json ;; repos/*/pulls/*/comments) out '[]' ;; *) fail "fake gh: unhandled: $*" ;; esac ;;
