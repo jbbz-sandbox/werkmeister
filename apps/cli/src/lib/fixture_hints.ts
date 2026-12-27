@@ -38,6 +38,8 @@ export const BAD_HINT: Record<string, string> = {
   "--issue":
     "--issue: a GitHub issue as owner/repo#number, e.g. o/app#1, or with --jira a Jira key, e.g. SW-595",
   "--change": "--change: a path inside the code repo, e.g. plugins/x/y.ts",
+  "--dirty":
+    "--dirty: a path inside the code repo left with an uncommitted change, e.g. packages/lib/x.ts; repeat for more",
   "--running":
     "--running: a file under the worktree or the workspace's stages/, one feature<TAB>workspace<TAB>startedAt<TAB>memoryBytes<TAB>nanoCpus[<TAB>execs[<TAB>asking 0|1]] line per container",
   "--workspace":
