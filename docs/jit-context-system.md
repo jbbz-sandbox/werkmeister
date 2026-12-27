@@ -153,7 +153,7 @@ archetypes:
     standards:   [ui, config, testing, react-19]
     mcp_servers: [context7]
     test: "npm test"
-    skills: [vercel-react-best-practices]  # → .claude/skills/, from infra/archetype-skills/ (init only)
+    skills: [vercel-react-best-practices]  # → .claude/skills/, from infra/archetype-skills/ or <standards_dir>/.werkmeister/skills/ (init only)
 
 services:
   backend: { repo: werkmeister, archetype: node-web, ... }

@@ -169,7 +169,7 @@
         },
         "skills": {
           "$ref": "#/definitions/names",
-          "description": "Skill bundles that ship with werkmeister (infra/archetype-skills/), copied into the workspace at init."
+          "description": "Skills copied into the workspace at init: ones that ship with werkmeister (infra/archetype-skills/), or the organization's own (<standards_dir>/.werkmeister/skills/). A name in both is an error."
         }
       },
       "additionalProperties": false
