@@ -1,4 +1,13 @@
 // SW-926: out of fixture.ts, which sits at the 500-line limit (SW-1474).
+const STAGES_FLAGS = ["--workspace", "--config", "--running"];
+
+/** Why a file flag refused *file*, which is under none of its folders, *base* (SW-1083, SW-1280). */
+export function outsideHint(flag: string, file: string, base: string): string {
+  const stages = STAGES_FLAGS.includes(flag);
+  const where = stages ? "the worktree or the workspace's stages/" : "the worktree";
+  return `${flag}: a file under ${where}; ${file} is not under ${base} (${where}, as this process sees it): pass it relative to the worktree${stages ? ", or as stages/<path>" : ""}`;
+}
+
 /** What a refused option takes; one not listed here is a file under the worktree. */
 export const BAD_HINT: Record<string, string> = {
   "--workflow": "--workflow: a folder under the worktree holding workflow.yaml (and stages/*.md)",
@@ -16,5 +25,11 @@ export const BAD_HINT: Record<string, string> = {
   "--issue": "--issue: a GitHub issue as owner/repo#number, e.g. o/app#1",
   "--change": "--change: a path inside the code repo, e.g. plugins/x/y.ts",
   "--running":
-    "--running: a file under the worktree, one feature<TAB>workspace<TAB>startedAt<TAB>memoryBytes<TAB>nanoCpus[<TAB>execs[<TAB>asking 0|1]] line per container",
+    "--running: a file under the worktree or the workspace's stages/, one feature<TAB>workspace<TAB>startedAt<TAB>memoryBytes<TAB>nanoCpus[<TAB>execs[<TAB>asking 0|1]] line per container",
+  "--workspace":
+    "--workspace: a file under the worktree or the workspace's stages/, holding a YAML mapping",
+  "--config":
+    "--config: a file under the worktree or the workspace's stages/, holding a YAML mapping",
+  "--workspace-field":
+    '--workspace-field: <key>=<value>, the value one YAML scalar or list, e.g. issue_id=SW-2, autonomous=true or \'labels=[a, b]\'; quote empty text or text holding ": " or " #", e.g. \'task="fix: x"\'',
 };
