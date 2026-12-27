@@ -375,6 +375,8 @@ export function WorkspaceList({
   const [prNeeds, setPrNeeds] = useState<Record<string, NeedItem[]>>({});
   const [busy, setBusy] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // Never cleared: the tmux session outlives Stop, Pause and a second Continue, which fails as a duplicate.
+  const [attached, setAttached] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
   const [needsOnly, setNeedsOnly] = useState(false);
   const [focusOnly, setFocusOnly] = useState(false);
@@ -448,7 +450,8 @@ export function WorkspaceList({
     setBusy((b) => ({ ...b, [w.name]: `${a.verb}…` }));
     setErrors(({ [w.name]: _, ...rest }) => rest);
     try {
-      await bridge.callTool(a.tool, a.args);
+      const result = await bridge.callTool(a.tool, a.args);
+      if (result?.attach) setAttached((x) => ({ ...x, [w.name]: result.attach }));
       // close-out changes the set of workspaces, not just a state.
       if (a.tool === "close-out") setAll((list) => list?.filter((x) => x.name !== w.name) ?? null);
       await refreshStatus();
@@ -587,6 +590,7 @@ export function WorkspaceList({
                 prsLoading={prs === undefined}
                 busy={busy[w.name] ?? null}
                 error={errors[w.name] ?? null}
+                attach={attached[w.name] ?? null}
                 onAction={(a, r) => void onAction(w, a, r)}
                 onOpenLink={(url) => bridge.openLink(url)}
                 renderPanel={(kind) => renderPanel(w.name, kind)}

@@ -11,6 +11,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import { AttachHint } from "werkmeister-ui/attach-hint";
 import { ChatPanel } from "werkmeister-ui/chat-panel";
 import { renderMarkdown } from "werkmeister-ui/lib/markdown";
 import { Css } from "werkmeister-ui/theme";
@@ -123,6 +124,7 @@ const CSS = `
   .prs .act-msg { font-size: 12px; color: var(--sd-muted); margin-left: auto; }
   .prs .act-msg.err { color: var(--sd-err); }
   .prs .act-msg.ok { color: var(--sd-ok); }
+  .prs .panel > .attach-hint { padding: 8px 0 0; }
   .prs .issue-card { margin-top: 12px; border: 1px solid #dbe4f0; border-radius: 8px;
     background: #f4f8fd; padding: 10px 12px; font-size: 12px; }
   .prs .issue-card .k { font-weight: 700; }
@@ -257,6 +259,7 @@ function PrCard({ pr, isMine, bridge }: { pr: OpenPr; isMine: boolean; bridge: H
   const [disabled, setDisabled] = useState<Record<string, boolean>>({});
   const [issue, setIssue] = useState<IssueCard | null>(null);
   const [reconcileKey, setReconcileKey] = useState<string | null>(null);
+  const [attach, setAttach] = useState<string | null>(null);
 
   const act = async (key: string, pending: string, failed: string, run: () => Promise<string>) => {
     setDisabled((d) => ({ ...d, [key]: true }));
@@ -283,8 +286,9 @@ function PrCard({ pr, isMine, bridge }: { pr: OpenPr; isMine: boolean; bridge: H
       const res = (await call("pr-reconcile", {
         url: pr.url,
         issueRef: pr.issueId ?? undefined,
-      })) as { sessionKey: string; issue?: IssueCard };
+      })) as { sessionKey: string; issue?: IssueCard; attach?: string };
       if (res.issue?.ref) setIssue((i) => i ?? res.issue ?? null);
+      if (res.attach) setAttach(res.attach);
       setReconcileKey((k) => k ?? res.sessionKey);
       return "Reconcile session started — shown below.";
     });
@@ -368,6 +372,7 @@ function PrCard({ pr, isMine, bridge }: { pr: OpenPr; isMine: boolean; bridge: H
           )}
           <span className={msg?.tone ? `act-msg ${msg.tone}` : "act-msg"}>{msg?.text}</span>
         </div>
+        {attach && <AttachHint command={attach} />}
         {issue && <IssueCardView c={issue} />}
         {/* The socket stays closed while the card is collapsed. */}
         {reconcileKey && (

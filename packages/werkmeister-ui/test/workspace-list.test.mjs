@@ -180,3 +180,103 @@ test("WorkspaceList: a status error that carries rows keeps who needs you while 
   for (const c of el.querySelectorAll("article")) assert.match(c.textContent, /Docker unreachable/);
   await act(async () => root.unmount());
 });
+
+const ATTACH = "tmux attach -t '=quiet'";
+const press = (el, label) => {
+  const b = [...el.querySelectorAll("button")].find((x) => x.textContent === label);
+  assert.ok(b, `no ${label} button`);
+  return act(async () => b.dispatchEvent(new window.MouseEvent("click", { bubbles: true })));
+};
+/** Mounts the list with one card, `quiet`, whose claude-resume answers `opened`, or throws when that is a function that does. */
+const mountQuiet = async (opened) => {
+  const resumed = [];
+  const one = {
+    callTool: async (name, args) => {
+      if (name === "list-workspaces") return { root: "/ws", workspaces: [workspaces[2]] };
+      if (name !== "claude-resume") return tools[name] ?? {};
+      resumed.push(args);
+      if (typeof opened === "function") opened();
+      return { path: "/ws/quiet", sessionId: null, launcher: "terminal", ...opened };
+    },
+    openLink: () => undefined,
+  };
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  const root = createRoot(el);
+  await act(async () => {
+    root.render(
+      h(WorkspaceList, { bridge: one, headerRoot: null, reloadRef: { current: () => {} } }),
+    );
+  });
+  return { el, resumed, unmount: () => act(async () => root.unmount()) };
+};
+/** Each button that opens a session: how to press it, and the call it makes. */
+const OPENERS = {
+  Continue: { press: (el) => press(el, "↗ Continue in Terminal"), args: { workspace: "quiet" } },
+  "New session": {
+    press: async (el) => {
+      await press(el, "⋯");
+      await press(el, "＋ New session");
+    },
+    args: { workspace: "quiet", new: true },
+  },
+  "the chat panel": {
+    press: async (el) => {
+      await press(el, "⋯");
+      await press(el, "Chat");
+      await press(el.querySelector(".claude-chat"), "↗ Continue in Terminal");
+    },
+    args: { workspace: "quiet", sessionId: undefined },
+  },
+};
+
+for (const [name, opener] of Object.entries(OPENERS)) {
+  test(`${name}: shows the tmux attach command, and Copy copies it (SW-1587)`, async () => {
+    const { el, resumed, unmount } = await mountQuiet({ attach: ATTACH });
+    await opener.press(el);
+    assert.deepEqual(resumed, [opener.args]);
+    const hints = [...el.querySelectorAll(".attach-hint")];
+    assert.equal(hints.length, 1);
+    assert.match(hints[0].textContent, /^Attach to it: tmux attach -t '=quiet'/);
+    await press(hints[0], "Copy");
+    assert.equal(await window.navigator.clipboard.readText(), ATTACH);
+    assert.equal(hints[0].querySelector("button").textContent, "Copied");
+    await window.navigator.clipboard.writeText("");
+    await unmount();
+  });
+
+  test(`${name}: a result with no attach, as on macOS, shows no hint (SW-1587)`, async () => {
+    const { el, resumed, unmount } = await mountQuiet({});
+    await opener.press(el);
+    assert.deepEqual(resumed, [opener.args]);
+    assert.equal(el.querySelector(".attach-hint"), null);
+    await unmount();
+  });
+}
+
+test("the chat panel says why it could not open a session: tmux's duplicate names the command (SW-1587)", async () => {
+  const why = `Could not open tmux session quiet: duplicate session: quiet. It is still open: ${ATTACH}`;
+  let fails = true;
+  const { el, unmount } = await mountQuiet(() => {
+    if (fails) throw new Error(why);
+  });
+  await OPENERS["the chat panel"].press(el);
+  const chat = el.querySelector(".claude-chat");
+  assert.equal(chat.querySelector(".msg-err").textContent, `Opening Terminal failed: ${why}`);
+  fails = false;
+  await press(chat, "↗ Continue in Terminal");
+  assert.equal(chat.querySelector(".msg-err"), null, "a later success clears it");
+  await unmount();
+});
+
+test("Copy selects the command when the browser refuses the clipboard (SW-1587)", async (t) => {
+  t.mock.method(window.navigator.clipboard, "writeText", async () => {
+    throw new Error("NotAllowedError");
+  });
+  const { el, unmount } = await mountQuiet({ attach: ATTACH });
+  await OPENERS.Continue.press(el);
+  await press(el.querySelector(".attach-hint"), "Copy");
+  assert.equal(window.getSelection().toString(), ATTACH);
+  assert.match(el.querySelector(".attach-hint button").textContent, /^Selected/);
+  await unmount();
+});

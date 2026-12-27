@@ -101,7 +101,7 @@ Every row reads werkmeister-core; no surface computes its own. The shapes and th
 
 ✗ = the platform can't (a browser page or MCP iframe can't drive Claude Code panes or start a Desktop session; VS Code has no pin or split for folders). Desktop sessions can't be reached from VS Code.
 
-On the dashboard and MCP App, `↗ Continue in Desktop` opens the workspace folder in Desktop (`claude://code/new?folder=…`): a browser page or MCP iframe can't read the app's session list, so it can't link the previous Desktop session. `＋ New session` there opens a fresh `claude` in Terminal (`claude-resume` with `new: true`).
+On the dashboard and MCP App, `↗ Continue in Desktop` opens the workspace folder in Desktop (`claude://code/new?folder=…`): a browser page or MCP iframe can't read the app's session list, so it can't link the previous Desktop session. `＋ New session` there opens a fresh `claude` in Terminal (`claude-resume` with `new: true`). When the host isn't macOS, `＋ New session`, `↗ Continue in Terminal` (on the card and in the chat panel) and a PR card's `Reconcile with issue` open a detached tmux session instead, and show `Attach to it: tmux attach -t '=<session>'` with a `Copy` button.
 
 **Primary action:** Paused → `▶ Resume` · Needs you → `↗ Continue in …` · Ready to close out → `✓ Close out` · containers down → `▶ Up` · otherwise `↗ Continue in …` (`＋ New session` when there is no session). Pane: `▶ Start work`, unless ready to close out, when there is no session and the first stage has no output.
 
