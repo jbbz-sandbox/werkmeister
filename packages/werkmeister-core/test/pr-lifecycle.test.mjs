@@ -245,7 +245,7 @@ test("gate --tests: no PR file, an uncommitted api change runs only the api test
     assert.equal(g.ok, true, g.lines.join("\n"));
     assert.deepEqual(
       g.lines.filter((l) => /^ {2}[✓✗]/.test(l)).map((l) => l.split(":")[0].trim()),
-      ["✓ snapshot", "✓ tests", "✓ containers", "✓ test api"],
+      ["✓ snapshot", "✓ push", "✓ tests", "✓ containers", "✓ test api"],
     );
     assert.ok(d.calls.includes("docker exec feat-api sh -c npm test -w api"));
     assert.ok(!d.calls.some((c) => c.includes("...HEAD") || c.includes("changeset status")));
@@ -2152,7 +2152,7 @@ test("gate: a dirty worktree stops before lint and tests start containers (SW-36
 });
 
 const NO_PUSH = [
-  /push --dry-run --no-verify origin me\/ws$/,
+  /push --dry-run --no-verify origin -- me\/ws$/,
   { code: 128, stderr: "git@github.com: Permission denied (publickey).\n" },
 ];
 
@@ -2608,7 +2608,7 @@ test("openPrs: refuses a failed gate, opens an approved one and records it", asy
       ],
       "the record commit names the PR file and the gate logs (SW-401) and the PR's gate run count (SW-778, SW-1001)",
     );
-    assert.ok(d.calls.some((c) => c.startsWith("git -C") && c.endsWith("push -u origin me/ws")));
+    assert.ok(d.calls.some((c) => c.startsWith("git -C") && c.endsWith("push -u origin -- me/ws")));
     assert.deepEqual(d.stopped, [ws], "containers stop once the PR is open (SW-39)");
     assert.match(d.stoppedBy[0], /`pr open`/);
     assert.equal(r.lines.at(-1), "containers stopped");

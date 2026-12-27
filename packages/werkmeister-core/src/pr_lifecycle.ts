@@ -1123,7 +1123,7 @@ export async function runGate(
     // A dirty-tree pass tested the uncommitted tree, not HEAD: it neither writes nor drops the record.
     // SW-1277: a --tests table row reads the record branch, not the code, and `pr open` rechecks it, so it keeps the test pass.
     const passed = !!result?.checks.every(
-      (c) => c.ok || (testsOnly && (c.name === "exercise" || c.name === "review")),
+      (c) => c.ok || (testsOnly && RECHECKED_ROWS.includes(c.name)),
     );
     if (passed) macLoadReruns(ws, file.stem, null);
     if (pass.key && !pass.reused && !(passed && !pass.key.clean)) {
@@ -1186,6 +1186,39 @@ const GITHUB_HINT =
 
 const STATUS_URL = "https://www.githubstatus.com/api/v2/components.json";
 
+/** Can *branch* be pushed? Missing access fails only after the whole gate otherwise (SW-408); a dry run writes nothing. */
+async function pushCheck(dir: string, branch: string, deps: Deps) {
+  if (await fixtureSkipsPush(dir, deps))
+    return { ok: true, skipped: true, detail: "skipped (fixture, origin is not local)" };
+  // --no-verify: a dry run still fires the pre-push hook, a test run on the host in a quick row.
+  // `--`: the PR file names the branch, and `--no-dry-run` there would push for real.
+  const args = ["push", "--dry-run", "--no-verify", "origin", "--", branch];
+  const push = await deps.run("git", ["-C", dir, ...args]);
+  const detail = push.code
+    ? `${(push.stderr || push.stdout).trim()} — load a key (\`ssh-add\`) or fix origin's credentials, then rerun; ${GITHUB_HINT}`
+    : `can push ${branch} to origin`;
+  return { ok: push.code === 0, skipped: false, detail };
+}
+
+/** SW-1310: pushCheck for `pr gate --tests`, where the PR file, and so its `branch:`, may not exist yet. */
+async function testsPushRow(dir: string, file: PrFile, deps: Deps): Promise<GateCheck> {
+  const checkedOut = async () =>
+    (await deps.run("git", ["-C", dir, "rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
+  const branch = String(file.fm["branch"] ?? "") || (await checkedOut()) || "HEAD";
+  const { ok, detail } = await pushCheck(dir, branch, deps);
+  // git compares the refs only once origin let it in: a fix folded into a pushed branch is no access failure.
+  if (!ok && detail.includes("[rejected]"))
+    return {
+      name: "push",
+      ok: true,
+      detail: `can push ${branch} to origin (rewritten since the last push: \`werkmeister pr push\`)`,
+    };
+  return { name: "push", ok, detail };
+}
+
+/** Rows that say nothing about the code and that `pr open` checks again: under --tests, a failed one keeps the test pass. */
+const RECHECKED_ROWS = ["exercise", "review", "push"];
+
 /**
  * SW-1198: a failed push or `gh pr create` during a GitHub incident looks like any error, so the agent retries
  * at once. Reads githubstatus.com and names a non-operational Pull Requests or Git Operations component; null
@@ -1209,7 +1242,7 @@ export async function githubOutage(fetchFn: typeof fetch = fetch): Promise<strin
 }
 
 async function pushWithRetry(dir: string, branch: string, deps: Deps) {
-  const push = () => deps.run("git", ["-C", dir, "push", "-u", "origin", branch]);
+  const push = () => deps.run("git", ["-C", dir, "push", "-u", "origin", "--", branch]);
   let r = await push();
   for (const ms of PUSH_RETRY_MS) {
     if (r.code === 0 || !TRANSIENT_PUSH.test(r.stderr)) break;
@@ -2062,26 +2095,14 @@ async function gateChecks(
     }
     // exercise.md is a file read too, so a malformed table fails before the tests (SW-286).
     tableRows(false);
-    // Push auth fails only after the whole gate otherwise (SW-408); a dry run writes nothing.
-    // --no-verify: a dry run still fires the pre-push hook, a test run on the host in a quick row.
     const branch = String(file.fm["branch"] ?? "") || "HEAD";
-    const push = (await fixtureSkipsPush(dir, deps))
-      ? null
-      : await deps.run("git", ["-C", dir, "push", "--dry-run", "--no-verify", "origin", branch]);
-    if (!push) add("push", true, "skipped (fixture, origin is not local)");
-    else
-      add(
-        "push",
-        push.code === 0,
-        push.code
-          ? `${(push.stderr || push.stdout).trim()} — load a key (\`ssh-add\`) or fix origin's credentials, then rerun; ${GITHUB_HINT}`
-          : `can push ${branch} to origin`,
-      );
+    const push = await pushCheck(dir, branch, deps);
+    add("push", push.ok, push.detail);
     // SW-669: a stale origin/<base> hides a conflict until the PR is open; rebasing before the first push needs no force-push.
     // A fixture whose origin is not local never reaches it (SW-381): count against the ref it has.
-    const fetched = push
-      ? await deps.run("git", ["-C", dir, "fetch", "-q", "origin", base])
-      : { code: 0, stdout: "", stderr: "" };
+    const fetched = push.skipped
+      ? { code: 0, stdout: "", stderr: "" }
+      : await deps.run("git", ["-C", dir, "fetch", "-q", "origin", base]);
     const behind = fetched.code
       ? fetched
       : await deps.run("git", ["-C", dir, "rev-list", "--count", `HEAD..origin/${base}`]);
@@ -2376,6 +2397,7 @@ async function gateChecks(
     add("tests", false, `cannot diff against origin/${base}: ${diff.stderr.trim()}`);
   }
   const diffed = diff.code === 0 ? diff.stdout.split("\n").filter(Boolean) : [];
+  if (testsOnly && diffed.length) push(await testsPushRow(dir, file, deps));
   // The repo's own fragment maps to what its rendered entries change, not to every service (SW-573).
   // Against the diff's own base, not the machine registry, which `registry --from` may have synced from this branch.
   const baseRegistry = async (): Promise<MergedRegistry | null> => {
