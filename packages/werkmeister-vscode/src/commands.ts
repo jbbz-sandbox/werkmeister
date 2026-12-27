@@ -132,7 +132,7 @@ async function sessionIn(node: WsNode | undefined, mode: "new" | "continue"): Pr
   const ws = await pickWorkspace(node);
   // Continue brings a live session terminal forward rather than starting a second Claude (SW-693).
   if (!ws) return;
-  if (mode === "continue") focusSessionTerminal(ws);
+  if (mode === "continue") await focusSessionTerminal(ws);
   else openSessionTerminal(ws, mode);
 }
 
@@ -372,7 +372,7 @@ export function registerCommands(provider: WorkspacesView): vscode.Disposable[] 
 
     vscode.commands.registerCommand("sandbox.openTerminal", async (node?: WsNode) => {
       const ws = await pickWorkspace(node);
-      if (ws) focusSessionTerminal(ws);
+      if (ws) await focusSessionTerminal(ws);
     }),
     vscode.commands.registerCommand("sandbox.startWork", async (node?: WsNode) => {
       const ws = await pickWorkspace(node);

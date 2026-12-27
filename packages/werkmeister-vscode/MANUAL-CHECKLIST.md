@@ -94,7 +94,8 @@ real containers or Telepresence still need F5 by a person.
 
 7c. **↗ Continue in Terminal / ＋ New session.** Hover a workspace: the inline
     ↗ icon is first. Click it: a terminal `claude <workspace>` opens in the
-    workspace folder running `claude --continue`. Right-click → `＋ New
+    workspace folder running `claude --continue` (on Linux, attached to the
+    workspace's tmux session if one is running). Right-click → `＋ New
     session`: another `claude <workspace>` terminal running `claude`.
 
 7a. **Inline "switch workspace" icon.** Hover the same node; a → icon appears
@@ -246,7 +247,8 @@ a card always shows its services and PRs.
 - **Open terminal.** Click it on a workspace with no session terminal: one opens running
   `claude --continue`, its tab named `SW-864 · vscode-ui-revamp` (issue key first). Click it again: the
   same terminal takes focus, no second one opens. A `claude <workspace>` tab left open from before
-  SW-864 is focused too. A Needs-you card's button is the primary-coloured **Answer in terminal**.
+  SW-864 is focused too. With the workspace's tmux session running, as `/next-wave` starts it on Linux, the
+  new terminal runs `tmux attach` instead and shows that session (SW-1609). A Needs-you card's button is the primary-coloured **Answer in terminal**.
 - **Start work / Pause / Resume.** These act on the run, not on containers. A workspace nobody has
   started has only ▶ Start work, no Open terminal (SW-1052): click it and a `claude <workspace>` terminal opens
   with the starting prompt already sent. A live run has ⏸ Pause, which holds the session and freezes
