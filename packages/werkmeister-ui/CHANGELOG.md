@@ -1,5 +1,17 @@
 # werkmeister-ui
 
+## 0.7.162
+
+### Patch Changes
+
+- e73d960: When the host isn't macOS, the dashboard now shows the command that attaches to the tmux session a button opened, with a Copy button: Continue in Terminal and New session on a workspace card, Continue in Terminal in the chat panel, and Reconcile with issue on a PR card. Before, nothing said how to reach that session. When the chat panel can't open a session it now gives the reason, on every system; before, it always asked whether the session was reachable (SW-1587).
+- Updated dependencies [d319931]
+- Updated dependencies [a59ba66]
+- Updated dependencies [9dd4dd7]
+- Updated dependencies [080b8e0]
+- Updated dependencies [55ed6d5]
+  - werkmeister-core@0.134.0
+
 ## 0.7.161
 
 ### Patch Changes
