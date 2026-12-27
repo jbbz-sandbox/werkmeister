@@ -1710,7 +1710,7 @@ test("gate: a touched service with a test command but no container fails unless 
     assert.deepEqual(failed(g), ["start api", "test api"]);
     assert.match(
       g.checks.find((c) => c.name === "test api").detail,
-      /no running container for this repo/,
+      /its container could not start: compose up failed/,
     );
   } finally {
     clean(ws);
