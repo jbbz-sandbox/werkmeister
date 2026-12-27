@@ -137,6 +137,8 @@ test("the run limits allow issue start's status move beside pr open's", () => {
 // SW-815: a measure-and-file ticket had to override both limits to file its cuts and measure in the container.
 test("the run limits allow a related follow-up and a feature up the exercise needs", () => {
   assert.match(RUN_LIMITS, /`werkmeister issue create --relates <this ticket>`/);
+  // SW-1588: filing also writes on the board and maybe on a group's lead.
+  assert.match(RUN_LIMITS, /ranks it and may add it to an open group.*No other tracker writes/);
   assert.match(GATE_LINE, /only when the gate, the exercise or a measurement needs the container/);
 });
 

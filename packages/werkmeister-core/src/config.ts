@@ -668,6 +668,8 @@ export interface RepoEntry {
   lint?: string;
   /** Shown in werkmeister-context.md; the agent runs it on touched files (`{files}`) before tests (SW-646), and the gate before lint (SW-1496). */
   format?: string;
+  /** Tracker component → what it covers, with the path prefixes that belong to it (SW-1209). */
+  components?: Record<string, string | { description: string; paths: string[] }>;
   [key: string]: unknown;
 }
 

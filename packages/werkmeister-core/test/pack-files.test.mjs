@@ -20,7 +20,7 @@ const packed = new Set(files.map((f) => f.path));
 
 test("the tarball holds no fixture modules", () => {
   assert.deepEqual(
-    [...packed].filter((p) => /^dist\/fixture_(fakes|workspace)\./.test(p)),
+    [...packed].filter((p) => /^dist\/fixture_(fakes|fake_board|workspace)\./.test(p)),
     [],
   );
 });

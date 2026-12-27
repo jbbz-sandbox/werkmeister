@@ -112,7 +112,7 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `issue` | | excluded: a group; its verbs are the rows below |
 | `issue view` | `issueTracker` | its `getIssue` |
 | `issue update` | `issueTracker` | its `updateIssue` |
-| `issue create` | `issueTracker` | its `createIssue` |
+| `issue create` | `issueTracker` | its `createIssue`, then `linkIssue`, `updateIssue` (component, group comment), `listOpen` and `rankIssue`; the placement rules themselves are not in the SDK |
 | `issue start` | `startIssue` | |
 | `issue ready` | `issueTracker` | its `listReady` |
 | `issue search` | `issueTracker` | its `searchOpen` |

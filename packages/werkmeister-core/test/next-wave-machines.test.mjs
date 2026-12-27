@@ -23,6 +23,18 @@ test("next-wave: one commit, one release, and check-in per machine, only with th
   assert.match(step0, /Run `\/check-in` on each machine/);
 });
 
+test("SW-1588: step 0 asks once for every ticket filing left, and never marks triage done", () => {
+  const step = between(
+    skill("next-wave"),
+    "**Place what filing left",
+    "**A wave on several machines",
+  );
+  assert.match(step, /report\.py \$ARGS --unplaced/);
+  assert.match(step, /Ask \*\*one\*\* question for all of them, never one per ticket/);
+  assert.match(step, /Nothing is written before the answer/);
+  assert.match(step, /Never pass `--verify` or `--mark` here/);
+});
+
 test("next-wave never adds back another machine's work, and asks about unassigned leads, not members", () => {
   const text = skill("next-wave");
   assert.match(between(text, "- Machine labels:", "- Links:"), /Never add it back/);

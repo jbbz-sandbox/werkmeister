@@ -11,6 +11,7 @@ import * as path from "node:path";
 
 import { projectName } from "./compose.js";
 import { containerOf } from "./config.js";
+import { type FakeCard, fakeBoard } from "./fixture_fake_board.js";
 import { LABEL_PREFIX } from "./slots.js";
 
 /** What the fakes answer. Absent fields take the defaults in FAKE_SH. */
@@ -249,10 +250,14 @@ const JIRA_STATUSES = ["To Do", "In Progress", "In Review", "Done"];
  * Every key is a parentless `fixture issue`, except story SW-595 under epic SW-585 (SW-633).
  * Story SW-596's parent SW-586 answers 500 (SW-1015). SW-964 has two attachments, served from
  * `GET /rest/api/2/attachment/content/<id>`. *statuses* is the workflow: the transitions every issue
- * offers and `GET /rest/api/2/project/<KEY>/statuses` (SW-926).
+ * offers and `GET /rest/api/2/project/<KEY>/statuses` (SW-926). `board` is board 7's issues, which
+ * `issue create` files on and ranks (SW-1588, fixture_fake_board.ts).
  */
-export async function startFakeJira(statuses: string[] = JIRA_STATUSES): Promise<FakeDaemon> {
+export async function startFakeJira(
+  statuses: string[] = JIRA_STATUSES,
+): Promise<FakeDaemon & { board: FakeCard[] }> {
   const calls: string[] = [];
+  const { board: cards, handle } = fakeBoard();
   const status = new Map<string, string>();
   const statusOf = (key: string) => status.get(key) ?? "To Do";
   // SW-633: SW-595 is a story under epic SW-585, whose description holds the review link.
@@ -320,6 +325,8 @@ export async function startFakeJira(statuses: string[] = JIRA_STATUSES): Promise
       res
         .writeHead(code, { "content-type": "application/json" })
         .end(json === undefined ? "" : JSON.stringify(json));
+    const onBoard = handle(req.method ?? "", url.pathname, body);
+    if (onBoard) return reply(...onBoard);
     if (req.method === "GET" && url.pathname === "/rest/api/3/myself")
       return reply(200, { ...ME, emailAddress: "me@fixture.invalid" });
     const put = /^\/rest\/api\/3\/issue\/([A-Z][A-Z0-9]*-\d+)\/assignee$/.exec(url.pathname)?.[1];
@@ -383,7 +390,7 @@ export async function startFakeJira(statuses: string[] = JIRA_STATUSES): Promise
         : reply(404, { errorMessages: [`fake jira: no board ${board}`] });
     reply(501, { errorMessages: [`fake jira: unhandled ${req.method} ${url.pathname}`] });
   });
-  return listening(server, calls);
+  return { ...(await listening(server, calls)), board: cards };
 }
 
 /**

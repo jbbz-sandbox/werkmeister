@@ -15,6 +15,13 @@ First, release the last wave (SW-1229): call the `check-in` werkmeister MCP tool
 
 Before any create: bring the CLI to the latest release, or main on the dev link (`install-check`'s `check.sh --pull`), then run `werkmeister registry sync`. Note the old version or commit for rollback. `check.sh --pull` also records the wave's start commit, so mid-wave `issue start` runs don't read the link as stale when main moves (SW-1261). Do it only here, at the start of the wave: never between staggered starts or after a merge mid-wave, and never from a feature workspace session, since it changes contracts under running workspaces.
 
+**Place what filing left (SW-1588).** `issue create` sets a new ticket's component and rank, and may add it to a group. Check the tickets created since the last triage, so the wave can start without a full `/triage`. `S="${CLAUDE_PLUGIN_ROOT}/skills/triage"`; the triage skill's step 0 gives `$ARGS` and the credentials. A project with no `board:` skips this.
+
+- Run `python3 -I $S/report.py $ARGS --unplaced`. It lists only the new To Do tickets that still need something, each with why, then the board order. It never records the last-triage mark. `0 new tickets to place`: go on, and say nothing about it.
+- For every line, propose a component, a position and, with `next_wave.machine` set, a machine, by the triage skill's step 3 rules. A ticket whose group lead started without it leaves that group: place it alone, or in another open group. Show one table: `Key | Summary | Component | Position | Group | Machine | Why`.
+- Ask **one** question for all of them, never one per ticket: apply the table, change some of it, or go on without placing them. Nothing is written before the answer.
+- Apply the approved table with the triage skill's step 5 (`apply.py`; on GitHub its `gh` calls). The plan's `order` is the printed board order with only the approved tickets moved. Then run `--unplaced` again and show what is left. Never pass `--verify` or `--mark` here: this isn't a triage, and the next one must still see these tickets as new.
+
 **A wave on several machines (SW-1577)**, only when `next_wave.machine` is set (`werkmeister machine config` prints it):
 
 - Every machine builds the CLI from the same `main` commit. After the rebuild and before the first create, show this machine's (`git rev-parse HEAD` in the werkmeister checkout) and ask the person whether the other machines show the same one.

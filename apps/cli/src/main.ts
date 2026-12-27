@@ -1818,7 +1818,17 @@ const SPECS: CommandSpec[] = [
       [
         "create",
         "File a new issue and print its URL (Jira)",
-        ["project", "type", "title", "body-file", "relates"],
+        [
+          "project",
+          "type",
+          "title",
+          "body-file",
+          "relates",
+          "component",
+          "blocks",
+          "blocked-by",
+          "no-group",
+        ],
       ],
       [
         "start",
@@ -1879,13 +1889,26 @@ const SPECS: CommandSpec[] = [
             "The issue's description, from a file (- for stdin, except in an autonomous workspace)",
           ],
           relates: ["--relates <issue>", "Link the new issue 'relates to' this one (repeatable)"],
+          component: [
+            "--component <name>",
+            "The component to set; default: the one whose paths hold the files the body names",
+          ],
+          blocks: [
+            "--blocks <issue>",
+            "The new issue blocks this one: link it and rank it above (repeatable)",
+          ],
+          "blocked-by": [
+            "--blocked-by <issue>",
+            "This issue blocks the new one: link it and rank the new one below (repeatable)",
+          ],
+          "no-group": ["--no-group", "Don't add the new issue to an open group"],
           attach: [
             "--attach",
             "Record <ref> as the workspace's issue in .werkmeister/workspace.yml (no init rerun, stages/ untouched)",
           ],
         };
         for (const f of flags)
-          if (f === "relates")
+          if (f === "relates" || f === "blocks" || f === "blocked-by")
             cmd.option(...options[f], (v: string, prev: string[] = []) => [...prev, v]);
           else cmd.option(...options[f]);
       },
@@ -1902,6 +1925,10 @@ const SPECS: CommandSpec[] = [
         title: o.title ?? null,
         bodyFile: o.bodyFile ?? null,
         relates: o.relates ?? [],
+        component: o.component ?? null,
+        blocks: o.blocks ?? [],
+        blockedBy: o.blockedBy ?? [],
+        group: o.group !== false,
         attach: Boolean(o.attach),
         attachments: o.attachments ?? null,
       }),

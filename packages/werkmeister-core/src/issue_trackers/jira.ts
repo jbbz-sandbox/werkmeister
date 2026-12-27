@@ -10,6 +10,7 @@ import { jiraCredsFor, missingJiraAuth } from "../jira_auth.js";
 import {
   assignIssueRest,
   boardColumnRest,
+  boardOpenRest,
   createIssueRest,
   fetchIssueRest,
   fetchJiraAttachment,
@@ -19,6 +20,7 @@ import {
   jiraMyself,
   linkIssueRest,
   READY_FIELDS,
+  rankIssueRest,
   searchIssuesRest,
   updateIssueRest,
 } from "../jira-rest.js";
@@ -109,6 +111,8 @@ function fromRest(r: JiraRestIssue, scope: TrackerScope): Issue {
     url: jiraBrowseUrl(r.key, scope) ?? undefined,
     comments,
     ...(attachments.length ? { attachments } : {}),
+    ...(f.priority?.name ? { priority: f.priority.name } : {}),
+    ...(f.components?.length ? { components: f.components.flatMap((c) => c.name ?? []) } : {}),
     ...(f.parent?.key && {
       parent: {
         ref: f.parent.key,
@@ -278,8 +282,9 @@ export function jiraTracker(scope: TrackerScope, projectName: string): IssueTrac
       const at = (s?: string) => (s ? ` (${s})` : "");
       const site = at(scope.site);
       const command = (key?: string) =>
-        `\`werkmeister issue create --project ${key ?? "<KEY>"} --type <type> --title "<title>" --body-file <file> [--relates <issue>]\`; ` +
+        `\`werkmeister issue create --project ${key ?? "<KEY>"} --type <type> --title "<title>" --body-file <file> [--relates <issue>] [--component <name>] [--blocks <issue>] [--blocked-by <issue>]\`; ` +
         (issueId ? `pass \`--relates ${issueId}\` for a follow-up from this run; ` : "") +
+        "pass `--component`, the subsystem the fix lands in (a name from `repo.components` in the repo's `.werkmeister/services.yaml`), since a guess from the file paths can miss; " +
         "if it fails for want of a Jira API token, hand the person the title, type and body to file";
       const jql = (key: string | undefined, term: string) =>
         `JQL \`${key ? `project = ${key} AND ` : ""}text ~ "${term}"\``;
@@ -311,8 +316,16 @@ export function jiraTracker(scope: TrackerScope, projectName: string): IssueTrac
       return { ref: created.key, title, type: created.issueType, url: created.url };
     },
 
-    async linkIssue(ref, to) {
-      if (!(await linkIssueRest(scope, ref, to))) fail();
+    async linkIssue(ref, to, kind) {
+      if (!(await linkIssueRest(scope, ref, to, kind === "blocks" ? "Blocks" : "Relates"))) fail();
+    },
+
+    async listOpen(board) {
+      return ((await boardOpenRest(scope, board.id)) ?? fail()).map((r) => fromRest(r, scope));
+    },
+
+    async rankIssue(ref, slot) {
+      if (!(await rankIssueRest(scope, ref, slot))) fail();
     },
 
     async assignIssue(ref): Promise<AssignResult> {

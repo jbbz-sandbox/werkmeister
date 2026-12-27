@@ -57,6 +57,18 @@ it("SW-1460: --relates links only to issues in the workspace's own project", () 
   expect(create(["SWX-1"])).toMatch(/not 'SWX-1'/);
 });
 
+it("SW-1588: --blocks and --blocked-by write only on issues in the workspace's own project too", () => {
+  const ws = workspace("autonomous: true\nissue_id: SW-855\n");
+  const create = (links: Record<string, string[]>) =>
+    unattendedCreateRefusal(
+      { project: "SW", bodyFile: path.join(ws, "followup.md"), relates: ["SW-855"], ...links },
+      ws,
+    );
+  expect(create({ blocks: ["SW-1"], blockedBy: ["sw-2"] })).toBeNull();
+  expect(create({ blocks: ["OT-1"] })).toMatch(/not 'OT-1'/);
+  expect(create({ blocks: ["SW-1"], blockedBy: ["OT-2"] })).toMatch(/not 'OT-2'/);
+});
+
 it("SW-1036: stdin is refused in an autonomous workspace, and the help says so", () => {
   const ws = workspace("autonomous: true\nissue_id: SW-855\n");
   expect(unattendedCreateRefusal({ project: "SW", bodyFile: "-" }, ws)).toMatch(

@@ -95,6 +95,31 @@ class TriageState(unittest.TestCase):
         for h in (self.home, other):
             self.assertFalse((h / '.werkmeister/triage/SW-last-triage').exists())
 
+    def test_unplaced_lists_only_the_new_tickets_filing_left_and_keeps_the_mark(self):
+        def card(key, pri='Medium', comp='gate', created=CREATED, status='To Do', category='new', comments=()):
+            return {'key': key, 'fields': {
+                **TICKET['fields'], 'summary': f'about {key}', 'priority': {'name': pri}, 'created': created,
+                'status': {'name': status, 'statusCategory': {'key': category}}, 'components': [{'name': comp}] if comp else [],
+                'comment': {'comments': [{'body': c} for c in comments]}}}
+        self.srv.prop = mark = {'last_triage': '2026-11-20T09:00:00+00:00'}
+        old = '2026-11-01T09:00:00.000+0000'
+        self.srv.board = [
+            card('SW-1', created=old, status='In Progress', category='indeterminate', comments=[
+                'Grouped PR (triage 2026-12-02): SW-1 leads one workspace and one PR for SW-4. One commit per ticket so each can be reverted alone.']),
+            card('SW-2'), card('SW-3', comp=''), card('SW-4'), card('SW-5', pri='Low', created=old), card('SW-6'), card('SW-7', comp='', created=old)]
+        r = self.report('--board', '1', '--unplaced')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.splitlines()
+        self.assertTrue(lines[0].startswith('3 new tickets to place in SW'), lines[0])
+        self.assertEqual([l.split(']')[0][3:] for l in lines[1:-1]], ['SW-3', 'SW-4', 'SW-6'])
+        self.assertIn('no component', lines[1])
+        self.assertIn('its group lead SW-1 has started without it', lines[2])
+        self.assertIn('ranked below SW-5 (Low)', lines[3])
+        self.assertTrue(lines[-1].endswith('SW-1 SW-2 SW-3 SW-4 SW-5 SW-6 SW-7'), lines[-1])
+        self.assertEqual(self.srv.prop, mark)
+        self.srv.board = [card('SW-2')]
+        self.assertEqual(self.report('--board', '1', '--unplaced').stdout.splitlines()[1:], [])
+
     def test_local_mark_carries_over_once(self):
         self.write(self.new, OLD)
         r = self.report('--board', '1')

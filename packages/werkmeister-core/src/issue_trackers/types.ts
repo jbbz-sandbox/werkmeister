@@ -102,6 +102,10 @@ export interface Issue {
   parent?: IssueParent;
   /** Files attached to the issue (Jira only); absent when it has none or the tracker has no attachments. */
   attachments?: IssueAttachment[];
+  /** Jira's priority name, e.g. `Medium`; absent when not fetched. */
+  priority?: string;
+  /** Jira's component names; absent when it has none or they were not fetched. */
+  components?: string[];
 }
 
 /**
@@ -169,6 +173,8 @@ export interface IssueUpdate {
   status?: string;
   /** A comment to add. */
   comment?: string;
+  /** The one component to set, by name (Jira only); it replaces any the issue has. */
+  component?: string;
 }
 
 /**
@@ -324,8 +330,21 @@ export interface IssueTrackerStrategy {
    * Rejects with the tracker's reason.
    */
   downloadAttachment?(attachment: IssueAttachment, dir: string): Promise<string>;
-  /** Links `ref` "relates to" `to`. Only trackers with `createIssue` have it. Rejects with the tracker's reason. */
-  linkIssue?(ref: string, to: string): Promise<void>;
+  /**
+   * Links `ref` "relates to" `to`, or with `kind: "blocks"` says that `ref` blocks `to`.
+   * Only trackers with `createIssue` have it. Rejects with the tracker's reason.
+   */
+  linkIssue?(ref: string, to: string, kind?: "relates" | "blocks"): Promise<void>;
+  /**
+   * Every open issue on the board, in board order, with its description, comments, priority and
+   * components. Absent on GitHub. Rejects with the tracker's reason.
+   */
+  listOpen?(board: Board): Promise<Issue[]>;
+  /**
+   * Ranks `ref` just below `after`, else just above `before`, and reads the rank back: with both given,
+   * it must sit between them. Absent on GitHub. Rejects with the tracker's reason, or when it did not move.
+   */
+  rankIssue?(ref: string, slot: { after?: string; before?: string }): Promise<void>;
   /**
    * Open issues in priority order: the given board's ready column (`{ id, ready }`)
    * in board order, else the open issues the tracker covers (Jira: the To Do status category only).

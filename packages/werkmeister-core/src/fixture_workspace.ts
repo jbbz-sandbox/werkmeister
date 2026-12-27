@@ -254,7 +254,7 @@ const githubProject = (repos: string[]) =>
 // With the fake Jira on, an `SW-N` key needs a project in scope, or projectForIssue refuses it before Jira (SW-1328).
 // Its site is the fake's, so the JIRA_* env below applies to it (jiraCredsFor).
 const jiraProject = (site: string) =>
-  `  sw:\n    tracker:\n      id: jira\n      site: ${site}\n      email: fixture@example.invalid\n      project: SW\n`;
+  `  sw:\n    tracker:\n      id: jira\n      site: ${site}\n      email: fixture@example.invalid\n      project: SW\n    board:\n      id: 7\n      ready: Ready\n`;
 
 // A Jira project's address with no fake Jira on: `.invalid` never resolves (RFC 2606).
 const NO_JIRA = "https://fixture.invalid";

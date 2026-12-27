@@ -538,12 +538,31 @@ Read or update an issue in the configured tracker from the command line:
 werkmeister issue view [ref] [--json]                                # print the issue (--json: as JSON)
 werkmeister issue update [ref] --status <name> --comment <text>      # either option alone works too
 werkmeister issue create --project <KEY> --type bug|feature|task --title <text> --body-file <path|->  # Jira: file one, print its URL
+    [--component <name>] [--relates <issue>] [--blocks <issue>] [--blocked-by <issue>] [--no-group]
 ```
 
 `create` needs the Jira REST token and maps `bug`/`feature`/`task` to Bug/Story/Task; a project
 without that type gets a Task labelled with it. Write the body and `--comment` in Markdown: headings,
 lists, bold, code spans, fenced blocks and links are converted to Jira wiki markup on the way in.
 GitHub issues are filed with `gh issue create`.
+
+`create` also places the new issue, so it doesn't wait for the next triage:
+
+- **Component:** `--component`, else the one component whose `paths` cover the files the body names.
+  The list is `repo.components` of the project's `repos:`, else of the workspace's repos when the
+  workspace belongs to that project. When the files match none or several, it stays empty and the
+  command says why.
+- **Rank**, on a project with a `board:`: just below the lowest open issue it `--relates` to, else at
+  the bottom of its own priority. It never goes above work of a higher priority or below To Do work
+  of a lower one. `--blocks` ranks it above that issue and `--blocked-by` below it; both
+  also add the link.
+- **Group:** it joins an open group (triage's `Grouped PR` comment) with the same component and work
+  type when both name the same function, the group's lead has not started, the group is under
+  `group_cap` (15 when unset) and nothing open blocks the new issue. `--no-group` keeps it out.
+
+A body that says `Depends on <KEY>` needs that key in `--blocked-by`; without it nothing is filed. Once
+the issue exists, a placement step that fails is a warning and the command still exits 0:
+`/next-wave` asks about what is left.
 
 `ref` is optional inside a workspace, where it defaults to the workspace's `issue_id`. On GitHub,
 `--status closed` or `done` closes the issue, `open` reopens it, and any other status is added
@@ -563,8 +582,8 @@ projects:
     tracker: { id: jira, site: https://jory.atlassian.net, email: you@jory.org, project: SW }
     board: { id: 42, ready: Selected for Development }   # optional: a board in that tracker
     issue_statuses: { in_review: In Review }         # optional: starts from the tracker's defaults
-    repos: [werkmeister]                             # optional: checkouts whose new workspaces take this project
-    group_cap: 15                                    # optional: /triage's group size, shown in the root CLAUDE.md
+    repos: [werkmeister]                             # optional: checkouts whose new workspaces take this project, and whose components `issue create` uses
+    group_cap: 15                                    # optional: the group size for /triage and `issue create`, shown in the root CLAUDE.md
     default: true                                    # optional: at most one project
   acme:
     tracker: { id: github, org: acme, repos: [acme/web, acme/api] }   # org and repos optional
@@ -585,8 +604,8 @@ Names are lowercase letters, digits and single hyphens.
   registry repos whose clone's `origin` owner is `org`, else (neither) every registry repo. A
   `board` needs `org`.
 - **A board** decides what is ready and in what order: `ready` names the column whose items are
-  ready to start, and the board's own rank orders them. There is no default column. The board only
-  reads order: status moves use `issue_statuses`.
+  ready to start, and the board's own rank orders them. There is no default column. On Jira,
+  `issue create` ranks the issue it files on it. Status moves use `issue_statuses`, not the board.
 
 **The `project` command.**
 
