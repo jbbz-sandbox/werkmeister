@@ -158,6 +158,7 @@ test("the built daemon under launchd's label reports its build, holds for a queu
       inFlight: 0,
       queued: 1,
       restartPending: false,
+      receivingEvents: false,
     });
 
     fs.utimesSync(entry, new Date("2026-11-01T21:54:00Z"), new Date("2026-11-01T21:54:00Z"));

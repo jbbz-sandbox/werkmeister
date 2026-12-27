@@ -34,7 +34,14 @@ const BACKOFF_MAX_MS = 300_000;
  * A message is acked only after its pass returns, so a throw leaves it for redelivery;
  * delivery ids are remembered so a redelivery runs no second pass.
  */
-export function startGithubIngest(source: EventSource, deps: IngestDeps): { stop(): void } {
+export function startGithubIngest(
+  source: EventSource,
+  deps: IngestDeps,
+): {
+  stop(): void;
+  /** Whether the last poll succeeded; false until the first one returns. */
+  receiving(): boolean;
+} {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref()));
   const seen = new Map<string, true>();
   const remember = (id: string) => {
@@ -46,6 +53,7 @@ export function startGithubIngest(source: EventSource, deps: IngestDeps): { stop
   };
   let stopped = false;
   let backoff = 0;
+  let receiving = false;
 
   void (async () => {
     while (!stopped) {
@@ -53,7 +61,9 @@ export function startGithubIngest(source: EventSource, deps: IngestDeps): { stop
       try {
         batch = await source.receive();
         backoff = 0;
+        receiving = true;
       } catch (e) {
+        receiving = false;
         // Retrying can't fix a sign-in GitHub refused; the 10-minute pr watch schedule carries on.
         if ((e as Error).name === "IngestSignInExpired") {
           deps.log("github ingest: sign-in expired; run werkmeister machine ingest-login");
@@ -109,6 +119,7 @@ export function startGithubIngest(source: EventSource, deps: IngestDeps): { stop
     stop() {
       stopped = true;
     },
+    receiving: () => receiving && !stopped,
   };
 }
 

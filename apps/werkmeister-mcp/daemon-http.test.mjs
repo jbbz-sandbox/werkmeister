@@ -249,7 +249,9 @@ test("a connected MCP client holds nothing open, so the build-restart guard can 
     const res = await fetchFresh(`${base}/api/status`, {
       headers: { Authorization: `Bearer ${machineToken}` },
     });
-    assert.equal((await res.json()).inFlight, 0);
+    const status = await res.json();
+    assert.equal(status.inFlight, 0);
+    assert.equal(status.receivingEvents, false, "no github_ingest block here (SW-1593)");
   } finally {
     await client.close();
   }
