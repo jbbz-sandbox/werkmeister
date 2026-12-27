@@ -469,28 +469,6 @@ export function worktreeIsDirty(dest: string): boolean {
 }
 
 /**
- * Force-remove the worktree at *dest* and delete its *branch* in *src*.
- *
- * Returns `[ok, message]`. `git worktree remove` never deletes the branch
- * the worktree add created, so we delete it too — otherwise re-adding the same
- * repo later fails with "branch already exists". Branch deletion failure is
- * non-fatal (reported in the message) since the worktree itself is gone.
- */
-export function removeWorktree(src: string, dest: string, branch: string): [boolean, string] {
-  const result = run(["git", "-C", src, "worktree", "remove", "--force", dest], {
-    capture: true,
-  });
-  if (result.status !== 0) {
-    return [false, result.stderr.trim() || `could not remove worktree ${dest}`];
-  }
-  const branchResult = run(["git", "-C", src, "branch", "-D", branch], { capture: true });
-  if (branchResult.status !== 0) {
-    return [true, `worktree removed but branch ${branch} lingered: ${branchResult.stderr.trim()}`];
-  }
-  return [true, ""];
-}
-
-/**
  * Commit *paths* in the workspace at *dir* (every change when empty), on the record
  * branch. True when a commit was made. A plain-directory workspace (no `.git`) and a
  * git failure both commit nothing; the failure is warned, never thrown, because the
