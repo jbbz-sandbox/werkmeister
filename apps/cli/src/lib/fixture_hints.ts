@@ -38,4 +38,6 @@ export const BAD_HINT: Record<string, string> = {
     "--config: a file under the worktree or the workspace's stages/, holding a YAML mapping",
   "--workspace-field":
     '--workspace-field: <key>=<value>, the value one YAML scalar or list, e.g. issue_id=SW-2, autonomous=true or \'labels=[a, b]\'; quote empty text or text holding ": " or " #", e.g. \'task="fix: x"\'',
+  "--services-from":
+    "--services-from: <file> <svc>[,<svc>]..., a repo's .werkmeister/services.yaml and the services to take from it, their current path, type, test, validate and internal_port rows in place of a --services file",
 };
