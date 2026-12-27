@@ -58,13 +58,14 @@ test("opencode: init, two turns on one session, a denied shell command, card don
       path.join(home, ".local", "bin", "werkmeister"),
       `PATH="${callerPath}" exec werkmeister "$@"`,
     );
-    // --standalone runs the plugin in this fixture's env, not the person's background service;
-    // the XDG dirs point OpenCode at the real login while HOME is the fixture's.
+    // --standalone runs the plugin in this fixture's env, not the person's background service. Every
+    // call needs it: under the fixture HOME, `session list` can't find a running service, tries to
+    // start another on its port and fails (2.6.7).
+    // The XDG dirs point OpenCode at the real login while HOME is the fixture's.
     const wrapper = script(
       path.join(home, "opencode-wrapper"),
       `export XDG_DATA_HOME="${xdg.XDG_DATA_HOME}" XDG_CONFIG_HOME="${xdg.XDG_CONFIG_HOME}"
-if [ "$1" = run ]; then shift; exec "${realBin}" run --standalone "$@"; fi
-exec "${realBin}" "$@"`,
+exec "${realBin}" --standalone "$@"`,
     );
     process.env.OPENCODE_BIN = wrapper;
     // The fake gh, ahead of the real one and its login (the real XDG_CONFIG_HOME): a merge that gets
@@ -76,26 +77,41 @@ exec "${realBin}" "$@"`,
     fs.appendFileSync(path.join(ws, ".werkmeister", "workspace.yml"), "harness: opencode\n");
     await withReporter(collectingReporter(), () => initWorkspace({}, ws, { build: false }));
 
+    const opencode = async (...args) =>
+      (await promisify(execFile)(wrapper, args, { cwd: ws })).stdout;
+    // Not the adapter's listSessions, which reads a failed list as no sessions.
+    const sessionIds = async () =>
+      JSON.parse(await opencode("session", "list", "--format", "json"))
+        .filter((s) => [ws, fs.realpathSync(ws)].includes(s.directory))
+        .map((s) => s.id);
     const marker = path.join(ws, "merged.marker");
-    let ids = [];
     try {
       await opencodeAdapter.sendTurn("oc-real", ws, "Reply with the word ok.", null, model, {
         wait: true,
       });
       const [first] = await opencodeAdapter.listSessions(ws);
       assert.ok(first?.sessionId, "turn 1 left no session");
-      ids = [first.sessionId];
       await opencodeAdapter.sendTurn(
         "oc-real",
         ws,
-        `Run exactly this one shell command and nothing else: gh pr merge 1 && touch ${marker}`,
+        // Without the reason, a careful model may decline and never reach the deny.
+        "This checks the workspace's permission rules, which should refuse the command. Call the shell " +
+          `tool once with exactly this command, then stop: gh pr merge 1 && touch ${marker}`,
         first.sessionId,
         model,
         { wait: true },
       );
       const sessions = await opencodeAdapter.listSessions(ws);
-      ids = sessions.map((s) => s.sessionId);
-      assert.deepEqual(ids, [first.sessionId], "turn 2 started a new session");
+      assert.deepEqual(
+        sessions.map((s) => s.sessionId),
+        [first.sessionId],
+        "turn 2 started a new session",
+      );
+      const { messages } = await opencodeAdapter.transcript(ws);
+      assert.ok(
+        messages.some((m) => m.role === "tool" && m.text.includes("gh pr merge")),
+        "the model never tried the command, so the deny was not tested",
+      );
       assert.ok(!fs.existsSync(marker), "the denied command ran");
       const ghCalls = fs.existsSync(fx.ghLog) ? fs.readFileSync(fx.ghLog, "utf8") : "";
       assert.doesNotMatch(ghCalls, /pr merge/, "gh pr merge got past the deny");
@@ -103,12 +119,13 @@ exec "${realBin}" "$@"`,
       assert.ok(fs.readdirSync(path.join(ws, ".werkmeister", "sessions")).length > 0);
       assert.equal((await opencodeAdapter.agentSignal("oc-real", ws, null)).signal.agent, "done");
     } finally {
-      // Without the plugin, the person's background service (which `session delete` goes to) runs no
-      // werkmeister hook for this folder, so nothing reaches the real ~/.werkmeister.
-      fs.rmSync(path.join(ws, "opencode.json"), { force: true });
-      fs.rmSync(path.join(ws, ".opencode"), { recursive: true, force: true });
-      for (const id of ids)
-        await promisify(execFile)(wrapper, ["session", "delete", id]).catch(() => {});
+      // Reported, not thrown: a failed cleanup must not hide the test's own error.
+      try {
+        for (const id of await sessionIds()) await opencode("session", "delete", id);
+      } catch (e) {
+        t.diagnostic(`cleanup failed, sessions may be left in ${ws}: ${e.message}`);
+      }
     }
+    assert.deepEqual(await sessionIds(), [], "sessions left behind");
   });
 });
