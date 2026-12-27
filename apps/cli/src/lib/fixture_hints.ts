@@ -17,6 +17,8 @@ export const BAD_HINT: Record<string, string> = {
   "--mac-load":
     "--mac-load: the 1, 5 and 15 min load the steps' CLI reads, 0 to 9999, with --platform darwin (default 0)",
   "--gh-mergeable": "--gh-mergeable: MERGEABLE, CONFLICTING or UNKNOWN",
+  "--then-stop":
+    "--then-stop: <feature>, a step after which the fake docker no longer shows that --running feature, followed by --then or the end",
   "--gh-head":
     "--gh-head: a 40-hex commit sha, or origin (the PR branch's head in the fixture's bare origin)",
   "--gh-files": "--gh-files: repo-relative paths, comma-separated, e.g. .werkmeister/services.yaml",
