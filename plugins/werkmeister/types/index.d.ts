@@ -242,8 +242,10 @@ declare module "claude-code" {
       wrapUpOpen: boolean;
       /** The `at` of the held wake the band last prompted this session for; '' when none. */
       wakePrompted: string;
-      /** How many proposed items the Stop guard last blocked on; 0 once a stop went through (SW-1185). */
+      /** How many items, waiting ones included, were left at the Stop guard's last block; 0 once a stop went through (SW-1185). */
       stopBlocked: number;
+      /** Each background task running at the last stop, by id, and when a stop first saw it, in ms (SW-1556). */
+      stopTasksSeen: Record<string, number>;
     };
   }
 }
