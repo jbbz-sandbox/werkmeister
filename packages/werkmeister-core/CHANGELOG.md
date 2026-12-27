@@ -1,5 +1,17 @@
 # sandbox-core
 
+## 0.132.4
+
+### Patch Changes
+
+- 31b6b60: SW-1529: A `werkmeister feature up --service` or `werkmeister pr gate` / `pr open` start that waits for capacity now says when the wait begins who holds the budget, what the start needs against what is free, and whether the Mac's load is the cause, beside the longest wait. `feature up --service` waits up to 20 minutes instead of 10 before it exits 75 and stays queued.
+- 8c1f43d: The plugin's stop guard no longer asks about a `status: proposed` stage file while the session has background work running (a shell command, a subagent); it asks once that work ends, or once every running task has held it back for an hour. An item that waited is no longer skipped when a draft PR file was approved first. Its message now also says to leave a review the person parked as `proposed` and stop again (SW-1556).
+- 58093df: SW-1561: `werkmeister budget status`, `feature up`, `pr gate` and `pr open` say within 5 seconds that Docker isn't answering instead of waiting silently. `budget status` then shows the rest of its output. The others keep trying for 2 minutes and carry on if Docker answers, else exit 75 and suggest restarting Docker.
+- 75cb4bd: SW-1564: the generated review step says to run a review fix's new test before the fix, in the already-running container, or to write the test before starting the container. A container start can rebuild `dist/` with the fix in it, so the test then passes without having been seen to fail.
+- a719a11: SW-1566: when a step handed to the person writes a log, the generated stage contracts have the agent ask only whether it finished, gave an error or was skipped, and read the result from the log. A missing log means it did not run.
+- 70180e7: SW-1573: the generated issue-filing guide has a bug found only by reading code say "read from code, not run" in its problem statement, whatever headings the body uses, and name the command that would confirm it.
+- 3b2694d: SW-1575: the generated review step has the results table added to `review.md` before the gate run that reads it. Read in order, it used to run the gate first, which failed with `has no PASS row`.
+
 ## 0.132.3
 
 ### Patch Changes
