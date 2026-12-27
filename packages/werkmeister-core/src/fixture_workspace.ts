@@ -76,6 +76,10 @@ export interface FixtureOptions {
   behind?: boolean;
   /** The workspace's `issue_id` (`o/<repo>#N`): resolved by the fixture's GitHub project to the fake gh, whose `issue view` answers it (SW-509). */
   issue?: string;
+  /** What the fake gh's `issue view` gives for `issue`: its body, its title, and a YAML list of comment texts (SW-884). Default: no body, `fixture issue`, none. */
+  issueBody?: string;
+  issueTitle?: string;
+  issueComments?: string;
   /** Extra front matter for each seeded PR file, e.g. `{ skip_release: "tests only" }` (SW-514); `status` replaces `approved`, verbatim (SW-549). */
   prFields?: Record<string, string>;
   /** Raw front matter lines added to each seeded PR file after `prFields`, unquoted, e.g. `skip_release: no changeset: test-only` (SW-851). */
@@ -259,6 +263,24 @@ const FIXTURE_ISSUE = {
   url: `https://github.com/${FIXTURE_REPO_SLUG}/issues/1`,
 };
 
+/** FIXTURE_ISSUE with the `issueBody`, `issueTitle` and `issueComments` options over it (SW-884). */
+function fixtureIssue({ issue, issueBody, issueTitle, issueComments }: FixtureOptions) {
+  const given = [issueBody, issueTitle, issueComments].some((v) => v !== undefined);
+  if (given && !issue?.includes("#"))
+    throw new Error(
+      "--issue-body, --issue-title and --issue-comments need --issue with a GitHub ref",
+    );
+  const comments: unknown = issueComments === undefined ? [] : YAML.parse(issueComments);
+  if (!Array.isArray(comments) || comments.some((c) => typeof c !== "string"))
+    throw new Error("--issue-comments: a YAML list of texts");
+  return {
+    ...FIXTURE_ISSUE,
+    ...(issueTitle !== undefined && { title: issueTitle }),
+    ...(issueBody !== undefined && { body: issueBody }),
+    comments: comments.map((body) => ({ author: { login: "fixture" }, body })),
+  };
+}
+
 const PASS = "| check | result |\n|---|---|\n| fixture | PASS |\n";
 
 const GIT_ENV = {
@@ -288,6 +310,8 @@ export function fixturePreset({
     throw new Error("ghHead: a 40-hex commit sha, or origin");
   if (opts.ghFiles?.some((f) => !GH_FILE.test(f)))
     throw new Error("ghFiles: repo-relative paths of letters, digits, _ . - and /");
+  // Here too, so a bad one is refused before anything is seeded.
+  fixtureIssue(opts);
   const unlisted = Object.keys(opts.workspace ?? {}).filter((k) => !WORKSPACE_KEYS.includes(k));
   if (unlisted.length)
     throw new Error(
@@ -377,7 +401,20 @@ export function fixturePreset({
       running: [containerOf(FIXTURE_FEATURE, "lib")],
     });
   if (bare) preset.feature = false;
+  // `workspace new` runs in `demo` and takes its `services` over any the issue's text names (SW-884).
+  else if (!gate && (opts.issueBody ?? opts.issueComments) !== undefined)
+    preset.workspaceServices = [];
   return { ...preset, ...opts };
+}
+
+/** The workspace a create step made beside *workspace*, else *workspace*: what `--print` reads (SW-884). */
+export function printedWorkspace(workspace: string): string {
+  const dir = path.dirname(workspace);
+  const made = fs
+    .readdirSync(dir)
+    .map((name) => path.join(dir, name))
+    .find((ws) => ws !== workspace && fs.existsSync(path.join(ws, ".werkmeister/workspace.yml")));
+  return made ?? workspace;
 }
 
 function write(file: string, body: string, mode?: number): void {
@@ -662,7 +699,7 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
           },
         }
       : { headRefOid: opts.ghHead ?? release?.head }),
-    issue: yml["issue_id"] ? FIXTURE_ISSUE : undefined,
+    issue: yml["issue_id"] ? fixtureIssue(opts) : undefined,
     // shortcut: every exec runs in the first code repo; map container → repo when a fixture has two.
     execCwd: opts.execRuns ? repoDir(workspace, (repos[0] as FixtureRepo).name) : undefined,
   });

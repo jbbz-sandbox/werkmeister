@@ -28,6 +28,11 @@ export const BAD_HINT: Record<string, string> = {
     "--then-anyway: a --then step that runs even when an earlier step failed; each step's exit code is printed, and the run exits with the last one's",
   "--pr-field":
     "--pr-field: skip_release, skip_exercise, skip_review, release, status (one line) or url (https://github.com/o/<repo>/pull/<n>) =<value>",
+  "--issue-body":
+    "--issue-body: a file whose text the fake gh's issue view gives as the --issue issue's body",
+  "--issue-title": "--issue-title: that issue's title",
+  "--issue-comments":
+    "--issue-comments: a file holding a YAML list of comment texts for that issue, oldest first",
   "--pr-line":
     '--pr-line: one raw line "<key>: <value>", key skip_release, skip_exercise, skip_review or release (status: --pr-field)',
   "--issue": "--issue: a GitHub issue as owner/repo#number, e.g. o/app#1",
