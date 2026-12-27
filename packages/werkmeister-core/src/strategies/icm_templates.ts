@@ -371,8 +371,10 @@ const GATE_ROUTES =
   " For a change that gates or refuses a command, every route that runs it is a caller to check: the CLI, daemon or MCP tools, the pane, headless wakes, and other harnesses.";
 
 // SW-931: sw-909's admit reservation file named one clear point; startService never cleared it.
+// SW-1584: sw-1556's hold clock listed both but was shared by all items, so it carried over to a later one; three extra review rounds.
 const STATE_CLEAR_POINTS =
-  " When the fix adds persisted state (a file, a record field, a marker), list each write and each clear point (every path that ends what the state stands for: success, failure, the other entry points to the same lifecycle) and give each clear point a test.";
+  " When the fix adds persisted state (a file, a record field, a marker), list each write and each clear point (every path that ends what the state stands for: success, failure, the other entry points to the same lifecycle) and give each clear point a test." +
+  " Also say what the state is keyed to (the item, the holder, the session) and, before the decision is proposed, walk it through three sequences: a second item while the first holder still runs, a second holder after the first has expired, and an item that never clears. Write down what the state does in each, and give each sequence that applies a test.";
 
 // SW-1050: sw-1024's reaper hold waited on a nudge a session might never take, holding capacity for a day.
 // SW-1373: sw-1363's 10-minute lock bound was shorter than `start-<feature>`'s hold over a whole compose up.
