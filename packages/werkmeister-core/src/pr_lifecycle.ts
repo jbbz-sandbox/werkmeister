@@ -2915,8 +2915,15 @@ async function gateChecks(
     const what = health.startsWith("/")
       ? `GET http://localhost:${port}${health}`
       : `${health || "tcp"} localhost:${port}`;
-    const r = await deps.probe(port, health);
-    add(`baseline ${svc}`, r.ok, `${what} → ${r.detail}`);
+    let r = await deps.probe(port, health);
+    // SW-1590: a busy host or an idle page answers late once; a page that is down times out again.
+    const retried = r.detail === "timeout";
+    if (retried) r = await deps.probe(port, health);
+    add(
+      `baseline ${svc}`,
+      r.ok,
+      `${what} → ${r.detail}${retried ? ", retried once after timeout" : ""}`,
+    );
   }
 
   // Only when no container could run it before the tests (SW-638).
