@@ -380,10 +380,11 @@ test("each template renders with no undefined and a route per stage", async () =
             `${wt}/${d}`,
           );
         // SW-562: stages that write exercise.md collect each MANUAL row's result before approval.
+        // SW-1585: once, on code the review has settled.
         if (stageHas(c, d, wt, "Write `output/exercise.md`", EXERCISE_STAGES))
           assert.match(
             c,
-            /Before asking for approval, list the exercise rows only a person can run .* one question per row \(pass \/ fail \/ not run\).*`MANUAL: not run \(person's reason\)`/,
+            /Before asking for approval, list the exercise rows only a person can run \(a real VS Code window, a device, a browser\)\. Ask for them once, after the last review round's fixes are in and the agent-run rows pass; ask earlier only when the result decides the design, and say so in the question\. .* one question per row \(pass \/ fail \/ not run\).*`MANUAL: not run \(person's reason\)`/,
             `${wt}/${d}`,
           );
         // SW-613: each manual-row question names the URL, how to reach this workspace's copy, and what PASS looks like.
