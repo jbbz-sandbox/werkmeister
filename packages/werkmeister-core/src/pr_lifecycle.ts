@@ -2065,19 +2065,22 @@ async function gateChecks(
       ).code === 0;
     // Before the rebase: a rerun after a kill finds the branch up to date and would skip the regenerate (SW-1279).
     if (rebase && canRebase && lowOnMemory()) return done();
-    // No hooks: the dry-run push above skips them too, so no repo hook runs on the host mid-gate.
-    const rebased =
-      rebase && canRebase
-        ? await deps.run("git", [
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-C",
-            dir,
-            "rebase",
-            "-q",
-            `origin/${base}`,
-          ])
-        : null;
+    let unmerged: string[] = [];
+    let rebased: Awaited<ReturnType<Run>> | null = null;
+    if (rebase && canRebase) {
+      // The copy has no origin/ refs.
+      const onto = await deps.run("git", ["-C", dir, "rev-parse", `origin/${base}`]);
+      // SW-1586: in a copy, since `rebase --abort` here would erase an edit made since the status check above.
+      rebased = await inWorktreeCopy(ws, dir, undefined, deps, async ({ tryGit, land }) => {
+        const r = await tryGit("rebase", "-q", "--no-update-refs", onto.stdout.trim());
+        if (r.code)
+          unmerged = (await tryGit("diff", "--name-only", "--diff-filter=U")).stdout
+            .split("\n")
+            .filter(Boolean);
+        else await land("the rebase ran");
+        return r;
+      }).catch((e: Error) => ({ code: 1, stdout: "", stderr: e.message }));
+    }
     // SW-987: a clean rebase line-merges a generated file both sides changed and can leave it stale.
     const attrs =
       (rebased?.code === 0 || clean) && overlap.length
@@ -2131,18 +2134,13 @@ async function gateChecks(
     }
     const current = !generated.length || Boolean(regenerated) || Boolean(clean && regen);
     let conflict = "";
-    if (rebased?.code) {
-      const unmerged = await names("--diff-filter=U");
-      const abort = await deps.run("git", ["-C", dir, "rebase", "--abort"]);
+    if (rebased?.code)
       conflict =
         `${commits}; auto-rebase onto origin/${base} ` +
         (unmerged.length
           ? `conflicts in ${unmerged.join(", ")}`
           : `failed: ${(rebased.stderr || rebased.stdout).trim()}`) +
-        (abort.code
-          ? `; rebase --abort failed (${abort.stderr.trim()}) — run \`git -C ${repoRel(ws, file.dir)} rebase --abort\``
-          : ` — aborted, branch unchanged.${unmerged.length ? `\n${handRebaseSteps(repoRel(ws, file.dir), base)}\nThen rerun the tests and the gate.` : ""}`);
-    }
+        ` — aborted, branch unchanged.${unmerged.length ? `\n${handRebaseSteps(repoRel(ws, file.dir), base)}\nThen rerun the tests and the gate.` : ""}`;
     add(
       "base",
       behind.code === 0 && (count === 0 || pushed || ((rebased?.code === 0 || clean) && current)),
@@ -5733,31 +5731,31 @@ async function autosquashOne(ws: string, name: string, deps: Deps): Promise<stri
     return `refused: ${generated.length ? `the fold changes generated ${generated.join(", ")}, which needs` : "an empty fixup asks for"} ${entry[0]}'s regenerate: at each commit, and that runs the branch's own build: run werkmeister pr rebase --autosquash ${name} (it asks first), which folds the same way and regenerates`;
   const folds = () => countFolds(dir, onto, deps);
   const tree = (await git("rev-parse", "HEAD^{tree}")).stdout.trim();
-  const rebase = await git(
-    "-c",
-    "sequence.editor=true",
-    "-c",
-    "core.editor=true",
-    "-c",
-    "core.hooksPath=/dev/null",
-    // SW-1125: no auto gc or maintenance in the shared clone every workspace's worktree uses.
-    "-c",
-    "maintenance.auto=false",
-    "-c",
-    "gc.auto=0",
-    "rebase",
-    "-q",
-    // Before git 2.44 `--autosquash` needs `-i`; the no-op sequence editor keeps it non-interactive.
-    "-i",
-    "--autosquash",
-    // A global `rebase.updateRefs` would also move other branches that point into the range.
-    "--no-update-refs",
-    onto,
-  );
-  if (rebase.code) {
-    await git("rebase", "--abort");
-    return `failed: the rebase stopped and was aborted, so the branch is as it was:\n${(rebase.stderr || rebase.stdout).trim()}`;
+  let rebase: Awaited<ReturnType<typeof git>>;
+  try {
+    // SW-1586: in a copy, since `rebase --abort` here would erase an edit made since the check above.
+    rebase = await inWorktreeCopy(ws, dir, undefined, deps, async ({ tryGit, land }) => {
+      const r = await tryGit(
+        "-c",
+        "sequence.editor=true",
+        "-c",
+        "core.editor=true",
+        "rebase",
+        "-q",
+        // Before git 2.44 `--autosquash` needs `-i`; the no-op sequence editor keeps it non-interactive.
+        "-i",
+        "--autosquash",
+        "--no-update-refs",
+        onto,
+      );
+      if (!r.code) await land("the rebase ran");
+      return r;
+    });
+  } catch (e) {
+    return `failed: ${e instanceof Error ? e.message : String(e)}\nThe branch was not moved. Commit any edit of yours, then rerun werkmeister pr autosquash ${name}.`;
   }
+  if (rebase.code)
+    return `failed: the rebase stopped and was aborted, so the branch is as it was:\n${(rebase.stderr || rebase.stdout).trim()}`;
   if (await folds())
     return `failed: a fixup! commit is still there: git -C ${repoRel(ws, name)} log --oneline`;
   if ((await git("rev-parse", "HEAD^{tree}")).stdout.trim() !== tree)
