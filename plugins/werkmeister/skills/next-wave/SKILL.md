@@ -17,8 +17,8 @@ Before any create: bring the CLI to the latest release, or main on the dev link 
 
 ## 1. Read the tickets
 
-- Open tickets, in priority order. `werkmeister issue ready --project <name> --json`, which lists the project's board's ready column in board rank when the project has a board, else the scope's open issues (users guide § Projects). With no projects, say so and point at `werkmeister project add`. For Jira REST calls of your own, `eval "$(werkmeister project env <name>)"` first for `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN`. In Progress and In Review tickets are left out either way: creating a workspace moves its ticket to In Progress, so another machine's workspace already holds them. Then `werkmeister issue view <ref>` per ticket for its description and links. Read the summary and description of each; the description decides the classification below. Keep this order: it decides who goes first in step 3.
-- Links: an `is blocked by` link to a ticket that isn't Done makes the ticket **Blocked**, whatever its description says.
+- Open tickets, in priority order. `werkmeister issue ready --project <name> --json`, which lists the project's board's ready column in board rank when the project has a board, else the scope's open issues (users guide § Projects). With no projects, say so and point at `werkmeister project add`. For Jira REST calls of your own, `eval "$(werkmeister project env <name>)"` first for `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN`. In Progress and In Review tickets are left out either way: creating a workspace moves its ticket to In Progress, so another machine's workspace already holds them. Then `werkmeister issue view <ref>` per ticket for its description and comments. Read the summary and description of each; the description decides the classification below. Keep this order: it decides who goes first in step 3.
+- Links: `werkmeister issue view` prints none. On Jira read every ticket's in one call, `GET /rest/api/3/search/jql?jql=key in (<refs>)&fields=issuelinks&maxResults=100` (URL-encode the JQL); on GitHub use the "blocked by" relationships and the refs in the body. An `is blocked by` link to a ticket that isn't Done makes the ticket **Blocked**, whatever its description says.
 - Already in flight: `werkmeister workspace list` (the CLI, a plain table of workspace, issue and labels) — any ticket that already has a workspace is not in this wave.
 - Recently merged: `gh pr list --state merged` — a ticket that "waits for X" is unblocked only if X is merged (or released, if it says so).
 
@@ -38,7 +38,12 @@ Model tier per ticket: `--model mid` for mechanical work (renames, lint/tsc fixe
 
 **Groups first.** Triage groups tickets that change the same text or files under a lead. The lead carries a comment starting `Grouped PR (triage …)` that lists its members, and each member "relates to" the lead. Fold every open member into its lead: the group is one candidate, ranked where the lead is, whose files are the union of its members' files. A member is never a candidate on its own, even when its lead is blocked or deferred (then the whole group waits). A Done member drops out. If a member was later moved under another lead, the newest comment wins. Don't make new groups here; that is the `werkmeister:triage` skill's job. A member that renames or moves code across 10 or more files gets a workspace of its own, or goes last in the group's starting prompt (SW-1337). A group from before SW-1422 can mix work types (a Bug lead with Task members, or the reverse): it runs under the lead's type (step 4's `--work-type`); tell the person and point them at `/triage` to split it.
 
-Estimate the functions each candidate changes (paths and identifiers named in the ticket, plus `git grep` for them). Compare every candidate against the others **and against tickets already in flight** (their workspaces from `werkmeister workspace list`). Walk the candidates in priority order. Two tickets that change the **same function** go in different waves: keep the higher-priority one (on a tie, the one that unblocks more), defer the other and say why. Different functions in the same file are allowed in one wave; note the shared file so the later PR expects a rebase. Shared test files and CHANGELOGs never count.
+List the files and functions each candidate's ticket names, plus the files `git grep` finds the functions defined in. Compare every candidate against the others **and against tickets already in flight** (their workspaces from `werkmeister workspace list`), in priority order. Two tickets overlap, and never run side by side, when (SW-1531):
+
+- **Same code:** they name the same file or function, even when they change different parts of it or one only mentions it. Shared test files and CHANGELOGs never count. The higher-priority one starts (on a tie, the one that unblocks more).
+- **Docs and the change it documents:** one is a docs ticket, and its text names the other or a "relates to" link joins them, and the other is starting in this wave or in flight. The docs ticket waits, even when it ranks higher or they also name the same file, so settle the other tickets first. An open ticket that isn't starting doesn't hold it.
+
+When one of the two is already in flight, the candidate waits, whatever its rank or kind. The one that waits is deferred to a later wave, after the other merges. The wave table's `Overlap` column (below) and the deferred list name the reason: the shared file or function, or `documents <ref>`.
 
 ### Impact overlap (SW-1250)
 
@@ -58,7 +63,7 @@ werkmeister issue assign <every lead and open member, space-separated>
 
 One call. It works on Jira and GitHub refs alike, resolves the signed-in user, and reads each issue's `assignee` back to confirm the write. A ticket someone else already holds is reported (`kept`) and left alone: never reassign it. Never check with JQL `assignee = currentUser()`: the search index lags the write by a few seconds and reads 0 right after. If a ref fails, fix that and rerun; the verb skips what is already yours.
 
-Show the person the wave as one table — ticket, autonomous or interactive, model, assignee, reason — plus the deferred list with a reason each. The assignee is you, or the other person's name for each ticket the verb kept. Then create without waiting unless they object.
+Show the person the wave as one table — ticket, autonomous or interactive, model, assignee, overlap, reason — plus the deferred list with a reason each. The assignee is you, or the other person's name for each ticket the verb kept. Then create without waiting unless they object.
 
 ## 4. Create the workspaces, one at a time
 
