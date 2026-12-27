@@ -15,6 +15,7 @@
  */
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
+import http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before } from "node:test";
@@ -100,6 +101,62 @@ export function useDockerEngine() {
     if (prev === undefined) delete process.env.WERKMEISTER_DOCKER_ENGINE;
     else process.env.WERKMEISTER_DOCKER_ENGINE = prev;
   });
+}
+
+/**
+ * Run *verb* with feature `feat` of workspace *ws* up on a fake Engine and docker; returns the containers it
+ * stopped. Call it once per test file, before anything else there reaches Docker: core keeps its first client.
+ */
+export async function onFakeDocker(ws, verb) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fake-docker-"));
+  const stopped = [];
+  const api = {
+    Id: "feat-api-id",
+    Names: ["/feat-api"],
+    State: "running",
+    Status: "Up 1 hour",
+    Ports: [],
+    Labels: {
+      "com.docker.compose.project": "werkmeister-feat",
+      "com.docker.compose.service": "api",
+      "com.werkmeister.feature": "feat",
+      "com.werkmeister.slot": "1",
+    },
+  };
+  const server = http.createServer((req, res) => {
+    const { pathname } = new URL(req.url, "http://engine");
+    res.setHeader("content-type", "application/json");
+    const name = /\/containers\/([^/]+)\/stop$/.exec(pathname)?.[1];
+    if (name) stopped.push(name);
+    res.statusCode = name ? 204 : pathname.endsWith("/containers/json") ? 200 : 404;
+    res.end(name ? undefined : JSON.stringify(res.statusCode === 200 ? [api] : { message: "no" }));
+  });
+  await new Promise((r) => server.listen(path.join(dir, "docker.sock"), r));
+  const fake = path.join(dir, "docker");
+  // workspaceForFeature reads the container's working_dir label through `docker ps`.
+  fs.writeFileSync(fake, `#!/bin/sh\necho '${ws}'\n`, { mode: 0o755 });
+  const env = {
+    DOCKER_HOST: `unix://${path.join(dir, "docker.sock")}`,
+    WERKMEISTER_DOCKER_BIN: fake,
+    // Here, not useDockerEngine(): the file's other tests keep the dead socket (SW-259).
+    WERKMEISTER_DOCKER_ENGINE: "1",
+    // stop() hands the queue to the daemon when it has a token: never the caller's real one.
+    WERKMEISTER_MCP_TOKEN: "",
+    WERKMEISTER_HOST: "http://127.0.0.1:65535",
+  };
+  const prev = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, env);
+  try {
+    await verb();
+    return stopped;
+  } finally {
+    for (const [k, v] of Object.entries(prev))
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    server.closeAllConnections();
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /**

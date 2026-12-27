@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import YAML from "yaml";
 
-import { heldWakes, readNotices, writeLastStop } from "../dist/agent_state.js";
+import { heldWakes, readLastStop, readNotices, writeLastStop } from "../dist/agent_state.js";
 import { dotDir, getReposRoot, sandboxHome } from "../dist/config.js";
 import { resolveIssueStatuses } from "../dist/issue_status.js";
 import { metricsPath } from "../dist/metrics.js";
@@ -1761,10 +1761,36 @@ test("gate starts the touched service's container for a repo with none, tests th
     assert.ok(d.calls.includes("docker exec feat-api sh -c npm test -w api"), d.calls.join("\n"));
     assert.ok(d.calls.includes("docker exec feat-api sh -c npx changeset status"));
     assert.equal(d.calls.at(-1), "docker stop feat-api");
+    // SW-1603: so a second gate in this workspace can name it.
+    const last = readLastStop(ws);
+    assert.match(last?.why, /`pr gate` or `pr open` that ended/);
+    assert.deepEqual(last.containers, ["feat-api"]);
     assert.match(g.checks.find((c) => c.name === "containers").detail, /started feat-api/);
   } finally {
     clean(ws);
   }
+});
+
+test("gate: a stop recorded while it ran hides its own only when it took the whole feature (SW-1603)", async () => {
+  const lastAfter = async (during) => {
+    const ws = icmWorkspace();
+    try {
+      const d = noServices(ws);
+      const { run } = d;
+      d.run = (bin, args, ...rest) => {
+        if (args.includes("exec"))
+          writeLastStop(ws, { at: new Date().toISOString(), killed: [], ...during });
+        return run(bin, args, ...rest);
+      };
+      await gate(ws, d);
+      return readLastStop(ws);
+    } finally {
+      clean(ws);
+    }
+  };
+  const other = await lastAfter({ why: "another gate", asked: true, containers: ["feat-web"] });
+  assert.deepEqual(other.containers, ["feat-api"]);
+  assert.equal((await lastAfter({ why: "idle ≥ 30 min" })).why, "idle ≥ 30 min");
 });
 
 test("gate: a touched web service's test runs in its own container, started on demand, not a sibling's (SW-336)", async () => {
@@ -2584,6 +2610,7 @@ test("openPrs: refuses a failed gate, opens an approved one and records it", asy
     );
     assert.ok(d.calls.some((c) => c.startsWith("git -C") && c.endsWith("push -u origin me/ws")));
     assert.deepEqual(d.stopped, [ws], "containers stop once the PR is open (SW-39)");
+    assert.match(d.stoppedBy[0], /`pr open`/);
     assert.equal(r.lines.at(-1), "containers stopped");
     const passed = r.lines.indexOf("app: gate passed");
     assert.ok(passed >= 0, "a passing open prints the gate header (SW-198)");
@@ -3113,6 +3140,7 @@ test("refreshPrStatus: merged, then shipped once a release tag contains the merg
     const m = await refreshPrStatus(ws, d);
     assert.equal(readPrFiles(ws)[0].fm.status, "merged");
     assert.deepEqual(d.stopped, [ws], "merged stops the containers (SW-39)");
+    assert.match(d.stoppedBy[0], /found the PR merged/);
     assert.ok(m.lines.includes("containers stopped"), m.lines.join("\n"));
     assert.equal(readPrFiles(ws)[0].fm.merge_sha, "abc123");
     const r = await refreshPrStatus(

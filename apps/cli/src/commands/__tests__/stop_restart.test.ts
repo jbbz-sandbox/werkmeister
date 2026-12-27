@@ -16,6 +16,7 @@ import { withReporter } from "werkmeister-core/reporter";
 import { makeRecorder } from "./helpers/recorder.js";
 
 vi.mock("werkmeister-core/lifecycle", () => ({
+  AUTO_STOP: "auto-stop",
   stop: vi.fn(),
   restart: vi.fn(),
   idleStopFeature: vi.fn(),
@@ -202,7 +203,7 @@ describe("sandbox stop --via-daemon", () => {
     await runStop({ feature: "demo", via_daemon: true });
     expect(callTool).toHaveBeenCalledWith(
       "stop",
-      { workspace: "demo-workspace" },
+      { workspace: "demo-workspace", session_end: true },
       expect.objectContaining({ timeoutMs: 60_000 }),
     );
     expect(stopFeature).not.toHaveBeenCalled();
@@ -212,7 +213,7 @@ describe("sandbox stop --via-daemon", () => {
     vi.mocked(callTool).mockRejectedValue(new DaemonUnavailable("ECONNREFUSED"));
     vi.mocked(stopFeature).mockResolvedValue({ feature: "demo", slot: 1 });
     await runStop({ feature: "demo", via_daemon: true });
-    expect(stopFeature).toHaveBeenCalledWith("demo");
+    expect(stopFeature).toHaveBeenCalledWith("demo", { by: "auto-stop" });
   });
 
   // SW-718: a silent exit 0 hid a stop that never reached the daemon.

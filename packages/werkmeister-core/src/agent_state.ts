@@ -799,6 +799,8 @@ export interface LastStop {
   killed: string[];
   /** Someone asked for it, so no session needs telling; the PR gate reads it (SW-1581). */
   asked?: true;
+  /** The containers it took down, when not the whole feature: another one's death is not this stop's (SW-1603). */
+  containers?: string[];
 }
 
 const lastStopPath = (root: string) => path.join(dotDir(root), "last-stop.json");
@@ -824,6 +826,7 @@ export function readLastStop(root: string): LastStop | null {
       why: o.why,
       killed: Array.isArray(o.killed) ? o.killed.map(String) : [],
       ...(o.asked === true && { asked: true as const }),
+      ...(Array.isArray(o.containers) && { containers: o.containers.map(String) }),
     };
   } catch {
     return null;

@@ -3,8 +3,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { parse as parseYaml } from "yaml";
+import { writeLastStop } from "./agent_state.js";
 import { ProcError, run } from "./proc.js";
-import { info } from "./reporter.js";
+import { info, warn } from "./reporter.js";
 import { runCapture, stripAnsi } from "./tool_bins.js";
 
 /**
@@ -79,6 +80,18 @@ function stopContainersOn(workspace: string, dest: string): string | null {
     .map(([name = ""]) => name.replace(/^\//, ""));
   if (!names.length) return null;
   info(`Stopping ${names.join(", ")}, which mounts ${dest}: that worktree is being removed`);
+  try {
+    // SW-1603: a gate row running in one of them names this stop.
+    writeLastStop(workspace, {
+      at: new Date().toISOString(),
+      why: `removing the worktree ${path.basename(dest)}`,
+      killed: [],
+      asked: true,
+      containers: names,
+    });
+  } catch (e) {
+    warn(`Could not record why ${names.join(", ")} stopped: ${(e as Error).message}`);
+  }
   try {
     run(["docker", "stop", ...names], { capture: true, check: true, timeout: 60 });
     return null;

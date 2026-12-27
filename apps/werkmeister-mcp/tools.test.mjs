@@ -11,6 +11,7 @@ import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
+  onFakeDocker,
   pinWerkmeisterRoot,
   withSandboxHome,
 } from "../../packages/werkmeister-core/test/fixtures.mjs";
@@ -29,6 +30,29 @@ async function connect() {
   await client.connect(clientSide);
   return client;
 }
+
+// The SessionEnd hook stops through this tool too, so its record must not read as an agent's call.
+test("stop records whether the session's end or a caller asked for it (SW-1603)", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-stop-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const ws = path.join(root, "ws");
+  fs.mkdirSync(path.join(ws, ".werkmeister"), { recursive: true });
+  fs.writeFileSync(path.join(ws, ".env"), "FEATURE=feat\n");
+  const client = await connect();
+  const why = async (args) => {
+    const r = await client.callTool({ name: "stop", arguments: { workspace: "ws", ...args } });
+    assert.ok(!r.isError, JSON.stringify(r.content));
+    return JSON.parse(fs.readFileSync(path.join(ws, ".werkmeister", "last-stop.json"), "utf8")).why;
+  };
+  await withSandboxHome(
+    () =>
+      onFakeDocker(ws, async () => {
+        assert.match(await why({ session_end: true }), /the session's auto-stop/);
+        assert.match(await why({}), /the `stop` MCP tool/);
+      }),
+    { config: `paths:\n  workspaces_root: ${root}\n` },
+  );
+});
 
 const MERGED = [
   "list-workspaces",

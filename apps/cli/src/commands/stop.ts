@@ -18,12 +18,17 @@ import * as path from "node:path";
 import { callTool, DaemonUnavailable } from "werkmeister-core/daemon_client";
 import { SandboxError } from "werkmeister-core/errors";
 import { stop as infraStop } from "werkmeister-core/infra";
-import { idleStopFeature, stop as stopFeature, stopIdle } from "werkmeister-core/lifecycle";
+import {
+  AUTO_STOP,
+  idleStopFeature,
+  stop as stopFeature,
+  stopIdle,
+} from "werkmeister-core/lifecycle";
 import { Colors, error, info } from "../lib/config.js";
 import { findDotenv, loadDotenv } from "../lib/dotenv.js";
 
 /**
- * Stop the workspace's own feature unless another Claude session is open in it.
+ * Stop the workspace's own feature unless another Claude session is open in it or a PR gate runs.
  * A SessionEnd hook must never hold up or break exit, so this prints nothing,
  * never throws, and hands `werkmeister feature stop <feature>` to a detached child instead of
  * waiting on `docker compose stop`.
@@ -63,9 +68,11 @@ function stopIfIdle(): void {
  */
 async function stopViaDaemon(feature: string): Promise<void> {
   try {
-    await callTool("stop", { workspace: path.basename(process.cwd()) }, { timeoutMs: 60_000 });
+    const args = { workspace: path.basename(process.cwd()), session_end: true };
+    await callTool("stop", args, { timeoutMs: 60_000 });
   } catch (e) {
-    if (e instanceof DaemonUnavailable) await stopFeature(feature).catch(() => {});
+    if (e instanceof DaemonUnavailable)
+      await stopFeature(feature, { by: AUTO_STOP }).catch(() => {});
     else error(`feature stop --via-daemon: ${(e as Error).message}`);
   }
 }

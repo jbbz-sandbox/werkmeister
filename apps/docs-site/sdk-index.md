@@ -83,7 +83,7 @@ UI-only tools render an interface in an MCP App client and return little to a sc
 | --- | --- | --- |
 | `up` | Bring a feature up | `workspace?: string` |
 | `down` | Tear a feature down | `workspace?: string`, `removeVolumes?: boolean` |
-| `stop` | Stop a feature's containers | `workspace?: string` |
+| `stop` | Stop a feature's containers | `workspace?: string`, `session_end?: boolean` |
 | `pause` | Pause a workspace | `workspace?: string` |
 | `resume` | Resume a paused workspace | `workspace?: string` |
 | `restart` | Restart a feature's containers | `workspace?: string` |
