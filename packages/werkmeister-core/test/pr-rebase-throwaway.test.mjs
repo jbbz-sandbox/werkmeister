@@ -192,10 +192,14 @@ for (const autosquash of [false, true])
   test(`pr rebase${autosquash ? " --autosquash" : ""} runs regenerate: in a docker run --rm with no socket and no werkmeister home`, async () => {
     const { result, calls, fx } = await rebase(autosquash);
     assert.equal(result.ok, true, result.lines.join("\n"));
-    assert.ok(calls.length >= 1, "the regenerate step ran through docker");
-    for (const c of calls) {
+    // Run by a user who isn't root, the copy's cleanup is a call of its own.
+    const regens = calls.filter((c) => !c.includes("--entrypoint chown "));
+    assert.ok(regens.length >= 1, "the regenerate step ran through docker");
+    // SW-1570: a copy of the worktree, never the person's own.
+    const copy = path.join(fx.ws, ".werkmeister", ".gate", "regenerate-app", "app");
+    for (const c of regens) {
       assert.match(c, /^run --rm /, c);
-      assert.ok(c.includes(`-v ${fx.wt}:/app `), c);
+      assert.ok(c.includes(`-v ${copy}:/app `), c);
       assert.ok(c.includes("-v demo-node-modules:/app/node_modules "), c);
       assert.ok(c.includes("-v demo-tools:/opt/werkmeister-tools "), c);
       assert.ok(c.includes("-e PATH=/opt/werkmeister-tools/bin:/usr/bin:/bin "), c);
