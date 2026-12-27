@@ -134,6 +134,7 @@ else
         # The gate's tail after --clean-home (a test row's \`timeout\` too), else the last argument (SW-1338).
         for a; do [ "$a" != --clean-home ] || { while [ "$1" != --clean-home ]; do shift; done; shift; "$@"; exit $?; }; done
         sh -c "$last"; exit $?; fi ;;
+    info) ;;
     stop|compose|network) ;;
     *) fail "fake docker: unhandled: $*" ;;
   esac

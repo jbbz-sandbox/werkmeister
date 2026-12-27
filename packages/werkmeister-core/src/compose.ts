@@ -13,7 +13,13 @@ import { parse as parseYaml } from "yaml";
 
 import { Colors } from "./colors.js";
 import { COMPOSE_FILE, findWorkspaceCompose } from "./compose_file.js";
-import { containerLogs, docker, type ProjectContainer, projectContainers } from "./docker.js";
+import {
+  containerLogs,
+  docker,
+  dockerDropAdvice,
+  type ProjectContainer,
+  projectContainers,
+} from "./docker.js";
 import { COMPOSE_TIMEOUT_S, workspaceForFeature } from "./feature_workspace.js";
 import { labelOf } from "./labels.js";
 import { ProcError, type RunResult, run, runAsync } from "./proc.js";
@@ -313,7 +319,7 @@ export function ensureSharedVolumes(composePath: string): void {
 function reportComposeOutcome(result: RunResult, capture: boolean): RunResult | null {
   if (result.status !== 0) {
     const stderrText = capture ? result.stderr : "";
-    error(`docker compose failed (exit ${result.status})`);
+    error(`docker compose failed (exit ${result.status})${dockerDropAdvice(stderrText)}`);
     if (stderrText) {
       raw(`${Colors.DIM}${stderrText.trim()}${Colors.RESET}\n`);
     }
