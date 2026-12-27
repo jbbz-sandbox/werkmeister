@@ -212,7 +212,9 @@ Checked on OpenCode 2.2.5: it loads the plugin through its V2 `setup`; its shell
 `session.execution.succeeded`, which the plugin sends as Stop. A headless `opencode run` exits before
 that Stop call finishes, so for turns werkmeister started (`claude-send`) the card reads done from the
 turn runner instead. `session export <id>` gives the transcript. The permission-prompt event name
-(needs you) is from OpenCode's docs and not yet seen on 2.2.5.
+(needs you) is from OpenCode's docs and not yet seen on 2.2.5. OpenCode 2.6.7 on Linux passed the same
+check end to end: the plugin load, two turns on one session, a refused `gh pr merge`, the Stop event
+and the transcript.
 
 OpenCode has no session-end event: a session quit mid-turn reads as working until its record goes
 stale (24 h), and auto-stop does not run.
