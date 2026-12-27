@@ -43,6 +43,7 @@ import {
 } from "./config.js";
 import { writeContextSnapshot } from "./context_snapshot.js";
 import { recordGateCoverage, writeCoverageSnapshot } from "./coverage.js";
+import { daemonStatus } from "./daemon_client.js";
 import { logsDir } from "./dot_dir.js";
 import { readEnvFile } from "./env_file.js";
 import { reserveRow, rowMemory, waitForRowMemory } from "./gate_rows.js";
@@ -269,6 +270,8 @@ export interface Deps {
   stop: (ws: string) => Promise<string>;
   /** Whether the `pr watch` schedule is installed. Its state type is internal; only the CLI reads it. */
   prWatch: () => PrWatchScheduleState;
+  /** Whether the daemon receives pushed GitHub events, which run a `pr watch` pass too. Absent: no. */
+  pushedEvents?: () => Promise<boolean>;
   /** After a failed push or `gh pr create`: a line saying GitHub shows an outage, or null. Absent: none. */
   githubStatus?: () => Promise<string | null>;
   /** A GitHub App installation token for *repo* (`owner/name`), or null to run `gh` as the person. */
@@ -382,6 +385,7 @@ export function defaultDeps(): Deps {
       })),
     stop: stopWorkspace,
     prWatch: () => prWatchScheduleState(),
+    pushedEvents: async () => (await daemonStatus())?.receivingEvents === true,
     // A fixture never calls out to githubstatus.com.
     githubStatus: async () => (isFixture() ? null : githubOutage()),
     ghToken: (repo) => appInstallationToken(repo),
@@ -3406,12 +3410,17 @@ export async function openPrs(
     if (moved) lines.push(`  issue ${moved}`);
   }
   if (opened.length) {
-    // SW-437: pr open starts no watcher; say whether the schedule will wake a terminal session.
+    // SW-437: pr open starts no watcher; say what will wake a terminal session.
     const w = deps.prWatch();
+    const events = await deps.pushedEvents?.();
+    // Whether the App covers this repo is not known here, so the line names the condition.
+    const covered = "(for a repo the GitHub App is installed on)";
     lines.push(
       w.installed
-        ? `pr watch: scheduled (${w.where}, every 10 min; log ${w.logFile})`
-        : "pr watch: NOT scheduled; a failing check or a conflict will not wake a terminal session. Run `werkmeister pr watch --install`",
+        ? `pr watch: scheduled (${w.where}, every 10 min; log ${w.logFile}); ${events ? `the schedule and pushed GitHub events will wake a terminal session ${covered}` : "only the schedule will wake a terminal session"}`
+        : events
+          ? `pr watch: pushed GitHub events will wake a terminal session ${covered}; the 10-minute schedule, the backup, is not installed. Run \`werkmeister pr watch --install\``
+          : "pr watch: NOT scheduled; a failing check or a conflict will not wake a terminal session. Run `werkmeister pr watch --install`",
     );
     // SW-401: the gate and pr-open logs are the evidence behind the PR file; keep them on the record,
     // with the gate run counts (SW-778): one per PR file, and an older workspace's single `gate-runs` (SW-1001).

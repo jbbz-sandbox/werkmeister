@@ -137,10 +137,11 @@ async function startHttp(): Promise<void> {
   const log = (msg: string) => console.error(`[werkmeister-mcp] ${msg}`);
   const ingest = githubIngestConfig();
   const broker = githubIngestBrokerConfig();
+  let events: ReturnType<typeof startGithubIngest> | undefined;
   if (broker) {
     // With broker_url set the key pair is ignored (SW-1382).
     try {
-      startGithubIngest(await sqsBrokerSource(brokerSessions(broker)), {
+      events = startGithubIngest(await sqsBrokerSource(brokerSessions(broker)), {
         watch: (opts) => watchPrs(opts),
         track: (work) => guard.track(work),
         log,
@@ -152,7 +153,7 @@ async function startHttp(): Promise<void> {
   } else if (ingest) {
     // Ingest is optional: a missing SDK must never keep the daemon from serving.
     try {
-      startGithubIngest(await sqsSource(ingest), {
+      events = startGithubIngest(await sqsSource(ingest), {
         watch: (opts) => watchPrs(opts),
         track: (work) => guard.track(work),
         log,
@@ -194,7 +195,11 @@ async function startHttp(): Promise<void> {
   });
 
   app.get("/api/status", (_req: Request, res: Response) => {
-    res.json({ pid: process.pid, ...guard.status() });
+    res.json({
+      pid: process.pid,
+      ...guard.status(),
+      receivingEvents: events?.receiving() ?? false,
+    });
   });
 
   // Stateless /mcp has nothing to push, and a client's standalone SSE GET would stay open for

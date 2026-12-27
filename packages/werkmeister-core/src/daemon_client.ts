@@ -244,6 +244,8 @@ export interface DaemonStatus {
   queued: number;
   /** True when the daemon is stale and will restart itself once idle. */
   restartPending: boolean;
+  /** True when its last poll for pushed GitHub events succeeded; absent from an older daemon. */
+  receivingEvents?: boolean;
 }
 
 /**
