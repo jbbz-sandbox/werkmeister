@@ -30,6 +30,7 @@ F5 opens the dev host against your real daemon and `~/.werkmeister`, where Up, S
 Restart, Close out and the session terminals act on real workspaces. After
 `pnpm --filter werkmeister-vscode run build`, run on the host:
 `node packages/werkmeister-vscode/scripts/manual-dev-host.mjs [busy|quiet]`.
+An autonomous workspace denies it to the agent, so there the person runs it.
 Its window shows the SW-1019 snapshot fixture's cards from a fake daemon; HOME,
 the workspaces root, `--user-data-dir` and `--extensions-dir` are temp, and the CLI
 is a stub, so a press reaches nothing real. Close the window: the script prints every
