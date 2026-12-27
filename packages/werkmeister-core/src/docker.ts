@@ -17,6 +17,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
+import { setTimeout as delay } from "node:timers/promises";
 
 import type Dockerode from "dockerode";
 import type { DockerOptions } from "dockerode";
@@ -25,7 +26,8 @@ import * as tar from "tar-fs";
 import { BLUE, CYAN, GREEN, MAGENTA, RESET, YELLOW } from "./colors.js";
 import { loadDockerode } from "./dockerode_load.js";
 import { SandboxError } from "./errors.js";
-import { ProcError, run } from "./proc.js";
+import { ProcError, run, timeoutMs } from "./proc.js";
+import { info, warn } from "./reporter.js";
 
 /**
  * Where the daemon is.
@@ -151,6 +153,62 @@ export async function assertEngine(): Promise<void> {
   } catch (err) {
     throw new SandboxError(unreachable(err), "DOCKER_UNREACHABLE");
   }
+}
+
+/** Seconds Docker gets to answer before a command says it isn't (SW-1561). */
+export const DOCKER_ANSWER_S = 5;
+const DOCKER_GIVE_UP_S = 120;
+/** Longer than the first check: a loaded Docker that takes 10 s a call still works. */
+const DOCKER_RETRY_S = 30;
+
+/** Ask Docker for one container within *ms*. A list, not a ping: `docker ps` is the call seen hanging (SW-1561). */
+async function askDocker(ms: number): Promise<"answered" | "silent" | "refused"> {
+  let abortSignal: AbortSignal | undefined;
+  try {
+    // Before the clock starts: on a loaded host, loading the client alone can outlast the limit.
+    const engine = docker();
+    abortSignal = AbortSignal.timeout(Math.max(1, Math.ceil(ms)));
+    await engine.listContainers({ limit: 1, abortSignal });
+    return "answered";
+  } catch {
+    return abortSignal?.aborted ? "silent" : "refused";
+  }
+}
+
+/**
+ * True when Docker takes a request and gives no answer in {@link DOCKER_ANSWER_S}. A refused or missing
+ * socket is false: it fails at once, so the reads after it report it.
+ */
+export async function dockerSilent(): Promise<boolean> {
+  return (await askDocker(timeoutMs(DOCKER_ANSWER_S))) === "silent";
+}
+
+/**
+ * Before a command that needs Docker: returns at once when it answers, else says so and keeps trying
+ * for 2 min (SW-1561). Not in a grant pass, where it would hold up every queued workspace.
+ *
+ * Throws `DOCKER_UNANSWERED`.
+ */
+export async function waitForDocker(): Promise<void> {
+  const until = Date.now() + timeoutMs(DOCKER_GIVE_UP_S);
+  if (!(await dockerSilent())) return;
+  warn(
+    `Docker isn't answering (no reply in ${DOCKER_ANSWER_S} s). Trying for up to ${DOCKER_GIVE_UP_S / 60} min before giving up.`,
+  );
+  while (Date.now() < until) {
+    const answer = await askDocker(Math.min(timeoutMs(DOCKER_RETRY_S), until - Date.now()));
+    if (answer === "answered") {
+      info("Docker is answering again");
+      return;
+    }
+    // Refused here is Docker restarting, as the message below advises: not back yet.
+    if (answer === "refused") await delay(timeoutMs(1));
+  }
+  throw new SandboxError(
+    `Docker did not answer for ${DOCKER_GIVE_UP_S / 60} min, so nothing was started. Restart Docker, then rerun the ` +
+      "same command. A restart stops every workspace's containers. Exit 75: not a failure of the change.",
+    "DOCKER_UNANSWERED",
+  );
 }
 
 function unreachable(err: unknown): string {

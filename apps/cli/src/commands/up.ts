@@ -11,6 +11,7 @@
  */
 
 import * as fs from "node:fs";
+import { waitForDocker } from "werkmeister-core/docker";
 import { findWorkspaceRoot } from "werkmeister-core/gate";
 import { candidateWorkspaceRoots } from "werkmeister-core/global_config";
 import type { UpResult } from "werkmeister-core/lifecycle";
@@ -100,6 +101,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   }
 
   const workspace = resolveWorkspace(feature, (args.workspace as string | null) ?? null);
+  await waitForDocker();
 
   // SW-132: one service, started the way the PR gate starts it, including an on-demand one.
   if (args.service) {

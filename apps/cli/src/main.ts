@@ -2020,7 +2020,7 @@ async function dispatch(spec: CommandSpec, args: Namespace): Promise<void> {
     // subclass whose ~45 sites have always printed `Error: <msg>`, so it stays
     // on the second branch.
     //
-    // NO_CAPACITY exits 75 (EX_TEMPFAIL), the only code with its own status: no room yet, rerun (SW-675).
+    // NO_CAPACITY (SW-675) and DOCKER_UNANSWERED (SW-1561) exit 75 (EX_TEMPFAIL): not a failure, rerun later.
     currentLogger().error({ err: e }, "command failed");
     if (e instanceof SandboxError && e.code !== WORKSPACE_ERROR_CODE) {
       // Logged just above, with its stack: no second line through the tee (SW-1178).
@@ -2031,7 +2031,8 @@ async function dispatch(spec: CommandSpec, args: Namespace): Promise<void> {
     if (envVar("DEBUG")) {
       throw e;
     }
-    process.exit(e instanceof SandboxError && e.code === "NO_CAPACITY" ? 75 : 1);
+    const later = ["NO_CAPACITY", "DOCKER_UNANSWERED"];
+    process.exit(e instanceof SandboxError && later.includes(e.code) ? 75 : 1);
   }
 }
 
