@@ -123,7 +123,7 @@ test("the issues guide routes a Jira workspace's app-code issues to its key, on 
   const md = buildIssuesReportMd("ws", "CL-12", it.projectTracker(client));
   assert.match(
     md,
-    /^\| app code in a worktree \| Jira, project `CL` \(https:\/\/b\.atlassian\.net\) \| `werkmeister issue create --project CL --type <type> --title "<title>" --body-file <file> \[--relates <issue>\]`; pass `--relates CL-12` for a follow-up from this run; .* \|$/m,
+    /^\| app code in a worktree \| Jira, project `CL` \(https:\/\/b\.atlassian\.net\) \| `werkmeister issue create --project CL --type <type> --title "<title>" --body-file <file> \[--relates <issue>\] \[--component <name>\] \[--blocks <issue>\] \[--blocked-by <issue>\]`; pass `--relates CL-12` for a follow-up from this run; .* \|$/m,
   );
   assert.match(
     md,
@@ -192,7 +192,7 @@ test("werkmeister_issues_project sends werkmeister issues to that Jira project, 
       const md = buildIssuesReportMd("ws", "PROJ-1", it.projectTracker(sw));
       assert.match(
         md,
-        /^\| the `werkmeister` tool: .* \| Jira, project `SW` \(https:\/\/w\.atlassian\.net\) \| `werkmeister issue create --project SW --type <type> --title "<title>" --body-file <file> \[--relates <issue>\]`; pass `--relates PROJ-1` for a follow-up from this run; .* \|$/m,
+        /^\| the `werkmeister` tool: .* \| Jira, project `SW` \(https:\/\/w\.atlassian\.net\) \| `werkmeister issue create --project SW --type <type> --title "<title>" --body-file <file> \[--relates <issue>\] \[--component <name>\] .*`; pass `--relates PROJ-1` for a follow-up from this run; pass `--component`, .* \|$/m,
       );
       assert.match(
         md,

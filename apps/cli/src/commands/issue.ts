@@ -1,6 +1,7 @@
 /**
  * werkmeister issue <view|update> [ref] [--json] [--attachments <dir>] [--status <name>] [--comment <text>]
  * werkmeister issue create --project <key> --type <bug|feature|task> --title <text> --body-file <path|-> [--relates <ref>]...
+ *                          [--component <name>] [--blocks <ref>]... [--blocked-by <ref>]... [--no-group]
  * werkmeister issue start
  * werkmeister issue ready [--project <name>] [--json]
  * werkmeister issue search <terms...> [--project <name>] [--json]
@@ -15,7 +16,9 @@
  * update: move its status and/or add a comment; at least one is required.
  * create: file a new issue and print its URL, then link it "relates to" each
  *         --relates ref (SW-432). --project is a Jira key, filed on the site of the project
- *         that holds it (the workspace's own first), or a project's name. Only trackers with
+ *         that holds it (the workspace's own first), or a project's name. Then it sets the
+ *         component, ranks the issue on the project's board and may add it to an open group
+ *         (SW-1588, core's issue_placement.ts); a step that fails is a warning, exit 0. Only trackers with
  *         an API path (Jira); GitHub issues are filed with `gh issue create`.
  * start:  inside a workspace, the first stage or phase began: move its issue to
  *         in progress, forward only (docs/workspace-lifecycle.md § Issue status),
@@ -71,6 +74,7 @@ import { listRepoWorktrees, syncToBase } from "werkmeister-core/worktrees";
 import { checkCliCurrent, readWaveCommit } from "../lib/cli_currency.js";
 
 import { error, info, success, warn } from "../lib/config.js";
+import { fail, fileIssue } from "./issue_create.js";
 
 /** The update to send, or the reason the arguments are unusable. */
 export function updateFromArgs(
@@ -158,9 +162,10 @@ export function unattendedCreateRefusal(
   if (!own || project !== own)
     return `An autonomous workspace files only in ${whose} (${own || unset}), not '${project}'.`;
   // SW-1460: a link writes on the linked issue too, so only to issues in the same project.
-  const foreign = ((args.relates as string[] | undefined) ?? []).find(
-    (k) => String(k).trim().toUpperCase().split("-")[0] !== own,
+  const linked = ["relates", "blocks", "blockedBy"].flatMap(
+    (k) => (args[k] as string[] | undefined) ?? [],
   );
+  const foreign = linked.find((k) => String(k).trim().toUpperCase().split("-")[0] !== own);
   if (foreign !== undefined)
     return `An autonomous workspace links only to issues in ${whose} (${own}), not '${foreign}'.`;
   const bodyFile = String(args.bodyFile ?? "");
@@ -181,11 +186,6 @@ export function unattendedCreateRefusal(
     const missing = inside(bodyFile, workspace) && !fs.existsSync(bodyFile);
     return missing ? `${outside} No file at ${path.resolve(bodyFile)}.` : outside;
   }
-}
-
-function fail(msg: string): never {
-  error(msg);
-  process.exit(1);
 }
 
 type AttachmentLine = { level: "success" | "info" | "error"; text: string };
@@ -408,33 +408,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     if (refusal) fail(refusal);
     const issue = newIssueFromArgs({ ...args, bodyFile });
     if (typeof issue === "string") fail(issue);
-    // Every --relates value is checked to be exactly one key before anything is filed, so a typo never
-    // leaves an unlinked issue. parseRef alone finds a key inside "SW-29x" or "SW-1,SW-2", hence the equality.
-    // Existence is not checked (SW-451).
-    const relates = ((args.relates as string[] | undefined) ?? []).map((t) => {
-      const ref = tracker.parseRef(t);
-      if (!ref || ref !== t.trim().toUpperCase())
-        fail(`--relates '${t}' is not a ${tracker.label} issue ID (e.g. ${tracker.refExample}).`);
-      return ref;
-    });
-    if (relates.length && !tracker.linkIssue) fail(`${tracker.label} cannot link issues.`);
-    let created: Issue;
-    try {
-      created = await tracker.createIssue(issue);
-    } catch (e) {
-      fail(`Could not create the issue in ${issue.project}: ${(e as Error).message}`);
-    }
-    success(`Created ${created.ref} (${created.type}).`);
-    console.log(created.url ?? created.ref);
-    for (const to of relates) {
-      try {
-        await tracker.linkIssue?.(created.ref, to);
-      } catch (e) {
-        fail(`Created ${created.ref}, but could not link it to ${to}: ${(e as Error).message}`);
-      }
-      success(`Linked ${created.ref} relates to ${to}.`);
-    }
-    return;
+    return fileIssue(args, issue, tracker, named, workspace);
   }
   if (args.action === "start") {
     const workspace = findWorkspaceRoot(process.cwd(), candidateWorkspaceRoots());

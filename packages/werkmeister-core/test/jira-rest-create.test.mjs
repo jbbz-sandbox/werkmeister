@@ -94,7 +94,7 @@ function stubLinks(status = 201) {
 
 test("linkIssueRest posts one Relates link, new issue inward", async () => {
   const calls = stubLinks();
-  assert.equal(await linkIssueRest(SCOPE, "SW-13", "SW-292"), true);
+  assert.equal(await linkIssueRest(SCOPE, "SW-13", "SW-292", "Relates"), true);
   assert.deepEqual(calls, [
     {
       url: "https://x.atlassian.net/rest/api/2/issueLink",
@@ -111,7 +111,7 @@ test("linkIssueRest posts one Relates link, new issue inward", async () => {
 test("a refused link carries Jira's reason", async () => {
   stubLinks(404);
   await assert.rejects(
-    linkIssueRest(SCOPE, "SW-13", "SW-9999"),
+    linkIssueRest(SCOPE, "SW-13", "SW-9999", "Relates"),
     /HTTP 404: .*Issue Does Not Exist/,
   );
 });
@@ -119,8 +119,33 @@ test("a refused link carries Jira's reason", async () => {
 test("the jira tracker links the issue to the key", async () => {
   const calls = stubLinks();
   await jiraTracker(SCOPE, "test").linkIssue("SW-13", "SW-292");
+  // SW-1588: `issue create --blocks` / `--blocked-by`; the blocker is the inward issue.
+  await jiraTracker(SCOPE, "test").linkIssue("SW-13", "SW-292", "blocks");
   assert.deepEqual(
-    calls.map((c) => c.body.outwardIssue.key),
-    ["SW-292"],
+    calls.map((c) => [c.body.type.name, c.body.inwardIssue.key, c.body.outwardIssue.key]),
+    [
+      ["Relates", "SW-13", "SW-292"],
+      ["Blocks", "SW-13", "SW-292"],
+    ],
   );
+});
+
+// SW-1588: Jira can answer a rank call with 204 and not move the issue.
+test("rankIssue: a 204 that moved nothing is tried 4 times, then rejected", async (t) => {
+  t.mock.method(globalThis, "setTimeout", (fn) => setImmediate(fn)); // skip the waits between tries
+  let puts = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    if (init.method === "PUT") {
+      puts++;
+      return new Response(null, { status: 204 });
+    }
+    if (String(url).endsWith("/field")) return Response.json([{ id: "cf", name: "Rank" }]);
+    const key = /issue\/(SW-\d+)/.exec(url)[1];
+    return Response.json({ fields: { cf: { "SW-1": "a", "SW-2": "b", "SW-13": "c" }[key] } });
+  };
+  await assert.rejects(
+    jiraTracker(SCOPE, "test").rankIssue("SW-13", { after: "SW-1", before: "SW-2" }),
+    /SW-13 did not move after 4 tries/,
+  );
+  assert.equal(puts, 4);
 });

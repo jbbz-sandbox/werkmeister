@@ -12,6 +12,8 @@ Reads or updates one issue in this machine's tracker (\fBwerkmeister machine set
 \fBupdate\fR moves its status and/or adds a comment; at least one is required.
 .IP \(bu 3
 \fBcreate\fR files a new issue and prints its URL. \fB\-\-project\fR takes a Jira key, filed on the site of the project that holds it (the workspace's own project first; a specific key beats a project with no key, which beats the default), or a project's name, which files under its key. A key two projects hold is an error naming them: pass \fB\-\-project <name>\fR. \fB\-\-relates <key>\fR (repeatable) then links it "relates to" each key and prints each link; every key's format is checked (exactly one key per value, no comma lists; not that it exists) before the issue is filed. Only trackers with an API path (Jira); file GitHub issues with \fBgh issue create\fR.
+.PP
+It then places the issue. The component is \fB\-\-component\fR, else the one whose paths cover the files the body names. On a project with a \fBboard:\fR it ranks just below the issues it relates to, else at the bottom of its priority; \fB\-\-blocks <key>\fR links it and ranks it above that issue, \fB\-\-blocked\-by <key>\fR below it. It joins an open group with the same component, work type and named function, unless \fB\-\-no\-group\fR. A body that says "Depends on KEY" needs \fB\-\-blocked\-by KEY\fR, or nothing is filed. After filing, a placement step that fails is a warning, exit 0.
 .IP \(bu 3
 \fBstart\fR moves the workspace's issue to in progress, forward only, then fetches each code worktree's base: a branch with no commits of its own is fast\-forwarded, any other gets an \fBN commits behind <base>\fR line. It exits 0 when the tracker refuses or a fetch fails, so a stage never fails on it. \fBstart <ref>\fR starts that issue instead; \fBstart <ref> \-\-attach\fR first records it as the workspace's issue in \fB.werkmeister/workspace.yml\fR, without rerunning \fBworkspace init\fR or touching \fBstages/\fR. With no ref and no workspace issue it warns. In an autonomous workspace only the bare \fBstart\fR is pre\-approved.
 .IP \(bu 3
@@ -29,6 +31,7 @@ werkmeister issue view SW\-961 \-\-attachments .werkmeister/attachments
 werkmeister issue update \-\-status "In Review" \-\-comment "PR opened"
 werkmeister issue create \-\-project SW \-\-type bug \-\-title "Short summary" \-\-body\-file body.md
 werkmeister issue create \-\-project SW \-\-type task \-\-title "Follow\-up" \-\-body\-file body.md \-\-relates SW\-292 \-\-relates SW\-263
+werkmeister issue create \-\-project SW \-\-type bug \-\-title "Short summary" \-\-body\-file body.md \-\-component gate \-\-blocked\-by SW\-292
 werkmeister issue start SW\-1071 \-\-attach
 werkmeister issue ready \-\-json
 werkmeister issue search record branch plain folder

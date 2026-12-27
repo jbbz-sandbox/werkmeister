@@ -19,6 +19,18 @@ The issue's description, from a file (\- for stdin, except in an autonomous work
 .TP
 \fB\-\-relates <issue>\fR
 Link the new issue 'relates to' this one (repeatable)
+.TP
+\fB\-\-component <name>\fR
+The component to set; default: the one whose paths hold the files the body names
+.TP
+\fB\-\-blocks <issue>\fR
+The new issue blocks this one: link it and rank it above (repeatable)
+.TP
+\fB\-\-blocked\-by <issue>\fR
+This issue blocks the new one: link it and rank the new one below (repeatable)
+.TP
+\fB\-\-no\-group\fR
+Don't add the new issue to an open group
 .PP
 .SH SEE ALSO
 \fBwerkmeister\fR(1)

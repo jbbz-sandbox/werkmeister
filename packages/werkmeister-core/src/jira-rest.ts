@@ -19,7 +19,9 @@
  *   `issue create`
  * - `GET`/`POST /rest/api/2/issue/<KEY>/transitions`, `POST …/comment`: status
  *   moves and comments
- * - `POST /rest/api/2/issueLink`: "relates to" links
+ * - `POST /rest/api/2/issueLink`: "relates to" and "blocks" links
+ * - `PUT /rest/api/2/issue/<KEY>`, `GET /rest/api/2/field`, `GET /rest/agile/1.0/board/<id>/issue`,
+ *   `PUT /rest/agile/1.0/issue/rank`: `issue create` places the new issue (SW-1588)
  * - `GET /rest/agile/1.0/board?projectKeyOrId=<KEY>`, `GET …/board/<id>/configuration`:
  *   `project add`'s board and ready-column pick (SW-924), `issue ready`'s column, and
  *   `machine config --check`'s board.ready check (SW-926)
@@ -133,10 +135,15 @@ export interface JiraRestIssue {
     };
     parent?: { key?: string; fields?: { summary?: string } } | null;
     attachment?: Array<{ id?: string; filename?: string; size?: number; mimeType?: string }>;
+    priority?: { name?: string } | null;
+    components?: Array<{ name?: string }>;
   };
 }
 
-const ISSUE_FIELDS = "summary,description,status,issuetype,assignee,comment,parent,attachment";
+const ISSUE_FIELDS =
+  "summary,description,status,issuetype,assignee,comment,parent,attachment,priority,components";
+/** What placing a new issue reads off the board (issue_placement.ts). */
+const OPEN_FIELDS = "summary,description,status,issuetype,comment,priority,components";
 
 /**
  * Fetch one issue (summary/description/status/type/assignee/comments). Null on any failure,
@@ -254,7 +261,6 @@ export async function boardColumnRest(
 ): Promise<JiraRestIssue[] | null> {
   const creds = jiraCredsFor(scope);
   if (!creds) return null;
-  const board = encodeURIComponent(boardId);
   const columns = await boardColumns(creds, boardId);
   const col = columns.find((c) => c.name?.toLowerCase() === column.toLowerCase());
   if (!col)
@@ -263,16 +269,71 @@ export async function boardColumnRest(
     );
   const ids = (col.statuses ?? []).flatMap((s) => (s.id ? [s.id] : []));
   if (!ids.length) return [];
-  const jql = encodeURIComponent(`status in (${ids.join(",")})`);
+  return boardIssues(creds, boardId, `status in (${ids.join(",")})`, READY_FIELDS);
+}
+
+/** Every open issue on a board, in board rank. Null without creds; throws on HTTP failure. */
+export async function boardOpenRest(
+  scope: TrackerScope,
+  boardId: string,
+): Promise<JiraRestIssue[] | null> {
+  const creds = jiraCredsFor(scope);
+  return creds && boardIssues(creds, boardId, "statusCategory != Done", OPEN_FIELDS);
+}
+
+/** The board's issues that match *jql*, every page, in board rank. */
+async function boardIssues(
+  creds: JiraCreds,
+  boardId: string,
+  jql: string,
+  fields: string,
+): Promise<JiraRestIssue[]> {
   const issues: JiraRestIssue[] = [];
   for (;;) {
     const page = await jiraGet<{ issues?: JiraRestIssue[]; total?: number }>(
       creds,
-      `/rest/agile/1.0/board/${board}/issue?jql=${jql}&fields=${READY_FIELDS}&maxResults=100&startAt=${issues.length}`,
+      `/rest/agile/1.0/board/${encodeURIComponent(boardId)}/issue?jql=${encodeURIComponent(jql)}&fields=${fields}&maxResults=100&startAt=${issues.length}`,
     );
     issues.push(...(page.issues ?? []));
     if (!page.issues?.length || issues.length >= (page.total ?? 0)) return issues;
   }
+}
+
+/**
+ * Rank `key` just below `after`, else just above `before`. Jira can answer 204 without moving it (triage's
+ * rank.py), so each try reads the Rank fields back. Null without creds; throws when it did not move.
+ */
+export async function rankIssueRest(
+  scope: TrackerScope,
+  key: string,
+  { after, before }: { after?: string; before?: string },
+): Promise<true | null> {
+  const creds = jiraCredsFor(scope);
+  if (!creds) return null;
+  const fields = await jiraGet<Array<{ id: string; name?: string }>>(creds, "/rest/api/2/field");
+  const field = fields.find((f) => f.name === "Rank")?.id;
+  if (!field) throw new Error("this Jira site has no Rank field");
+  // A LexoRank sorts as text.
+  const rank = async (k: string) => {
+    const i = await jiraGet<{ fields?: Record<string, unknown> }>(
+      creds,
+      `/rest/api/2/issue/${encodeURIComponent(k)}?fields=${field}`,
+    );
+    return String(i.fields?.[field] ?? "");
+  };
+  for (let t = 1; t <= 4; t++) {
+    await jiraFetch(
+      creds,
+      "/rest/agile/1.0/issue/rank",
+      { issues: [key], ...(after ? { rankAfterIssue: after } : { rankBeforeIssue: before }) },
+      { put: true },
+    );
+    const mine = await rank(key);
+    if ((!after || (await rank(after)) < mine) && (!before || mine < (await rank(before))))
+      return true;
+    if (t < 4) await new Promise((r) => setTimeout(r, 500 * t));
+  }
+  throw new Error(`${key} did not move after 4 tries`);
 }
 
 export interface JiraBoard {
@@ -361,16 +422,17 @@ export async function createIssueRest(
   return { key, url: `${creds.baseUrl}/browse/${key}`, issueType };
 }
 
-/** Link `from` "relates to" `to`. Null when no credentials are configured; throws when Jira refuses. */
+/** Link `from` "relates to" or "blocks" `to`. Null when no credentials are configured; throws when Jira refuses. */
 export async function linkIssueRest(
   scope: TrackerScope,
   from: string,
   to: string,
+  type: "Relates" | "Blocks",
 ): Promise<true | null> {
   const creds = jiraCredsFor(scope);
   if (!creds) return null;
   await jiraFetch(creds, "/rest/api/2/issueLink", {
-    type: { name: "Relates" },
+    type: { name: type },
     inwardIssue: { key: from },
     outwardIssue: { key: to },
   });
@@ -379,14 +441,14 @@ export async function linkIssueRest(
 
 /**
  * Move an issue to the status named `status` (case-insensitive, matched on the
- * transition's target status, then its own name) and/or add a comment. Null
+ * transition's target status, then its own name), add a comment and/or set its one component. Null
  * when no credentials are configured; throws when
  * Jira refuses or no transition reaches `status`.
  */
 export async function updateIssueRest(
   scope: TrackerScope,
   key: string,
-  update: { status?: string; comment?: string },
+  update: { status?: string; comment?: string; component?: string },
 ): Promise<true | null> {
   const creds = jiraCredsFor(scope);
   if (!creds) return null;
@@ -410,6 +472,13 @@ export async function updateIssueRest(
     }
     await jiraFetch(creds, `${path}/transitions`, { transition: { id: t.id } });
   }
+  if (update.component)
+    await jiraFetch(
+      creds,
+      path,
+      { fields: { components: [{ name: update.component }] } },
+      { put: true },
+    );
   if (update.comment) await jiraFetch(creds, `${path}/comment`, { body: update.comment });
   return true;
 }

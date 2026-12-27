@@ -131,7 +131,8 @@ For a proxy allow-list or token scopes. Werkmeister talks to Jira REST API v2, e
 - `GET /rest/api/2/search/jql`: batch status lookup
 - `GET /rest/api/2/issue/createmeta/<PROJECT>/issuetypes` and `POST /rest/api/2/issue`: `issue create`
 - `GET` and `POST /rest/api/2/issue/<KEY>/transitions`, `POST /rest/api/2/issue/<KEY>/comment`: status moves and comments
-- `POST /rest/api/2/issueLink`: "relates to" links
+- `POST /rest/api/2/issueLink`: "relates to" and "blocks" links
+- `PUT /rest/api/2/issue/<KEY>`, `GET /rest/api/2/field`, `GET /rest/agile/1.0/board/<id>/issue` and `PUT /rest/agile/1.0/issue/rank`: the component and rank `issue create` sets
 
 ### Renewal
 

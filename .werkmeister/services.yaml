@@ -69,7 +69,7 @@ repo:
         - packages/werkmeister-core/src/metrics_report.ts
     docs:
       description: docs-site, SDK docs, screenshots
-      paths: [apps/docs-site, docs]
+      paths: [apps/docs-site] # not docs/: most tickets name a doc page beside the code they change (SW-1588)
     setup:
       description: machine setup, install, certs, demo apps, config location
       paths: [packages/werkmeister-core/src/machine_setup.ts]
@@ -77,11 +77,17 @@ repo:
       description: changesets, publish, pr status shipped checks
       paths: [.changeset]
     permissions: autonomous run limits, ask rules, hooks
-    contracts: generated ICM stage-contract and pr-rules text, generated skills
+    contracts:
+      description: generated ICM stage-contract and pr-rules text, generated skills
+      paths: [packages/werkmeister-core/src/strategies, plugins/werkmeister/skills]
     workspace: workspace create/init/close, issue commands, PR lifecycle
     ui:
       description: VS Code extension, dashboard, workspaces pane
-      paths: [apps/werkmeister-dashboard, packages/werkmeister-vscode, packages/werkmeister-ui]
+      paths:
+        - apps/werkmeister-dashboard
+        - packages/werkmeister-vscode
+        - packages/werkmeister-ui
+        - plugins/werkmeister/hooks
     infra:
       description: containers, Caddy, shared infra, daemon, MCP proxy
       paths:

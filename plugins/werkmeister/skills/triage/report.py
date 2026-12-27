@@ -3,6 +3,7 @@
 
   python3 -I report.py --project KEY --board ID [--epic-steps [EPIC]] [--details] [--verify] [--out FILE] [--notify]
   python3 -I report.py --tracker github --owner ORG --board N --project NAME --components a,b [--out FILE] [--notify]
+  python3 -I report.py ... --unplaced         # only the new tickets that still need a place, for next-wave (no mark)
   python3 -I report.py --project KEY --mark   # record that triage was just done (new = created after this)
   python3 -I report.py --self-test            # check the placement rules on fixtures, no Jira or GitHub
 """
@@ -22,6 +23,8 @@ ap.add_argument('--epic-steps', nargs='?', const='*', metavar='EPIC',
 ap.add_argument('--details', action='store_true',
                 help='also print the whole board order with links, the open groups, and each new ticket in full (triage step 2 reads these)')
 ap.add_argument('--verify', action='store_true', help='exit 1 on order problems or unlinked dependencies, else record the last-triage mark')
+ap.add_argument('--unplaced', action='store_true',
+                help='print only the To Do tickets created since the last triage that need a component or a position, then the board order; exit 0')
 ap.add_argument('--out')
 ap.add_argument('--notify', action='store_true', help='macOS notification with the counts')
 ap.add_argument('--mark', action='store_true')
@@ -128,6 +131,25 @@ def checks(keys, f, epic_steps, ref_re):
 
 no_component = lambda keys, f: [k for k in keys if not f[k].get('components') and f[k]['issuetype']['name'] != 'Epic']
 
+def unplaced(keys, f, new, groups):
+    """(ticket, reasons) for each To Do ticket in `new` that filing did not place (SW-1588). groups: {lead: members}."""
+    epic = lambda k: f[k]['issuetype']['name'] == 'Epic'
+    pri = lambda k: PRI.get(f[k]['priority']['name'], 2)
+    todo = lambda k: f[k]['status']['statusCategory']['key'] == 'new'
+    out = []
+    for k in new:
+        if not todo(k) or epic(k): continue
+        above = keys[:keys.index(k)]
+        links = lambda way: [l[way]['key'] for l in f[k]['issuelinks'] if l['type']['name'] == 'Blocks' and way in l]
+        why = [] if f[k].get('components') else ['no component']
+        lower = next((j for j in above if epic(j) or (todo(j) and pri(j) > pri(k))), None)
+        if lower: why.append(f"ranked below {lower} ({'epic' if epic(lower) else f[lower]['priority']['name']})")
+        why += [f'ranked above {b}, which blocks it' for b in links('inwardIssue') if b in keys and b not in above]
+        why += [f'ranked below {b}, which it blocks' for b in links('outwardIssue') if b in above]
+        why += [f'its group lead {lead} has started without it' for lead, m in groups.items() if k in m and not todo(lead)]
+        if why: out.append((k, why))
+    return out
+
 RUN_FILED = re.compile(r'\*Workspace:\*')  # the issues guide's body field: **Workspace:** in markdown, *Workspace:* in Jira wiki
 def run_filed_weeks(issues, today, weeks=6):
     """(Monday, run-filed, all created) for each of the last `weeks` weeks, oldest first (SW-1399)."""
@@ -231,6 +253,16 @@ if a.self_test:
     assert group_of([say('Grouped PR (triage 1): SW-1 leads … for SW-2.'), say('Superseded (triage 2): no longer leads; see the newest Grouped PR comment on SW-5')], 'SW-1', ref) is None
     assert group_of([], 'SW-1', ref) is None
     assert group_of([say('Grouped PR (triage 3): SW-1 leads one workspace and one PR for SW-2. One commit per ticket so each can be reverted alone. (SW-7 shipped in PR #9.)')], 'SW-1', ref) == ['SW-2']
+    def card(status='To Do', pri='Medium', typ='Task', comp='gate', **links):
+        return {**mk(status, pri, typ), 'components': [{'name': comp}] if comp else [],
+                'issuelinks': [{'type': {'name': 'Blocks'}, way: {'key': o}} for way, o in links.items()]}
+    ub = {'W': card('In Progress'), 'OK': card(), 'NC': card(comp=''), 'B1': card(inwardIssue='B2'), 'B2': card(outwardIssue='B1'),
+          'M': card(), 'L': card(pri='Low'), 'LOW': card(), 'E': card(typ='Epic'), 'LAST': card(pri='Low', outwardIssue='OK')}
+    for k in ub: ub[k]['status']['statusCategory'] = {'key': 'indeterminate' if k == 'W' else 'new'}
+    assert unplaced(list(ub), ub, list(ub), {'W': ['M']}) == [
+        ('NC', ['no component']), ('B1', ['ranked above B2, which blocks it']), ('B2', ['ranked below B1, which it blocks']),
+        ('M', ['its group lead W has started without it']), ('LOW', ['ranked below L (Low)']),
+        ('LAST', ['ranked below E (epic)', 'ranked below OK, which it blocks'])], unplaced(list(ub), ub, list(ub), {'W': ['M']})
     typed = {k: {'issuetype': {'name': t}} for k, t in (('L', 'Task'), ('S', 'Story'), ('B', 'Bug'), ('B2', 'Bug'))}
     assert mixed_members('L', ['S', 'B', 'GONE'], typed) == ['B']  # a Story is feature work too; a closed member isn't judged
     assert mixed_members('B', ['B2', 'L', 'S'], typed) == ['L', 'S']
@@ -355,7 +387,7 @@ if a.tracker == 'github':
     ref_re = GH_REF
 else:
     # Open issues in board order (board order = rank)
-    F = 'summary,status,priority,issuetype,created,updated,statuscategorychangedate,issuelinks,description,parent,components,labels' + (',comment' if a.details else '')
+    F = 'summary,status,priority,issuetype,created,updated,statuscategorychangedate,issuelinks,description,parent,components,labels' + (',comment' if a.details or a.unplaced else '')
     jql = urllib.parse.quote('statusCategory != Done')
     issues, start = [], 0
     while True:
@@ -376,6 +408,16 @@ HEAD = '| Key | Type | Priority | Status | Component | Summary |\n|---|---|---|-
 stamp = mark_get()
 since = when(stamp) if stamp else now - dt.timedelta(days=7)
 new = [k for k in rank if when(f[k]['created']) > since and f[k]['issuetype']['name'] != 'Epic']
+
+groups_on = lambda: {k: m for k in rank if (m := group_of((f[k].get('comment') or {}).get('comments', []), k, ref_re)) is not None}
+if a.unplaced:
+    left = unplaced(list(rank), f, new, groups_on())
+    print(f'{len(left)} new tickets to place in {a.project}, created since {since:%Y-%m-%d %H:%M} UTC')
+    for k, why in left:
+        print(f"- [{k}]({link(k)}) {f[k]['summary']} ({f[k]['issuetype']['name']}, {f[k]['priority']['name']}): {'; '.join(why)}. "
+              f"Component: {comp(k) or 'none'}. Links: {'; '.join(link_text(l, rank) for l in f[k]['issuelinks']) or 'none'}. Machine: {machine(k) or 'none'}")
+    if left: print('Board order, epics left out: ' + ' '.join(k for k in rank if f[k]['issuetype']['name'] != 'Epic'))
+    sys.exit(0)
 
 order, unlinked = checks(list(rank), f, a.epic_steps, ref_re)
 
@@ -414,9 +456,7 @@ if a.details:
     md += (f"\n## Board order ({len(board)})\n\n| # | Key | Type | Priority | Status | Component | Machine | Summary | Links |\n|---|---|---|---|---|---|---|---|---|\n"
            + '\n'.join(board) + '\n')
     groups = []
-    for k in rank:
-        m = group_of((f[k].get('comment') or {}).get('comments', []), k, ref_re)
-        if m is None: continue
+    for k, m in groups_on().items():
         shipped = [x for x in m if x not in open_keys]
         mixed = ', '.join(f"{x} ({f[x]['issuetype']['name']})" for x in mixed_members(k, m, f))
         groups.append(f"- {k} ({comp(k)}, {len(m) + 1} tickets) ← {', '.join(m)}" + (f"; machine: {machine(k)}" if machine(k) else '') + (f"; closed, drop from the group: {', '.join(shipped)}" if shipped else '')
