@@ -21,6 +21,8 @@ export const BAD_HINT: Record<string, string> = {
     "--then-stop: <feature>, a step after which the fake docker no longer shows that --running feature, followed by --then or the end",
   "--gh-head":
     "--gh-head: a 40-hex commit sha, or origin (the PR branch's head in the fixture's bare origin)",
+  "--config ingress:":
+    "--config ingress: the file may set ingress.local_domain and ingress.remote_domain, each a DNS domain, e.g. local.example.test",
   "--gh-files": "--gh-files: repo-relative paths, comma-separated, e.g. .werkmeister/services.yaml",
   "--jira-statuses":
     '--jira-statuses: up to 8 status names (letters and spaces), comma-separated, e.g. "To Do,In Progress,Done"',
