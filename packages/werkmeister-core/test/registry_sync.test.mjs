@@ -31,6 +31,7 @@ import {
   renderRegistry,
   setDisabledRepos,
   syncRegistry,
+  workspaceRegistry,
   workspaceServices,
 } from "../dist/registry_sync.js";
 import { REGISTRY_DEFAULTS } from "../dist/scaffold.js";
@@ -928,4 +929,47 @@ test("syncRegistry warns once per forwarded service with no health_endpoint, and
       `checkOnly ${checkOnly}`,
     );
   }
+});
+
+// --- SW-937: a repo's standards on its `repo:` block ------------------------
+test("repo.standards and standards_remove reach repos.<repo>, from the fragment or the overlay", () => {
+  const app = frag("app", { repo: { standards: [], standards_remove: ["comments"] } });
+  assert.deepEqual(merge([app]).repos.app.standards, []);
+  assert.deepEqual(merge([app]).repos.app.standards_remove, ["comments"]);
+  const local = { repos: { app: { standards: ["testing"] } } };
+  assert.deepEqual(merge([app], local).repos.app.standards, ["testing"]);
+});
+
+test("a repo standards key that isn't a list of names fails, naming the file and the key", () => {
+  for (const bad of ["comments", null, [""], [1]]) {
+    assert.throws(
+      () => merge([frag("app", { repo: { standards: bad } })]),
+      /\/x\/app\/\.werkmeister\/services\.yaml: repo\.standards must be a list of names/,
+    );
+    assert.throws(
+      () => merge([frag("app", {})], { repos: { app: { standards_remove: bad } } }),
+      /services\.local\.yaml: repos\.app\.standards_remove must be a list of names/,
+    );
+  }
+});
+
+test("workspaceRegistry overlays the branch's repo standards, clearing a key the branch dropped", () => {
+  const ws = path.join(root, "features", "ws");
+  mkdirSync(path.join(ws, "app", ".git"), { recursive: true });
+  mkdirSync(path.join(ws, "app", ".werkmeister"));
+  writeFileSync(
+    path.join(ws, "app", ".werkmeister", "services.yaml"),
+    "repo:\n  lint: new\n  standards: []\n",
+  );
+  const registry = {
+    app: { services: ["api"], lint: "old", standards_remove: ["comments"] },
+    other: { standards: ["ui"] },
+  };
+  const merged = workspaceRegistry({}, registry, ws).repos;
+  assert.deepEqual(merged.app.standards, []);
+  assert.equal(merged.app.standards_remove, undefined);
+  assert.deepEqual(merged.app.services, ["api"]);
+  assert.equal(merged.app.lint, "old", "the rest of the repo block stays the registry's");
+  assert.deepEqual(merged.other, registry.other);
+  assert.deepEqual(registry.app.standards_remove, ["comments"], "the input is not mutated");
 });

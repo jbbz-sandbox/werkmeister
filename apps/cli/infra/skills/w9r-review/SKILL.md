@@ -14,10 +14,12 @@ active standards in context degrades to taste — the checklist has to load firs
    `w9r-*-standard` skill. The inline anti-pattern one-liners in each standard
    are your review checklist; open a linked `ap-*.md` war story only when you
    suspect the diff hits it — not preemptively.
-3. **Load the universal base** — `w9r-comments-standard` (the comment rubric) and
+3. **Load the universal base** — every row whose "Loads on" says "any code edit".
+   Usually these are `w9r-comments-standard` (the comment rubric) and
    `w9r-engineering-standard` (the cross-cutting architectural constraints: fit,
-   additive/reversible change, budgets, PR sizing). Both apply to every review,
-   regardless of which files the diff touches.
+   additive/reversible change, budgets, PR sizing). They apply whichever files the
+   diff touches, except in a repo the row excepts. A repo can opt out, so load
+   only the ones listed.
 4. **Read the workspace notes** in `.werkmeister/notes/`: every `decision` and
    `contract` note (skip `status: superseded`). A diff that violates a
    `decision` note is itself a review finding — cite the note in the finding.

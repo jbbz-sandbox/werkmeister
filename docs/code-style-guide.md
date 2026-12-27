@@ -22,7 +22,8 @@ The domain table — what each one covers — lives in
 [jit-context-system.md §3](jit-context-system.md#3-content-model--the-standards-tree); it is
 not duplicated here.
 
-`comments` and `engineering` are the universal base: always active, ungated by file type. The
+`comments` and `engineering` are the universal base: active in every repo that hasn't
+[opted out](registry-fragments.md#choosing-standards), ungated by file type. The
 rest (`service`, `config`, `auth`, `testing`, `observability`, `data`, `ui`) load only when a
 changed file matches their `applies_to` globs.
 
@@ -36,9 +37,9 @@ standard bodies — they are not loadable standards in their own right.
 ## How standards reach a workspace
 
 Which modules apply to a given ephemeral workspace is computed from the archetype of each
-service in `~/.werkmeister/services.yaml` (plus `.werkmeister/workspace.yml` `standards_override`) and
-rendered as a **"Standards routing"** block in the workspace's generated `AGENTS.md`. The
-universal base is always active.
+service and each repo's `standards` / `standards_remove` in `~/.werkmeister/services.yaml` (plus
+`.werkmeister/workspace.yml` `standards_override`) and rendered as a **"Standards routing"** block in
+the workspace's generated `AGENTS.md`. The universal base is active unless one of those drops it.
 
 Full mechanism — resolution, generated skills, entry skills, agents, hooks, the standards
 gate: [jit-context-system.md](jit-context-system.md).

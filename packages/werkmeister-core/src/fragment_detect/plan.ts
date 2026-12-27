@@ -90,6 +90,8 @@ export interface Plan {
   infrastructure: ResolvedInfra[];
   /** The shared install service, or null when the repo has no root package.json or no Node service. */
   setup: SetupPlan | null;
+  /** The coding standards proposed for `repo.standards`; null when the repo already has a fragment or none were given. */
+  standards: FieldValue | null;
   /** Keys listed in `.env.example`-style files that the service doesn't declare yet, per service name. */
   envExample: Record<string, string[]>;
   /** Findings (k8s, compose, Helm) that no source directory matched. A question from {@link collectQuestions} can assign each to a service. */
@@ -128,6 +130,8 @@ export interface PlanOptions {
   localPath: string;
   /** Port offsets available in one feature slot: the ceiling for a new `port_offset`. werkmeister's default is 20. */
   portsPerSlot: number;
+  /** Coding standards to propose in a repo's first fragment, as `repo.standards`. Leave out to propose none. */
+  standards?: string[];
 }
 
 const ENV_EXAMPLES = [".env.example", ".env.sample", ".env.template"];
@@ -385,6 +389,14 @@ export function planFragment(root: string, opts: PlanOptions): Plan {
     services,
     infrastructure,
     setup,
+    // Only a new file: adding the key to an existing one would change what its repo has today.
+    standards:
+      existing === null && opts.standards?.length
+        ? guessed(
+            opts.standards,
+            "the default set; [] for none, or standards_remove to drop one by name",
+          )
+        : null,
     envExample,
     unmatched: corr.unmatched,
     skipped: [...ctx.skipped, ...corr.skipped],
@@ -397,7 +409,7 @@ export function planFragment(root: string, opts: PlanOptions): Plan {
  *
  * @param plan - A plan from {@link planFragment} or {@link applyAnswers}.
  * @returns The repo name, the fragment path, whether it `existed`, the planned services,
- *   infrastructure and setup service (each field as `{ value, source, confidence }`),
+ *   infrastructure, setup service and standards (each field as `{ value, source, confidence }`),
  *   unused `.env.example` keys, and what was `skipped`.
  *
  * @example
@@ -470,6 +482,8 @@ export function planSummary(plan: Plan) {
           fields: fields(plan.setup.fields),
         }
       : null,
+    /** The proposed `repo.standards`, or null when none are proposed. */
+    standards: plan.standards,
     /** `.env.example` keys no service declares yet, per service name. */
     envExample: plan.envExample,
     /** Files and detectors left out, each with why. */

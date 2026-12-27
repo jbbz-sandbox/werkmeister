@@ -203,6 +203,10 @@ export function renderFragment(plan: Plan): Rendered {
   const skipped: string[] = [];
   let seq = 0;
 
+  if (plan.standards) {
+    appended.push(`repo:\n${keyBlock({ key: "standards", fv: plan.standards, also: [] }, "  ")}`);
+    added.push("repo.standards");
+  }
   for (const [section, entries] of sections(plan)) {
     if (!entries.length) continue;
     const sec = root?.get(section, true);

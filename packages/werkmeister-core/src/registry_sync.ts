@@ -22,7 +22,7 @@ import * as path from "node:path";
 import { isMap, isSeq, parseDocument, parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
 import { checkedStageText, serviceNoTests } from "./archetypes.js";
-import type { RepoEntry, ServiceEntry } from "./config.js";
+import type { RepoEntry, ReposConfig, ServiceEntry } from "./config.js";
 import {
   DOT_DIR,
   forwardSpecs,
@@ -213,6 +213,18 @@ function checkArchetype(file: string, name: string, archetype: unknown): void {
   }
 }
 
+const REPO_STANDARDS = ["standards", "standards_remove"] as const;
+
+/** Refuse a `repo:` standards key that isn't a list (SW-937): `standards: comments` would read as single letters. */
+function checkRepoStandards(where: string, repo: YamlMap): void {
+  for (const key of REPO_STANDARDS) {
+    const value = repo[key];
+    if (value === undefined) continue;
+    if (!Array.isArray(value) || !value.every((v) => typeof v === "string" && v.trim()))
+      throw new RegistryError(`${where}.${key} must be a list of names (use [] for none)`);
+  }
+}
+
 export interface MergeOptions {
   defaults: { archetypes?: YamlMap; caches?: YamlMap; mcp_servers?: YamlMap };
   local: YamlMap;
@@ -258,6 +270,7 @@ export function mergeRegistry(fragments: Fragment[], opts: MergeOptions): Merged
     if (doc["repo"] !== undefined) {
       if (!isDict(doc["repo"]))
         throw new RegistryError(`${fragment.path}: \`repo:\` must be a map`);
+      checkRepoStandards(`${fragment.path}: repo`, doc["repo"]);
       Object.assign(
         (merged["repos"][fragment.repo] ??= { services: [], path_mappings: {} }),
         doc["repo"],
@@ -338,6 +351,8 @@ export function mergeRegistry(fragments: Fragment[], opts: MergeOptions): Merged
     for (const name of Object.keys(local))
       checkArchetype("services.local.yaml", name, out.archetypes[name]);
   }
+  for (const [name, repo] of Object.entries(opts.local["repos"] ?? {}))
+    if (isDict(repo)) checkRepoStandards(`services.local.yaml: repos.${name}`, repo);
   return out;
 }
 
@@ -629,7 +644,17 @@ export function workspaceServices(
   registry: Record<string, ServiceEntry>,
   workspace: string,
 ): Record<string, ServiceEntry> {
+  return workspaceRegistry(registry, {}, workspace).services;
+}
+
+/** {@link workspaceServices}, plus *registryRepos* with each branch's own `repo:` standards over them (SW-937). */
+export function workspaceRegistry(
+  registry: Record<string, ServiceEntry>,
+  registryRepos: ReposConfig,
+  workspace: string,
+): { services: Record<string, ServiceEntry>; repos: ReposConfig } {
   const services = { ...registry };
+  const repos = { ...registryRepos };
   for (const worktree of repoDirs(workspace)) {
     const repo = path.basename(worktree);
     let own: MergedRegistry | null;
@@ -642,8 +667,13 @@ export function workspaceServices(
     for (const [id, svc] of Object.entries(own?.services ?? {})) {
       if (svc.repo === repo) services[id] = svc;
     }
+    if (own) {
+      // Both keys, so one the branch deleted is cleared rather than kept from the registry.
+      const { standards, standards_remove } = own.repos[repo] ?? {};
+      repos[repo] = { ...repos[repo], standards, standards_remove };
+    }
   }
-  return services;
+  return { services, repos };
 }
 
 // The first Step's label, `config services.yaml`, matches the other registry

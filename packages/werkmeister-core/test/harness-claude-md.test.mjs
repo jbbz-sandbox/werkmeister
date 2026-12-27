@@ -178,3 +178,13 @@ test("an issue replaces the inline link with the issue section", () => {
     /## Issue\n\n\[o\/r#5\]\(https:\/\/github.com\/o\/r\/issues\/5\): Stale config\./,
   );
 });
+
+test("the implementing row names only the active universals, and a row names the repos it excepts (SW-937)", () => {
+  const some = buildStandardsRoutingSection(["engineering"], MODULES, ["a", "b"], "", {
+    engineering: ["a"],
+  });
+  assert.match(some, /universal base \(`w9r-ponytail` \+ `w9r-engineering-standard`\)/);
+  assert.match(some, /\| any code edit, except in `a` \|/);
+  const none = buildStandardsRoutingSection([], MODULES, ["a"]);
+  assert.match(none, /universal base \(`w9r-ponytail`\) \+/);
+});

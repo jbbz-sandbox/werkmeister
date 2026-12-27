@@ -40,7 +40,7 @@ import {
 import { resolveModel } from "./model_tiers.js";
 import { ProcError, run as procRun } from "./proc.js";
 import { loadProjects } from "./projects.js";
-import { workspaceServices } from "./registry_sync.js";
+import { workspaceRegistry } from "./registry_sync.js";
 import { info, warn } from "./reporter.js";
 import { listWorkflowTypes } from "./strategies/icm_external.js";
 import { STRATEGY_IDS } from "./strategies/types.js";
@@ -645,8 +645,11 @@ export function loadSandboxServiceConfigs(workspaceRoot?: string): [ServicesConf
     return [{}, {}];
   }
   if (!workspaceRoot) return [services, repos];
-  const overlaid = workspaceServices(services, workspaceRoot);
-  const withBranch = { ...repos };
+  const { services: overlaid, repos: withBranch } = workspaceRegistry(
+    services,
+    repos,
+    workspaceRoot,
+  );
   for (const [id, svc] of Object.entries(overlaid)) {
     const repo = svc.repo;
     if (!repo || services[id]) continue;

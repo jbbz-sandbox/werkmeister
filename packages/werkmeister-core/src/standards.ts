@@ -7,15 +7,16 @@
  *
  *     docs/standards/<key>.md  (frontmatter: domain / applies_to / phase / summary)
  *         ▲ validated against
- *     services.yaml `archetype:` / legacy `standards:` per service
+ *     services.yaml `archetype:` / legacy `standards:` per service,
+ *     and `repos.<repo>` `standards` / `standards_remove`
  *         ▼ normalized by lib/archetypes, union over the workspace's repos,
  *           ± workspace.yml `standards_override`
  *     "Standards routing" block in the workspace AGENTS.md  (rendered by claude_md.ts)
  *
- * `comments` is the universal base: always active, never listed in
- * `standards:`. Since jit-context-system.md §4.1 this module is a
- * *projection* of the archetype resolution — it never reads a service's raw
- * fields directly.
+ * Modules marked `universal:` are the default set: active unless a repo or a
+ * workspace says otherwise (SW-937). Since jit-context-system.md §4.1 this
+ * module is a *projection* of the archetype resolution — it never reads a
+ * service's raw fields directly.
  */
 
 import * as fs from "node:fs";
@@ -29,10 +30,12 @@ import {
   dotDir,
   getReposRoot,
   loadArchetypes,
+  loadReposConfig,
   loadServices,
   type ReposConfig,
   type ServicesConfig,
 } from "./config.js";
+import { loadManifest } from "./gate.js";
 import { standardsDirPath, standardsDirProblem } from "./global_config.js";
 import { run } from "./proc.js";
 import { repoDirs } from "./workspace_layout.js";
@@ -82,11 +85,11 @@ export type StandardsManifest = {
 };
 
 /**
- * Universal standards, in load order: always active, ungated by file type,
- * re-injected on any change — they never appear in a service's `standards:`
- * list. A *domain* standard, by contrast, only activates when a workspace's
- * archetype selects it and only re-injects when its `applies_to` globs match
- * the diff.
+ * Universal standards, in load order: the default set a repo gets until its
+ * fragment sets `repo.standards`. While active they are ungated by file type
+ * and re-injected on any change. A *domain* standard, by contrast, only
+ * activates when something selects it and only re-injects when its
+ * `applies_to` globs match the diff.
  *
  * Declared by the modules themselves (`universal: <n>` frontmatter), not by a
  * list in here: which standards form an org's always-on base is that org's
@@ -103,6 +106,11 @@ export function universalStandards(modules: StandardModules): string[] {
         (modules[a]["universal"] as number) - (modules[b]["universal"] as number) ||
         (a < b ? -1 : 1),
     );
+}
+
+/** The configured tree's default set, which `werkmeister machine detect` proposes for a new repo. */
+export function defaultStandards(): string[] {
+  return universalStandards(loadStandardsModules());
 }
 
 const _GIT_TIMEOUT = 5; // seconds; this feeds a SessionStart hook — never hang a launch
@@ -201,8 +209,9 @@ function changedPaths(repo: string): string[] {
 
 /**
  * (domain, summary) for every standard whose applies_to matches a file
- * changed on this branch, plus the universal `comments` base whenever any
- * file changed at all.
+ * changed on this branch, plus the universal ones whenever any file changed at
+ * all. A workspace with a gate manifest gets only the standards active in it:
+ * the others have no skill there to re-invoke.
  *
  * Returns [] when nothing changed or no module resolves — the caller reads
  * empty as "inject no block". Never throws: the git layer is best-effort and
@@ -214,6 +223,15 @@ export function standardsMatchingDiff(
 ): Array<[string, string]> {
   if (modules === undefined || modules === null) {
     modules = loadStandardsModules(null, repoDirs(workspace));
+  }
+  const manifest = loadManifest(workspace);
+  const universalKeys = manifest?.["universal"];
+  const domains = manifest?.["domains"];
+  // A damaged manifest filters nothing, as the gate fails open on one.
+  if (Array.isArray(universalKeys) && isDict(domains)) {
+    modules = Object.fromEntries(
+      Object.entries(modules).filter(([key]) => universalKeys.includes(key) || key in domains),
+    );
   }
   if (!Object.keys(modules).length) return [];
 
@@ -422,6 +440,31 @@ export function serviceStandardsProblems(
 }
 
 /**
+ * One error per name in a repo's `standards` or `standards_remove` that no
+ * module has: a typo there would silently leave a standard off or on.
+ * *ownModules* holds each repo's own tree, whose names only that repo can use.
+ */
+export function repoStandardsProblems(
+  reposConfig: ReposConfig,
+  modules: StandardModules,
+  ownModules: Record<string, StandardModules> = {},
+): string[] {
+  const errors: string[] = [];
+  for (const [repo, entry] of Object.entries(reposConfig)) {
+    for (const field of ["standards", "standards_remove"] as const) {
+      for (const key of entry?.[field] ?? []) {
+        if (key in modules || key in (ownModules[repo] ?? {})) continue;
+        errors.push(
+          `services.yaml: repo '${repo}' lists unknown standard '${key}' under \`${field}:\` ` +
+            `— no docs/standards/${key}.md with \`domain: ${key}\``,
+        );
+      }
+    }
+  }
+  return errors;
+}
+
+/**
  * Structural integrity of the standards source tree (regression gate).
  *
  * Scans the standard-shaped files DIRECTLY — the same globs
@@ -547,7 +590,7 @@ export interface StandardsCheck {
  * setting in your werkmeister config, if set) and each repo's
  * `.werkmeister/standards` folder. It validates each module's frontmatter, the
  * references between modules, name clashes between repo and global modules, and
- * the standards each registered service names. Runs in-process and only reads
+ * the standards each registered service and repo names. Runs in-process and only reads
  * files; it does not call the werkmeister daemon.
  *
  * @returns The folders checked, how many modules were found, and every problem
@@ -583,10 +626,12 @@ export function checkStandards(): StandardsCheck {
   }
 
   const all: StandardModules = { ...modules };
+  const ownModules: Record<string, StandardModules> = {};
   const repoErrors: string[] = [];
   for (const tree of repoTrees) {
     const repo = path.basename(path.resolve(tree, "..", ".."));
     const repoModules = loadTree(tree);
+    ownModules[repo] = repoModules;
     const tag = (e: string) => `${repo}: ${e}`;
     repoErrors.push(...validateStandardModules(tree).map(tag));
     repoErrors.push(...validateModuleReferences(repoModules).map(tag));
@@ -611,6 +656,7 @@ export function checkStandards(): StandardsCheck {
       ...validateModuleReferences(modules),
       ...repoErrors,
       ...service.errors,
+      ...repoStandardsProblems(loadReposConfig(), modules, ownModules),
     ],
     warnings: service.warnings,
   };
@@ -659,23 +705,29 @@ export function domainsMatchingTaskText(taskText: string, modules: StandardModul
   return matched;
 }
 
+/** What {@link resolveStandards} works out for a workspace. */
+export interface ResolvedStandards {
+  /** Active standards: the default set first, in its declared order, then the rest by name. */
+  active: string[];
+  /** Modules that exist but are not active, by name. */
+  notActive: string[];
+  /** Active standard → the workspace's repos that opted out of it. Only standards with such a repo have a key. */
+  exceptRepos: Record<string, string[]>;
+}
+
 /**
- * Compute (active, notActive) standard keys for a workspace.
+ * Compute a workspace's standards (docs/jit-context-system.md §4.1).
  *
- * Spec §5.3 resolution: union the standards of the workspace's services
- * (read through their archetypes — lib/archetypes normalizes the legacy
- * `standards:` form), apply workspace.yml `standards_override` add/remove,
- * always include the universal base. The workspace's *selected* services
- * (its declared intent) win over the repo-derived set — a monorepo like
- * a monorepo spans ui/graphql/api, so repo-level union would activate everything
- * for every workspace on it; a ui-only workspace must resolve to just
- * `comments, ui` (the spec's acceptance case). Repo-derived services are the
- * fallback when the workspace has no service selection. Only keys with a
- * real module survive (unknown keys are reported by
- * validateServiceStandards, not here). Both lists come back sorted with the
- * universal base first among active.
+ * Each repo is resolved on its own, so one repo's opt-out never changes
+ * another repo's rules, and the results are joined. workspace.yml
+ * `standards_override` applies last. The workspace's *selected* services
+ * (its declared intent) win over the repo-derived set: a monorepo spans
+ * ui/graphql/api, so a repo-level union would activate everything for every
+ * workspace on it. Repo-derived services are the fallback when the workspace
+ * has no service selection. Only keys with a real module survive (unknown keys
+ * are reported by checkStandards, not here).
  */
-export function resolveActiveStandards(
+export function resolveStandards(
   repoNames: string[],
   servicesConfig: ServicesConfig,
   reposConfig: ReposConfig,
@@ -683,39 +735,48 @@ export function resolveActiveStandards(
   modules?: StandardModules | null,
   localServices?: string[] | null,
   archetypes?: ArchetypeRegistry | null,
-): [string[], string[]] {
+): ResolvedStandards {
   if (modules === undefined || modules === null) modules = loadStandardsModules();
   if (archetypes === undefined || archetypes === null) archetypes = loadArchetypes();
 
-  let candidateServices: string[];
-  if (localServices?.length) {
-    candidateServices = [...localServices];
-  } else {
-    candidateServices = repoNames.flatMap((repo) => reposConfig[repo]?.["services"] ?? []);
-  }
-
-  const active = new Set<string>();
-  for (const svc of candidateServices) {
-    for (const key of serviceStandards(servicesConfig[svc], archetypes)) active.add(key);
-  }
-
+  const universal = universalStandards(modules);
+  const ownerOf = (key: string) => modules[key]?.repo;
+  const defaults = universal.filter((key) => !ownerOf(key));
   const wc = workspaceConfig ?? {};
   const override = wc["standards_override"] ?? {};
-  for (const key of override["add"] ?? []) active.add(key);
-  // A repo's own standards were loaded only because the repo is in this
-  // workspace, so they are active; `remove` below can still drop one.
-  for (const [key, meta] of Object.entries(modules)) if (meta.repo) active.add(key);
-  // Task-time routing: surface domains the task text names but service
-  // selection missed. Placed before `remove` so an explicit remove still
-  // wins over a false-positive keyword match.
+  // Task-time routing: surface domains the task text names but service selection missed.
   const taskText = ["starting_prompt", "task", "description"]
     .map((k) => (wc[k] ? String(wc[k]) : ""))
     .join(" ");
-  for (const key of domainsMatchingTaskText(taskText, modules)) active.add(key);
-  for (const key of override["remove"] ?? []) active.delete(key);
+  const taskMatches = [...domainsMatchingTaskText(taskText, modules)].filter((k) => !ownerOf(k));
+  const selected = localServices ?? [];
+  const fromServices = (services: string[]) =>
+    services.flatMap((svc) => serviceStandards(servicesConfig[svc], archetypes));
 
-  const universal = universalStandards(modules);
-  for (const key of universal) active.add(key);
+  const byRepo = new Map<string, Set<string>>();
+  for (const repo of repoNames) {
+    const entry = reposConfig[repo] ?? {};
+    const services = selected.length
+      ? selected.filter((svc) => servicesConfig[svc]?.repo === repo)
+      : (entry.services ?? []);
+    const wanted = new Set([
+      ...(entry.standards ?? [...defaults, ...taskMatches]),
+      ...fromServices(services),
+      ...Object.keys(modules).filter((key) => ownerOf(key) === repo),
+    ]);
+    for (const key of entry.standards_remove ?? []) wanted.delete(key);
+    byRepo.set(repo, wanted);
+  }
+
+  const outside = (repo: string | undefined) => !repo || !byRepo.has(repo);
+  const active = new Set([
+    ...[...byRepo.values()].flatMap((wanted) => [...wanted]),
+    ...(byRepo.size ? [] : [...defaults, ...taskMatches]),
+    ...fromServices(selected.filter((svc) => outside(servicesConfig[svc]?.repo))),
+    ...Object.keys(modules).filter((key) => ownerOf(key) && outside(ownerOf(key))),
+    ...(override["add"] ?? []),
+  ]);
+  for (const key of override["remove"] ?? []) active.delete(key);
   for (const key of [...active]) {
     if (!(key in modules)) active.delete(key); // only keys that resolve to a real module
   }
@@ -734,7 +795,33 @@ export function resolveActiveStandards(
   const notActive = Object.keys(modules)
     .filter((k) => !active.has(k))
     .sort();
-  return [ordered, notActive];
+
+  const exceptRepos: Record<string, string[]> = {};
+  for (const key of ordered) {
+    if (override["add"]?.includes(key)) continue;
+    // Only a default the repo replaced or a name it removed: "didn't ask for it" is not an opt-out.
+    const out = [...byRepo.keys()].filter(
+      (repo) =>
+        !byRepo.get(repo)?.has(key) &&
+        (reposConfig[repo]?.standards_remove?.includes(key) ||
+          (reposConfig[repo]?.standards && defaults.includes(key))),
+    );
+    if (out.length) exceptRepos[key] = out;
+  }
+  return { active: ordered, notActive, exceptRepos };
+}
+
+/** {@link resolveStandards} as (active, notActive), for callers that don't show which repo opted out. */
+export function resolveActiveStandards(
+  ...args: Parameters<typeof resolveStandards>
+): [string[], string[]] {
+  const { active, notActive } = resolveStandards(...args);
+  return [active, notActive];
+}
+
+/** The "applies to" suffix for a standard some of the workspace's repos opted out of. */
+export function exceptSuffix(repos: string[] | undefined): string {
+  return repos?.length ? `, except in ${repos.map((r) => `\`${r}\``).join(", ")}` : "";
 }
 
 /**

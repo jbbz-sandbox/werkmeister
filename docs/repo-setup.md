@@ -58,6 +58,10 @@ GitHub push events need no per-repo step: once [GitHub push events](github-inges
   (`pnpm --filter <pkg> build`).
 - **`validate:`:** write how a person would check a change by hand, with
   <code v-pre>{{local_domain}}</code> in the URLs. Without it, agents are told there is no guidance.
+- **`repo.standards`:** detect writes your machine's default coding standards here as a guess.
+  Keep the ones this repo should follow; `[]` means none of them. Delete the key to keep following
+  the default set as it changes, and to let words in a task switch on extra standards. See
+  [Choosing standards](registry-fragments.md#choosing-standards).
 - **No `$schema:` key or `# yaml-language-server` line** in the fragment. See
   [Writing a fragment](registry-fragments.md#writing-a-fragment).
 

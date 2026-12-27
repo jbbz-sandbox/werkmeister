@@ -113,6 +113,28 @@ test("checkStandards returns an unused archetype's missing module in warnings", 
   }
 });
 
+test("checkStandards reports a repo that names a standard the tree lacks (SW-937)", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sandbox-tree-"));
+  try {
+    fs.writeFileSync(
+      path.join(dir, "demo.md"),
+      "---\ndomain: demo\nsummary: a well-formed module\napplies_to:\n  - '**/*.ts'\n---\n\n# Demo\n",
+    );
+    const check = (repo) =>
+      withStandardsDir(
+        dir,
+        checkStandards,
+        `services:\n  demo:\n    type: api\nrepos:\n  app:\n    services: [demo]\n    ${repo}\n`,
+      ).errors;
+    assert.deepEqual(check("standards: [demo]"), []);
+    const errors = check("standards_remove: [dem]");
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /repo 'app' lists unknown standard 'dem' under `standards_remove:`/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a missing tree is one error, not a silent success", () => {
   const dir = path.join(os.tmpdir(), "sandbox-standards-does-not-exist");
   const result = withStandardsDir(dir, checkStandards);

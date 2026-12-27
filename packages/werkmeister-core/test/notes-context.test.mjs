@@ -3,6 +3,7 @@
 // the ones a fresh session needs. The cap is the contract.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -16,6 +17,7 @@ import {
   renderDecisions,
   renderNote,
 } from "../dist/notes.js";
+import { standardsMatchingDiff } from "../dist/standards.js";
 
 const fakeNote = (n, body = "x".repeat(2000)) => ({
   path: `/ws/.werkmeister/notes/${String(n).padStart(3, "0")}-decision-x.md`,
@@ -100,6 +102,29 @@ test("pr-*.md and exercise.md in the notes dir are not notes", () => {
       ["001-decision-x.md"],
     );
     assert.equal(nextNoteNumber(dir), 2);
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+test("only standards in the workspace's manifest are re-injected (SW-937)", () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "notes-active-"));
+  try {
+    execFileSync("git", ["init", "-q", path.join(ws, "app")]);
+    fs.writeFileSync(path.join(ws, "app", "a.ts"), "");
+    fs.mkdirSync(path.join(ws, ".werkmeister"));
+    const modules = {
+      comments: { universal: 1, summary: "c" },
+      engineering: { universal: 2, summary: "e" },
+      ui: { applies_to: ["*.ts"], summary: "u" },
+    };
+    const keys = () => standardsMatchingDiff(ws, modules).map(([key]) => key);
+    assert.deepEqual(keys(), ["ui", "comments", "engineering"], "no manifest: every match");
+    const manifest = path.join(ws, ".werkmeister", "standards.json");
+    fs.writeFileSync(manifest, JSON.stringify({ universal: ["engineering"], domains: {} }));
+    assert.deepEqual(keys(), ["engineering"]);
+    fs.writeFileSync(manifest, "{not json");
+    assert.deepEqual(keys(), ["ui", "comments", "engineering"], "damaged manifest: every match");
   } finally {
     fs.rmSync(ws, { recursive: true, force: true });
   }

@@ -657,6 +657,10 @@ export interface RepoEntry {
   /** Path prefix → the service, or services (SW-1087), whose tests cover it. */
   path_mappings?: Record<string, string | string[]>;
   no_service_paths?: string[];
+  /** Replaces the default (`universal:`) standards for this repo; unset keeps them (standards.ts, SW-937). */
+  standards?: string[];
+  /** Standards this repo opts out of, whatever asks for them. */
+  standards_remove?: string[];
   /** Read by pr_lifecycle.ts: `ship: tag` runs `release_check` in the repo's container. */
   ship?: string;
   release_check?: string;

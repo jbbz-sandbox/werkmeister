@@ -44,6 +44,7 @@ async function withIcmWorkspace(
     meta = { FEATURE: "demo", SERVICES: "backend" },
     dot = ".werkmeister",
     codeDir = false,
+    services,
   } = {},
 ) {
   const std = fs.mkdtempSync(path.join(os.tmpdir(), "icm-std-"));
@@ -88,7 +89,7 @@ async function withIcmWorkspace(
   try {
     return await withSandboxHome(
       () => withReporter(collectingReporter(), async () => fn(root, ctx)),
-      { config: `overrides:\n  standards_dir: ${std}\n` },
+      { services, config: `overrides:\n  standards_dir: ${std}\n` },
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -322,6 +323,39 @@ test("sync that rewrites pr-rules.md creates the logs folder its redirects need"
     assert.deepEqual(icm.sync(root), { wrote: ["_shared/pr-rules.md"] });
     assert.ok(fs.statSync(logs).isDirectory());
   });
+});
+
+test("a repo with standards: [] gets only the ponytail row and no standard skill (SW-937)", async () => {
+  const services =
+    "services:\n  backend:\n    repo: demo-repo\nrepos:\n  demo-repo:\n    services: [backend]\n    standards: []\n";
+  await withIcmWorkspace(
+    async (root, ctx) => {
+      icm.init(ctx);
+      const text = fs.readFileSync(path.join(root, "_shared", "standards.md"), "utf8");
+      assert.match(text, /\|---\|---\|---\|\n\| ponytail \|[^\n]*\n\n/);
+      assert.match(text, /do not load\): comments, ui\./);
+      assert.ok(!walk(root).some((f) => /w9r-\w+-standard/.test(f)));
+      const contracts = walk(root).filter((f) => f.endsWith("CONTEXT.md"));
+      for (const f of contracts)
+        assert.doesNotMatch(fs.readFileSync(path.join(root, f), "utf8"), /rows `comments`/);
+    },
+    { services },
+  );
+});
+
+test("in a two-repo workspace, the row of a standard one repo removed names that repo (SW-937)", async () => {
+  const services =
+    "services:\n  backend:\n    repo: demo-repo\nrepos:\n  demo-repo:\n    services: [backend]\n    standards_remove: [comments]\n  lib: {}\n";
+  await withIcmWorkspace(
+    async (root, ctx) => {
+      fs.mkdirSync(path.join(root, "lib", ".git"), { recursive: true });
+      ctx.repos.push(["lib", "me/lib"]);
+      icm.init(ctx);
+      const text = fs.readFileSync(path.join(root, "_shared", "standards.md"), "utf8");
+      assert.match(text, /\| comments \|.*, except in `demo-repo` \|/);
+    },
+    { services },
+  );
 });
 
 test("another machine's standards_dir: no drift for _shared/standards.md (#163)", async () => {

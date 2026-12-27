@@ -36,7 +36,7 @@ import {
   buildStandardsManifest,
   loadStandardsModules,
   repoDirs,
-  resolveActiveStandards,
+  resolveStandards,
   validateServiceStandards,
   writeStandardsManifest,
 } from "../standards.js";
@@ -195,7 +195,7 @@ function init(ctx: InitContext): void {
       .split(",")
       .map((s) => s.trim())
       .filter((s) => s);
-    const [active] = resolveActiveStandards(
+    const { active, exceptRepos } = resolveStandards(
       repoNames,
       servicesConfig,
       reposConfig,
@@ -209,8 +209,9 @@ function init(ctx: InitContext): void {
       modules,
       repoNames,
       inputs["work_type"] ?? "",
+      exceptRepos,
     );
-    info(`Standards routing: active = ${active.join(", ")}`);
+    info(`Standards routing: active = ${active.join(", ") || "none"}`);
     // PreToolUse standards gate manifest.
     writeStandardsManifest(
       workspaceRoot,

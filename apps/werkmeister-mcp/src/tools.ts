@@ -52,7 +52,7 @@ import { listNotes, parseNote } from "werkmeister-core/notes";
 import { workspaceServices } from "werkmeister-core/registry_sync";
 import { collectingReporter, raw, withReporter } from "werkmeister-core/reporter";
 import { featureServices } from "werkmeister-core/slots";
-import { checkStandards } from "werkmeister-core/standards";
+import { checkStandards, defaultStandards } from "werkmeister-core/standards";
 import { STRATEGY_IDS, strategyFor } from "werkmeister-core/strategies";
 import { leaveIntercept, startIntercept } from "werkmeister-core/telepresence";
 import { runFeatureTests } from "werkmeister-core/test_run";
@@ -292,6 +292,7 @@ function registerLifecycleTools(server: McpServer): void {
           runner: stdoutRunner,
           localPath: servicesLocalYamlPath(),
           portsPerSlot: portsPerSlot(),
+          standards: defaultStandards(),
         });
         const applied = args.answers?.length ? applyAnswers(plan, args.answers) : null;
         if (applied) plan = applied.plan;

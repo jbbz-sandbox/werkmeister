@@ -56,6 +56,7 @@ function deps(reposRoot: string, over: Partial<DetectDeps> = {}): DetectDeps {
     reposRoot,
     localPath: path.join(reposRoot, "no-local.yaml"),
     portsPerSlot: 20,
+    standards: [],
     cwd: reposRoot,
     ...over,
   };
@@ -104,6 +105,16 @@ describe("sandbox detect", () => {
     expect(first).toContain("shop-install:");
     expect(await runDetect(args({ yes: true }), deps(reposRoot))).toBe(0);
     expect(fs.readFileSync(file, "utf8")).toBe(first);
+  });
+
+  it("proposes the default standards in a new fragment, marked as a guess", async () => {
+    const { root, reposRoot } = repo(NODE_APP);
+    const withStandards = deps(reposRoot, { standards: ["comments", "engineering"] });
+    expect(await runDetect(args({ yes: true }), withStandards)).toBe(0);
+    const text = fs.readFileSync(path.join(root, ".werkmeister/services.yaml"), "utf8");
+    expect(text).toMatch(
+      /^repo:\n {2}standards: # guessed: .+\n {4}- comments\n {4}- engineering$/m,
+    );
   });
 
   it("--assist sends the guesses to the resolver and writes its answers as inferred", async () => {
