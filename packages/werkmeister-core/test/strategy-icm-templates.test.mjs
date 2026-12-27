@@ -270,8 +270,8 @@ test("each template renders with no undefined and a route per stage", async () =
               `${wt}/${d}`,
             );
         }
-        // SW-126: the build stages record the gate's test result per service.
-        if (/_(implement|fix)$/.test(d))
+        // SW-126, SW-1601: the stage that runs the gate records its test result per service.
+        if (/_(implement|exercise)$/.test(d))
           assert.match(c, /`pr gate --tests` result for each service it tested/, `${wt}/${d}`);
         // SW-764: a background review subagent or test job that goes quiet is stopped and relaunched once.
         if (stageHas(c, d, wt, "Review the diff: for each code worktree", EXERCISE_STAGES)) {
@@ -292,7 +292,7 @@ test("each template renders with no undefined and a route per stage", async () =
             `${wt}/${d}`,
           );
         }
-        if (/_(implement|fix)$/.test(d))
+        if (/_(implement|fix|exercise)$/.test(d))
           assert.match(
             c,
             /background test or gate job you wait on, check its log.s last-write time: after 10 minutes with no write, stop it and rerun it once/,
@@ -322,10 +322,11 @@ test("each template renders with no undefined and a route per stage", async () =
             /Fix its \*\*Must fix\*\* findings, rerun `werkmeister pr gate --tests` \(not one service's test command/,
             `${wt}/${d}`,
           );
+        // SW-1601: a bugfix review fix reruns the cheap rows; the one full gate follows the last round.
         if (d.endsWith("_exercise")) {
           assert.match(
             c,
-            /then rerun `werkmeister pr gate --tests` \(from the workspace/,
+            /then rerun only the test files the fix reaches .*not the full gate, which runs once below\. Then rerun steps 2–3/,
             `${wt}/${d}`,
           );
           assert.doesNotMatch(c, /rerun the test command exactly/, `${wt}/${d}`);
@@ -556,7 +557,13 @@ test("each template renders with no undefined and a route per stage", async () =
           assert.match(c, /A subagent you brief to run tests/, `${wt}/${d}`);
           // SW-316: the host run misses the container env; the tests-only gate runs where pr open will.
           assert.match(c, /without the container's env \(`HOST`, `WERKMEISTER_SLOT`/, `${wt}/${d}`);
-          assert.match(c, /run `werkmeister pr gate --tests`/, `${wt}/${d}`);
+          // SW-1601: 02_fix only names it; the exercise stage runs it after the review.
+          const gate = c.indexOf(
+            d === "02_fix"
+              ? "The full gate (`werkmeister pr gate --tests`) runs once, in the exercise stage"
+              : "run `werkmeister pr gate --tests`",
+          );
+          assert.ok(gate > 0, `${wt}/${d}: gate`);
           // SW-334: the redirect wraps the whole && chain, not its last command.
           // SW-526: a background job's notice carries the exit code, so its pattern has no trailing echo.
           assert.ok(c.includes("background: `{ <test command>; } > <log> 2>&1`"), `${wt}/${d}`);
@@ -602,10 +609,7 @@ test("each template renders with no undefined and a route per stage", async () =
             `${wt}/${d}`,
           );
           assert.ok(lint > 0, `${wt}/${d}: lint step`);
-          assert.ok(
-            lint < c.indexOf("run `werkmeister pr gate --tests`"),
-            `${wt}/${d}: lint before gate`,
-          );
+          assert.ok(lint < gate, `${wt}/${d}: lint before gate`);
           // SW-1395: the fix stage regenerates docs after help edits and runs every test of the touched command before the gate.
           if (d === "02_fix") {
             assert.match(
@@ -614,7 +618,7 @@ test("each template renders with no undefined and a route per stage", async () =
               `${wt}/${d}`,
             );
             assert.ok(
-              c.indexOf("its own docs command") < c.indexOf("run `werkmeister pr gate --tests`"),
+              c.indexOf("its own docs command") < gate,
               `${wt}/${d}: docs regeneration before gate`,
             );
           }

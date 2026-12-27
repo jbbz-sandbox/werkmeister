@@ -17,7 +17,7 @@ test("the review step appends the results table before it names the rerun", () =
   for (const [wt, name, rerun] of [
     ["feature", "implement", "rerun only the test files"],
     ["refactor", "implement", "rerun only the test files"],
-    ["bugfix", "exercise", "rerun `werkmeister pr gate --tests`"],
+    ["bugfix", "exercise", "rerun only the test files"],
   ]) {
     const review = templateFor(wt)
       .find((s) => s.name === name)

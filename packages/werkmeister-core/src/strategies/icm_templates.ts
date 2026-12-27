@@ -152,12 +152,12 @@ const GATE_LOGS =
 // SW-1395: sw-1365 lost two gate runs to a stale man page and an older test whose mock lacked a new import.
 const FIX_TEST_REACH =
   "After editing a command's help text or docs, regenerate what the repo builds from them (man pages, a CLI reference) with its own docs command and run its docs check, where its tests run. Before `pr gate --tests`, also run every test file that mocks or covers the touched command or module (`git grep -l <module or command>` in the tests), not only the new test file: an older test's mock can lack a new import. ";
-const TEST_STEP =
+// SW-1601: the full gate ran here, before the review; each review fix then wasted a 12-16 min run.
+const FIX_TEST_STEP =
   HOST_TESTS +
   FIX_TEST_REACH +
-  "Once it passes, run `werkmeister pr gate --tests` (from the workspace, as a background job with its log, as rule 3 of `_shared/pr-rules.md` shows) and fix what it fails; record both exit codes. " +
-  TEST_TAIL +
-  GATE_LOGS;
+  "Record its exit code. The full gate (`werkmeister pr gate --tests`) runs once, in the exercise stage after the review, not here. " +
+  TEST_TAIL;
 const HOST_TEST_STEP = `${HOST_TESTS}Record its exit code. ${TEST_TAIL}`;
 // SW-825: sw-798's check after the gate hit "container … is not running". SW-1046: a passing gate keeps its starts.
 const GATE_CONTAINERS =
@@ -278,11 +278,9 @@ const reviewStep = (rerun: string, { group, questionTool }: IcmVars) =>
   "The PR gate refuses to open a PR while `review.md` is missing or has a row that is not `PASS`; a file of prose alone fails with `has no PASS row`. " +
   // SW-1146: sw-190's Should fix #1 was a correctness bug the change introduced; the contract would have shipped it.
   `A **Should fix** that is a correctness or security defect in this change's own code is never left without asking: before \`review.md\`'s status flips, ask the person about each one (fix now / file a ticket / leave), ${questionTool ? `through \`${questionTool}\`` : "as one numbered block at the end of your reply"}, and record the answer beside the finding. Style and simplification findings stay as they are.`;
-const implementReview = (v: IcmVars) =>
-  reviewStep(
-    "rerun only the test files the fix reaches and the cheap rows (the repo's lint chain, a service's test row that runs in about a minute or less), not the full gate, which runs once below",
-    v,
-  );
+const CHEAP_RERUN =
+  "rerun only the test files the fix reaches and the cheap rows (the repo's lint chain, a service's test row that runs in about a minute or less), not the full gate, which runs once below";
+const implementReview = (v: IcmVars) => reviewStep(CHEAP_RERUN, v);
 
 // SW-1301: sw-1258 listed the one file `--then-write` wrote, not that `pr status` and `workspace close` act on a PR file's front matter.
 const FILE_WRITE_REACH =
@@ -766,8 +764,8 @@ const bugfix: Stage[] = [
         diffCheck("repro.md"),
         RED_BY_SOURCE,
         PROBE_HOME,
-        TEST_STEP,
-        `Write \`output/fix.md\`: \`git diff --stat\` per repo, the failing test's name, the test exit code and summary line, ${PER_SERVICE}, and ${SKIPPED}.`,
+        FIX_TEST_STEP,
+        `Write \`output/fix.md\`: \`git diff --stat\` per repo, the failing test's name, the test exit code and summary line, and ${SKIPPED}.`,
       ],
       outputs: [
         v.group.length
@@ -805,11 +803,9 @@ const bugfix: Stage[] = [
         "Rerun the reproduction steps from `repro.md` exactly. Capture the output. A probe the fix stage moved to `stages/01_reproduce/output/` that imports package dependencies fails there with `ERR_MODULE_NOT_FOUND` (node resolves bare imports from the file's own folder, which has no `node_modules`): copy it back into the package folder it was written in (the path `repro.md`'s command ran it from), run it there with that same command, then delete the copy so the worktree stays clean.",
         `Exercise one neighbouring path through each caller \`repro.md\` listed. Capture the output. ${EXERCISE_WORKAROUND} ${TIMING_CLAIM}`,
         `Write \`output/exercise.md\`: steps 2–3 as ${exerciseFormat("detail")}.`,
-        // SW-678: these edits come after the fix stage's gate; one service's test command missed docs-site's (sw-631, sw-669).
-        reviewStep(
-          "rerun `werkmeister pr gate --tests` (from the workspace, as a background job with its log, as rule 3 of `_shared/pr-rules.md` shows), not one service's test command: it retests every service the diff touches, and these edits come after the fix stage's gate. Then rerun steps 2–3 and update `exercise.md`",
-          v,
-        ),
+        reviewStep(`${CHEAP_RERUN}. Then rerun steps 2–3 and update \`exercise.md\``, v),
+        `${GATE_STEP} The host test step is the fix stage's (\`${v.at("fix")}/CONTEXT.md\`); after a fix here, rerun steps 2–3 too. A code change made after the last review round (a gate fix, or a fix that follows a person's answer below) gets a review of that delta, with the same brief and a fresh subagent, recorded in \`output/review.md\` as a new round, then the gate again. ${TEST_TAIL}`,
+        `Add to \`output/exercise.md\`, as a list: the \`pr gate --tests\` exit code and summary line, ${PER_SERVICE}, and ${SKIPPED}.`,
         // SW-1066: a host script for the person is reviewed code first (sw-1016's listed real workspaces); the review's exercise.md rewrite (SW-579) now precedes every MANUAL answer.
         manualStep(v),
       ],
