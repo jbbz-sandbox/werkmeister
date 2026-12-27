@@ -5800,8 +5800,12 @@ function ownVolumes(ws: string): Set<string> {
   }
 }
 
+// In the workspace, not the temp folder: a `pr open` inside a container shares only this path with the host.
+const regenerateRoot = (ws: string, dir: string) =>
+  path.join(dotDir(ws), ".gate", `regenerate-${path.basename(dir)}`);
+
 /**
- * The `docker` arguments that run *entry*'s `regenerate:` on worktree *dir* (or on *copy*, a copy of it), or the
+ * The `docker` arguments that run *entry*'s `regenerate:` on `inWorktreeCopy`'s copy of worktree *dir*, or the
  * line that says why it can't.
  */
 async function regenerateArgs(
@@ -5810,7 +5814,6 @@ async function regenerateArgs(
   container: string,
   entry: RegenerateEntry,
   deps: Deps,
-  copy?: string,
 ): Promise<string[] | string> {
   const inspect = await deps.run("docker", ["inspect", container]);
   let found: ContainerInspect = {};
@@ -5834,7 +5837,7 @@ async function regenerateArgs(
     "run",
     "--rm",
     "-v",
-    `${copy ?? source}:/app`,
+    `${path.join(regenerateRoot(ws, dir), "app")}:/app`,
     ...own.flatMap((m) => ["-v", `${m.Name}:${m.Destination}`]),
     ...env.flatMap((e) => ["-e", e]),
     ...(WorkingDir ? ["-w", WorkingDir] : []),
@@ -5859,42 +5862,54 @@ async function regenerateArgs(
 /** The regenerate stopped on something a rerun may not meet: a changed worktree, a failed copy, a killed container. */
 class RegenerateDropped extends Error {}
 
+/** A copy of a worktree, as `inWorktreeCopy` hands it out. */
+interface WorktreeCopy {
+  /** Git in the copy, on a detached HEAD at the branch's tip. Throws when it fails. */
+  git: (...args: string[]) => Promise<string>;
+  /** The same, returning a failure. */
+  tryGit: (...args: string[]) => ReturnType<Deps["run"]>;
+  gitDir: string;
+  /** Move the worktree's branch to the copy's HEAD, or throw when the worktree changed while *what*. */
+  land: (what: string) => Promise<void>;
+}
+
 /**
- * SW-1279: after `pr open`'s own rebase, run *entry*'s `regenerate:` on the rebased HEAD and fold each file it
- * changes into the branch commit that last touched it. Returns those files, none when all were current.
- * SW-1558: all of it in a copy, so an edit made in the worktree meanwhile is neither committed nor lost. On a
- * throw the worktree and HEAD are as they were found.
+ * Run *use* in a copy of worktree *dir*, so an edit made in the worktree meanwhile is neither committed nor lost
+ * (SW-1558, SW-1570): only `land` touches the worktree. *regenerate*: the docker arguments *use* will run on the
+ * copy, which then holds the ignored files too; without them it is a checkout of HEAD.
  */
-async function regenerateRebased(
+async function inWorktreeCopy<T>(
   ws: string,
   dir: string,
-  onto: string,
-  container: string,
-  entry: RegenerateEntry,
+  regenerate: string[] | undefined,
   deps: Deps,
-): Promise<string[]> {
-  const run = async (...args: string[]) => {
+  use: (copy: WorktreeCopy) => Promise<T>,
+): Promise<T> {
+  const tryRun = (...args: string[]) => {
     // SW-1125: no auto gc or maintenance in the shared clone every workspace's worktree uses.
     const quiet = ["core.hooksPath=/dev/null", "maintenance.auto=false", "gc.auto=0"];
-    const r = await deps.run("git", [...quiet.flatMap((c) => ["-c", c]), ...args]);
+    return deps.run("git", [...quiet.flatMap((c) => ["-c", c]), ...args]);
+  };
+  const run = async (...args: string[]) => {
+    const r = await tryRun(...args);
     if (r.code) throw new Error(`git ${args.join(" ")}: ${(r.stderr || r.stdout).trim()}`);
     return r.stdout.trim();
   };
   const here = (...args: string[]) => run("-C", dir, ...args);
-  // In the workspace, not the temp folder: a `pr open` inside a container shares only this path with the host.
-  const tmp = path.join(dotDir(ws), ".gate", `regenerate-${path.basename(dir)}`);
+  // Its own folder without a container: a killed regenerate can leave root's files in the other, and no image to chown them.
+  const tmp = regenerate
+    ? regenerateRoot(ws, dir)
+    : path.join(dotDir(ws), ".gate", `rebase-${path.basename(dir)}`);
   const copy = path.join(tmp, "app");
   // Beside the copy, not in it: the branch's own build must not reach the git config used here.
   const gitDir = path.join(tmp, "git");
-  const git = (...args: string[]) =>
-    run("-C", copy, `--git-dir=${gitDir}`, `--work-tree=${copy}`, ...args);
-  const args = await regenerateArgs(ws, dir, container, entry, deps, copy);
-  if (typeof args === "string") throw new Error(args);
-  const image = args[args.indexOf("--entrypoint") + 2] as string;
+  const inCopy = ["-C", copy, `--git-dir=${gitDir}`, `--work-tree=${copy}`];
+  const git = (...args: string[]) => run(...inCopy, ...args);
+  const image = regenerate?.[regenerate.indexOf("--entrypoint") + 2];
   const discard = async () => {
     const [uid, gid] = [process.getuid?.() ?? 0, process.getgid?.() ?? 0];
     // On a Linux host what the container wrote is root's.
-    if (uid && fs.existsSync(tmp))
+    if (image && uid && fs.existsSync(tmp))
       await deps.run("docker", [
         ...["run", "--rm", "--network", "none", "--pull", "never", "-u", "0:0"],
         ...["-v", `${tmp}:/copy`, "--entrypoint", "chown", image, "-Rh", `${uid}:${gid}`, "/copy"],
@@ -5906,11 +5921,10 @@ async function regenerateRebased(
   const edited = await here("status", "--porcelain");
   if (edited)
     throw new RegenerateDropped(`the worktree changed while the container started:\n${edited}`);
-  const [head, base, before] = (await here("rev-parse", "HEAD", onto, "ORIG_HEAD")).split("\n") as [
-    string,
-    string,
-    string,
-  ];
+  // The branch's name too: someone may switch to another at the same commit.
+  const tip = () => here("rev-parse", "HEAD", "--symbolic-full-name", "HEAD");
+  const found = await tip();
+  const [head = ""] = found.split("\n");
   try {
     fs.mkdirSync(copy, { recursive: true });
     await run("clone", "-q", "--bare", "--shared", dir, gitDir);
@@ -5944,15 +5958,54 @@ async function regenerateRebased(
         },
       });
     };
-    // A watcher can delete a file mid-copy: once more, then stop.
-    await copyWorktree()
-      .catch(copyWorktree)
-      .catch((e: Error) => {
-        throw new RegenerateDropped(`cannot copy the worktree: ${e.message}`);
-      });
-    await git("reset", "-q");
-    const late = await git("status", "--porcelain");
-    if (late) throw new RegenerateDropped(`the worktree changed while it was copied:\n${late}`);
+    if (regenerate) {
+      // A watcher can delete a file mid-copy: once more, then stop.
+      await copyWorktree()
+        .catch(copyWorktree)
+        .catch((e: Error) => {
+          throw new RegenerateDropped(`cannot copy the worktree: ${e.message}`);
+        });
+      await git("reset", "-q");
+      const late = await git("status", "--porcelain");
+      if (late) throw new RegenerateDropped(`the worktree changed while it was copied:\n${late}`);
+    } else await git("reset", "-q", "--hard");
+    const land = async (what: string) => {
+      const to = await git("rev-parse", "HEAD");
+      // Before the check: --keep below saves an edit made after it, not a commit.
+      if (to !== head) await here("fetch", "-q", "--no-tags", gitDir, "HEAD");
+      const now = await here("status", "--porcelain");
+      if (now || (await tip()) !== found)
+        throw new RegenerateDropped(
+          `the worktree changed while ${what}, so its result was dropped${now && `:\n${now}`}`,
+        );
+      if (to !== head) await here("reset", "-q", "--keep", to);
+    };
+    return await use({ git, tryGit: (...args) => tryRun(...inCopy, ...args), gitDir, land });
+  } finally {
+    // A copy that can't go is not the caller's failure: the next run, or close-out, removes it.
+    await discard().catch(() => {});
+  }
+}
+
+/**
+ * SW-1279: after `pr open`'s own rebase, run *entry*'s `regenerate:` on the rebased HEAD and fold each file it
+ * changes into the branch commit that last touched it. Returns those files, none when all were current. On a
+ * throw the worktree and HEAD are as they were found.
+ */
+async function regenerateRebased(
+  ws: string,
+  dir: string,
+  onto: string,
+  container: string,
+  entry: RegenerateEntry,
+  deps: Deps,
+): Promise<string[]> {
+  const args = await regenerateArgs(ws, dir, container, entry, deps);
+  if (typeof args === "string") throw new Error(args);
+  const refs = await deps.run("git", ["-C", dir, "rev-parse", onto, "ORIG_HEAD"]);
+  if (refs.code) throw new Error(`git rev-parse ${onto} ORIG_HEAD: ${refs.stderr.trim()}`);
+  const [base, before] = refs.stdout.trim().split("\n") as [string, string];
+  return inWorktreeCopy(ws, dir, args, deps, async ({ git, gitDir, land }) => {
     const ran = await deps.run("docker", args);
     // docker's own failure, and a kill for lack of memory, may pass on a rerun.
     if (ran.code)
@@ -5997,21 +6050,9 @@ async function regenerateRebased(
         throw new Error(`amending ${files.join(", ")} changed the result`);
     }
     // An edit or a commit made meanwhile stops here, also with no diff: the tests after this read the worktree.
-    const now = await here("status", "--porcelain");
-    if (now || (await here("rev-parse", "HEAD")) !== head)
-      throw new RegenerateDropped(
-        `the worktree changed while ${entry[0]}'s regenerate: ran, so its result was dropped${now && `:\n${now}`}`,
-      );
-    if (files.length) {
-      await here("fetch", "-q", "--no-tags", gitDir, "HEAD");
-      // --keep refuses to overwrite an edit made since that check.
-      await here("reset", "-q", "--keep", await git("rev-parse", "HEAD"));
-    }
+    await land(`${entry[0]}'s regenerate: ran`);
     return files;
-  } finally {
-    // A copy that can't go is not the gate's failure: the next run, or close-out, removes it.
-    await discard().catch(() => {});
-  }
+  });
 }
 
 async function rebaseOne(
@@ -6046,6 +6087,7 @@ async function rebaseOne(
       return `nothing to rebase: HEAD already holds ${onto} (fetch it first: git -C ${repoRel(ws, name)} fetch origin ${base})`;
   }
   const { generated, entry } = await regenerateNeed(dir, name, onto, deps);
+  let regenerate: string[] | undefined;
   let exec: string[] = [];
   let note = "";
   if (generated.length || (entry && autosquash && (await hasEmptyFold(dir, onto, deps)))) {
@@ -6056,36 +6098,50 @@ async function rebaseOne(
       const container = containerOf(feature, entry[0]);
       const args = await regenerateArgs(ws, dir, container, entry, deps);
       if (typeof args === "string") return args;
+      regenerate = args;
       // As execRun's docker: the rebase's exec shell gets childEnv's PATH, where /usr/bin beats a fake.
       const inContainer = [toolBin("docker"), ...args].map(shellQuote).join(" ");
       exec = ["--exec", `${inContainer} && git commit -q --amend --no-edit -a`];
       note = `\n  Regenerated ${generated.join(", ") || "the generated files"} at each commit with ${entry[0]}'s regenerate: in a throwaway container of ${container}'s image.`;
     }
   }
-  const rebase = await git(
-    "-c",
-    "sequence.editor=true",
-    "-c",
-    "core.editor=true",
-    "-c",
-    "core.hooksPath=/dev/null",
-    // SW-1125: no auto gc or maintenance in the shared clone every workspace's worktree uses.
-    "-c",
-    "maintenance.auto=false",
-    "-c",
-    "gc.auto=0",
-    "rebase",
-    "-q",
-    // Before git 2.44 `--autosquash` needs `-i`; the no-op sequence editor keeps it non-interactive.
-    ...(autosquash ? ["-i", "--autosquash"] : []),
-    "--no-update-refs",
-    ...exec,
-    onto,
-  );
+  const rerun = `rerun werkmeister pr rebase ${autosquash ? "--autosquash " : ""}${name}.`;
+  const ontoSha = (await git("rev-parse", onto)).stdout.trim();
+  let conflicts = "";
+  let rebase: Awaited<ReturnType<typeof git>>;
+  try {
+    rebase = await inWorktreeCopy(ws, dir, regenerate, deps, async ({ git, tryGit, land }) => {
+      const r = await tryGit(
+        "-c",
+        "sequence.editor=true",
+        "-c",
+        "core.editor=true",
+        "rebase",
+        "-q",
+        // Before git 2.44 `--autosquash` needs `-i`; the no-op sequence editor keeps it non-interactive.
+        ...(autosquash ? ["-i", "--autosquash"] : []),
+        "--no-update-refs",
+        ...exec,
+        ontoSha,
+      );
+      if (r.code)
+        conflicts = (await tryGit("diff", "--name-only", "--diff-filter=U")).stdout.trim();
+      else {
+        await land("the rebase ran");
+        // `commit -a` leaves out a file regenerate: newly makes, and the copy goes.
+        // One the worktree still has is an ignored file main stopped ignoring.
+        const made = (await git("ls-files", "-z", "--others", "--exclude-standard"))
+          .split("\0")
+          .filter((f) => f && !fs.existsSync(path.join(dir, f)));
+        if (made.length)
+          note += `\n  regenerate: also made ${made.join(", ")}, which no commit holds: run it in the worktree and commit that.`;
+      }
+      return r;
+    });
+  } catch (e) {
+    return `failed: ${e instanceof Error ? e.message : String(e)}\nThe branch was not moved. Commit any edit of yours, then ${rerun}`;
+  }
   if (rebase.code) {
-    const conflicts = (await git("diff", "--name-only", "--diff-filter=U")).stdout.trim();
-    await git("rebase", "--abort");
-    const rerun = `rerun werkmeister pr rebase ${autosquash ? "--autosquash " : ""}${name}.`;
     let next = "";
     if (conflicts && autosquash)
       next = `\nA commit does not apply cleanly once the fixups are folded: change the fixup, then ${rerun}`;
