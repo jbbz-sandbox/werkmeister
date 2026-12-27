@@ -1805,6 +1805,7 @@ async function gateChecks(
       Date.now() - attemptStart >= limit.s * 1000;
     // A row its limit killed is not rerun: hostFailure reads 137 as the host's (SW-1338).
     const why = res.code && !ranOut() ? retryIf(res) : null;
+    const firstCode = res.code;
     if (why) {
       // Only before this one retry: the gate itself never waits on load (SW-542).
       const waitStart = Date.now();
@@ -1842,8 +1843,20 @@ async function gateChecks(
       const { load, cores } = reading ?? deps.hostLoad();
       lines.push(loadNote(load, cores));
     }
-    const gone = res.code ? await stoppedUnder(container, began, startedBefore) : null;
-    if (gone) {
+    // SW-1576: killed again on its retry, a rerun won't help, even when its container went down with it.
+    const killedTwice =
+      why && firstCode === 137 && res.code === 137 && !timedOut && !stopSince(began);
+    const gone =
+      res.code && !killedTwice ? await stoppedUnder(container, began, startedBefore) : null;
+    if (killedTwice) {
+      // Before the load note, which stays last (SW-209).
+      lines.splice(
+        -1,
+        0,
+        `killed twice (exit 137), probably out of memory: check ${container}'s memory limit`,
+      );
+      add(name, false, lines.join("\n"));
+    } else if (gone) {
       // Its container stopped under it: not the change's verdict, so the gate exits 75 (SW-998), and the
       // rows it leaves unrun are its consequence, as after a NO_CAPACITY start.
       capacityShort = true;
@@ -1881,6 +1894,11 @@ async function gateChecks(
     }
     return res;
   };
+  /** Werkmeister's stop record, unless it is from before *began*: an earlier stop, which a restart leaves. */
+  const stopSince = (began: number) => {
+    const stop = readLastStop(ws);
+    return stop && Date.parse(stop.at) >= began ? stop : null;
+  };
   /** Who stopped *container* during a row that *began* then, from werkmeister's stop record; null while it runs. */
   const stoppedUnder = async (
     container: string,
@@ -1902,9 +1920,7 @@ async function gateChecks(
         "(werkmeister starts no container during the rows). The change didn't fail: rerun `werkmeister pr open`."
       );
     if (!["exited", "dead"].includes(status ?? "")) return null;
-    const stop = readLastStop(ws);
-    // A record from before the row is an earlier stop (a restart leaves it), not this one.
-    const last = stop && Date.parse(stop.at) >= began ? stop : null;
+    const last = stopSince(began);
     return (
       `${container} stopped while this row ran: ` +
       (last
