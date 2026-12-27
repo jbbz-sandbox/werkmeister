@@ -19,6 +19,7 @@ import { writeFakes } from "./fixture_fakes.js";
 import { _INGRESS_PROMPTS, isDict, loadIngress } from "./global_config.js";
 import { WORKSPACE_ROOT_REPO } from "./machine_setup.js";
 import { gitEnv } from "./proc.js";
+import { projectProblems } from "./projects.js";
 import { expandPlaceholders } from "./registry_sync.js";
 import { prDir, stageDirs, templateFor } from "./strategies/icm_templates.js";
 import { REPOS_DIR, repoDir, repoRel } from "./workspace_layout.js";
@@ -255,6 +256,25 @@ const githubProject = (repos: string[]) =>
 const jiraProject = (site: string) =>
   `  sw:\n    tracker:\n      id: jira\n      site: ${site}\n      email: fixture@example.invalid\n      project: SW\n`;
 
+// A Jira project's address with no fake Jira on: `.invalid` never resolves (RFC 2606).
+const NO_JIRA = "https://fixture.invalid";
+
+/** `--config`'s projects (SW-1525), each `site: fake` made *site*. Any other site would let a pre-approved run call it. */
+function givenProjects(config: FixtureOptions["config"], site: string): unknown {
+  const given = config?.["projects"];
+  if (typeof given !== "object" || given === null) return given;
+  return Object.fromEntries(
+    Object.entries(given).map(([name, p]) => {
+      if (p?.tracker?.site === undefined) return [name, p];
+      if (p.tracker.site !== "fake")
+        throw new Error(
+          `--config projects.${name}: tracker.site must be \`fake\`, the fixture's own Jira (add --jira to have it answer)`,
+        );
+      return [name, { ...p, tracker: { ...p.tracker, site } }];
+    }),
+  );
+}
+
 // What the fake gh's `issue view` answers for every ref: open, no status label yet.
 const FIXTURE_ISSUE = {
   title: "fixture issue",
@@ -303,9 +323,10 @@ export function fixturePreset({
   ...opts
 }: FixturePresets & FixtureOptions): FixtureOptions {
   const preset: FixtureOptions = {};
-  const refused = Object.keys(opts.config ?? {}).filter((k) => !CONFIG_KEYS.includes(k));
+  const allowed = [...CONFIG_KEYS, "projects"];
+  const refused = Object.keys(opts.config ?? {}).filter((k) => !allowed.includes(k));
   if (refused.length)
-    throw new Error(`--config may not set ${refused.join(", ")}: only ${CONFIG_KEYS.join(", ")}`);
+    throw new Error(`--config may not set ${refused.join(", ")}: only ${allowed.join(", ")}`);
   if (opts.ghMergeable !== undefined && !GH_MERGEABLE.includes(opts.ghMergeable))
     throw new Error(`ghMergeable: one of ${GH_MERGEABLE.join(", ")}`);
   // Not certs_dir: a real folder, bind-mounted into Caddy (SW-1476).
@@ -379,6 +400,8 @@ export function fixturePreset({
   // The seeded merge holds the branch as seeded: main can't have moved, nor the branch gain a commit.
   if (opts.released && (opts.behind || opts.staleCompose))
     throw new Error("--released doesn't combine with --behind or --stale-compose");
+  const problems = projectProblems({ projects: givenProjects(opts.config, NO_JIRA) });
+  if (problems.length) throw new Error(`--config ${problems.join("; ")}`);
   const libChange = "packages/lib/index.js";
   const gateChange = change ?? (opts.fragmentChange === undefined ? libChange : undefined);
   if (gate && opts.services && gateChange === libChange) {
@@ -456,6 +479,12 @@ export function seedFixture(root: string, opts: FixtureOptions = {}): Fixture {
   write(path.join(root, "services.yaml"), services);
   write(path.join(root, "ports.yaml"), PORTS);
   const configFile = path.join(dotDir(home), "config.yaml");
+  const projects = {
+    ...YAML.parse(
+      githubProject(repos.map((r) => r.name)) + (opts.jira ? jiraProject(opts.jira) : ""),
+    ).projects,
+    ...(givenProjects(opts.config, opts.jira ?? NO_JIRA) as object | undefined),
+  };
   write(
     configFile,
     `version: 1
@@ -466,7 +495,7 @@ overrides:
   services_yaml: ${root}/services.yaml
   ports_yaml: ${root}/ports.yaml
   workspace_repo: o/ws
-${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) : ""}${opts.config ? YAML.stringify(opts.config) : ""}`,
+${YAML.stringify({ ...opts.config, projects })}`,
   );
 
   const workspace = path.join(root, "ws", FIXTURE_FEATURE);
