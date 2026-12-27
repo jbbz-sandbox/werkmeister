@@ -1,5 +1,28 @@
 # sandbox-core
 
+## 0.136.0
+
+### Minor Changes
+
+- 0e46229: SW-937: a repo chooses its coding standards in its `.werkmeister/services.yaml`. `repo.standards` replaces the default (`universal:`) set, with `[]` for none, and `repo.standards_remove` drops a standard by name, whether the default set, an archetype or the repo itself brings it in. `werkmeister standards check` reports a name in either key that no standard has, and `werkmeister machine detect` proposes the default set in a new fragment, marked as a guess.
+
+  Nothing changes until you edit your fragment. After a change merges, run `werkmeister registry sync`; then run `werkmeister workspace init` in an existing workspace to update its standards table. See "Choosing standards" in `docs/registry-fragments.md`.
+
+  Two fixes apply at once. `standards_override.remove` in `workspace.yml` now removes a `universal:` standard too, which it used to ignore. And after a compaction, a JIT workspace is reminded only of the standards active in it.
+
+### Patch Changes
+
+- 156aeeb: SW-1013: `with-fixture-workspace --jira --issue SW-595` takes a Jira key, resolved on the fixture's fake Jira.
+- c3660f1: SW-1216: `with-fixture-workspace` takes `--then-anyway <args>`, a step that runs even after an earlier one failed. A run that uses it prints each step's exit code and exits with the last one's. `with-fixture-workspace --help` lists every fixture option.
+- 08a1508: SW-1241: every `with-fixture-workspace` file option takes a file anywhere in the workspace, such as `.werkmeister/fixture/` or a stage's `output/`, except an `.env*`, a `.git` and the workspace token.
+- 0e92327: SW-1391: `with-fixture-workspace --dirty <path>` leaves an uncommitted change in the fixture's code worktree, so the gate can be run on a dirty one.
+- 1a851ca: SW-1420: `werkmeister pr watch` and `werkmeister pr status` now say when CI never started on a PR's head. GitHub can drop a push's event, and the PR then sits blocked with an empty check list. Once GitHub has no workflow run, check or status 5 minutes after the push, `pr watch` wakes the session with `CI never started on <head>` and the commands that push a new one (`pr rebase`, or an amend when main hasn't moved, then `pr push`), and `pr status` prints the same. If the new head gets no CI either, the session is told once to ask the person, not to push again. A PR that conflicts, or a repo with no workflow that runs on every PR to the base (a path filter counts as not every PR), gets no message.
+- 5b2b0b9: SW-1445: `werkmeister standards check --tree <dir>` checks another standards tree in place of the configured one, such as a branch before it merges.
+- abdf725: SW-1476: `with-fixture-workspace --config` takes `ingress.local_domain` and `ingress.remote_domain`, so generated hostnames can be checked under a machine's own domains.
+- d4fb9e7: SW-1525: `with-fixture-workspace --config` takes `projects:`, so project mapping and defaults can be checked in the fixture; a Jira project there can only point at the fake Jira.
+- a9f24ea: SW-859: `with-fixture-workspace --then-stop <feature>` takes a `--running` feature away between steps, so one command can show a queued feature starting once its holder stops.
+- 8008412: SW-884: `with-fixture-workspace --issue-body`, `--issue-title` and `--issue-comments` give the fake gh's issue its text, and `--print` reads the workspace a `workspace new` step made, so create-from-issue can be checked end to end.
+
 ## 0.135.0
 
 ### Patch Changes
