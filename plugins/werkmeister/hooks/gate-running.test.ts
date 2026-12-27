@@ -82,3 +82,43 @@ test("while a gate runs, a draft PR file still blocks and a proposed item still 
   expect(r.block).toMatch(/^Draft PR file stages\/04_propose\/output\/pr-werkmeister\.md: /);
   expect(r.block).not.toContain("proposed item");
 });
+
+// SW-1556: the draft's approval left as many items as were asked, so the freed review read as deferred.
+for (const held of ["gate", "background task"])
+  test(`a review a ${held} held back is asked after the draft PR file, in the same turn (SW-1556)`, async ($, on) => {
+    let running = true;
+    let draft = "draft";
+    mock.clock(on, { now: NOW });
+    on("classic.Stop", () => ({}));
+    on("fs.exists", (_$, e) => ({ value: e.path === `${WS}/.werkmeister/workspace.yml` }));
+    on("fs.list", (_$, e) => ({
+      value:
+        e.path === `${WS}/stages`
+          ? [{ ...file("04_propose"), kind: "dir" as const }]
+          : e.path === `${WS}/stages/04_propose/output`
+            ? [file("review.md"), file("pr-werkmeister.md")]
+            : e.path === `${WS}/.werkmeister` && held === "gate" && running
+              ? [file("gate-running", NOW)]
+              : [],
+    }));
+    on("fs.read", (_$, e) => ({
+      value: e.path.endsWith("review.md")
+        ? "status: proposed\n"
+        : e.path.endsWith("pr-werkmeister.md")
+          ? `repo: o/r\nstatus: ${draft}\n`
+          : "",
+    }));
+    const stop = (stop_hook_active: boolean) =>
+      $.classic.Stop({
+        stop_hook_active,
+        cwd: WS,
+        background_tasks:
+          held !== "gate" && running
+            ? [{ id: "t1", type: "subagent", status: "running", description: "review" }]
+            : [],
+      });
+    expect((await stop(false)).block).toMatch(/^Draft PR file /);
+    draft = "approved";
+    running = false;
+    expect((await stop(true)).block).toMatch(/^1 proposed item/);
+  });

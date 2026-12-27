@@ -1,5 +1,5 @@
 import type { On } from "claude-code";
-import { test as baseTest, expect } from "claude-code/testing";
+import { test as baseTest, expect, mock } from "claude-code/testing";
 
 // The engine's 5 s default timed out cases on a loaded host (SW-666).
 const test: typeof baseTest = (name, ...rest) => {
@@ -44,7 +44,7 @@ test("a proposed item blocks the stop (SW-1157)", async ($, on) => {
   seed(on, PROPOSED);
   const r = await $.classic.Stop({ stop_hook_active: false, cwd: WS });
   expect(r.block).toBe(
-    "1 proposed item in stages/01_research/output/decisions.md: walk them with AskUserQuestion (batches of 4, recommended first), then flip each to decided with the approved-in-chat note.",
+    "1 proposed item in stages/01_research/output/decisions.md: walk them with AskUserQuestion (batches of 4, recommended first), then flip each to decided with the approved-in-chat note. If the person parked this or left the review for later, leave it proposed and stop again.",
   );
 });
 
@@ -177,3 +177,66 @@ test("a pr-*.md with no PR-file frontmatter is an ordinary output and does not b
   on("fs.read", (_$, e) => ({ value: e.path.endsWith("pr-notes.md") ? "status: draft\n" : "" }));
   expect((await $.classic.Stop({ stop_hook_active: false, cwd: WS })).block).toBeUndefined();
 });
+
+// SW-1556: a stage keeps review.md at proposed until its background review or test run ends. That
+// work wakes the session when it ends, so the ask waits for the stop after it.
+const task = (type: string) => ({ id: "t1", type, status: "running", description: type });
+
+for (const type of ["shell", "subagent"])
+  test(`a proposed item waits while a background ${type} runs, and is asked once it ends (SW-1556)`, async ($, on) => {
+    mock.clock(on, { now: 0 });
+    seed(on, PROPOSED);
+    const stop = (background_tasks: ReturnType<typeof task>[]) =>
+      $.classic.Stop({ stop_hook_active: false, cwd: WS, background_tasks });
+    expect((await stop([task(type)])).block).toBeUndefined();
+    expect((await stop([])).block).toMatch(/^1 proposed item/);
+  });
+
+test("each background task holds the ask for an hour at most (SW-1556)", async ($, on) => {
+  const clock = mock.clock(on, { now: 0 });
+  seed(on, PROPOSED);
+  const stop = (background_tasks: ReturnType<typeof task>[]) =>
+    $.classic.Stop({ stop_hook_active: false, cwd: WS, background_tasks });
+  const devServer = task("shell");
+  const review = { ...task("subagent"), id: "t2" };
+  expect((await stop([devServer])).block).toBeUndefined();
+  await clock.advance(59 * 60_000);
+  expect((await stop([devServer])).block).toBeUndefined();
+  await clock.advance(60_000);
+  expect((await stop([devServer])).block).toMatch(/^1 proposed item/);
+  expect((await stop([devServer, review])).block).toBeUndefined();
+  expect((await stop([devServer])).block).toMatch(/^1 proposed item/);
+});
+
+test("a task started long after the last held stop still gets its hour (SW-1556)", async ($, on) => {
+  const clock = mock.clock(on, { now: 0 });
+  seed(on, PROPOSED);
+  const stop = (id: string) =>
+    $.classic.Stop({
+      stop_hook_active: false,
+      cwd: WS,
+      background_tasks: [{ ...task("subagent"), id }],
+    });
+  expect((await stop("a")).block).toBeUndefined();
+  await clock.advance(2 * 60 * 60_000);
+  expect((await stop("b")).block).toBeUndefined();
+});
+
+test("a draft PR file is asked even while background work runs (SW-1556)", async ($, on) => {
+  mock.clock(on, { now: 0 });
+  seedPr(on, () => "draft");
+  const r = await $.classic.Stop({
+    stop_hook_active: false,
+    cwd: WS,
+    background_tasks: [task("shell")],
+  });
+  expect(r.block).toMatch(/^Draft PR file /);
+});
+
+for (const yml of ["", "autonomous: true\n"])
+  test(`the ask says to leave a parked review proposed (${yml.trim() || "interactive"}, SW-1556)`, async ($, on) => {
+    seed(on, PROPOSED, yml);
+    expect((await $.classic.Stop({ stop_hook_active: false, cwd: WS })).block).toContain(
+      "If the person parked this or left the review for later, leave it proposed and stop again.",
+    );
+  });
