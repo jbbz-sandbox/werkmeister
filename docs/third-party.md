@@ -297,6 +297,8 @@ Found by grepping for the process helpers: `run([…])`, `runCapture`, `runCmd`,
 | sudo | feature | `generate-certs.sh` (trust cert, `/etc/hosts`); Telepresence | ISC |
 | security (macOS) | feature | `infra.ts` (corporate CA), `generate-certs.sh` (`add-trusted-cert`) | Apple macOS component |
 | osascript (macOS) | feature | `sandbox.ts` (resume Claude in Terminal) | Apple macOS component |
+| tmux (not macOS) | feature | `sandbox.ts` (resume Claude, follow logs), next-wave's `start-rest.sh` | ISC |
+| systemd-run (Linux) | feature | `sandbox.ts` (gives tmux its own scope when the systemd-managed daemon starts it) | LGPL-2.1-or-later |
 | open / xdg-open | feature | `apps/werkmeister-mcp/src/workspace_tools.ts`, `apps/werkmeister-dashboard/src/lib/localhost-form.ts`, `register.tsx` | Apple / xdg-utils (MIT) |
 | lsof | feature, best effort | `web_servers.ts`, `pr_lifecycle.ts` | lsof licence (BSD-style) |
 | ps | feature | `pr_lifecycle.ts` (close-out lists `claude` sessions) | system |

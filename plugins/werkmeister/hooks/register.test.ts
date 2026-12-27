@@ -1265,6 +1265,29 @@ test("Logs and Open feature run their core op for the card's workspace (SW-105)"
   await ui.unmount();
 });
 
+test("off macOS, Logs and Continue say how to attach to their tmux session (SW-1580)", async ($, on) => {
+  const w = world(
+    on,
+    stubs({
+      [`${WS}/follow-logs`]: () => ok({ feature: "ab", attach: "tmux attach -t '=ab-logs'" }),
+      [`${WS}/claude-resume`]: () => ok({ path: "/ws/ab", attach: "tmux attach -t '=ab'" }),
+    }),
+  );
+  await openPane($);
+  const ui = await $.ui.mount({
+    plugin: "werkmeister",
+    surface: "desktop",
+    component: "Pane",
+    props: PANE_PROPS,
+    requestId: "workspaces",
+  });
+  await tap(ui, "logs:ab");
+  await tap(ui, "continue:ab");
+  expect(w.toasts[0]).toBe("Following ab's logs in tmux: tmux attach -t '=ab-logs'");
+  expect(w.toasts[1]).toMatch(/^Resuming ".+" in tmux: tmux attach -t '=ab'$/);
+  await ui.unmount();
+});
+
 test("a lifecycle press calls workspace-action and refreshes", async ($, on) => {
   const w = world(
     on,

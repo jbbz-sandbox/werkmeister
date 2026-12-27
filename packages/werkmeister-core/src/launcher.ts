@@ -1,14 +1,15 @@
 /**
- * Which app opens an interactive Claude session: macOS Terminal, or a
- * VS Code integrated terminal through the werkmeister extension's URI handler.
- * Pure: the `open`/osascript calls stay in sandbox.ts.
+ * Which app opens an interactive Claude session: a terminal (macOS Terminal, or
+ * tmux on other systems), or a VS Code integrated terminal through the werkmeister
+ * extension's URI handler. Pure: the `open`/osascript/tmux calls stay in sandbox.ts.
  */
 
 /**
  * Where an interactive Claude session opens: `"terminal"` for a macOS Terminal
- * window, `"vscode"` for a VS Code terminal (through the werkmeister VS Code
- * extension). When you pass none, werkmeister picks the one you are running
- * in; the `WERKMEISTER_LAUNCHER` environment variable overrides that.
+ * window (a detached tmux session on other systems), `"vscode"` for a VS Code
+ * terminal (through the werkmeister VS Code extension, macOS only). When you pass
+ * none, werkmeister picks the one you are running in; the `WERKMEISTER_LAUNCHER`
+ * environment variable overrides that.
  *
  * @example
  * ```ts
@@ -21,7 +22,7 @@
  */
 export type Launcher = "terminal" | "vscode";
 
-/** `WERKMEISTER_LAUNCHER` wins (unknown values ignored); else the caller's own terminal; else Terminal.app. */
+/** `WERKMEISTER_LAUNCHER` wins (unknown values ignored); else VS Code when the caller runs in it; else `"terminal"`. */
 export function claudeLauncher(env: NodeJS.ProcessEnv = process.env): Launcher {
   const forced = env.WERKMEISTER_LAUNCHER;
   if (forced === "vscode" || forced === "terminal") return forced;

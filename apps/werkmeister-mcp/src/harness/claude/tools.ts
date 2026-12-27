@@ -14,7 +14,7 @@ import {
   sendToClaudeSession,
 } from "werkmeister-core";
 import { z } from "zod";
-import { launcherOf } from "../../lib/feature.js";
+import { attachHint, launcherOf, openedIn } from "../../lib/feature.js";
 import { headersOf } from "../../tools.js";
 
 /** The workspace_tools.ts helpers these tools share with the rest. */
@@ -246,7 +246,8 @@ export function registerClaudeTools(
         "when the workspace has none, or when `new` is set. A VS Code integrated terminal " +
         "when the calling session runs in VS Code (`TERM_PROGRAM=vscode`, `CLAUDE_CODE_ENTRYPOINT=claude-vscode`, " +
         "or `WERKMEISTER_LAUNCHER=vscode`), " +
-        "else a macOS Terminal window; the reply says which.",
+        "else a macOS Terminal window, or on other systems a detached tmux session; the reply " +
+        "says which, and how to attach to tmux.",
       inputSchema: {
         ...sessionArg,
         sessionId: z
@@ -267,6 +268,7 @@ export function registerClaudeTools(
         path: z.string(),
         sessionId: z.string().nullable(),
         launcher: z.enum(["terminal", "vscode"]),
+        attach: z.string().optional(),
       }),
     },
     async (args, extra): Promise<CallToolResult> => {
@@ -279,10 +281,11 @@ export function registerClaudeTools(
           args.prompt,
           launcherOf(headersOf(extra)),
         );
-        const where = result.launcher === "vscode" ? "a VS Code terminal" : "Terminal";
-        const text = result.sessionId
-          ? `Opened ${where} resuming session ${result.sessionId} in ${result.path}.`
-          : `Opened ${where} with a new Claude session in ${result.path}.`;
+        const where = openedIn(result);
+        const text =
+          (result.sessionId
+            ? `Opened ${where} resuming session ${result.sessionId} in ${result.path}.`
+            : `Opened ${where} with a new Claude session in ${result.path}.`) + attachHint(result);
         return {
           content: [{ type: "text", text }],
           structuredContent: result as unknown as Record<string, unknown>,

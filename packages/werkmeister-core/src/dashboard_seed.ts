@@ -40,6 +40,7 @@ export const STUBBED_BINS: readonly string[] = [
   "werkmeister",
   "w9r",
   "osascript",
+  "tmux",
   "open",
   "xdg-open",
   "telepresence",

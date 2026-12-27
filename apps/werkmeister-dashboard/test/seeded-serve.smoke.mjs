@@ -293,7 +293,7 @@ const hit = new Set(
     .filter(Boolean)
     .map((l) => l.split(" ")[0]),
 );
-for (const want of [["osascript", "open"], ["docker"], ["code"]])
+for (const want of [["osascript", "open", "tmux"], ["docker"], ["code"]])
   assert.ok(
     want.some((w) => hit.has(w)),
     `no tool reached the ${want.join("/")} stub; stubbed calls:\n${stubbed}\nresults:\n${results.map((r) => `${r.name} ${r.status}`).join("\n")}`,

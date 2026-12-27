@@ -39,9 +39,13 @@ fi
 [ "$1 $2" = "workspace prompt" ] && echo '{"prompt":"go","model":"opus"}'
 # A launched session (the live file), or a hook record whose pid still runs (SW-1369).
 if [ "$1 $2" = "internal session-live" ]; then
-  grep -qx -- "$(basename "$3")" "${live}" && exit 0
+  n=$(basename "$3")
+  grep -qx -- "$n" "${live}" && {
+    grep -qx -- "$n" "${t}/at-prompt" 2>/dev/null && echo "a harness process in the workspace" || echo "session s1 (pid 1)"
+    exit 0
+  }
   for p in $(cat "$3"/.werkmeister/sessions/*.json 2>/dev/null | grep -o '"pid":[0-9]*' | cut -d: -f2); do
-    kill -0 "$p" 2>/dev/null && exit 0
+    kill -0 "$p" 2>/dev/null && { echo "session s1 (pid $p)"; exit 0; }
   done
   exit 3
 fi
@@ -49,6 +53,7 @@ exit 0
 `,
     0o755,
   );
+  write(path.join(bin, "uname"), "#!/bin/bash\necho Darwin\n", 0o755);
   // A launch: the session's Terminal opens and its claude runs in the workspace.
   write(
     path.join(bin, "open"),
@@ -65,7 +70,7 @@ const ws = (name) => {
 };
 
 /** Runs the script; resolves with its stdout once it exits. *during* runs while it is still going. */
-function startRest(args, during) {
+function startRest(args, during, env = {}) {
   const child = spawn("bash", [SCRIPT, ...args], {
     env: {
       ...process.env,
@@ -74,6 +79,7 @@ function startRest(args, during) {
       NEXT_WAVE_POLL_S: "0.2",
       NEXT_WAVE_CONFIRM_S: "0",
       NEXT_WAVE_SCRATCH: path.join(t, "scratch"),
+      ...env,
     },
   });
   let out = "";
@@ -220,4 +226,74 @@ test("--no-fits starts each in order with no budget fits call", async () => {
   assert.deepEqual(opened(), ["sw-2", "sw-1"]);
   assert.match(out, /started sw-2\nstarted sw-1/);
   assert.doesNotMatch(fs.readFileSync(log, "utf8"), /budget fits/);
+});
+
+// SW-1580: a Linux host has no macOS `open`; each session runs in a detached tmux session named after its workspace.
+/** Linux as the script sees it: uname says so, `open` is not found (127), and tmux and claude are fakes; tmux runs its command. */
+function linuxHost() {
+  write(path.join(bin, "uname"), "#!/bin/bash\necho Linux\n", 0o755);
+  write(path.join(bin, "open"), `#!/bin/bash\necho "open $*" >>"${log}"\nexit 127\n`, 0o755);
+  write(
+    path.join(bin, "tmux"),
+    `#!/bin/bash
+echo "tmux $*" >>"${log}"
+while [ "$1" != bash ]; do [ "$1" = -s ] && echo "$2" >>"${live}"; shift; done
+exec "$@"
+`,
+    0o755,
+  );
+  write(
+    path.join(bin, "claude"),
+    `#!/bin/bash\necho "claude in $PWD: $* [\${CLAUDECODE-unset} \${CLAUDE_CODE_PLUGIN_DIRS-unset}]" >>"${log}"\n`,
+    0o755,
+  );
+}
+
+test("on Linux each session starts in tmux with Remote Control on, and the line says how to attach", async () => {
+  linuxHost();
+  const ds = ["sw-2", "sw-1"].map(ws);
+  // The launching Claude session's own variables must not reach the new one; HOME has no profile of the person's.
+  const env = {
+    CLAUDECODE: "1",
+    CLAUDE_CODE_PLUGIN_DIRS: "/p",
+    HOME: t,
+    WERKMEISTER_LAUNCHER: "vscode",
+  };
+  const { code, out } = await startRest(["--no-fits", ...ds], undefined, env);
+  assert.equal(code, 0);
+  assert.deepEqual(opened(), [], "no macOS open");
+  assert.deepEqual(
+    fs
+      .readFileSync(log, "utf8")
+      .split("\n")
+      .filter((l) => l.startsWith("claude ")),
+    ds.map(
+      (d) => `claude in ${d}: go --remote-control ${path.basename(d)} --model opus [unset /p]`,
+    ),
+  );
+  assert.match(out, /^started sw-2\b.*tmux attach -t '=sw-2'$/m);
+  assert.match(out, /^started sw-1\b.*tmux attach -t '=sw-1'$/m);
+});
+
+test("on Linux without tmux nothing starts, and it says to install tmux", async () => {
+  linuxHost();
+  fs.rmSync(path.join(bin, "tmux"));
+  // A PATH with no tmux of the host's: only the fakes and what the script needs.
+  for (const c of ["bash", "mkdir", "node"])
+    fs.symlinkSync(c === "node" ? process.execPath : `/bin/${c}`, path.join(bin, c));
+  const { code, out } = await startRest(["--no-fits", ws("sw-1")], undefined, { PATH: bin });
+  assert.equal(code, 2);
+  assert.match(out, /^stopped: tmux is not installed; install it/m);
+  assert.doesNotMatch(fs.readFileSync(log, "utf8"), /workspace prompt/);
+});
+
+// The trust prompt comes before any hook runs, so session-live sees only the process, never a session id.
+test("a session waiting at the trust prompt is not started: the line says it needs a person", async () => {
+  const [a, b] = ["sw-1", "sw-2"].map(ws);
+  fs.writeFileSync(path.join(t, "at-prompt"), "sw-1\n");
+  const { code, out } = await startRest(["--no-fits", a, b]);
+  assert.equal(code, 0);
+  assert.doesNotMatch(out, /started sw-1/);
+  assert.match(out, /^needs a person sw-1: .*trust/m);
+  assert.match(out, /^started sw-2$/m);
 });

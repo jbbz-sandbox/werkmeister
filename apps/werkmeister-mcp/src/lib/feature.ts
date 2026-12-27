@@ -44,6 +44,15 @@ export function launcherOf(headers: ReqHeaders): Launcher | undefined {
   return v === "vscode" || v === "terminal" ? v : undefined;
 }
 
+type Opened = { launcher: Launcher; attach?: string };
+
+/** Where a session opened, for a tool's reply. */
+export const openedIn = (o: Opened): string =>
+  o.attach ? "tmux" : o.launcher === "vscode" ? "a VS Code terminal" : "Terminal";
+
+/** How to reach a session that opened with no window. */
+export const attachHint = (o: Opened): string => (o.attach ? ` Attach to it: ${o.attach}` : "");
+
 /** The session client's UI mime types, as the proxy relayed them; undefined when not relayed. */
 export function clientUiOf(headers: ReqHeaders): string[] | undefined {
   return first(headers?.[CLIENT_UI_HEADER])
