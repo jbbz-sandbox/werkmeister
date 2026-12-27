@@ -40,6 +40,8 @@ All of them are git-ignored, and turbo never replays the task from its cache: a 
 
 The `coverage` job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every pull request and merge-queue run. It doesn't run on pushes to main: the merge-queue run of the same commit stands for main.
 
+It runs the same tests as the `test` and `core-test` jobs a second time, with coverage on. That stays (SW-1610): the required jobs then don't wait for coverage, and an instrumented run is not what blocks a merge. Over 60 runs in December 2026, `coverage` took 230 s (median) against 205 s for `test` and 117 s for the slower `core-test` part. It finished after every required job in 38 of them, so waiting for it would add 13 s to the median run and 82 s to one in ten. Merging it into the required jobs would slow those to save only runner time.
+
 - **Job summary**: the merged table, with each metric's change in points against the last successful merge-queue run. A package that run didn't have shows "(new)". The first run, with nothing to compare, says there is no baseline.
 - **Artifacts**: `coverage-html` (every package's `coverage/` folder) and `coverage-summary` (`coverage/summary.json`, which later runs read as their baseline).
 
