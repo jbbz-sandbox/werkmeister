@@ -795,7 +795,7 @@ function renderFeatureCompose(
                   composeHealthcheck(
                     extra.health_endpoint ?? "redis",
                     // A bare pg_isready checked 5432 before SW-1056; the template's port default is Redis's.
-                    extra.internal_port ?? (extra.health_endpoint === "postgres" ? 5432 : 6379),
+                    extra.internal_port ?? SIDECAR_PORTS[extra.health_endpoint ?? ""] ?? 6379,
                   ),
                 ]),
               },
@@ -1075,13 +1075,16 @@ function renderFeatureCompose(
   return [outPath, header + body, "built-in"];
 }
 
+/** The port a sidecar with no `internal_port` is probed on, by `health_endpoint`; any other gets Redis's. */
+const SIDECAR_PORTS: Record<string, number> = { postgres: 5432, mysql: 3306 };
+
 /**
  * The compose healthcheck shell command for a service's resolved `health_endpoint`, the probe
- * the gate's baseline row runs (SW-940): `""` a TCP connect, `postgres` / `redis` their
+ * the gate's baseline row runs (SW-940): `""` a TCP connect, `postgres` / `redis` / `mysql` their
  * handshake, a path an HTTP GET answering below 500. `$` is doubled for compose.
  *
- * shortcut: an image without the probe's tool (nc/bash, pg_isready, redis-cli, curl) passes, as every
- * healthcheck did before; give such an image the tool, or a probe in its own command, to check it.
+ * shortcut: an image without the probe's tool (nc/bash, pg_isready, redis-cli, mysqladmin/mariadb-admin,
+ * curl) passes, as every healthcheck did before; give such an image the tool, or a probe in its own command, to check it.
  */
 export function composeHealthcheck(health: string, port?: number | string): string {
   const when = (tool: string, cmd: string) =>
@@ -1090,6 +1093,11 @@ export function composeHealthcheck(health: string, port?: number | string): stri
     return `if command -v nc >/dev/null; then nc -z 127.0.0.1 ${port}; elif command -v bash >/dev/null; then bash -c '</dev/tcp/127.0.0.1/${port}'; fi`;
   if (health === "postgres") return when("pg_isready", `pg_isready -q -h 127.0.0.1 -p ${port}`);
   if (health === "redis") return when("redis-cli", `redis-cli -p ${port} ping | grep -q PONG`);
+  if (health === "mysql") {
+    // `ping` passes without a login. mariadb:11 has only the mariadb-admin name.
+    const ping = (tool: string) => `${tool} ping -h 127.0.0.1 -P ${port} --silent`;
+    return `if command -v mysqladmin >/dev/null; then ${ping("mysqladmin")}; elif command -v mariadb-admin >/dev/null; then ${ping("mariadb-admin")}; fi`;
+  }
   return when(
     "curl",
     `c=$$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${port}${health}"); [ "$$c" -ge 100 ] && [ "$$c" -lt 500 ]`,

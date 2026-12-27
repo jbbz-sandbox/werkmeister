@@ -132,7 +132,7 @@
     },
     "healthEndpoint": {
       "type": "string",
-      "description": "HTTP path (e.g. /health), `redis` or `postgres` for a protocol probe, or \"\" for TCP-only."
+      "description": "HTTP path (e.g. /health), `redis`, `postgres` or `mysql` (MariaDB too) for a protocol probe, or \"\" for TCP-only."
     },
     "names": {
       "type": "array",
@@ -294,7 +294,7 @@
               "cpus": { "$ref": "#/definitions/cpus" },
               "health_endpoint": {
                 "$ref": "#/definitions/healthEndpoint",
-                "description": "The sidecar's healthcheck, read as on a service: `redis` (the default), `postgres`, an HTTP path, or \"\" for a TCP connect."
+                "description": "The sidecar's healthcheck, read as on a service: `redis` (the default), `postgres`, `mysql`, an HTTP path, or \"\" for a TCP connect."
               },
               "environment": { "$ref": "#/definitions/environment" },
               "extra_volumes": { "$ref": "#/definitions/volumes" }

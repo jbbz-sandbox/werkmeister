@@ -8,8 +8,8 @@ export const DATASTORES: Record<string, { health: string; port: number }> = {
   redis: { health: "redis", port: 6379 },
   postgres: { health: "postgres", port: 5432 },
   postgis: { health: "postgres", port: 5432 },
-  mysql: { health: "", port: 3306 },
-  mariadb: { health: "", port: 3306 },
+  mysql: { health: "mysql", port: 3306 },
+  mariadb: { health: "mysql", port: 3306 },
   mongo: { health: "", port: 27017 },
   rabbitmq: { health: "", port: 5672 },
 };

@@ -24,7 +24,7 @@ CLUSTER_WAIT_INTERVAL="${CLUSTER_WAIT_INTERVAL:-10}"
 #   multiple k8s services use the same remote_port, e.g. 3001)
 # remote_port = the port inside the k8s pod
 # health_path = which probe proves the forward alive: an HTTP path, `redis`,
-#   `postgres`, or empty for TCP-only (see probe.sh)
+#   `postgres`, `mysql`, or empty for TCP-only (see probe.sh)
 #
 # Other containers reach these via: k8s-forwards:<listen_port>
 # Feature containers reference these ports through environment variable

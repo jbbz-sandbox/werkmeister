@@ -4192,7 +4192,7 @@ export async function getClaudeTurnStatus(name: string): Promise<TurnStatus> {
 // The k8s-forwards container publishes each forward's port to the host
 // (see infra/compose/shared-infra.yml), so health is checked directly, by the
 // probe its health_endpoint names: HTTP GET on a path, a protocol exchange for
-// `redis`/`postgres`, or a bare TCP connect when it names nothing. Definitions
+// `redis`/`postgres`/`mysql`, or a bare TCP connect when it names nothing. Definitions
 // come from ~/.werkmeister/services.yaml (each service's k8s_forward_port +
 // health_endpoint; the single source of truth for the forward table). The
 // container's own probe.sh reads the same field and must agree with this.
@@ -4226,7 +4226,7 @@ export interface K8sForwardHealth {
 /**
  * Checks every Kubernetes port-forward in the service registry
  * (`~/.werkmeister/services.yaml`), in parallel. Each forward gets the probe its
- * `health_endpoint` names: an HTTP GET on a path, a Redis or Postgres handshake,
+ * `health_endpoint` names: an HTTP GET on a path, a Redis, Postgres or MySQL handshake,
  * or a plain TCP connect when it names none. Runs in-process and probes the
  * ports on this machine.
  *
