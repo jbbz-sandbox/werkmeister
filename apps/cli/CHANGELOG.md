@@ -1,5 +1,14 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.132.5
+
+### Patch Changes
+
+- ef71a0f: SW-1280: `with-fixture-workspace` takes `--workspace-field <key>=<value>` (repeatable), which sets one field of the fixture's workspace.yml, such as `issue_id=SW-595` or `autonomous=true`, without a file. It takes the same keys as `--workspace <file>` and wins over that file. `--workspace`, `--config` and `--running` now also accept a file under the workspace's own `stages/`, so evidence files no longer have to be copied into a code worktree. `issue start` in a fixture run no longer asks the real GitHub or npm whether the CLI is current.
+- 6b269e2: `werkmeister pr rebase` (and `pr rebase --autosquash`) now rebases in a temporary copy of the code worktree. An edit you make in the worktree meanwhile is no longer amended into a commit while `regenerate:` runs, or erased when the rebase stops: the command fails, keeps your edit or commit, leaves the branch where it was and says to commit and rerun. A new file that `regenerate:` makes, which no commit takes, is now named in the output instead of being left in the worktree.
+- 2cc0bc7: Taking a repo out of `repos:` and rerunning `werkmeister workspace init` now removes its worktree on a Linux host when its containers wrote files there as root (node_modules, dist, .turbo). Init stops this workspace's running containers that mount the worktree, a throwaway container gives the files back to you, and then the worktree goes. If that fails, nothing is deleted: the error says why (with the `sudo chown` command to run when files are left), and rerunning init finishes. The rollback of a failed create does the same, and now says when it can't remove a worktree.
+- 98056dd: On Linux, `/next-wave`, `claude-resume`, `pr-reconcile` and the pane's Logs button open their session in a detached tmux session and say how to attach to it; before, they called macOS's `open` or `osascript` and failed. Without tmux they say to install it. `resumeClaudeInTerminal`, `launchPrReconcile` and `followLogsInTerminal` return that command as `attach`. On every system, `/next-wave` now reports a session still waiting at Claude Code's trust prompt as `needs a person`, not `started` (SW-1580).
+
 ## 0.132.4
 
 ### Patch Changes

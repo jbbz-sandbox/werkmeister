@@ -1,5 +1,12 @@
 # sandbox-core
 
+## 0.132.5
+
+### Patch Changes
+
+- ef71a0f: SW-1280: `with-fixture-workspace` takes `--workspace-field <key>=<value>` (repeatable), which sets one field of the fixture's workspace.yml, such as `issue_id=SW-595` or `autonomous=true`, without a file. It takes the same keys as `--workspace <file>` and wins over that file. `--workspace`, `--config` and `--running` now also accept a file under the workspace's own `stages/`, so evidence files no longer have to be copied into a code worktree. `issue start` in a fixture run no longer asks the real GitHub or npm whether the CLI is current.
+- 98056dd: On Linux, `/next-wave`, `claude-resume`, `pr-reconcile` and the pane's Logs button open their session in a detached tmux session and say how to attach to it; before, they called macOS's `open` or `osascript` and failed. Without tmux they say to install it. `resumeClaudeInTerminal`, `launchPrReconcile` and `followLogsInTerminal` return that command as `attach`. On every system, `/next-wave` now reports a session still waiting at Claude Code's trust prompt as `needs a person`, not `started` (SW-1580).
+
 ## 0.132.4
 
 ### Patch Changes
