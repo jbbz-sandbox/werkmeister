@@ -17,6 +17,7 @@ import {
   startFakeDaemon,
   startFakeEngine,
   startFakeJira,
+  stopContainers,
 } from "werkmeister-core/fixture_fakes";
 import {
   FIXTURE_FEATURE,
@@ -298,17 +299,23 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
         return { bad: a };
       steps.push(a === "--then-append" ? { append: target, text } : { write: target, text });
       j += 2;
+    } else if (a === "--then-stop" && argv[j + 1] !== undefined) {
+      steps.push({ stop: argv[++j] as string });
     } else if (Array.isArray(last)) last.push(a);
-    // Werkmeister args right after an edit, with no --then between them.
-    else return { bad: "append" in last ? "--then-append" : "--then-write" };
+    // Werkmeister args right after an edit or a stop, with no --then between them.
+    else return { bad: `--then-${Object.keys(last)[0]}` };
   }
   if (fields) opts.workspace = { ...opts.workspace, ...fields };
   if (opts.workflow && opts.workflowIn) opts.workflow.in = opts.workflowIn;
   return { opts, print, steps, anyway };
 }
 
-/** A werkmeister step's args, a `--then-append` edit (SW-1108), or a `--then-write` file (SW-1247). */
-type Step = string[] | { append: string; text: string } | { write: string; text: string };
+/** A werkmeister step's args, a `--then-append` edit (SW-1108), a `--then-write` file (SW-1247), or a `--then-stop` feature (SW-859). */
+type Step =
+  | string[]
+  | { append: string; text: string }
+  | { write: string; text: string }
+  | { stop: string };
 
 const runStep = (args: string[], cwd: string, env: NodeJS.ProcessEnv, tty: boolean) =>
   new Promise<number>((resolve) => {
@@ -341,7 +348,7 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
             ? parsed.bad === "--workflow"
               ? `--workflow: ${parsed.file} is not a folder under ${parsed.base} (the worktree, as this process sees it): pass a folder under it holding workflow.yaml`
               : outsideHint(parsed.bad, parsed.file, parsed.base as string)
-            : parsed.bad.startsWith("--then-")
+            : parsed.bad.startsWith("--then-") && !BAD_HINT[parsed.bad]
               ? "--then-append|--then-write <path> <text>: after a werkmeister step, followed by --then or the end; <path> a .md in the fixture workspace (no .git), an existing file for --then-append, a stage output, stages/<stage>/output/<name>.md (not pr-*), in an existing folder for --then-write; --then-append also takes workflow:workflow.yaml / workflow:stages/<name>.md"
               : (BAD_HINT[parsed.bad] ?? `${parsed.bad}: a file under the worktree`),
       );
@@ -368,6 +375,9 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
       opts.services = servicesFrom(opts.servicesFrom.fragment, opts.servicesFrom.names);
     }
     seed = fixturePreset({ ...opts, daemon: undefined, jira: undefined, engine: undefined });
+    for (const s of steps)
+      if ("stop" in s && !opts.containers?.some((c) => c.feature === s.stop))
+        throw new Error(`--then-stop ${s.stop}: no such feature in the --running file`);
     // Both shape the change --gate's PR file gates; without one they would go unexercised.
     if ((opts.change || opts.fragmentChange !== undefined) && !opts.gate)
       throw new Error("--change and --fragment-change need --gate");
@@ -428,6 +438,10 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
       if (code !== 0 && !anyway.has(n)) continue;
       // Close-out deletes the workspace folder; a later step runs from the fixture root (SW-1126).
       const cwd = fs.existsSync(fx.workspace) ? fx.workspace : fx.root;
+      if ("stop" in step) {
+        stopContainers(fx.dockerLog, step.stop);
+        continue;
+      }
       code = Array.isArray(step)
         ? await runStep(step, cwd, env, tty)
         : "append" in step

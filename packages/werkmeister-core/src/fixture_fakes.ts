@@ -181,6 +181,13 @@ export function writeFakes(dir: string, world: FakeWorld = {}): Fakes {
   };
 }
 
+/** Drops *feature* from what the fake docker logging to *dockerLog* shows as running, from its next call on (SW-859). */
+export function stopContainers(dockerLog: string, feature: string): void {
+  const file = path.join(path.dirname(dockerLog), "containers");
+  const rows = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+  fs.writeFileSync(file, lines(rows.filter((r) => r.split("\t")[0] !== feature)));
+}
+
 export interface FakeDaemon {
   /** Point WERKMEISTER_HOST here. */
   url: string;
