@@ -10,7 +10,8 @@
  */
 
 import { spawnSync } from "node:child_process";
-import * as fs from "node:fs";
+import fsModule, * as fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -58,7 +59,12 @@ import { resolveSecrets } from "werkmeister-core/secrets";
 import { downloadUrl, releaseAsset } from "werkmeister-core/telepresence";
 import { PLAYWRIGHT_VERSION } from "werkmeister-core/test_run";
 import { parse as parseYaml } from "yaml";
-import { type SandboxHome, useSandboxHome } from "./helpers/sandbox_home.js";
+import {
+  isolateHome,
+  restoreHome,
+  type SandboxHome,
+  useSandboxHome,
+} from "./helpers/sandbox_home.js";
 
 let home: SandboxHome;
 
@@ -1344,6 +1350,53 @@ describe("demo-services clone gating and registry ordering", () => {
     const text = fs.readFileSync(path.join(home.dir, "services.yaml"), "utf8");
     expect(text).toContain("k8s_context: kind-dev");
     expect(text).toContain("repo: demo-services");
+  });
+
+  it("writes the repos the wizard left unticked before it generates the registry (SW-1579)", async () => {
+    for (const repo of ["api", "web"])
+      home.write(`${repo}/.werkmeister/services.yaml`, `services:\n  ${repo}: {}\n`);
+    const setup = (checkOnly: boolean, off: string[]) =>
+      runSetup({
+        checkOnly,
+        reposRoot: home.dir,
+        runner: fakeRunner({ "git clone": [0, ""], claude: [0, ""] }),
+        hostnames: [],
+        pathDirs: {},
+        registry: { legacyDir: null, repos: { shown: ["api", "web"], off } },
+      });
+    const read = (name: string) =>
+      parseYaml(fs.readFileSync(path.join(home.dir, name), "utf8")) as Record<string, object>;
+
+    // Record every path the run writes: none may leave the temp home.
+    isolateHome(home.dir);
+    const written: string[] = [];
+    const spies = (
+      ["writeFileSync", "appendFileSync", "mkdirSync", "renameSync", "copyFileSync"] as const
+    ).map((name) => {
+      const real = fsModule[name] as (...args: unknown[]) => unknown;
+      const target = name === "renameSync" || name === "copyFileSync" ? 1 : 0;
+      return vi.spyOn(fsModule, name).mockImplementation(((...args: unknown[]) => {
+        written.push(path.resolve(String(args[target])));
+        return real(...args);
+      }) as never);
+    });
+    syncBuiltinESMExports();
+    try {
+      const steps = await setup(false, ["web"]);
+      expect(detail(steps, "repos on this machine")).toBe("on: api; off: web");
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+      syncBuiltinESMExports();
+      restoreHome();
+    }
+    expect(written).toContain(path.join(home.dir, "services.local.yaml"));
+    expect(written).toContain(path.join(home.dir, "services.yaml"));
+    expect(written.filter((p) => !p.startsWith(home.dir))).toEqual([]);
+    expect(read("services.local.yaml").disabled_fragments).toEqual(["web"]);
+    expect(Object.keys(read("services.yaml").services)).toEqual(["api"]);
+
+    await setup(true, []);
+    expect(read("services.local.yaml").disabled_fragments).toEqual(["web"]);
   });
 });
 

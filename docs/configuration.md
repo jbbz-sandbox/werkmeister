@@ -28,9 +28,11 @@ The columns above are the required keys. `werkmeister feature services` lists wh
 
 ### Leaving a repo out on this machine
 
-To keep a cloned repo's services out of the registry without deleting its fragment, list
-the repo's directory name under `disabled_fragments` in `~/.werkmeister/services.local.yaml`,
-then run `werkmeister registry sync`:
+Every checked-out repo with a fragment is on by default. To keep a repo's services and k8s
+forwards off this machine without deleting its fragment, untick it when `werkmeister machine setup`
+asks which repos this machine develops. Setup keeps the answer under `disabled_fragments` in
+`~/.werkmeister/services.local.yaml`; you can also edit the list by hand, then run
+`werkmeister registry sync`:
 
 ```yaml
 disabled_fragments: [demo-services, wellness]
@@ -41,8 +43,15 @@ entry in `services.local.yaml` that belongs to it (its `repo:` names it, or it p
 its services). It prints a `fragment <repo>` line for each repo it skips, and the generated
 file's header lists the skipped fragments as `# Disabled:`. `werkmeister registry sync --check`
 counts a disabled repo as expected, not as drift. Port allocation still counts a disabled
-repo's ports, so turning it back on never collides. To re-enable a repo, delete its name from
-the list and sync again.
+repo's ports, so turning it back on never collides.
+
+To turn a repo back on, tick it in `werkmeister machine setup`, or delete its name from the list
+and run `werkmeister registry sync`. If it declares k8s forwards, run `werkmeister infra up`
+afterwards, which starts their tunnels. Until the repo is on, `werkmeister workspace new` refuses
+to create a workspace for it.
+
+Before you turn a repo off, finish or stop its running workspaces: their services leave the
+registry, and the next `werkmeister infra up` drops the tunnels they use.
 
 ### Fragments
 
@@ -56,6 +65,11 @@ These always come from k8s and never run locally:
 |---|---|---|---|
 | Redis | 9050 | 6379 | default |
 | PostgreSQL | 9051 | 5432 | default |
+
+Each entry belongs to the repo whose fragment declares it: the generated registry records it as
+`repo:`, and turning that repo off leaves the entry out. When no repo that is on declares a k8s
+forward, `werkmeister infra up` and `werkmeister infra connect` don't run the `k8s-forwards`
+container, and remove one left from before.
 
 ### Setup Services
 

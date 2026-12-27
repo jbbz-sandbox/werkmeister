@@ -47,7 +47,9 @@ infrastructure: {}                # cluster-forwarded datastores this repo needs
 Rules:
 - Only `services:`, `setup_services:`, `infrastructure:`, `caches:`, `archetypes:` and a top-level
   `repo:` (settings for the whole repo) may appear. A service's own `repo:` is the checkout's
-  directory name, and `repos:` is derived from each service's `path`.
+  directory name, and `repos:` is derived from each service's `path`. An `infrastructure:` entry
+  gets the same `repo:`: declare a datastore in the repo that needs it, and only machines that
+  develop that repo forward it.
 - <code v-pre>{{home}}</code>, <code v-pre>{{repos_root}}</code> and <code v-pre>{{workspaces_root}}</code> expand from the developer's
   `config.yaml`, <code v-pre>{{werkmeister_home}}</code> to the tool's home folder (`~/.werkmeister`, or
   `~/.sandbox` until `werkmeister machine migrate`), and <code v-pre>{{local_domain}}</code> to `ingress.local_domain`; <!-- name-check: ignore -->

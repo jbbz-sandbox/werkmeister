@@ -32,6 +32,7 @@ vi.mock("werkmeister-core/compose", async (orig) => ({
   ]),
 }));
 vi.mock("werkmeister-core/k8s", () => ({ getPerServiceStatus: vi.fn(async () => []) }));
+vi.mock("werkmeister-core/k8s_forwards", () => ({ forwardSpecs: vi.fn(() => []) }));
 // SW-1419's Engine check: status_engine.test.ts covers it, these cases mock every read after it.
 vi.mock("werkmeister-core/docker", async (orig) => ({
   ...(await orig<typeof import("werkmeister-core/docker")>()),
@@ -72,6 +73,7 @@ vi.mock("werkmeister-core/status", async (orig) => ({
 }));
 
 import { getPerServiceStatus } from "werkmeister-core/k8s";
+import { forwardSpecs } from "werkmeister-core/k8s_forwards";
 import { featureVitals, statusSnapshot } from "werkmeister-core/status";
 import { hostText, run, vitalsText } from "../status.js";
 
@@ -210,6 +212,29 @@ describe("a stopped k8s-forwards container", () => {
     out = [];
     await run({ k8s: true });
     expect(out.join("\n")).toContain("docker restart w9r-k8s-forwards");
+  });
+});
+
+// SW-1579: no forwards is a normal machine, unless the registry is what can't be read.
+describe("no k8s forwards", () => {
+  beforeEach(() => {
+    vi.mocked(featureVitals).mockResolvedValue({ health: new Map(), resources: null });
+    vi.mocked(getPerServiceStatus).mockResolvedValue([]);
+  });
+
+  it("says no repo that is on declares one", async () => {
+    await run({ k8s: true });
+    expect(out.join("\n")).toContain("none: no repo that is on declares one");
+  });
+
+  it("names an unreadable registry instead", async () => {
+    vi.mocked(forwardSpecs).mockImplementationOnce(() => {
+      throw new Error("bad yaml");
+    });
+    await run({ k8s: true });
+    const text = out.join("\n");
+    expect(text).toContain("the registry can't be read (run: werkmeister registry sync)");
+    expect(text).not.toContain("no repo that is on");
   });
 });
 

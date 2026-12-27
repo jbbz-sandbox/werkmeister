@@ -112,7 +112,8 @@ export function renderServicesLocalYaml(k8sContext: string): string {
 #       memory_limit: 2G
 #
 # Leave a repo's fragment out of the registry on this machine (its services,
-# setup_services and infrastructure); delete the name to re-enable:
+# setup_services and infrastructure). \`werkmeister machine setup\` asks and writes
+# this list; delete the name to re-enable:
 #
 #   disabled_fragments: [demo-services]
 #

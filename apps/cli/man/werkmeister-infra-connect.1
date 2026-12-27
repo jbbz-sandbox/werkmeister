@@ -22,6 +22,8 @@ The container runs on the \fBwerkmeister\-shared\fR Docker network and is access
 .RE
 .fi
 .PP
+When no repo that is on for this machine declares a k8s forward, it says so and starts nothing.
+.PP
 If the forwards can't be started, it prints \fBFailed to start k8s port\-forwards.\fR and points at Docker and your kubeconfig. \fBwerkmeister infra status\fR lists each forward and whether it is alive.
 .PP
 Without \fB\-\-k8s\fR, it starts all shared infrastructure, waits up to 90 seconds for it to settle, then prints a health summary (\fBcaddy\fR, \fBk8s\-forwards\fR and any opted\-in tools), the issue\-tracker check, and the developer\-tool links:
@@ -38,5 +40,7 @@ Without \fB\-\-k8s\fR, it starts all shared infrastructure, waits up to 90 secon
   All 2 services healthy
 .RE
 .fi
+.PP
+When no repo that is on declares a k8s forward, \fBk8s\-forwards\fR is not started, and a container left from before is removed.
 .SH SEE ALSO
 \fBwerkmeister\fR(1)

@@ -118,26 +118,35 @@ test("docker compose accepts the shipped file merged with both overrides", {
     import.meta.dirname,
     "../../../apps/cli/infra/compose/shared-infra.yml",
   );
-  const r = spawnSync(
-    "docker",
-    [
-      "compose",
-      "-f",
-      shipped,
-      "-f",
-      k8s,
-      "-f",
-      baseline,
-      "-p",
-      "w9r-infra",
-      "config",
-      "--format",
-      "json",
-    ],
-    { cwd: state, env: { ...process.env, WERKMEISTER_STATE_DIR: infra }, encoding: "utf8" },
-  );
+  const config = (...profiles) =>
+    spawnSync(
+      "docker",
+      [
+        "compose",
+        "-f",
+        shipped,
+        "-f",
+        k8s,
+        "-f",
+        baseline,
+        "-p",
+        "w9r-infra",
+        ...profiles.flatMap((p) => ["--profile", p]),
+        "config",
+        "--format",
+        "json",
+      ],
+      { cwd: state, env: { ...process.env, WERKMEISTER_STATE_DIR: infra }, encoding: "utf8" },
+    );
+  const r = config();
+  const withRedisInsight = config("redisinsight");
   fs.rmSync(state, { recursive: true, force: true });
   assert.equal(r.status, 0, r.stderr);
+  // No forwards: `up` must not start the forwarder, nor fail on redisinsight's depends_on (SW-1579).
+  assert.equal(withRedisInsight.status, 0, withRedisInsight.stderr);
+  const names = (out) => Object.keys(JSON.parse(out).services).sort();
+  assert.deepEqual(names(r.stdout), ["baseline-demo", "caddy"]);
+  assert.deepEqual(names(withRedisInsight.stdout), ["baseline-demo", "caddy", "redisinsight"]);
   const demo = JSON.parse(r.stdout).services["baseline-demo"];
   assert.equal(demo.container_name, "w9r-baseline-demo");
   assert.deepEqual(Object.keys(demo.networks), ["werkmeister-shared"]);

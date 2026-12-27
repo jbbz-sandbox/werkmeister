@@ -9,6 +9,7 @@ import { getContainerStatus, liveProject } from "werkmeister-core/compose";
 import { K8S_FORWARDS_CONTAINER, warnStaleInfra } from "werkmeister-core/compose_infra";
 import { assertEngine } from "werkmeister-core/docker";
 import { type ForwardStatus, getPerServiceStatus } from "werkmeister-core/k8s";
+import { forwardSpecs } from "werkmeister-core/k8s_forwards";
 import type { HostSummary, ProjectHealth, Usage } from "werkmeister-core/resources";
 import { waitingQueue } from "werkmeister-core/scheduler_client";
 import { getAllSlots, heldSlotCount, type SlotEntry, slotCount } from "werkmeister-core/slots";
@@ -304,9 +305,14 @@ function printK8sSection(services: ForwardStatus[]): number {
   console.log(`  ${Colors.BOLD}k8s Port-Forwards${Colors.RESET}`);
 
   if (!services.length) {
-    console.log(
-      `  ${Colors.DIM}not running  (start with: werkmeister infra connect)${Colors.RESET}`,
-    );
+    let why = "none: no repo that is on declares one";
+    try {
+      forwardSpecs();
+    } catch {
+      // getPerServiceStatus reports an unreadable registry as an empty list too.
+      why = "unknown: the registry can't be read (run: werkmeister registry sync)";
+    }
+    console.log(`  ${Colors.DIM}${why}${Colors.RESET}`);
     console.log();
     return 0;
   }

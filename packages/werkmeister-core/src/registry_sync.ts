@@ -19,7 +19,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { isMap, isSeq, parseDocument, parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
 import { checkedStageText, serviceNoTests } from "./archetypes.js";
 import type { RepoEntry, ServiceEntry } from "./config.js";
@@ -275,7 +275,11 @@ export function mergeRegistry(fragments: Fragment[], opts: MergeOptions): Merged
         claim(owners, `${section}/${name}`, fragment.repo, `${section}.${name}`);
         if (section === "archetypes") checkArchetype(fragment.path, name, raw);
         let entry: ServiceEntry = raw;
-        if (section === "services" || section === "setup_services") {
+        if (
+          section === "services" ||
+          section === "setup_services" ||
+          section === "infrastructure"
+        ) {
           if (raw["repo"] !== undefined && raw["repo"] !== fragment.repo) {
             throw new RegistryError(
               `${fragment.path}: ${section}.${name} says repo: ${raw["repo"]} but lives in ${fragment.repo}`,
@@ -379,6 +383,62 @@ export function applyDisabled(
     skipped,
     unknown: names.filter((n) => !fragments.some((f) => f.repo === n)),
     local: pruned,
+  };
+}
+
+/** Each repo under *reposRoot* that this machine turned off, with the services its fragment declares. */
+export function disabledRepos(reposRoot: string = getReposRoot()): Map<string, string[]> {
+  const off = new Map<string, string[]>();
+  try {
+    const listed = readLocalOverlay(servicesLocalYamlPath())[DISABLED_KEY];
+    for (const repo of Array.isArray(listed) ? listed.map(String) : []) {
+      const file = fragmentPath(path.join(reposRoot, repo));
+      if (file) off.set(repo, Object.keys(readFragment(repo, file).doc["services"] ?? {}));
+    }
+  } catch (e) {
+    // syncRegistry reports an unreadable file; it must not also block the caller.
+    if (!(e instanceof RegistryError)) throw e;
+  }
+  return off;
+}
+
+/**
+ * Turn the repos in *off* off on this machine and the rest of *shown* on, in
+ * services.local.yaml. A listed name outside *shown* (no checkout here) stays, as do the
+ * file's comments and other keys.
+ */
+export function setDisabledRepos(shown: string[], off: string[]): Step {
+  const localPath = servicesLocalYamlPath();
+  const label = "repos on this machine";
+  const fail = (why: string): Step => ({ label, ok: false, detail: `${localPath}: ${why}` });
+  try {
+    const doc = parseDocument(fs.readFileSync(localPath, "utf8"));
+    if (doc.errors.length) return fail(doc.errors[0].message);
+    if (doc.contents !== null && !isMap(doc.contents))
+      return fail("must be a map of registry keys");
+    const listed: unknown = doc.toJS()?.[DISABLED_KEY] ?? [];
+    if (!Array.isArray(listed) || !listed.every((n) => typeof n === "string"))
+      return fail(`${DISABLED_KEY} must be a list of repo names`);
+    const stays = (name: string) => !shown.includes(name) || off.includes(name);
+    const added = off.filter((name) => !listed.includes(name));
+    if (added.length || !listed.every(stays)) {
+      const seq = doc.get(DISABLED_KEY, true);
+      if (isSeq(seq)) {
+        seq.items = seq.items.filter((_, i) => stays(listed[i]));
+        for (const name of added) seq.add(doc.createNode(name));
+      } else {
+        doc.set(DISABLED_KEY, doc.createNode(added));
+      }
+      fs.writeFileSync(localPath, doc.toString({ lineWidth: 0 }));
+    }
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
+  const on = shown.filter((name) => !off.includes(name));
+  return {
+    label,
+    ok: true,
+    detail: `on: ${on.join(", ") || "none"}; off: ${off.join(", ") || "none"}`,
   };
 }
 

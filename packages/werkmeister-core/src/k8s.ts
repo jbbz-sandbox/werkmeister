@@ -23,7 +23,12 @@ import {
 } from "./config.js";
 import { containerRunning, type ProjectContainer, projectContainers } from "./docker.js";
 import { SandboxError } from "./errors.js";
-import { type ForwardSpec, forwardSpecs } from "./k8s_forwards.js";
+import {
+  type ForwardSpec,
+  forwardSpecs,
+  generateK8sForwards,
+  NO_FORWARDS,
+} from "./k8s_forwards.js";
 import { ProcError, run } from "./proc.js";
 import { error, info, success, warn } from "./reporter.js";
 import { labelOf } from "./slots.js";
@@ -181,6 +186,10 @@ export async function ensurePortForwardsHealthy(): Promise<ForwardsOutcome> {
     info(`k8s port-forwards skipped (${skip})`);
     return "healthy";
   }
+  if (!forwardSpecs().length) {
+    info(`k8s port-forwards not started: ${NO_FORWARDS}`);
+    return "failed";
+  }
   const health = await checkPortForwardHealth();
   if (health["k8s-forwards"] ?? false) {
     success("k8s port-forwards container is healthy");
@@ -202,6 +211,8 @@ export async function ensurePortForwardsHealthy(): Promise<ForwardsOutcome> {
     );
     return "failed";
   }
+  // The last `connect` may have written an empty table, before this repo was turned on.
+  generateK8sForwards(true);
   const { argv, env, cwd } = composeInvocation();
 
   try {
