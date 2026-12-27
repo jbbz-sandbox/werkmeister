@@ -31,6 +31,7 @@ import {
   seedFixture,
 } from "werkmeister-core/fixture_workspace";
 import YAML from "yaml";
+import { MAC_LOAD, macArgs } from "../lib/fixture_darwin.js";
 import { workspaceField } from "../lib/fixture_field.js";
 import { BAD_HINT, outsideHint } from "../lib/fixture_hints.js";
 import { flagBases, inside, resolveFlag, stagesDir } from "../lib/fixture_paths.js";
@@ -65,6 +66,8 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
     ghHead: undefined as string | undefined,
     behind: false,
     slotsFull: false,
+    darwin: false,
+    macLoad: undefined as string | undefined,
     postmortem: false,
     workspaceRepo: false,
     worktrees: false,
@@ -110,6 +113,12 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
       const v = argv[++i] ?? "";
       if (!GH_MERGEABLE.includes(v)) return { bad: a };
       opts.ghMergeable = v as FixtureOptions["ghMergeable"];
+    } else if (a === "--platform") {
+      if (argv[++i] !== "darwin") return { bad: a };
+      opts.darwin = true;
+    } else if (a === "--mac-load") {
+      opts.macLoad = argv[++i] ?? "";
+      if (!/^\d{1,4}(\.\d+)?$/.test(opts.macLoad)) return { bad: a };
     } else if (a === "--gh-head") {
       const v = argv[++i] ?? "";
       if (!GH_HEAD.test(v)) return { bad: a };
@@ -296,7 +305,7 @@ type Step = string[] | { append: string; text: string } | { write: string; text:
 
 const runStep = (args: string[], cwd: string, env: NodeJS.ProcessEnv, tty: boolean) =>
   new Promise<number>((resolve) => {
-    const child = spawn(process.execPath, [process.argv[1] as string, ...args], {
+    const child = spawn(process.execPath, [...macArgs(env), process.argv[1] as string, ...args], {
       cwd,
       env,
       // A non-TTY stdin makes `workspace init` read fd 0 and hang (SW-323); --tty passes only a real terminal (SW-959).
@@ -344,6 +353,7 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
     if (tty && !process.stdin.isTTY)
       throw new Error("--tty: stdin is not a terminal (in a container: `docker exec -it`)");
     if (workflowIn && !opts.workflow) throw new Error("--workflow-in needs --workflow");
+    if (opts.macLoad && !opts.darwin) throw new Error("--mac-load needs --platform darwin");
     if (!opts.workflow && steps.some((s) => "append" in s && s.append.startsWith("workflow:")))
       throw new Error("--then-append workflow:<path> needs --workflow");
     seed = fixturePreset({ ...opts, daemon: undefined, jira: undefined, engine: undefined });
@@ -388,6 +398,7 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
       ...fx.env,
       // This build's own root, never one the shell exported (the main checkout's, say).
       WERKMEISTER_ROOT: path.resolve(path.dirname(process.argv[1] as string), ".."),
+      [MAC_LOAD]: opts.darwin ? (opts.macLoad ?? "0") : undefined,
     };
     let code = 0;
     // compose.yml from the base fragment, then the branch's lands: a workspace inited before its change (SW-817).
@@ -398,7 +409,8 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
       (first[0] === "workspace" || first[0] === "ws") &&
       first[1] === "init";
     if (fx.applyFragmentChange || (opts.gate && !initFirst)) {
-      code = await runStep(["workspace", "init", "--no-build"], fx.workspace, env, tty);
+      const setupEnv = { ...env, [MAC_LOAD]: undefined };
+      code = await runStep(["workspace", "init", "--no-build"], fx.workspace, setupEnv, tty);
       if (code === 0) fx.applyFragmentChange?.();
     }
     for (const [n, step] of code === 0 ? steps.entries() : []) {

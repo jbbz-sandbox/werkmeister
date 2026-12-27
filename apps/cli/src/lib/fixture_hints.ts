@@ -12,6 +12,10 @@ export function outsideHint(flag: string, file: string, base: string): string {
 export const BAD_HINT: Record<string, string> = {
   "--workflow": "--workflow: a folder under the worktree holding workflow.yaml (and stages/*.md)",
   "--workflow-in": "--workflow-in: only repo (the default is the temp HOME)",
+  "--platform":
+    "--platform: only darwin; the steps' CLI reads as macOS, the fixture's own setup doesn't",
+  "--mac-load":
+    "--mac-load: the 1, 5 and 15 min load the steps' CLI reads, 0 to 9999, with --platform darwin (default 0)",
   "--gh-mergeable": "--gh-mergeable: MERGEABLE, CONFLICTING or UNKNOWN",
   "--gh-head":
     "--gh-head: a 40-hex commit sha, or origin (the PR branch's head in the fixture's bare origin)",
