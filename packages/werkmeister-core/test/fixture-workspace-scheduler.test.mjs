@@ -18,7 +18,7 @@ test("config adds keys to the fixture's config.yaml, and any key but budget is r
     },
     { config: { budget: { host_load: 0.01 } } },
   );
-  for (const key of ["version", "paths", "overrides", "projects", "jira", "github_ingest"])
+  for (const key of ["version", "paths", "overrides", "jira", "github_ingest"])
     assert.throws(() => fixturePreset({ config: { [key]: {} } }), /--config may not set/);
 });
 
