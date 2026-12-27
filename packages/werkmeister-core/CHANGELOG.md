@@ -1,5 +1,20 @@
 # sandbox-core
 
+## 0.134.0
+
+### Minor Changes
+
+- d319931: One wave can run on several machines. Set `next_wave: { machine: <name> }` in `~/.werkmeister/config.yaml`, and `werkmeister issue ready` and `/next-wave` leave out work labelled `wave-<other machine>`. `/triage` proposes a machine per group from `next_wave.machines` and writes the labels after you approve. `werkmeister machine config --check` validates the setting. With no setting, nothing is left out. This replaces a hand-written "Two-machine waves" section in the root `CLAUDE.md`.
+
+  On Jira, `issue ready` now reads every ready issue instead of the first 100, and `listReady` returns each issue's `labels`.
+
+### Patch Changes
+
+- a59ba66: SW-1581: `werkmeister pr gate` and `pr open` say a test row was killed, probably out of memory, and exit 1 when its first run ends with exit 137 and its automatic retry fails because the container went down with no stop werkmeister recorded. They read `retry later (no capacity)` and exited 75, so people reran a row that needed more memory. Werkmeister now records a `feature stop`, a `feature restart` and the session's auto-stop, as it did its own stops, so a row one of those killed still asks for a rerun. The auto-stop goes through the host daemon, so restart the daemon after upgrading: an older one records nothing. A container stopped outside werkmeister (`docker stop`) after such a kill also reads as killed.
+- 9dd4dd7: SW-1584: the generated bugfix `01_reproduce` contract asks, when the fix adds persisted state, what the state is keyed to. The agent walks the state through three sequences before it proposes the decision, and gives each one that applies a test: a second item while the first holder still runs, a second holder after the first has expired, and an item that never clears.
+- 080b8e0: SW-1585: the generated stage contracts have the agent ask for checks only a person can run once, after the last review round's fixes are in and the agent's own checks pass. It asks earlier only when the result decides the design, and says so in the question. When a fix follows an answer, it asks again only for the checks that fix reaches.
+- 55ed6d5: SW-1590: `werkmeister pr gate` and `pr open` try a service's baseline check once more when it times out, and its row says `retried once after timeout`. One slow answer from a page, on a busy host or after an idle spell, failed the whole gate. A check that times out twice still fails, and any other failure is not retried.
+
 ## 0.133.0
 
 ## 0.132.5
