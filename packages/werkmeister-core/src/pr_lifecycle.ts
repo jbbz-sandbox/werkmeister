@@ -2501,6 +2501,14 @@ async function gateChecks(
       earlier.detail = `started on the second attempt (first: ${earlier.detail})`;
     }
   };
+  // SW-1602: *svc*'s own failed start, unless a rerun may fix it: `add` would blame another service's capacity wait.
+  const startError = (svc: string): string | null => {
+    const own = `start ${toRendered(svc) ?? svc}`;
+    const start = checks.find((c) => c.name === own && !c.ok && !c.retry);
+    return start
+      ? `not run: its container could not start: ${start.detail.split("\n")[0]} (see the start row)`
+      : null;
+  };
   // Running containers come from compose.yml, rendered from the machine registry; a
   // touched service whose branch settings render differently runs from compose.gate.yml (SW-118).
   let changed: string[] = [];
@@ -2870,7 +2878,7 @@ async function gateChecks(
       add(
         `test ${svc}`,
         false,
-        "no running container for this repo — run `werkmeister feature up`",
+        startError(svc) ?? "no running container for this repo — run `werkmeister feature up`",
       );
       continue;
     }
@@ -2934,7 +2942,11 @@ async function gateChecks(
       continue;
     }
     if (!running.has(containerOf(feature, svc))) {
-      add(`baseline ${svc}`, false, "container not running — run `werkmeister feature up`");
+      add(
+        `baseline ${svc}`,
+        false,
+        startError(svc) ?? "container not running — run `werkmeister feature up`",
+      );
       continue;
     }
     const port = getServicePort(slot, def["port_offset"] ?? 0);
