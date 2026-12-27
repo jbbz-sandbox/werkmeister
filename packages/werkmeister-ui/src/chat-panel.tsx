@@ -15,6 +15,7 @@
  * omits it.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AttachHint } from "./attach-hint.js";
 import { OptionsInput, type OptionsInputOpts } from "./options-input.js";
 import { Css } from "./style.js";
 
@@ -95,6 +96,7 @@ const CHAT_CSS = `
   .claude-chat .btn:disabled { opacity: 0.5; cursor: default; }
   .claude-chat .btn.primary { background: var(--sd-accent); border-color: var(--sd-accent); color: var(--sd-on-accent); }
   .claude-chat .btn.primary:hover { background: var(--sd-accent-hover); }
+  .claude-chat .attach-hint { color: var(--sd-chat-ink); }
   .claude-chat .chat-title { font-weight: 700; color: var(--sd-chat-title); text-transform: uppercase; letter-spacing: 0.05em; }
   .claude-chat .chat-picker {
     flex: 1; min-width: 0; max-width: 320px; font: inherit; font-size: 11px;
@@ -488,12 +490,13 @@ export function ChatView(
     onPin(sessionId: string | undefined): void;
     onRefresh(): void;
     onSend(text: string): Promise<void>;
-    onError(message: string): void;
+    onError(message: string | null): void;
   },
 ) {
   const { st, name, bridge } = p;
   const [draft, setDraft] = useState("");
   const [opening, setOpening] = useState(false);
+  const [attach, setAttach] = useState<string | null>(null);
   const [sessions, setSessions] = useState<SessionOption[]>([]);
   const [optionsShown, setOptionsShown] = useState(false);
   const msgs = useRef<HTMLDivElement>(null);
@@ -555,10 +558,15 @@ export function ChatView(
 
   const resume = async () => {
     setOpening(true);
+    p.onError(null);
     try {
-      await bridge.callTool("claude-resume", { workspace: name, sessionId: p.pinned });
-    } catch {
-      p.onError("Couldn’t open Terminal — is the session reachable?");
+      const result = await bridge.callTool("claude-resume", {
+        workspace: name,
+        sessionId: p.pinned,
+      });
+      if (result?.attach) setAttach(result.attach);
+    } catch (e) {
+      p.onError(`Opening Terminal failed: ${(e as Error).message}`);
     }
     setOpening(false);
   };
@@ -602,6 +610,7 @@ export function ChatView(
           {opening ? "Opening…" : "↗ Continue in Terminal"}
         </button>
       </div>
+      {attach && <AttachHint command={attach} />}
       <div className="chat-msgs" ref={msgs}>
         {st.loaded ? (
           <>

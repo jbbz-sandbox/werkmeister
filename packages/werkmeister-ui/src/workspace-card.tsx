@@ -11,6 +11,7 @@
  */
 
 import { type ReactNode, useState } from "react";
+import { AttachHint } from "./attach-hint.js";
 import type { DisplayInput, Tone, WorkspaceDisplay } from "./display-model.js";
 
 export type PanelKind = "chat" | "usage" | "logs";
@@ -54,6 +55,8 @@ export interface CardProps {
   /** "Stopping…" while an action runs; the bar is disabled meanwhile. */
   busy: string | null;
   error: string | null;
+  /** The command that shows the tmux session this card opened; null when a window opened, or none yet. */
+  attach: string | null;
   /** `abandon` carries the reason. */
   onAction(action: CardAction, reason?: string): void;
   onOpenLink(url: string): void;
@@ -491,6 +494,7 @@ export function WorkspaceCard(p: CardProps) {
           )}
         </footer>
       )}
+      {p.attach && <AttachHint command={p.attach} />}
       {panel && (
         <div key={panel} className={`ws-panel panel-${panel}`}>
           {p.renderPanel(panel)}
@@ -661,6 +665,7 @@ export const CARD_CSS = `${TONES}
   }
   .wsui .btn.abandon-yes:hover:not(:disabled) { background: var(--sd-err); }
 
+  .wsui .ws-card > .attach-hint { padding: 0 18px 12px; }
   .wsui .ws-panel { border-top: 1px solid var(--sd-line-soft); }
   .wsui .ws-panel:empty { display: none; }
   .wsui .panel-usage { padding: 8px 18px; font-size: 12px; }
