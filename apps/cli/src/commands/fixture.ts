@@ -29,6 +29,7 @@ import {
   GH_HEAD,
   GH_MERGEABLE,
   JIRA_STATUS,
+  printedWorkspace,
   seedFixture,
 } from "werkmeister-core/fixture_workspace";
 import YAML from "yaml";
@@ -77,6 +78,9 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
     jiraStatuses: undefined as string[] | undefined,
     engine: false,
     issue: undefined as string | undefined,
+    issueTitle: undefined as string | undefined,
+    issueBody: undefined as string | undefined,
+    issueComments: undefined as string | undefined,
     prFields: undefined as Record<string, string> | undefined,
     prLines: undefined as string[] | undefined,
     services: undefined as string | undefined,
@@ -185,6 +189,13 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
       const ref = argv[++i] ?? "";
       if (!/^[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*#\d+$/.test(ref)) return { bad: a };
       opts.issue = ref;
+    } else if (a === "--issue-title" && argv[i + 1] !== undefined) opts.issueTitle = argv[++i];
+    else if ((a === "--issue-body" || a === "--issue-comments") && argv[i + 1] !== undefined) {
+      const { file, refusal } = resolveFlag(bases, argv[++i] as string);
+      if (!file || !fs.existsSync(file)) return { bad: a, ...refusal };
+      const key = a === "--issue-body" ? "issueBody" : "issueComments";
+      opts[key] = fs.readFileSync(file, "utf8");
+      opts.workspaceRepo = true; // `workspace new`, which reads them, needs it
     } else if (a === "--pr-field") {
       // Only fields that reach no git or Claude call: branch, base, session… do from the allowed wrapper.
       // status is one line, written verbatim, so a newline can't add one of those (SW-549).
@@ -451,7 +462,7 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
     }
     if (print.length && !restoreRecord(fx)) code ||= 1;
     for (const p of print) {
-      const file = inside(fx.workspace, p);
+      const file = inside(printedWorkspace(fx.workspace), p);
       if (file) show(p, file);
       else process.stdout.write(`--- ${p}\n(outside the fixture workspace; not printed)\n`);
     }
