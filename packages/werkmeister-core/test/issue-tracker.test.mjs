@@ -150,7 +150,10 @@ test("the issues guide maps each type to a label, the tracker's type and a templ
   );
   assert.match(md, /- \*\*Type:\*\* bug\n/);
   // SW-400: observations and inferences go in separate sections.
-  assert.match(md, /\*\*Actual\*\* \(observed only; mark anything inferred\)/);
+  assert.match(
+    md,
+    /\*\*Actual\*\* \(observed only; mark anything inferred, or "read from code, not run"\)/,
+  );
   assert.match(md, /\*\*Suspected cause[^\n]*inferences go here/);
   assert.match(
     md,
