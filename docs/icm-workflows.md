@@ -16,7 +16,7 @@ In an `autonomous` workspace the agent runs each check itself, and you review on
 
 ## Picking a work type
 
-`--work-type` takes `feature` (the default), `bugfix`, `incident`, `refactor`, `spike` or `w9r-extension` on `werkmeister workspace new` (and `workspace init`). `incident` gets the bugfix stages. A type found in a repo's or your own `.werkmeister/workflows/` folder uses that workflow (see [Adding your own workflow](#adding-your-own-workflow)). Any other `work_type` gets the feature stages, with a warning.
+`--work-type` takes `feature` (the default), `bugfix`, `incident`, `refactor`, `spike` or `w9r-extension` on `werkmeister workspace new` (and `workspace init`). `incident` gets the bugfix stages. A type found in a repo's, your own or the organization repo's `.werkmeister/workflows/` folder uses that workflow (see [Adding your own workflow](#adding-your-own-workflow)). Any other `work_type` gets the feature stages, with a warning.
 
 ```sh
 werkmeister workspace new my-fix --work-type bugfix
@@ -151,16 +151,18 @@ For `--work-type review`, init uses the first `review/workflow.yaml` it finds in
 
 1. each repo in the workspace, at `<repo>/.werkmeister/workflows/review/` (repos in name order)
 2. your own folder, `~/.werkmeister/workflows/review/`
-3. the built-in of that name, if there is one, else the feature stages
+3. the organization repo, at `<standards_dir>/.werkmeister/workflows/review/`, for a type several repos share. `<standards_dir>` is the standards checkout `overrides.standards_dir` names in `~/.werkmeister/config.yaml` (default `~/.werkmeister/standards`)
+4. the built-in of that name, if there is one, else the feature stages
 
 The first one found replaces the rest whole: a folder named `spike` replaces the built-in spike, and stages are never mixed. Init prints where the workflow came from:
 
 ```text
 [info] work_type "review": workflow from ~/repos/api/.werkmeister/workflows/review.
 [info] work_type "spike": workflow from ~/.werkmeister/workflows/spike (replaces the built-in spike).
+[info] work_type "audit": workflow from ~/.werkmeister/workflows/audit; shadows ~/repos/standards/.werkmeister/workflows/audit.
 ```
 
-When two repos in one workspace both define the type, init warns that the second is shadowed. The create form lists the types it finds in `~/.werkmeister/workflows/` and in each registered repo's checkout. For a type that exists only on a branch, type it under the wizard's "Other" choice or pass `--work-type`.
+The third line shows your own folder's type winning over the organization repo's. When two repos in one workspace both define the type, init warns that the second is shadowed. The create form lists the types it finds in `~/.werkmeister/workflows/`, in the organization repo and in each registered repo's checkout. For a type that exists only on a branch, type it under the wizard's "Other" choice or pass `--work-type`.
 
 ### `workflow.yaml`
 
@@ -182,7 +184,7 @@ Optional per stage: `enter`, `gate`, `standards`, `grants` and `role`. Init rend
 
 `role` (`research`, `spec`, `implement` or `exercise`, or a list of them) makes the stage take the workspace services' `stages:` text for that role, as the built-in stages do ([Stage text](registry-fragments.md#stage-text)). A stage without it takes none. `werkmeister workflow export` writes each built-in stage's roles.
 
-`grants` pre-approves commands for the whole run, so a workflow in a repo may only ask for `issue start`, `issue view` and `pr push:*`. One in your own `~/.werkmeister/workflows/` may also ask for the built-ins' other three, `pr autosquash:*`, `pr thread:*` and `workspace serve:*`: a repo can't, because `workspace serve` follows symlinks out of the workspace, `pr autosquash` rewrites the shared repo's refs and `pr thread` writes to GitHub. A workflow in a cloned repo can't pre-approve anything else, such as `feature up` or `pr open`. Which set a workflow gets follows its real path, so a symlink from `~/.werkmeister/workflows/` into a repo gets the repo's set.
+`grants` pre-approves commands for the whole run, so a workflow in a repo, the organization repo included, may only ask for `issue start`, `issue view` and `pr push:*`. One in your own `~/.werkmeister/workflows/` may also ask for the built-ins' other three, `pr autosquash:*`, `pr thread:*` and `workspace serve:*`: a repo can't, because `workspace serve` follows symlinks out of the workspace, `pr autosquash` rewrites the shared repo's refs and `pr thread` writes to GitHub. A workflow in a cloned repo can't pre-approve anything else, such as `feature up` or `pr open`. Which set a workflow gets follows its real path, so a symlink from `~/.werkmeister/workflows/` into a repo gets the repo's set.
 
 ### Stage files
 
@@ -213,18 +215,18 @@ It also fails on a `version` other than 1, an empty `stages:`, a stage without `
 
 ### Turn it into a template
 
-1. Make `<repo>/.werkmeister/workflows/<type>/` for the team, or `~/.werkmeister/workflows/<type>/` for yourself.
+1. Make `<repo>/.werkmeister/workflows/<type>/` for one repo's team, `<standards_dir>/.werkmeister/workflows/<type>/` for every repo, or `~/.werkmeister/workflows/<type>/` for yourself.
 2. Copy each stage's `CONTEXT.md` to `stages/<name>.md`, without the `NN_` prefix: the order comes from `workflow.yaml`.
 3. Replace paths to other stages with <code v-pre>{{at:&lt;stage&gt;}}</code> and repo paths with <code v-pre>{{repos}}</code>. Delete `## Pre-approved` and the issue-start step.
 4. Write `workflow.yaml` as above.
 5. Run `werkmeister workspace new <ws> --work-type <type>` and check the `workflow from` line.
-6. For the repo level, commit the folder, so everyone who checks the repo out gets it.
+6. For the repo or organization level, commit the folder, so everyone who checks the repo out gets it.
 
 Or let werkmeister do steps 2–4: `werkmeister workflow export <workspace> --to <dir>` writes `workflow.yaml` and `stages/<name>.md` from an icm workspace, strips what werkmeister adds and puts the variables back. It refuses a `--to` that exists and is not empty, and checks that the folder loads before it finishes. An export of a feature, bugfix or refactor workspace carries `workspace serve:*`, `pr autosquash:*` and `pr thread:*`, so it loads only from `~/.werkmeister/workflows/<type>/`: for a repo, delete those grants from `workflow.yaml`, and the command warns which. An autonomous workspace never rendered its human checks, so its export uses each self-check as the human check: edit those. Any other workspace never rendered its self-checks, so the export takes each one from the workspace's template where the stage's human check is unchanged, and warns where it was edited. To start from a built-in, export any workspace of that type.
 
 ### Update a workflow
 
-1. Edit the folder. For the repo level, do it on a branch and merge it like code: a workspace reads the workflow from its own worktree, so it sees the version its branch has.
+1. Edit the folder. For the repo level, do it on a branch and merge it like code: a workspace reads the workflow from its own worktree, so it sees the version its branch has. The organization level is read from the standards checkout itself, so a merged change reaches a machine when that checkout is pulled.
 2. New workspaces get the new version.
 3. Existing workspaces keep the version they were built from until you sync them. Init records the folder, its `version` and a hash of `workflow.yaml` and the stage files in `.werkmeister/workflow.lock`. After an edit to the folder, `werkmeister skills check` names it by its absolute path, then lists the contracts that differ:
 

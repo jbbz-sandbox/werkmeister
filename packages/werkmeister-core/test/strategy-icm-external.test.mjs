@@ -12,6 +12,7 @@ import { WorkspaceError } from "../dist/errors.js";
 import { validateFormData } from "../dist/form_schema.js";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { createWorkspace, getFormSchema } from "../dist/sandbox.js";
+import { listWorkflowTypes } from "../dist/strategies/icm_external.js";
 import { ICM_TEMPLATES, stageGrants, templateFor } from "../dist/strategies/icm_templates.js";
 import { strategyById } from "../dist/strategies/index.js";
 import { initWorkspace, WorkspaceInitError } from "../dist/workspace_init.js";
@@ -469,6 +470,129 @@ test("the create form offers user and repo workflow types and creates a workspac
     ]);
     assert.match(output, /work_type "review": workflow from .*\/workflows\/review\./);
   });
+});
+
+// --- SW-1595: the organization repo, the checkout overrides.standards_dir names.
+
+/** Point overrides.standards_dir at a new standards checkout under *home*; returns its workflows folder, not created. */
+function orgWorkflows(home, org = path.join(home, "org-repo")) {
+  fs.mkdirSync(path.join(org, "comments"), { recursive: true });
+  const cfg = path.join(home, "config.yaml");
+  const text = fs.readFileSync(cfg, "utf8");
+  // withRepos' config already ends in an overrides: section.
+  const section = text.includes("\noverrides:\n") ? "" : "overrides:\n";
+  fs.writeFileSync(cfg, `${text}${section}  standards_dir: ${org}\n`);
+  return path.join(org, ".werkmeister", "workflows");
+}
+
+const ONE = (name) => ({ stages: [{ name, job: name }], files: { [name]: STAGE(name) } });
+
+function initLog(ctx) {
+  const log = collectingReporter();
+  withReporter(log, () => icm.init(ctx));
+  return log.text();
+}
+
+test("SW-1595: a type only in the organization repo is offered by the create form and renders", async () => {
+  await withRepos({}, async (tmp, home) => {
+    const dir = path.join(orgWorkflows(home), "review");
+    writeWorkflow(dir, REVIEW);
+    assert.deepEqual(listWorkflowTypes(), ["review"]);
+    const bundle = await getFormSchema();
+    assert.ok(bundle.schema.properties.work_type.enum.includes("review"));
+    const { workspacePath, output } = await withReporter(collectingReporter(), () =>
+      createWorkspace(
+        { feature: "demo", services: "backend", work_type: "review" },
+        { ...CREATE, cwd: tmp },
+      ),
+    );
+    assert.deepEqual(fs.readdirSync(path.join(workspacePath, "stages")).sort(), [
+      "01_triage",
+      "02_report",
+    ]);
+    assert.ok(output.includes(`work_type "review": workflow from ${dir}.`), output);
+  });
+});
+
+test("SW-1595: repo beats user beats organization beats built-in, and init names what it shadows", async () => {
+  await withWs(async (root, ctx, home) => {
+    const org = path.join(orgWorkflows(home), "spike");
+    const user = path.join(home, "workflows", "spike");
+    const repo = path.join(root, "demo-repo", ".werkmeister", "workflows", "spike");
+    const winner = () => templateFor("spike", root).map((s) => s.name);
+    const from = (dir) => `work_type "spike": workflow from ${dir} (replaces the built-in spike)`;
+    // stages/ from the step before would read as foreign and warn.
+    const init = () => {
+      fs.rmSync(path.join(root, "stages"), { recursive: true, force: true });
+      return initLog(ctx);
+    };
+    assert.deepEqual(
+      winner(),
+      ICM_TEMPLATES.spike.map((s) => s.name),
+    );
+
+    writeWorkflow(org, ONE("from-org"));
+    assert.deepEqual(winner(), ["from-org"]);
+    let log = init();
+    assert.ok(log.includes(`${from(org)}.`), log);
+
+    writeWorkflow(repo, ONE("from-repo"));
+    assert.deepEqual(winner(), ["from-repo"]);
+    log = init();
+    assert.ok(log.includes(`${from(repo)}; shadows ${org}.`), log);
+    assert.doesNotMatch(log, /is shadowed by/);
+    fs.rmSync(repo, { recursive: true });
+
+    writeWorkflow(user, ONE("from-user"));
+    assert.deepEqual(winner(), ["from-user"]);
+    log = init();
+    assert.ok(log.includes(`${from(user)}; shadows ${org}.`), log);
+
+    writeWorkflow(repo, ONE("from-repo"));
+    assert.deepEqual(winner(), ["from-repo"]);
+    log = init();
+    assert.ok(log.includes(`${from(repo)}; shadows ${user} and ${org}.`), log);
+    assert.doesNotMatch(log, /is shadowed by/);
+  }, "spike");
+});
+
+test("SW-1595: an organization type may ask only for a repo type's grants", async () => {
+  // The unset key's default sits inside ~/.werkmeister, beside the user folder whose types get more grants.
+  const byDefault = (home) => path.join(home, "standards", ".werkmeister", "workflows");
+  const inUserFolder = (home) => orgWorkflows(home, path.join(home, "workflows", "org-repo"));
+  for (const place of [(home) => orgWorkflows(home), byDefault, inUserFolder]) {
+    await withWs(async (root, _ctx, home) => {
+      const dir = path.join(place(home), "review");
+      const withGrant = (grant) => ({
+        ...REVIEW,
+        stages: [{ name: "triage", job: "x", grants: [grant] }, REVIEW.stages[1]],
+      });
+      writeWorkflow(dir, withGrant("pr push:*"));
+      assert.deepEqual(stageGrants("review", root), ["pr push:*"]);
+      for (const bad of ["pr open", "workspace serve:*"]) {
+        writeWorkflow(dir, withGrant(bad));
+        assert.throws(
+          () => templateFor("review", root),
+          (e) =>
+            e.message ===
+            `ICM workflow ${dir}: stages[0]: grants ${bad} not allowed (allowed: issue start, issue view, pr push:*)`,
+        );
+      }
+    }, "review");
+  }
+});
+
+test("SW-1595: a standards checkout with no workflows folder, or none at all, changes nothing", async () => {
+  for (const setup of [orgWorkflows, () => {}]) {
+    await withWs(async (root, ctx, home) => {
+      setup(home);
+      assert.deepEqual(listWorkflowTypes(), []);
+      const log = initLog(ctx);
+      assert.match(log, /Wrote stages\/01_questions\/CONTEXT\.md/);
+      assert.doesNotMatch(log, /workflow from|shadow/);
+      assert.ok(!fs.existsSync(path.join(root, ".werkmeister", "workflow.lock")));
+    }, "spike");
+  }
 });
 
 test("the wizard's work_type pattern takes any lowercase-hyphen type", () => {
