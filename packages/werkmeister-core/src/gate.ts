@@ -28,7 +28,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { DOT_DIR, dotDir } from "./dot_dir.js";
+import { DOT_DIR, dotDir, findRecordRoot } from "./dot_dir.js";
 
 // ponytail: duplicated (not imported) from notes.ts's active-standards
 // precedence sentence — this module must stay import-light (no config/yaml
@@ -316,7 +316,8 @@ export function decide(workspaceStart: string, sessionId: string, filePath: stri
   if (!sessionId || sessionId.includes("/") || sessionId.includes("..")) {
     return null;
   }
-  const workspace = findWorkspaceRoot(workspaceStart);
+  // The record root first: a code worktree's own `.werkmeister/` has no manifest (SW-1537).
+  const workspace = findRecordRoot(workspaceStart) ?? findWorkspaceRoot(workspaceStart);
   if (workspace === null) {
     return null;
   }

@@ -234,13 +234,19 @@ Cursor is now Grok Build, and its CLI is `grok` (aliases `agent` and `gork`; it 
 3. Trust the folder once: `grok --trust` in it (or `/hooks-trust` in a session, per Grok's docs).
    Until then Grok loads only `.cursor/mcp.json`: no `AGENTS.md`, skills or hooks. Werkmeister never
    writes `~/.grok`, where Grok keeps the trusted folders.
-4. Run `grok` in the workspace folder, not in a code worktree (`code/<repo>`). Grok reads `.cursor/`
-   and `AGENTS.md` from the git repo it starts in, and each code worktree is a repo of its own:
-   started there, it loads no werkmeister MCP server, hooks or instructions, and says nothing about
-   it (`grok inspect` from a worktree lists 0 hooks). Continue, New Session, Start work and `claude-resume`
-   already open it in the workspace folder.
+4. Run `grok` in the workspace folder; Continue, New Session, Start work and `claude-resume` open it
+   there. It also works in a code worktree (`code/<repo>`). Grok reads its setup only from the git
+   repo it starts in, and each worktree is a repo of its own, so `workspace init` and
+   `werkmeister feature up` give each one a copy: the MCP server in `.cursor/mcp.json`, the hooks in
+   `.grok/hooks/werkmeister.json`, and a rule in `.grok/rules/werkmeister.md` that tells Grok to read
+   the workspace's `AGENTS.md` and where its skills are (they don't load as Grok skills there). Trust
+   each worktree once too; until then it loads only the MCP server.
 
-`.cursor/mcp.json` holds the workspace token itself, so it is git-ignored on the record branch.
+`.cursor/mcp.json` holds the workspace token itself, so git ignores it on the record branch and in each
+worktree, where a `.gitignore` beside the files names only werkmeister's own. A file git would still see
+(the repo tracks it, or has its own `.gitignore` in that folder) is not written, and init says so. A
+container that mounts the worktree can read the token, and an image built from the worktree holds it
+unless `.dockerignore` leaves `.cursor` out.
 
 The hooks are Claude Code's matcher groups with `"version": 1`, which Grok runs with no setting:
 session-start context, standards gate, PR guard, agent state and auto-stop. A Cursor build from
