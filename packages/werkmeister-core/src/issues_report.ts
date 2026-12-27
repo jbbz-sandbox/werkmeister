@@ -92,7 +92,7 @@ ${appRow}
 
 1. ${searchStep}
 2. Title: one-line summary. Label or issue type: from the type table. Body: the template for its type, via \`--body-file\`. In an autonomous workspace \`werkmeister issue create\` takes only a file inside this workspace: not \`-\` (stdin), not a scratchpad or temp path, not under a dot-path (\`.env*\`, \`.werkmeister/\`).
-3. Paste exact commands and error output — don't paraphrase.
+3. Paste exact commands and error output — don't paraphrase. A bug found only by reading code says "read from code, not run" in its problem statement, whatever headings the body uses, and names the command that would confirm it (SW-1573).
 4. Cite this run's own files (\`stages/*/output/*\`, scripts it wrote) by this workspace's record branch on the workspace repo (\`git -C <workspace root> branch --show-current\`) plus the path, or a permalink at the pushed commit, never by the workspace folder: close-out removes the folder, and the issue is usually worked after that.
 5. Tell the person the issue URL, then resume what you were doing.
 
@@ -113,7 +113,7 @@ ${appRow}
 **Expected**
 <what should have happened>
 
-**Actual** (observed only; mark anything inferred)
+**Actual** (observed only; mark anything inferred, or "read from code, not run")
 <what happened — each statement marked (observed) or (inferred)>
 
 **Evidence** (observed only)
