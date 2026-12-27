@@ -93,6 +93,8 @@ export interface FixtureOptions {
   /** The texts `change` holds on main and on the branch, instead of `base` and `changed`, e.g. two pnpm-lock.yaml copies (SW-696). */
   changeBase?: string;
   changeBranch?: string;
+  /** Files of the first repo left with an uncommitted `dirty` line, new or on top of what the branch commits (SW-1391). */
+  dirty?: string[];
   /** Top-level keys added to the fixture's config.yaml, e.g. `{ budget: { host_load: 0.01 } }` (SW-670); fixturePreset refuses any key but CONFIG_KEYS. */
   config?: Record<string, unknown>;
   /** Containers the fake docker shows the scheduler as running, so a start can wait for capacity (SW-685). */
@@ -564,7 +566,8 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
     if (held)
       applyFragmentChange = () => {
         write(path.join(repo, FRAGMENT_FILE), frag as string);
-        git(repo, "commit", "-q", "-am", `change ${FRAGMENT_FILE}`);
+        // Only it: `dirty` changes stay uncommitted (SW-1391).
+        git(repo, "commit", "-q", "-m", `change ${FRAGMENT_FILE}`, "--", FRAGMENT_FILE);
       };
     if (opts.released && name === repos[0]?.name) {
       const pattern = String(YAML.parse(services).repos[name].release_tag);
@@ -586,6 +589,11 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
       git(repo, "push", "-q", "origin", branch, ...merged);
       release = { mergeSha, head, files: [...(changed as string[]), changeset] };
     }
+    if (name === repos[0]?.name)
+      for (const p of opts.dirty ?? []) {
+        fs.mkdirSync(path.dirname(path.join(repo, p)), { recursive: true });
+        fs.appendFileSync(path.join(repo, p), "dirty\n");
+      }
     if (opts.prFile && changed.length)
       write(
         path.join(notes, `pr-${name}.md`),

@@ -90,6 +90,7 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
     staleCompose: false,
     changeBase: undefined as string | undefined,
     changeBranch: undefined as string | undefined,
+    dirty: undefined as string[] | undefined,
     change: undefined as string | undefined,
     workspace: undefined as Record<string, unknown> | undefined,
     config: undefined as Record<string, unknown> | undefined,
@@ -236,7 +237,7 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
         "--change-branch": "changeBranch",
       } as const;
       opts[keys[a]] = fs.readFileSync(file, "utf8");
-    } else if (a === "--change") {
+    } else if (a === "--change" || a === "--dirty") {
       // Written under the fixture's code repo: no absolute path, `..` or `.git` can reach outside it or its hooks.
       const p = argv[++i] ?? "";
       // Any part, any case: `./.git/x` and (case-insensitive disk) `.GIT/x` reach the same folder.
@@ -248,7 +249,8 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
         parts.some((s) => s === ".." || s.toLowerCase() === ".git")
       )
         return { bad: a };
-      opts.change = p;
+      if (a === "--dirty") opts.dirty = [...(opts.dirty ?? []), p];
+      else opts.change = p;
     } else if ((a === "--workspace" || a === "--config") && argv[i + 1] !== undefined) {
       const p = argv[++i] as string;
       const { file, refusal } = resolveFlag(bases, p, stagesDir());
