@@ -13,6 +13,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isFixture } from "werkmeister-core/config";
 import { standardsDirPath, standardsDirProblem } from "werkmeister-core/global_config";
 import {
   checkStandards,
@@ -22,14 +23,33 @@ import {
   universalStandards,
 } from "werkmeister-core/standards";
 import { error, info, success, warn } from "../lib/config.js";
+import { flagBases, resolveFlag } from "../lib/fixture_paths.js";
+
+/** Why `check` may not read *tree* in a fixture run, or null: with-fixture-workspace is pre-approved, so what it checks stays in the workspace. */
+function fixtureRefusal(tree: string): string | null {
+  if (!resolveFlag([process.cwd(), ...flagBases()], tree).file)
+    return `${tree} is not a folder below the workspace or the fixture`;
+  if (!fs.statSync(tree, { throwIfNoEntry: false })?.isDirectory()) return null;
+  // The loader follows links, and prints the file names it finds.
+  const entries = fs.readdirSync(tree, { recursive: true, withFileTypes: true });
+  return entries.some((e) => e.isSymbolicLink())
+    ? `${tree} holds a symlink, which could lead out of the workspace`
+    : null;
+}
 
 export async function run(args: Record<string, unknown>): Promise<void> {
   if (args["action"] === "match") return match(args);
-  if (args["tree"] || args["repo"] || (args["files"] as string[] | undefined)?.length) {
-    error("--tree, --repo and file arguments are for `standards match` only");
+  if (args["repo"] || (args["files"] as string[] | undefined)?.length) {
+    error("--repo and file arguments are for `standards match` only");
     process.exit(1);
   }
-  const { dir, repoTrees, moduleCount, errors, warnings } = checkStandards();
+  const tree = args["tree"] as string | undefined;
+  const refused = tree !== undefined && isFixture() ? fixtureRefusal(path.resolve(tree)) : null;
+  if (refused) {
+    error(`--tree: ${refused}`);
+    process.exit(1);
+  }
+  const { dir, repoTrees, moduleCount, errors, warnings } = checkStandards(tree);
   for (const w of warnings) warn(w);
 
   if (errors.length) {

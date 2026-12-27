@@ -828,7 +828,10 @@ const SPECS: CommandSpec[] = [
           "[files...]",
           "match: repo-relative paths to test against each standard's applies_to globs",
         )
-        .option("--tree <dir>", "match: standards tree to read (default: the configured one)")
+        .option(
+          "--tree <dir>",
+          "standards tree to check or match (default: the configured one); check then doesn't check the repos' own trees",
+        )
         .option("--repo <checkout>", "match: also load <checkout>/.werkmeister/standards/");
     },
     namespace: ([action, files], o) => ({
