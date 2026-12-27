@@ -1,9 +1,9 @@
 /**
- * werkmeister internal fixture [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--released] [--create-fails] [--tty] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--gh-files <path>[,<path>]...] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--jira-statuses <name>[,<name>]...] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--workspace-field <key>=<value>]... [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <args> [--then <args> | --then-append <path> <text> | --then-write <path> <text>]...
+ * werkmeister internal fixture [--help] [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--released] [--create-fails] [--tty] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--gh-files <path>[,<path>]...] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--jira-statuses <name>[,<name>]...] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--workspace-field <key>=<value>]... [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... [<option --help lists>]... <args> [--then <args> | --then-anyway <args> | --then-append <path> <text> | --then-write <path> <text>]...
  *
  * What `.werkmeister/bin/with-fixture-workspace` runs (SW-292): seeds a fixture in a temp folder,
- * runs this same build with each `<args>` from the fixture workspace (stopping at the first
- * failure), prints each `--print` file and the fake gh/docker (and, with --daemon, daemon; with --jira, Jira; with --engine, Engine) calls,
+ * runs this same build with each `<args>` from the fixture workspace (after a
+ * failure only what follows `--then-anyway`), prints each `--print` file and the fake gh/docker (and, with --daemon, daemon; with --jira, Jira; with --engine, Engine) calls,
  * then deletes the folder.
  * main.ts hands it raw argv, so a werkmeister flag like `--services` never reaches commander here.
  */
@@ -20,7 +20,6 @@ import {
 } from "werkmeister-core/fixture_fakes";
 import {
   FIXTURE_FEATURE,
-  type Fixture,
   type FixtureContainer,
   type FixtureOptions,
   type FixtureWorkflow,
@@ -36,9 +35,10 @@ import { workspaceField } from "../lib/fixture_field.js";
 import { BAD_HINT, outsideHint } from "../lib/fixture_hints.js";
 import { flagBases, inside, resolveFlag, stagesDir } from "../lib/fixture_paths.js";
 import { restoreRecord } from "../lib/fixture_record.js";
+import { append, appendable, show, write } from "../lib/fixture_steps.js";
 
 const USAGE =
-  "usage: with-fixture-workspace [--no-wait] [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--released] [--create-fails] [--tty] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--gh-files <path>[,<path>]...] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--jira-statuses <name>[,<name>]...] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--workspace-field <key>=<value>]... [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... <werkmeister args> [--then <werkmeister args> | --then-append <path> <text> | --then-write <path> <text>]...\n(fixture options come first: the first other argument starts the werkmeister args)";
+  "usage: with-fixture-workspace [--no-wait] [--help] [--gate] [--bare] [--daemon] [--exec-runs] [--merged] [--released] [--create-fails] [--tty] [--gh-mergeable MERGEABLE|CONFLICTING|UNKNOWN] [--gh-head <sha>|origin] [--gh-files <path>[,<path>]...] [--session] [--behind] [--slots-full] [--postmortem] [--workspace-repo] [--worktrees] [--jira] [--jira-statuses <name>[,<name>]...] [--engine] [--running <file>] [--queue <feature>[,<feature>]... | --queue <feature>:<waitedMin>[:<service>,...]]... [--issue <ref>] [--pr-field <key>=<value>]... [--pr-line '<key>: <value>']... [--workspace <file>] [--workspace-field <key>=<value>]... [--config <file>] [--services <file>] [--fragment <file>] [--change <path>] [--change-base <file>] [--change-branch <file>] [--fragment-change <file>] [--stale-compose] [--workflow <dir> [--workflow-in repo]] [--print <file>]... [<option --help lists>]... <werkmeister args> [--then <werkmeister args> | --then-anyway <werkmeister args> | --then-append <path> <text> | --then-write <path> <text>]...\n(fixture options come first: the first other argument starts the werkmeister args)";
 
 /** PR-file keys the pre-approved wrapper may set: none reaches a git or Claude call (SW-514). */
 const PR_KEYS = "skip_release|skip_exercise|skip_review|release|status|url";
@@ -263,11 +263,14 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
     } else break;
   }
   const steps: Step[] = [[]];
+  const anyway = new Set<number>();
   for (let j = i; j < argv.length; j++) {
     const a = argv[j] as string;
     const last = steps.at(-1) as Step;
-    if (a === "--then") steps.push([]);
-    else if (a === "--then-append" || a === "--then-write") {
+    if (a === "--then" || a === "--then-anyway") {
+      if (a === "--then-anyway") anyway.add(steps.length);
+      steps.push([]);
+    } else if (a === "--then-append" || a === "--then-write") {
       const [target, text] = [argv[j + 1], argv[j + 2]];
       // --then-write: a stage output only, never a PR file, whose front matter (worktree:, branch:) sends pr steps out of the fixture.
       if (
@@ -285,27 +288,11 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
   }
   if (fields) opts.workspace = { ...opts.workspace, ...fields };
   if (opts.workflow && opts.workflowIn) opts.workflow.in = opts.workflowIn;
-  return { opts, print, steps };
+  return { opts, print, steps, anyway };
 }
 
 /** A werkmeister step's args, a `--then-append` edit (SW-1108), or a `--then-write` file (SW-1247). */
 type Step = string[] | { append: string; text: string } | { write: string; text: string };
-
-/**
- * The wrapper is pre-approved, so an edit may reach only text nothing executes: the seeded workflow's
- * files, or markdown in the fixture workspace (never `.git`, where an appended config runs commands).
- */
-function appendable(target: string): boolean {
-  if (target.startsWith("workflow:"))
-    return /^(workflow\.yaml|stages\/[a-z0-9-]+\.md)$/.test(target.slice("workflow:".length));
-  const parts = target.split(/[\\/]/);
-  return (
-    target.endsWith(".md") &&
-    !path.isAbsolute(target) &&
-    !target.startsWith("-") &&
-    !parts.some((s) => s === ".." || s.toLowerCase() === ".git")
-  );
-}
 
 const runStep = (args: string[], cwd: string, env: NodeJS.ProcessEnv, tty: boolean) =>
   new Promise<number>((resolve) => {
@@ -319,53 +306,15 @@ const runStep = (args: string[], cwd: string, env: NodeJS.ProcessEnv, tty: boole
     child.on("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0)));
   });
 
-/** A `--then-append` step: exit 2 when the target is missing or resolves out of the fixture. */
-export function append(step: { append: string; text: string }, fx: Fixture): number {
-  const inWorkflow = step.append.startsWith("workflow:");
-  const rel = inWorkflow ? step.append.slice("workflow:".length) : step.append;
-  const file = inside(inWorkflow ? (fx.workflowDir ?? null) : fx.workspace, rel);
-  if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
-    console.error(`--then-append: ${step.append}: no such file in the fixture`);
-    return 2;
-  }
-  fs.appendFileSync(file, `${step.text}\n`);
-  return 0;
-}
-
-/** A `--then-write` step: creates or replaces a fixture .md; exit 2 when its folder is missing or it resolves out of the fixture. */
-export function write(step: { write: string; text: string }, fx: Fixture): number {
-  const root = fs.realpathSync(fx.workspace);
-  const file = inside(root, step.write);
-  const dir = file && path.dirname(file);
-  const realDir = dir && fs.existsSync(dir) ? fs.realpathSync(dir) : null;
-  // inside() realpaths only what exists: check the folder too, and refuse a dangling link, which the write would follow.
-  const dangling = file && fs.lstatSync(file, { throwIfNoEntry: false }) && !fs.existsSync(file);
-  if (
-    !file ||
-    !realDir ||
-    (realDir !== root && !inside(root, realDir)) ||
-    dangling ||
-    (fs.existsSync(file) && !fs.statSync(file).isFile())
-  ) {
-    console.error(
-      `--then-write: ${step.write}: no such folder in the fixture, or not a file in it`,
-    );
-    return 2;
-  }
-  fs.writeFileSync(file, `${step.text}\n`);
-  return 0;
-}
-
-function show(label: string, file: string): void {
-  const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "(none)\n";
-  process.stdout.write(`--- ${label}\n${text}${text.endsWith("\n") ? "" : "\n"}`);
-}
-
 // SW-1255: only init writes compose.yml (and .env's FEATURE), so a bare first step fails twice.
 const INIT_FIRST =
   "feature up, pr gate and pr open need init's compose.yml: put init first, e.g. `workspace init --no-build --then feature up` (`--gate` runs init itself)";
 
 export async function run(argv: string[], base?: string | string[] | null): Promise<void> {
+  if (argv[0] === "--help") {
+    console.log([USAGE, INIT_FIRST, "", ...Object.values(BAD_HINT)].join("\n"));
+    return;
+  }
   const parsed = parse(argv, base);
   if ("bad" in parsed || parsed.steps.some((s) => Array.isArray(s) && s.length === 0)) {
     if ("bad" in parsed)
@@ -388,6 +337,7 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
     opts: { workflowIn, tty, ...opts },
     print,
     steps,
+    anyway,
   } = parsed;
   let seed: ReturnType<typeof fixturePreset>;
   try {
@@ -451,7 +401,8 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
       code = await runStep(["workspace", "init", "--no-build"], fx.workspace, env, tty);
       if (code === 0) fx.applyFragmentChange?.();
     }
-    for (const step of code === 0 ? steps : []) {
+    for (const [n, step] of code === 0 ? steps.entries() : []) {
+      if (code !== 0 && !anyway.has(n)) continue;
       // Close-out deletes the workspace folder; a later step runs from the fixture root (SW-1126).
       const cwd = fs.existsSync(fx.workspace) ? fx.workspace : fx.root;
       code = Array.isArray(step)
@@ -459,7 +410,7 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
         : "append" in step
           ? append(step, fx)
           : write(step, fx);
-      if (code !== 0) break;
+      if (anyway.size) console.log(`--- exit ${code}: ${Object.values(step).join(" ")}`);
     }
     if (print.length && !restoreRecord(fx)) code ||= 1;
     for (const p of print) {

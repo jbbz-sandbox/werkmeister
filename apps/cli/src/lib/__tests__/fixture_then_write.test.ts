@@ -8,7 +8,8 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
 import type { Fixture } from "werkmeister-core/fixture_workspace";
 
-import { parse, write } from "../../commands/fixture.js";
+import { parse } from "../../commands/fixture.js";
+import { write } from "../fixture_steps.js";
 
 let tmp: string;
 beforeAll(() => {
