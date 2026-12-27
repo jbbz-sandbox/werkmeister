@@ -286,7 +286,7 @@ export function pathDefault(
 // Load / save
 // ---------------------------------------------------------------------------
 
-function isDict(value: unknown): value is Record<string, unknown> {
+export function isDict(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

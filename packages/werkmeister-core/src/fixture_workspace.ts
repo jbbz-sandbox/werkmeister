@@ -16,7 +16,7 @@ import { COMPOSE_FILE } from "./compose_file.js";
 import { containerOf } from "./config.js";
 import { dotDir } from "./dot_dir.js";
 import { writeFakes } from "./fixture_fakes.js";
-import { INGRESS_DEFAULTS } from "./global_config.js";
+import { _INGRESS_PROMPTS, isDict, loadIngress } from "./global_config.js";
 import { WORKSPACE_ROOT_REPO } from "./machine_setup.js";
 import { gitEnv } from "./proc.js";
 import { expandPlaceholders } from "./registry_sync.js";
@@ -150,7 +150,7 @@ const QUEUE_ENTRY =
   /^([a-z0-9][a-z0-9-]*)(?::(\d+)(?::([a-z0-9][a-z0-9-]*(?:,[a-z0-9][a-z0-9-]*)*))?)?$/;
 
 // The only config.yaml keys --config may add: others (jira, github_ingest, paths…) reach real services or repos from a pre-approved run.
-const CONFIG_KEYS = ["budget", "workspace_ask_rules"];
+const CONFIG_KEYS = ["budget", "workspace_ask_rules", "ingress"];
 // The fake gh prints these unescaped in its JSON, so only GitHub's mergeable states, a full sha or `origin` pass (SW-922).
 export const GH_MERGEABLE = ["MERGEABLE", "CONFLICTING", "UNKNOWN"];
 export const GH_HEAD = /^([0-9a-f]{40}|origin)$/;
@@ -308,6 +308,19 @@ export function fixturePreset({
     throw new Error(`--config may not set ${refused.join(", ")}: only ${CONFIG_KEYS.join(", ")}`);
   if (opts.ghMergeable !== undefined && !GH_MERGEABLE.includes(opts.ghMergeable))
     throw new Error(`ghMergeable: one of ${GH_MERGEABLE.join(", ")}`);
+  // Not certs_dir: a real folder, bind-mounted into Caddy (SW-1476).
+  const ingress = opts.config?.["ingress"];
+  const domains = _INGRESS_PROMPTS.filter((p) => p.key !== "certs_dir");
+  if (
+    ingress !== undefined &&
+    (!isDict(ingress) ||
+      Object.entries(ingress).some(
+        ([k, v]) =>
+          typeof v !== "string" ||
+          !domains.some((p) => p.key === k && new RegExp(`^${p.pattern}`).test(v)),
+      ))
+  )
+    throw new Error("--config ingress: only local_domain and remote_domain, each a DNS domain");
   if (opts.ghHead !== undefined && !GH_HEAD.test(opts.ghHead))
     throw new Error("ghHead: a 40-hex commit sha, or origin");
   if (opts.ghFiles?.some((f) => !GH_FILE.test(f)))
@@ -438,7 +451,7 @@ export function seedFixture(root: string, opts: FixtureOptions = {}): Fixture {
     repos_root: path.join(root, "repos"),
     workspaces_root: path.join(root, "ws"),
     werkmeister_home: dotDir(home),
-    local_domain: INGRESS_DEFAULTS.local_domain,
+    local_domain: loadIngress(opts.config ?? {}).local_domain,
   });
   write(path.join(root, "services.yaml"), services);
   write(path.join(root, "ports.yaml"), PORTS);
