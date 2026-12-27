@@ -702,7 +702,7 @@ test("each template renders with no undefined and a route per stage", async () =
           assert.match(c, /finds a `review\.md` with earlier rounds builds on them/, `${wt}/${d}`);
           assert.match(
             c,
-            /After the last round, append a `\| criterion \| result \| evidence \|` table[^.]*the final round only/,
+            /before the gate run that follows the last round, append to `output\/review\.md` a `\| criterion \| result \| evidence \|` table[^.]*the final round only/,
             `${wt}/${d}`,
           );
           assert.match(
