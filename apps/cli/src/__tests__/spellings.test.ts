@@ -267,6 +267,10 @@ const CASES: [string[], string[]][] = [
     ["standards", "check"],
   ],
   [
+    ["standards", "check", "--tree", "/t"],
+    ["standards", "check", "--tree", "/t"],
+  ],
+  [
     ["standards", "match", "a.ts", "--tree", "/t"],
     ["standards", "match", "a.ts", "--tree", "/t"],
   ],

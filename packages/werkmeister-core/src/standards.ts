@@ -593,6 +593,8 @@ export interface StandardsCheck {
  * the standards each registered service and repo names. Runs in-process and only reads
  * files; it does not call the werkmeister daemon.
  *
+ * @param tree - Another standards folder to check in place of the global one, such as a branch of it
+ *   before you merge. The repos' folders are then not checked, only read for the standards services and repos name.
  * @returns The folders checked, how many modules were found, and every problem
  *   as a message. It never decides pass or fail for you: treat a non-empty
  *   `errors` as a failure if your use needs that.
@@ -607,14 +609,17 @@ export interface StandardsCheck {
  * console.log(`${moduleCount} module(s) checked`);
  * ```
  */
-export function checkStandards(): StandardsCheck {
-  const dir = standardsDirPath();
-  const repoTrees = repoStandardTrees();
+export function checkStandards(tree?: string): StandardsCheck {
+  const dir = tree === undefined ? standardsDirPath() : path.resolve(tree);
+  const allRepoTrees = repoStandardTrees();
+  const repoTrees = tree === undefined ? allRepoTrees : [];
 
-  const problem = standardsDirProblem();
+  const missing = !fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory();
+  const problem =
+    tree === undefined ? standardsDirProblem() : missing ? `${dir} is not a standards tree` : null;
   if (problem) return { dir, repoTrees, moduleCount: 0, errors: [problem], warnings: [] };
 
-  const modules = loadStandardsModules();
+  const modules = loadStandardsModules(dir);
   if (!Object.keys(modules).length) {
     return {
       dir,
@@ -628,12 +633,13 @@ export function checkStandards(): StandardsCheck {
   const all: StandardModules = { ...modules };
   const ownModules: Record<string, StandardModules> = {};
   const repoErrors: string[] = [];
-  for (const tree of repoTrees) {
-    const repo = path.basename(path.resolve(tree, "..", ".."));
-    const repoModules = loadTree(tree);
+  // Read with `tree` too: a service or a repo may name the repo's own standard.
+  for (const repoTree of allRepoTrees) {
+    const repo = path.basename(path.resolve(repoTree, "..", ".."));
+    const repoModules = loadTree(repoTree);
     ownModules[repo] = repoModules;
     const tag = (e: string) => `${repo}: ${e}`;
-    repoErrors.push(...validateStandardModules(tree).map(tag));
+    repoErrors.push(...validateStandardModules(repoTree).map(tag));
     repoErrors.push(...validateModuleReferences(repoModules).map(tag));
     for (const domain of Object.keys(repoModules)) {
       if (domain in modules) {
@@ -650,11 +656,11 @@ export function checkStandards(): StandardsCheck {
   return {
     dir,
     repoTrees,
-    moduleCount: Object.keys(all).length,
+    moduleCount: Object.keys(tree === undefined ? all : modules).length,
     errors: [
-      ...validateStandardModules(),
+      ...validateStandardModules(dir),
       ...validateModuleReferences(modules),
-      ...repoErrors,
+      ...(tree === undefined ? repoErrors : []),
       ...service.errors,
       ...repoStandardsProblems(loadReposConfig(), modules, ownModules),
     ],

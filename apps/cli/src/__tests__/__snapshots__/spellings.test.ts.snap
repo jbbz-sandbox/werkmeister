@@ -491,6 +491,14 @@ exports[`command spellings > ["skills","check"] 1`] = `
 }
 `;
 
+exports[`command spellings > ["standards","check","--tree","/t"] 1`] = `
+{
+  "action": "check",
+  "files": [],
+  "tree": "/t",
+}
+`;
+
 exports[`command spellings > ["standards","check"] 1`] = `
 {
   "action": "check",
