@@ -1,4 +1,4 @@
-import type { On } from "claude-code";
+import type { On, SessionMessage } from "claude-code";
 import type { Engine, Plugin } from "claude-code/testing";
 import { test as baseTest, expect, mock } from "claude-code/testing";
 import type { FormField, WorkspaceRow } from "../types";
@@ -7,6 +7,7 @@ import {
   actionsFor,
   applyFormFields,
   buildRows,
+  CUT_OFF_PROMPT,
   display,
   formFields,
   HELD_WAKE_PROMPT,
@@ -3526,7 +3527,7 @@ const ENDED = { answer: "", durationMs: 1, isAborted: false, reason: "answer" as
  * `hold(at)` writes (or rewrites) the wake after setup, as the band's first poll runs at session start;
  * `hold(null)` is its claim. `pause()` pauses the workspace.
  */
-function heldWakeSession(on: On, session = "s-me") {
+function heldWakeSession(on: On, session = "s-me", refusals = 0) {
   let at: string | null = null;
   let paused: { at: string; containers: string[] } | null = null;
   const held = () => ({
@@ -3547,6 +3548,7 @@ function heldWakeSession(on: On, session = "s-me") {
   on("turn.complete", (_$, e) => ({ text: e.answer }));
   on("tool.call", () => ({ result: "ok", text: "ok" }));
   on("prompt.submit", (_$, e) => {
+    if (refusals-- > 0) throw new Error("not now");
     prompts.push({ text: e.text, origin: e.origin });
     return { text: e.text };
   });
@@ -3638,6 +3640,146 @@ test("a held PR wake waits while Desktop's wrap_up box asks the person, then fol
   await $.prompt.submit(typed("decided"));
   await w.clock.advance(15000);
   expect(prompts.map((p) => p.text)).toEqual(["decided", HELD_WAKE_PROMPT]);
+});
+
+/** What Claude Code 2.1.358 records on resume for a call the session's end cut off, before its own "No response requested." */
+const CUT_OFF =
+  "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]";
+const says = (text: string): SessionMessage => ({ role: "assistant", text, toolUses: [] });
+const FILLER = says("No response requested.");
+/** A tool call and the row that holds its result. */
+const called = (text: string, tool = "AskUserQuestion", id = "q1"): SessionMessage[] => [
+  { role: "assistant", text: "", toolUses: [{ tool_use_id: id, tool, input: {}, text }] },
+  {
+    role: "user",
+    text: "",
+    toolUses: [],
+    toolResults: [{ tool_use_id: id, text, isError: text === CUT_OFF }],
+  },
+];
+
+/** A band session in abc past its first poll, then started over *rows*; `reads()` counts the transcript reads. */
+async function resumed(
+  $: Engine,
+  on: On,
+  rows: SessionMessage[],
+  { refusals = 0, source = "resume" as "resume" | "startup" } = {},
+) {
+  const s = heldWakeSession(on, "s-me", refusals);
+  let reads = 0;
+  on("session.messages", () => {
+    reads++;
+    return { value: rows };
+  });
+  on("classic.SessionStart", () => ({}));
+  await $.session.start({ cwd: "/ws/abc/repo", surface: "terminal", isInteractive: true });
+  await s.w.clock.settle();
+  await $.classic.SessionStart({ source });
+  return { ...s, reads: () => reads };
+}
+
+test("a question cut off when the session ended is asked again on resume, by one plugin prompt (SW-1582)", async ($, on) => {
+  const { w, prompts } = await resumed($, on, [...called(CUT_OFF), FILLER]);
+  await w.clock.advance(15000);
+  expect(prompts).toEqual([
+    { text: CUT_OFF_PROMPT, origin: { kind: "plugin", name: "werkmeister" } },
+  ]);
+  await w.clock.advance(30000);
+  expect(prompts).toHaveLength(1);
+});
+
+test("a question cut off beside another call is asked again (SW-1582)", async ($, on) => {
+  const [askRow, askResult] = called(CUT_OFF);
+  const [bashRow, bashResult] = called("ok", "Bash", "b1");
+  const rows = [askRow, bashRow, bashResult, askResult, FILLER] as SessionMessage[];
+  const { w, prompts } = await resumed($, on, rows);
+  await w.clock.advance(15000);
+  expect(prompts).toHaveLength(1);
+});
+
+test("a session that was not resumed never reads its transcript for a cut-off question (SW-1582)", async ($, on) => {
+  const rows = [...called(CUT_OFF), FILLER];
+  const { w, prompts, reads } = await resumed($, on, rows, { source: "startup" });
+  await w.clock.advance(15000);
+  expect(reads()).toBe(0);
+  expect(prompts).toHaveLength(0);
+});
+
+for (const [what, rows] of Object.entries({
+  "an answered question": [
+    ...called('Your questions have been answered: "Pick one?"="A"'),
+    says("Going with A."),
+  ],
+  "an answer just recorded": called('Your questions have been answered: "Pick one?"="A"'),
+  "no question": [says("Done.")],
+  "another call cut off": [...called(CUT_OFF, "Bash"), FILLER],
+  "a question the person dismissed": called("The user doesn't want to proceed with this tool use."),
+  "a cut-off question the agent has replied to since": [
+    ...called(CUT_OFF),
+    FILLER,
+    says("Asking again."),
+  ],
+  "a cut-off question answered in the window that still showed it": [
+    ...called(CUT_OFF),
+    FILLER,
+    ...called('Your questions have been answered: "Pick one?"="A"').slice(1),
+  ],
+}))
+  test(`resuming over ${what} sends no prompt (SW-1582)`, async ($, on) => {
+    const { w, prompts, reads } = await resumed($, on, rows);
+    await w.clock.advance(30000);
+    expect(reads()).toBe(1);
+    expect(prompts).toHaveLength(0);
+  });
+
+test("a cut-off question waits while a turn runs or the workspace is paused (SW-1582)", async ($, on) => {
+  const { w, prompts, pause } = await resumed($, on, [...called(CUT_OFF), FILLER]);
+  await $.turn.start({ text: "work", turnId: "t1" });
+  await w.clock.advance(15000);
+  expect(prompts).toHaveLength(0);
+  pause(true);
+  await $.turn.complete({ ...ENDED, turnId: "t1" });
+  await w.clock.advance(15000);
+  expect(prompts).toHaveLength(0);
+  pause(false);
+  await w.clock.advance(15000);
+  expect(prompts).toHaveLength(1);
+});
+
+test("a poll while the resume's own hooks still run sends no prompt: the message it resumed with may answer the question (SW-1582)", async ($, on) => {
+  let finish = () => {};
+  const hooks = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const s = heldWakeSession(on);
+  on("session.messages", () => ({ value: [...called(CUT_OFF), FILLER] }));
+  on("classic.SessionStart", async () => {
+    await hooks;
+    return {};
+  });
+  await $.session.start({ cwd: "/ws/abc/repo", surface: "terminal", isInteractive: true });
+  const start = $.classic.SessionStart({ source: "resume" });
+  await s.w.clock.advance(15000);
+  expect(s.prompts).toHaveLength(0);
+  finish();
+  await start;
+  await s.w.clock.advance(15000);
+  expect(s.prompts).toHaveLength(1);
+});
+
+test("a cut-off question and a held PR wake get one prompt a poll, the question first (SW-1582)", async ($, on) => {
+  const { w, prompts, hold } = await resumed($, on, [...called(CUT_OFF), FILLER]);
+  hold();
+  await w.clock.advance(15000);
+  expect(prompts.map((p) => p.text)).toEqual([CUT_OFF_PROMPT]);
+});
+
+test("a cut-off question the session refused is asked again at the next poll (SW-1582)", async ($, on) => {
+  const { w, prompts } = await resumed($, on, [...called(CUT_OFF), FILLER], { refusals: 1 });
+  await w.clock.advance(15000);
+  expect(prompts).toHaveLength(0);
+  await w.clock.advance(15000);
+  expect(prompts).toHaveLength(1);
 });
 
 /** A band session in abc whose status holds a pending grant "continue" until it is claimed (SW-1024). */
