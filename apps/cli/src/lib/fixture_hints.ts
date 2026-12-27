@@ -18,6 +18,8 @@ export const BAD_HINT: Record<string, string> = {
   "--gh-files": "--gh-files: repo-relative paths, comma-separated, e.g. .werkmeister/services.yaml",
   "--jira-statuses":
     '--jira-statuses: up to 8 status names (letters and spaces), comma-separated, e.g. "To Do,In Progress,Done"',
+  "--then-anyway":
+    "--then-anyway: a --then step that runs even when an earlier step failed; each step's exit code is printed, and the run exits with the last one's",
   "--pr-field":
     "--pr-field: skip_release, skip_exercise, skip_review, release, status (one line) or url (https://github.com/o/<repo>/pull/<n>) =<value>",
   "--pr-line":

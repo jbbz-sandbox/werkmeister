@@ -11,9 +11,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { type Fixture, seedFixture } from "werkmeister-core/fixture_workspace";
 
-import { append, parse, run } from "../../commands/fixture.js";
+import { parse, run } from "../../commands/fixture.js";
 import { inside } from "../fixture_paths.js";
 import { restoreRecord } from "../fixture_record.js";
+import { append } from "../fixture_steps.js";
 
 let tmp: string;
 beforeAll(() => {
