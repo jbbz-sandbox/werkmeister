@@ -35,7 +35,8 @@ export const BAD_HINT: Record<string, string> = {
     "--issue-comments: a file holding a YAML list of comment texts for that issue, oldest first",
   "--pr-line":
     '--pr-line: one raw line "<key>: <value>", key skip_release, skip_exercise, skip_review or release (status: --pr-field)',
-  "--issue": "--issue: a GitHub issue as owner/repo#number, e.g. o/app#1",
+  "--issue":
+    "--issue: a GitHub issue as owner/repo#number, e.g. o/app#1, or with --jira a Jira key, e.g. SW-595",
   "--change": "--change: a path inside the code repo, e.g. plugins/x/y.ts",
   "--running":
     "--running: a file under the worktree or the workspace's stages/, one feature<TAB>workspace<TAB>startedAt<TAB>memoryBytes<TAB>nanoCpus[<TAB>execs[<TAB>asking 0|1]] line per container",

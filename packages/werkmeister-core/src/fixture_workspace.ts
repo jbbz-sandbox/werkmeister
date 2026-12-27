@@ -459,7 +459,9 @@ ${githubProject(repos.map((r) => r.name))}${opts.jira ? jiraProject(opts.jira) :
     ...(opts.feature === false
       ? { task: "demo", work_type: "feature" }
       : { feature: FIXTURE_FEATURE, services: (opts.workspaceServices ?? ["lib"]).join(",") }),
-    ...(opts.issue ? { issue_id: opts.issue, project: FIXTURE_PROJECT } : {}),
+    ...(opts.issue
+      ? { issue_id: opts.issue, project: opts.issue.includes("#") ? FIXTURE_PROJECT : "sw" }
+      : {}),
     ...(opts.workflow && { context_strategy: "icm", work_type: opts.workflow.type }),
     ...opts.workspace,
   };
