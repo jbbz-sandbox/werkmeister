@@ -759,16 +759,13 @@ export async function admitServiceStart(
       ) {
         // Release instead of hold (SW-675): two gates each holding core while waiting for one more
         // service deadlock a full budget. Stopped, not removed: one request then brings back the set.
-        await stop(feature, { grant: false });
+        const by = `the capacity wait to start ${services.join(", ")} released it`;
+        await stop(feature, { grant: false, by });
         released = ownRunning.map((c) => c.name);
-        // So a gate row that finds its container stopped names this stop, not an outside one (SW-1080).
+        // Again without `asked`: nobody asked for it, so a later grant tells the session (SW-1080).
         // Best effort, as in stop(): a folder unseen from a container must not end the wait.
         try {
-          writeLastStop(workspace, {
-            at: new Date().toISOString(),
-            why: `the capacity wait to start ${services.join(", ")} released it`,
-            killed: [],
-          });
+          writeLastStop(workspace, { at: new Date().toISOString(), why: by, killed: [] });
         } catch (e) {
           warn(`Could not record why '${feature}' stopped: ${(e as Error).message}`);
         }
@@ -1325,6 +1322,18 @@ export function lastExecMarker(workspaceRoot: string): string {
   return path.join(dotDir(workspaceRoot), "last-exec");
 }
 
+/**
+ * SW-1213: there, and beaten with the exec marker, only while `runGate` runs: the plugin's Stop guard
+ * holds its proposed-item prompt until the gate ends. `last-exec` can't say that: it outlives the gate.
+ */
+// shortcut: one marker per workspace, so of two gates running at once the first to end removes it; write the run id and remove only its own if that shows.
+export function gateRunningMarker(workspaceRoot: string): string {
+  return path.join(dotDir(workspaceRoot), "gate-running");
+}
+
+/** Three of `runGate`'s 60 s beats, as in the plugin's gate-running.ts: an older marker is a killed gate's. */
+const GATE_STALE_MS = 3 * 60_000;
+
 function mtimeMs(p: string): number | null {
   try {
     return fs.statSync(p).mtimeMs;
@@ -1455,6 +1464,8 @@ export function idleStopFeature(input: IdleStopInput): string | null {
   // A headless turn ends its "session" every turn; the next turn needs the containers.
   if (entrypoint?.startsWith("sdk")) return null;
   if (otherLiveSessions(workspaceRoot, sessionId).length) return null;
+  // SW-1603: a detached gate outlives its session. What it leaves up when it ends, the idle reaper stops.
+  if (Date.now() - (mtimeMs(gateRunningMarker(workspaceRoot)) ?? 0) < GATE_STALE_MS) return null;
   // A live whole-feature wait: its containers are already stopped, and a plain stop would drop the queued
   // start (SW-1017, SW-1033). A left-over waiting.json (out of the queue) does not hold the stop.
   const w = readWaiting(workspaceRoot);
@@ -1849,21 +1860,50 @@ export function killedNudge(why: string, killed: string[]): string {
  * Record a stop someone asked for (SW-1581): the PR gate reads a killed row with no stop on record as out of
  * memory. With none of *containers* up it takes nothing down, and the record of the stop that did stays.
  */
-function recordAskedStop(workspace: string, containers: ContainerStatus[], why: string): void {
-  if (containers.some((c) => ["running", "paused"].includes(c.status)))
-    writeLastStop(workspace, { at: new Date().toISOString(), why, killed: [], asked: true });
+function recordAskedStop(
+  workspace: string,
+  containers: ContainerStatus[],
+  why: string,
+  part = false,
+): void {
+  if (!containers.some((c) => ["running", "paused"].includes(c.status))) return;
+  const names = part && { containers: containers.map((c) => c.name) };
+  const at = new Date().toISOString();
+  writeLastStop(workspace, { at, why, killed: [], asked: true, ...names });
 }
+
+/** {@link recordAskedStop} for a verb about to take *feature*, or its *service* alone, down (SW-1603). Best effort. */
+async function recordTakedown(feature: string, why: string, service?: string): Promise<void> {
+  const workspace = workspaceForFeature(feature);
+  if (!workspace) return;
+  try {
+    const all = await getContainerStatus(feature);
+    const going = service ? all.filter((c) => c.service === service) : all;
+    recordAskedStop(workspace, going, why, !!service);
+  } catch (e) {
+    warn(`Could not record why '${feature}' goes down: ${(e as Error).message}`);
+  }
+}
+
+/** The `by` of the SessionEnd hook's stop, sent through the daemon or run locally. */
+export const AUTO_STOP = "the session's auto-stop: its last session ended";
 
 /**
  * Stop *feature*'s containers, leaving them and its slot in place so
  * `restart`/`up` can resume it.
+ *
+ * *why* marks a stop nobody in the workspace asked for; *by* names who asked for any other (SW-1603).
  *
  * Throws `NOT_RUNNING` when the feature holds no slot and is not queued (queued only: it leaves the
  * queue and returns `slot: null`), and `COMPOSE_STOP_FAILED` when a container fails to stop.
  */
 export async function stop(
   feature: string,
-  { grant = true, why }: { grant?: boolean; why?: string } = {},
+  {
+    grant = true,
+    why,
+    by = "a `feature stop`",
+  }: { grant?: boolean; why?: string; by?: string } = {},
 ): Promise<StopResult> {
   refuseInsideOwnContainer(feature, "stop");
   // A person's or agent's own stop also ends its queued start (SW-1017). Not preemption's or the reaper's
@@ -1882,16 +1922,13 @@ export async function stop(
     // Best effort: a folder gone, or unseen from a container (SW-860), must not block the stop.
     try {
       if (why) {
-        // *why* marks a stop nobody in the workspace asked for: name what it kills to the session (SW-856).
+        // Nobody in the workspace asked: name what it kills to the session (SW-856).
         const killed = await runningExecCommands(
           containers.filter((c) => c.status === "running").map((c) => c.name),
         );
         writeLastStop(workspace, { at: new Date().toISOString(), why, killed });
         if (killed.length) writeNudge(workspace, killedNudge(why, killed));
-      } else {
-        const asked = "a `feature stop`, Stop on its card, or the session's auto-stop";
-        recordAskedStop(workspace, containers, asked);
-      }
+      } else recordAskedStop(workspace, containers, by);
     } catch (e) {
       warn(`Could not tell '${feature}' why it stopped: ${(e as Error).message}`);
     }
@@ -2169,6 +2206,7 @@ async function downUntimed(
   if (removeVolumes) {
     info("Per-feature Docker volumes will be removed");
   }
+  await recordTakedown(feature, "a `feature down`");
   // A failed teardown still releases the slot rather than stranding it, but
   // it is said out loud: the caller's summary otherwise reads as success.
   const containersRemoved = await composeDownAsync(feature, { removeVolumes, signal });
@@ -2273,6 +2311,8 @@ export async function removeService(feature: string, service: string): Promise<R
   // Restarting is what removes the departing service's container; with nothing
   // left to run there is no container to keep, so the whole project goes down.
   let containersStopped = false;
+  const by = `removing the service ${service}`;
+  await recordTakedown(feature, by, remaining.length ? service : undefined);
   if (remaining.length) {
     info("Restarting containers...");
     composeUp(feature);
@@ -2747,6 +2787,7 @@ export async function runClean({
         continue;
       }
       info(`Stopping ${feature}...`);
+      await recordTakedown(feature, "a `machine clean --all`");
       if (!composeDown(feature, { removeVolumes: true })) {
         warn(`Containers for '${feature}' may still exist -- see the docker compose output above`);
       }

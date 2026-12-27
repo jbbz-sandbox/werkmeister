@@ -14,7 +14,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import YAML from "yaml";
 
-import { clearNotice, raiseNotice, readLastStop, writeWakeNudge } from "./agent_state.js";
+import {
+  clearNotice,
+  raiseNotice,
+  readLastStop,
+  writeLastStop,
+  writeWakeNudge,
+} from "./agent_state.js";
 import {
   changedStartFields,
   hostAccess,
@@ -64,6 +70,7 @@ import type { IssueTrackerStrategy } from "./issue_trackers/types.js";
 import { checkForwardHealth } from "./k8s.js";
 import {
   GATE_CAPACITY_WAIT_MS,
+  gateRunningMarker,
   grantWaiters,
   idleStopMinutes,
   lastExecMarker,
@@ -266,8 +273,8 @@ export interface Deps {
     /** Its workspace's local services. */
     services: string[];
   }[];
-  /** Stop the workspace's feature containers; one line, never throws. */
-  stop: (ws: string) => Promise<string>;
+  /** Stop the workspace's feature containers, *by* naming who for the stop record; one line, never throws. */
+  stop: (ws: string, by: string) => Promise<string>;
   /** Whether the `pr watch` schedule is installed. Its state type is internal; only the CLI reads it. */
   prWatch: () => PrWatchScheduleState;
   /** Whether the daemon receives pushed GitHub events, which run a `pr watch` pass too. Absent: no. */
@@ -448,11 +455,11 @@ async function withTracking(
 }
 
 /** Stop *ws*'s feature containers, keeping slot and volumes (SW-39). */
-async function stopWorkspace(ws: string): Promise<string> {
+async function stopWorkspace(ws: string, by: string): Promise<string> {
   const feature = readEnv(ws, "FEATURE");
   if (!feature) return "containers already stopped";
   try {
-    await stopFeature(feature);
+    await stopFeature(feature, { by });
     return "containers stopped (slot and volumes kept; `werkmeister feature up` resumes)";
   } catch (e) {
     if ((e as { code?: string }).code === "NOT_RUNNING") return "containers already stopped";
@@ -466,12 +473,20 @@ const EXEC_BEAT_MS = 60_000;
 const DEFAULT_TEST_TIMEOUT_S = 1800;
 
 /**
- * SW-1213: there, and beaten with the exec marker, only while `runGate` runs: the plugin's Stop guard
- * holds its proposed-item prompt until the gate ends. `last-exec` can't say that: it outlives the gate.
+ * SW-1603: record that a gate which *began* then stops the *containers* it started, for a second gate in this
+ * workspace. A whole-feature stop recorded during the gate stays: it took them down first, and its session may
+ * still hear of it.
  */
-// shortcut: one marker per workspace, so of two gates running at once the first to end removes it; write the run id and remove only its own if that shows.
-function gateRunningMarker(ws: string): string {
-  return path.join(dotDir(ws), "gate-running");
+function recordGateStop(ws: string, containers: string[], began: number): void {
+  const last = readLastStop(ws);
+  if (last && !last.containers && Date.parse(last.at) >= began) return;
+  const why = "a `pr gate` or `pr open` that ended, and stops what it started";
+  try {
+    const at = new Date().toISOString();
+    writeLastStop(ws, { at, why, killed: [], asked: true, containers });
+  } catch {
+    // a missing dot-dir must not fail the gate
+  }
 }
 
 /** Record that the gate is about to `docker exec`, so the idle reaper keeps the containers. */
@@ -1113,6 +1128,7 @@ export async function runGate(
         detail: `started ${started.join(", ")} for the gate, left running for \`pr open\``,
       });
     else if (started.length) {
+      recordGateStop(ws, started, startedMs);
       const stop = await deps.run("docker", ["stop", ...started]);
       result?.checks.push({
         name: "containers",
@@ -1849,7 +1865,11 @@ async function gateChecks(
     }
     // SW-1576: killed again on its retry, a rerun won't help, even when its container went down with it.
     const killedFirst =
-      why && firstCode === 137 && res.code !== 0 && !timedOut && !stopSince(began, startedBefore);
+      why &&
+      firstCode === 137 &&
+      res.code !== 0 &&
+      !timedOut &&
+      !stopSince(container, began, startedBefore);
     const killedTwice = killedFirst && res.code === 137;
     const gone =
       res.code && !killedTwice ? await stoppedUnder(container, began, startedBefore) : null;
@@ -1866,7 +1886,11 @@ async function gateChecks(
       );
       killedIn.add(container);
       add(name, false, lines.join("\n"));
-    } else if (gone?.down && killedIn.has(container) && !stopSince(began, startedBefore)) {
+    } else if (
+      gone?.down &&
+      killedIn.has(container) &&
+      !stopSince(container, began, startedBefore)
+    ) {
       // The killed row took it down: "rerun" here would contradict that row (SW-1581).
       lines.splice(-1, 0, `${container} went down in the killed row above`);
       add(name, false, lines.join("\n"));
@@ -1914,10 +1938,11 @@ async function gateChecks(
    * Werkmeister's stop record, unless it is from before the row *began* and before its container last started:
    * an earlier stop, which a restart leaves. One in between is under way: it takes containers down in turn, each
    * with Docker's 10 s grace, so it can reach the row's after the row began (SW-1581). Five minutes back at most:
-   * a stop that failed leaves its record beside a container still up.
+   * a stop that failed leaves its record beside a container still up. Nor one that names other containers only.
    */
-  const stopSince = (began: number, startedBefore: string | undefined) => {
+  const stopSince = (container: string, began: number, startedBefore: string | undefined) => {
     const stop = readLastStop(ws);
+    if (stop?.containers && !stop.containers.includes(container)) return null;
     const started = Date.parse(startedBefore ?? "") || began;
     const since = Math.min(began, Math.max(started, began - 5 * 60_000));
     return stop && Date.parse(stop.at) >= since ? stop : null;
@@ -1948,7 +1973,7 @@ async function gateChecks(
           "(werkmeister starts no container during the rows). The change didn't fail: rerun `werkmeister pr open`.",
       };
     if (!["exited", "dead"].includes(status ?? "")) return null;
-    const last = stopSince(began, startedBefore);
+    const last = stopSince(container, began, startedBefore);
     return {
       down: true,
       note:
@@ -3456,7 +3481,7 @@ export async function openPrs(
     );
   }
   // A failed file still needs the containers to be fixed and re-gated.
-  if (ok && opened.length) lines.push(await deps.stop(ws));
+  if (ok && opened.length) lines.push(await deps.stop(ws, "`pr open`, once the PR was open"));
   return { ok, lines, ...(!ok && retryOnly && { retry: true as const }) };
 }
 
@@ -3693,7 +3718,8 @@ async function refreshPrStatusLocked(
   }
   const moved = await moveIssueForPrs(ws, seen, deps);
   if (moved) lines.push(`issue ${moved}`);
-  if (seen.merged.length || seen.shipped.length) lines.push(await deps.stop(ws));
+  if (seen.merged.length || seen.shipped.length)
+    lines.push(await deps.stop(ws, "a PR status check that found the PR merged or shipped"));
   if (changed.length)
     lines.push((await deps.commitRecord(ws, "chore: record PR status", changed)).message);
   return { lines, changed: changed.length > 0, views };

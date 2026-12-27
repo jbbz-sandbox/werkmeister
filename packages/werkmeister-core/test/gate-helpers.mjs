@@ -107,11 +107,13 @@ export const REGISTRY = {
 export function deps(table, over = {}) {
   const r = stubRun([[/^docker ps/, { stdout: "feat-api\nfeat-lib\n" }], ...table]);
   const stopped = [];
+  const stoppedBy = [];
   const started = [];
   return {
     calls: r.calls,
     raw: r.raw,
     stopped,
+    stoppedBy,
     started,
     run: r.run,
     probe: async () => ({ ok: true, detail: "HTTP 200" }),
@@ -134,8 +136,9 @@ export function deps(table, over = {}) {
       throw new Error("unexpected registry sync");
     },
     runningServices: () => [],
-    stop: async (ws) => {
+    stop: async (ws, by) => {
       stopped.push(ws);
+      stoppedBy.push(by);
       return "containers stopped";
     },
     prWatch: () => ({

@@ -859,16 +859,22 @@ describe("admitServiceStart", () => {
     writeLeases({ other: { slot: 1, workspace: other }, mine: { slot: 2, workspace: mine } });
     let mineCpus = 3;
     both(other, mine, 3, () => mineCpus);
-    vi.mocked(getContainerStatus).mockResolvedValueOnce([
-      { name: "mine-core", status: "running", service: "core" } as never,
-    ]);
+    const up = [{ name: "mine-core", status: "running", service: "core" } as never];
+    vi.mocked(getContainerStatus).mockResolvedValueOnce(up).mockResolvedValueOnce(up);
+    vi.mocked(workspaceForFeature).mockReturnValueOnce(mine);
+    let during: string | undefined;
     vi.mocked(composeStop).mockImplementation(async (f: string) => {
-      if (f === "mine") mineCpus = 0;
+      if (f === "mine") {
+        mineCpus = 0;
+        during = readLastStop(mine)?.why;
+      }
       return true;
     });
     await expect(
       admitServiceStart("mine", mine, "api", { sleep: async () => {}, waitMs: 0 }),
     ).rejects.toMatchObject({ code: "NO_CAPACITY" });
+    // SW-1603: named before the containers go, not as a `feature stop` until they are down.
+    expect(during).toBe("the capacity wait to start api released it");
     expect(readLastStop(mine)).toMatchObject({
       why: "the capacity wait to start api released it",
       killed: [],

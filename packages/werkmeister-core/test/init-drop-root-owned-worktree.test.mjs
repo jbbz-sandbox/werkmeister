@@ -8,6 +8,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 
+import { readLastStop } from "../dist/agent_state.js";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { initWorkspace } from "../dist/workspace_init.js";
 import { pinWerkmeisterRoot, withFixtureWorkspace } from "./fixtures.mjs";
@@ -119,8 +120,12 @@ test("dropping a repo removes a worktree that holds a container's files", { skip
 test("a container still running on the dropped worktree is stopped before the chown", {
   skip,
 }, async () => {
-  await withRepos(["app", "b"], { running: true }, async ({ dir, init }) => {
+  await withRepos(["app", "b"], { running: true }, async ({ fx, dir, init }) => {
     const r = await init("app");
+    // SW-1603: a gate row running in it names this stop.
+    const last = readLastStop(fx.workspace);
+    assert.equal(last?.why, "removing the worktree b");
+    assert.deepEqual(last.containers, ["demo-b"]);
     assert.equal(r.error, null, `${r.error}`);
     assert.ok(!fs.existsSync(dir("b")), r.out);
     // Not the container of the repo that stays.

@@ -74,19 +74,21 @@ const stopWith = (args: Record<string, unknown>) =>
   withReporter(makeRecorder().reporter, () => runStop({ feature: "demo", ...args }));
 
 it.each([
-  ["a person's `feature stop`", {}],
+  ["a `feature stop`", {}],
   // The daemon's `stop` tool calls the same stop(feature); here it is down, so the hook's child does.
-  ["the session's auto-stop", { via_daemon: true }],
-])("%s leaves a stop record in the workspace, under the temp HOME", async (_name, args) => {
+  ["the session's auto-stop: its last session ended", { via_daemon: true }],
+])("%s leaves a stop record that names it, under the temp HOME", async (why, args) => {
   vi.mocked(callTool).mockRejectedValue(new DaemonUnavailable("ECONNREFUSED"));
   const before = Date.now();
   // Written before the containers go, so a gate row they kill already finds it.
   vi.mocked(composeStop).mockImplementationOnce(async () => {
-    expect(readLastStop(ws)?.asked).toBe(true);
+    expect(readLastStop(ws)).toMatchObject({ asked: true, why });
     return true;
   });
   await stopWith(args);
   expect(composeStop).toHaveBeenCalledWith("demo");
+  // Again out here: the auto-stop's child swallows what its stop throws, a failed expect included.
+  expect(readLastStop(ws)?.why).toBe(why);
   const file = path.join(ws, ".werkmeister", "last-stop.json");
   expect(file.startsWith(home + path.sep)).toBe(true);
   expect(fs.existsSync(file)).toBe(true);

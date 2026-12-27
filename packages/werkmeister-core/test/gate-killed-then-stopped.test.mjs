@@ -3,17 +3,13 @@
 // werkmeister for gives the same exit codes, so `stop()` records it and the gate tells the two apart.
 
 import assert from "node:assert/strict";
-import * as fs from "node:fs";
-import http from "node:http";
-import * as os from "node:os";
-import * as path from "node:path";
 import { test } from "node:test";
 
 import { readLastStop, writeLastStop } from "../dist/agent_state.js";
 import { stop } from "../dist/lifecycle.js";
 import { formatGate } from "../dist/pr_lifecycle.js";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
-import { useDockerEngine } from "./fixtures.mjs";
+import { onFakeDocker } from "./fixtures.mjs";
 import {
   API_EXEC,
   answer,
@@ -26,59 +22,6 @@ import {
   REGISTRY,
   testRow,
 } from "./gate-helpers.mjs";
-
-useDockerEngine();
-
-/** The real `stop("feat")` of workspace *ws*, on a fake Engine and docker; returns the containers it stopped. */
-async function stopOnFakeDocker(ws) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "killed-stopped-"));
-  const stopped = [];
-  const api = {
-    Id: "feat-api-id",
-    Names: ["/feat-api"],
-    State: "running",
-    Status: "Up 1 hour",
-    Ports: [],
-    Labels: {
-      "com.docker.compose.project": "werkmeister-feat",
-      "com.docker.compose.service": "api",
-      "com.werkmeister.feature": "feat",
-      "com.werkmeister.slot": "1",
-    },
-  };
-  const server = http.createServer((req, res) => {
-    const { pathname } = new URL(req.url, "http://engine");
-    res.setHeader("content-type", "application/json");
-    const name = /\/containers\/([^/]+)\/stop$/.exec(pathname)?.[1];
-    if (name) stopped.push(name);
-    res.statusCode = name ? 204 : pathname.endsWith("/containers/json") ? 200 : 404;
-    res.end(name ? undefined : JSON.stringify(res.statusCode === 200 ? [api] : { message: "no" }));
-  });
-  await new Promise((r) => server.listen(path.join(dir, "docker.sock"), r));
-  const fake = path.join(dir, "docker");
-  // workspaceForFeature reads the container's working_dir label through `docker ps`.
-  fs.writeFileSync(fake, `#!/bin/sh\necho '${ws}'\n`, { mode: 0o755 });
-  const env = {
-    DOCKER_HOST: `unix://${path.join(dir, "docker.sock")}`,
-    WERKMEISTER_DOCKER_BIN: fake,
-    // stop() hands the queue to the daemon when it has a token: never the caller's real one.
-    WERKMEISTER_MCP_TOKEN: "",
-    WERKMEISTER_HOST: "http://127.0.0.1:65535",
-  };
-  const prev = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
-  Object.assign(process.env, env);
-  try {
-    await withReporter(collectingReporter().reporter, () => stop("feat"));
-    return stopped;
-  } finally {
-    for (const [k, v] of Object.entries(prev))
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    server.closeAllConnections();
-    server.close();
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-}
 
 const STATUS = /^docker inspect -f \{\{\.State\.Status\}\} \{\{\.State\.StartedAt\}\} feat-api$/;
 const DOWN = { code: 1, stderr: "unable to upgrade to tcp, received 500\n" };
@@ -137,7 +80,9 @@ test("gate: a stop asked for during the row is no out-of-memory kill: rerun, exi
   const { g, row, last } = await gateWith({
     // What `feature stop` and the session's auto-stop both call.
     during: async (ws) => {
-      stopped = await stopOnFakeDocker(ws);
+      stopped = await onFakeDocker(ws, () =>
+        withReporter(collectingReporter().reporter, () => stop("feat")),
+      );
     },
   });
   assert.deepEqual(stopped, ["feat-api"]);
@@ -154,6 +99,27 @@ test("gate: a stop werkmeister made on its own during the row still asks for a r
   });
   assert.equal(g.retry, true);
   assert.doesNotMatch(row.detail, /out of memory/);
+});
+
+// SW-1603: two gates in one workspace: the first to end stops the containers it started.
+test("gate: a stop that names other containers does not excuse a kill in this one (SW-1603)", async () => {
+  const only = (containers) =>
+    gateWith({
+      during: (ws) =>
+        writeLastStop(ws, {
+          at: new Date().toISOString(),
+          why: "a `pr gate` that ended",
+          killed: [],
+          asked: true,
+          containers,
+        }),
+    });
+  const other = await only(["feat-lib"]);
+  assert.notEqual(other.g.retry, true);
+  assert.match(other.row.detail, /probably out of memory/);
+  const own = await only(["feat-api"]);
+  assert.equal(own.g.retry, true);
+  assert.match(own.row.detail, /a `pr gate` that ended/);
 });
 
 // A stop takes containers down in turn, each with Docker's 10 s grace, so a row can begin before it reaches its own.

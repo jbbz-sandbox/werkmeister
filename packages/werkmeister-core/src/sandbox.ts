@@ -3942,7 +3942,7 @@ export async function runWorkspaceAction(
           break;
         }
         case "stop":
-          await stop(feature);
+          await stop(feature, { by: "Stop on its card" });
           break;
         case "restart":
           await restart(feature);

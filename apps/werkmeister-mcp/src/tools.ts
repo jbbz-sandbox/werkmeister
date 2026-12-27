@@ -37,6 +37,7 @@ import { graduateNote } from "werkmeister-core/graduate";
 import { harnessLayoutFor } from "werkmeister-core/harness_layout";
 import { connectK8s, up as infraUp } from "werkmeister-core/infra";
 import {
+  AUTO_STOP,
   down,
   pause,
   readServicesFromWorkspace,
@@ -190,11 +191,19 @@ function registerLifecycleTools(server: McpServer): void {
       description:
         "Stop the containers, leaving them and the slot in place so restart or " +
         "up can resume the feature.",
-      inputSchema: { ...WORKSPACE_ARG },
+      inputSchema: {
+        ...WORKSPACE_ARG,
+        session_end: z
+          .boolean()
+          .optional()
+          .describe("Set by the SessionEnd hook only, so the stop's record names the auto-stop."),
+      },
     },
     async (args, extra): Promise<CallToolResult> =>
       adapt(async () => ({
-        ...(await stop(resolveFeature(args.workspace, headersOf(extra)).feature)),
+        ...(await stop(resolveFeature(args.workspace, headersOf(extra)).feature, {
+          by: args.session_end ? AUTO_STOP : "the `stop` MCP tool (Stop on a card, or an agent)",
+        })),
       })),
   );
 

@@ -719,7 +719,7 @@ werkmeister feature down -v     # tear down + remove volumes (node_modules, cach
 ${
   autoStop
     ? `
-**Auto-stop is on** (\`auto_stop: true\` in \`.werkmeister/workspace.yml\`): when a Claude session here ends and no other session is open in this workspace, a SessionEnd hook runs \`werkmeister internal session-end\`, which stops this feature's containers (slot and volumes kept — \`werkmeister feature up\` resumes). Shared infra is never stopped.
+**Auto-stop is on** (\`auto_stop: true\` in \`.werkmeister/workspace.yml\`): when a Claude session here ends, no other session is open in this workspace and no PR gate runs, a SessionEnd hook runs \`werkmeister internal session-end\`, which stops this feature's containers (slot and volumes kept — \`werkmeister feature up\` resumes). Shared infra is never stopped.
 `
     : ""
 }

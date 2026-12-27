@@ -290,7 +290,7 @@ When `pr gate` or `pr open` fails only because a container could not get capacit
 
 `pr gate --detach` and `pr open --detach` survive the session that starts them. Claude Code stops a background job by signalling every process descended from it, and does that by itself when the machine runs low on memory. A detached run is started by a shell that exits at once, so it has no parent in the session. The command itself only follows the run's log (`.werkmeister/logs/detached-<command>.log`) and returns its exit code. When the command is stopped, the same command given again follows the run still going; once that has ended, it starts a new one. `kill <pid>`, with the pid the command prints first, stops the run. The session's `CLAUDECODE` is passed on, so what a gate refuses to an agent it refuses to a detached one.
 
-`auto_stop` (a SessionEnd hook, `werkmeister internal session-end`) is on by default for `autonomous` workspaces. It skips a workspace whose whole start waits for capacity: its containers are already stopped, and the stop would take it out of the queue. Set `auto_stop: false` in `.werkmeister/workspace.yml` to turn it off.
+`auto_stop` (a SessionEnd hook, `werkmeister internal session-end`) is on by default for `autonomous` workspaces. It skips a workspace whose whole start waits for capacity: its containers are already stopped, and the stop would take it out of the queue. It also skips a workspace whose PR gate is running, a detached one included. A passing `pr gate` leaves its containers up for `pr open`, so the idle reaper stops them after 30 minutes, or nothing does when `overrides.idle_stop_minutes` is `0`. Set `auto_stop: false` in `.werkmeister/workspace.yml` to turn it off.
 
 </details>
 
