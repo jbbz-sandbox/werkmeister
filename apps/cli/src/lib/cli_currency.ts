@@ -10,6 +10,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { sandboxHome } from "werkmeister-core/config";
 import { run as procRun } from "werkmeister-core/proc";
+import { versionOnly } from "werkmeister-core/version_bump";
 
 type Run = (
   cmd: string[],
@@ -55,31 +56,6 @@ const cmp = (a: string, b: string): number => {
   for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
   return 0;
 };
-
-/**
- * SW-719: is this `git log -p` only what a changesets "version packages" commit writes? Judged by
- * the files, not the message: CHANGELOG.md files, deleted `.changeset/*.md`, and package.json
- * files whose only changed lines are `"version"`.
- */
-function versionOnly(patch: string): boolean {
-  const blocks = patch.split(/^diff --git /m).slice(1);
-  return (
-    blocks.length > 0 &&
-    blocks.every((b) => {
-      const file = b.slice(0, b.indexOf("\n")).split(" b/").pop() ?? "";
-      if (/(^|\/)CHANGELOG\.md$/.test(file)) return true;
-      if (/^\.changeset\/[^/]+\.md$/.test(file)) return /^deleted file mode /m.test(b);
-      if (!/(^|\/)package\.json$/.test(file)) return false;
-      const at = b.search(/^@@/m);
-      if (at < 0) return false; // a mode change, no hunk
-      const hunks = b.slice(at);
-      return hunks
-        .split("\n")
-        .filter((l) => /^[+-]/.test(l))
-        .every((l) => /^[+-]\s*"version": "[^"]*",?$/.test(l));
-    })
-  );
-}
 
 /** When the newest pull left HEAD where it still is; a reset since (rollback) says nothing. */
 function pulledAt(git: (...args: string[]) => ReturnType<Run> | null): string | undefined {

@@ -164,6 +164,7 @@ import { STDIN_GUARD, TEMP_HOME_SCRIPT } from "./temp_home.js";
 import { readTurboTasks, recordTestRuns } from "./test_runs.js";
 import { childEnv, shellQuote, toolBin } from "./tool_bins.js";
 import { writeUsageSnapshot } from "./usage_snapshot.js";
+import { versionOnly } from "./version_bump.js";
 import { repoDir, repoRel } from "./workspace_layout.js";
 import { loadConfigFile, readAutonomous } from "./workspace_prompts.js";
 
@@ -2282,7 +2283,7 @@ async function gateChecks(
             : !current
               ? `${rebased ? `rebased onto origin/${base} (was ${commits})` : `${commits} — \`git -C ${repoRel(ws, file.dir)} rebase --no-update-refs origin/${base}\``}; both sides changed generated ${generated.join(", ")}: regenerate it with the repo's generator (\`.werkmeister/werkmeister-context.md\` names it), amend it into its ticket's commit, then rerun (rule 5)${notRegenerated}`
               : rebased?.code === 0
-                ? `rebased onto origin/${base} (was ${commits})${regenerated}; the tests below run on the rebased branch${changedToo && `${changedToo}recheck the spec and tests that name them`}${relocked(theirs, base)}`
+                ? `rebased onto origin/${base} (was ${commits})${regenerated}; the rows below check the rebased branch${changedToo && `${changedToo}recheck the spec and tests that name them`}${relocked(theirs, base)}`
                 : clean
                   ? `${commits}; it rebases with no conflict, so \`werkmeister pr open\` rebases it${regen ? `, regenerates ${generated.join(", ")}` : ""} and reruns the tests on the result; the tests below run on HEAD as is${changedToo && `${changedToo}recheck the spec and tests that name them`}`
                   : conflict ||
@@ -2551,7 +2552,10 @@ async function gateChecks(
       commands_sha256: commandsSha(commands),
     };
     pass.key = key;
-    const was = reuse ? readGatePass(ws, file.dir) : null;
+    const note = (detail: string) => add("tests", true, detail);
+    const was = reuse
+      ? await pastVersionBumps(readGatePass(ws, file.dir), key, dir, deps, note)
+      : null;
     const stale = !was
       ? null
       : was.base !== base || was.base_sha !== baseSha
@@ -5684,6 +5688,36 @@ async function untouchedBlockers(ws: string, run: Run): Promise<string[]> {
     else if (n > 0) out.push(`${repo}: ${n} commit(s) not on ${base}`);
   }
   return out;
+}
+
+/**
+ * SW-1545: *was* as if recorded on today's base, when only version bumps (a release) moved that base and the
+ * files differ from the tested ones by exactly those bumps, which rebasing onto them brings in. Anything
+ * else, a git failure too, returns *was* as it is, and the gate reruns.
+ */
+async function pastVersionBumps(
+  was: GatePass | null,
+  now: GateKey,
+  dir: string,
+  deps: Deps,
+  note: (detail: string) => void,
+): Promise<GatePass | null> {
+  if (!was || was.base !== now.base || was.base_sha === now.base_sha) return was;
+  // The record is a file an agent can write: git would read a value that isn't a sha as an option.
+  if (!SHA.test(was.base_sha) || !SHA.test(was.tree)) return was;
+  const git = async (...args: string[]) => {
+    const r = await deps.run("git", ["-C", dir, ...args]);
+    return r.code ? "" : r.stdout;
+  };
+  const bases = [was.base_sha, now.base_sha];
+  if (!versionOnly(await git("diff", "--no-ext-diff", "--no-renames", ...bases))) return was;
+  if (was.tree !== now.tree) {
+    // Raw lines: each changed path with its blob before and after.
+    const bumps = await git("diff-tree", "-r", ...bases);
+    if (!bumps || bumps !== (await git("diff-tree", "-r", was.tree, now.tree))) return was;
+  }
+  note(`origin/${now.base} moved only by version bumps since the recorded pass`);
+  return { ...was, base_sha: now.base_sha, tree: now.tree };
 }
 
 /** Merge commits on HEAD since `origin/<base>`, or null when git can't count them; the gate (SW-733) and `pr push` (SW-717) refuse any. */

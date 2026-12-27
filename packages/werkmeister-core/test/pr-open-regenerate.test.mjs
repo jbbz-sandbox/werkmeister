@@ -126,7 +126,7 @@ test("pr open regenerates a generated file both sides changed and, with no diff,
   assert.equal(r.opened, true, r.out);
   assert.match(
     r.out,
-    /✓ base: rebased onto origin\/main .*both sides changed generated gen\.txt: ran lib's regenerate:, no diff; the tests below/,
+    /✓ base: rebased onto origin\/main .*both sides changed generated gen\.txt: ran lib's regenerate:, no diff; the rows below/,
   );
   assert.equal(r.commits[0][1], "a\nc1\nc2\nc3\nz");
   const at = (re) => r.docker.split("\n").findIndex((l) => re.test(l));
