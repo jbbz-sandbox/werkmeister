@@ -33,6 +33,7 @@ import {
 import YAML from "yaml";
 import { MAC_LOAD, macArgs } from "../lib/fixture_darwin.js";
 import { workspaceField } from "../lib/fixture_field.js";
+import { servicesFrom } from "../lib/fixture_fragment.js";
 import { BAD_HINT, outsideHint } from "../lib/fixture_hints.js";
 import { flagBases, inside, resolveFlag, stagesDir } from "../lib/fixture_paths.js";
 import { restoreRecord } from "../lib/fixture_record.js";
@@ -78,6 +79,7 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
     prFields: undefined as Record<string, string> | undefined,
     prLines: undefined as string[] | undefined,
     services: undefined as string | undefined,
+    servicesFrom: undefined as { fragment: string; names: string[] } | undefined,
     fragment: undefined as string | undefined,
     fragmentChange: undefined as string | undefined,
     staleCompose: false,
@@ -127,6 +129,11 @@ export function parse(argv: string[], base: string | string[] | null = flagBases
       const v = (argv[++i] ?? "").split(",");
       if (v.some((f) => !GH_FILE.test(f))) return { bad: a };
       opts.ghFiles = [...(opts.ghFiles ?? []), ...v];
+    } else if (a === "--services-from" && argv[i + 2] !== undefined) {
+      const { file, refusal } = resolveFlag(bases, argv[++i] as string);
+      if (!file || !fs.existsSync(file)) return { bad: a, ...refusal };
+      const names = (argv[++i] as string).split(",");
+      opts.servicesFrom = { fragment: fs.readFileSync(file, "utf8"), names };
     } else if (a === "--behind") opts.behind = true;
     else if (a === "--slots-full") opts.slotsFull = true;
     else if (a === "--postmortem") opts.postmortem = true;
@@ -356,6 +363,10 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
     if (opts.macLoad && !opts.darwin) throw new Error("--mac-load needs --platform darwin");
     if (!opts.workflow && steps.some((s) => "append" in s && s.append.startsWith("workflow:")))
       throw new Error("--then-append workflow:<path> needs --workflow");
+    if (opts.servicesFrom) {
+      if (opts.services !== undefined) throw new Error("--services-from replaces --services");
+      opts.services = servicesFrom(opts.servicesFrom.fragment, opts.servicesFrom.names);
+    }
     seed = fixturePreset({ ...opts, daemon: undefined, jira: undefined, engine: undefined });
     // Both shape the change --gate's PR file gates; without one they would go unexercised.
     if ((opts.change || opts.fragmentChange !== undefined) && !opts.gate)
