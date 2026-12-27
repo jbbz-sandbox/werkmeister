@@ -84,7 +84,7 @@ import {
 } from "./plugin_check.js";
 import { ProcError, run } from "./proc.js";
 import { loadProjects, type Project, projectProblems, projectScope } from "./projects.js";
-import { syncRegistry } from "./registry_sync.js";
+import { setDisabledRepos, syncRegistry } from "./registry_sync.js";
 import { originSlug } from "./repo_origin.js";
 import { pluginSkillsDir, syncRootWorkspace } from "./root_workspace.js";
 import {
@@ -975,6 +975,8 @@ export interface RegistryOptions {
   k8sContext?: string;
   /** Legacy `<repo>/infra/config` to migrate from; null disables migration. */
   legacyDir?: string | null;
+  /** The wizard's answer: the repos it offered, and the ones this machine doesn't develop. */
+  repos?: { shown: string[]; off: string[] };
 }
 
 /**
@@ -2778,6 +2780,8 @@ export async function runSetup(options: RunSetupOptions = {}): Promise<Step[]> {
   };
   steps.push(...syncPathDirs(checkOnly, configuredPaths));
   steps.push(...syncRegistryConfigs(checkOnly, options.registry ?? {}));
+  const repos = options.registry?.repos;
+  if (repos && !checkOnly) steps.push(setDisabledRepos(repos.shown, repos.off));
 
   // Preflight the `claude` CLI once. Without it every plugin step fails with
   // the same "command not found", which reads as N separate problems instead of

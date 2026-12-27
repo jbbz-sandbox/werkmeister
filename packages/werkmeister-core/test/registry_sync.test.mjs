@@ -20,6 +20,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { parse } from "yaml";
 import {
   branchRegistry,
+  disabledRepos,
   discoverFragments,
   expandPlaceholders,
   GENERATED_MARKER,
@@ -28,6 +29,7 @@ import {
   RegistryError,
   registryChanges,
   renderRegistry,
+  setDisabledRepos,
   syncRegistry,
   workspaceServices,
 } from "../dist/registry_sync.js";
@@ -175,6 +177,7 @@ test("mergeRegistry layers defaults, fragments and derives repos", () => {
   ]);
   assert.equal(out.services.backend.repo, "demo");
   assert.equal(out.setup_services["demo-install"].repo, "demo");
+  assert.equal(out.infrastructure.redis.repo, "demo");
   assert.deepEqual(out.repos, {
     demo: {
       services: ["backend", "frontend"],
@@ -188,6 +191,10 @@ test("mergeRegistry rejects a repo: that disagrees with the directory", () => {
   assert.throws(
     () => merge([frag("demo", { services: { backend: { repo: "other" } } })]),
     /backend.*repo: other.*demo/,
+  );
+  assert.throws(
+    () => merge([frag("demo", { infrastructure: { redis: { repo: "other" } } })]),
+    /redis.*repo: other.*demo/,
   );
 });
 
@@ -745,6 +752,54 @@ test("syncRegistry fails on a disabled_fragments that is not a list of names (SW
   const [step] = syncRegistry({ reposRoot: repos });
   assert.equal(step.ok, false);
   assert.match(step.detail, /disabled_fragments must be a list of repo names/);
+});
+
+test("setDisabledRepos edits only the names it was shown, and keeps comments and other keys (SW-1579)", () => {
+  writeFileSync(
+    localYaml(),
+    "# mine\nk8s_context: kind-dev # keep\ndisabled_fragments:\n  - gone # not checked out here\n  - app\n",
+  );
+  const step = setDisabledRepos(["app", "demo"], ["demo"]);
+  assert.deepEqual([step.ok, step.detail], [true, "on: app; off: demo"]);
+  const text = readFileSync(localYaml(), "utf8");
+  assert.deepEqual(parse(text), { k8s_context: "kind-dev", disabled_fragments: ["gone", "demo"] });
+  for (const kept of ["# mine", "# keep", "# not checked out here"])
+    assert.ok(text.includes(kept), `${kept} in:\n${text}`);
+});
+
+test("setDisabledRepos adds the key when it is missing or null, and turns every repo back on (SW-1579)", () => {
+  for (const before of ["", "# only a comment\n", "disabled_fragments:\n", "k8s_context: x\n"]) {
+    writeFileSync(localYaml(), before);
+    assert.equal(setDisabledRepos(["app", "demo"], ["demo"]).ok, true, before);
+    assert.deepEqual(parse(readFileSync(localYaml(), "utf8")).disabled_fragments, ["demo"], before);
+  }
+  assert.equal(setDisabledRepos(["app", "demo"], []).ok, true);
+  assert.deepEqual(parse(readFileSync(localYaml(), "utf8")).disabled_fragments, []);
+});
+
+test("setDisabledRepos leaves the file byte for byte when nothing changes or it can't be read (SW-1579)", () => {
+  const cases = [
+    ["disabled_fragments:   [demo]   # odd spacing\n", true],
+    ["disabled_fragments: demo\n", false],
+    ["disabled_fragments: [demo, 3]\n", false],
+    ["- a\n- b\n", false],
+    ["a: [\n", false],
+  ];
+  for (const [text, ok] of cases) {
+    writeFileSync(localYaml(), text);
+    const step = setDisabledRepos(["app", "demo"], ["demo"]);
+    assert.equal(step.ok, ok, `${text}: ${step.detail}`);
+    assert.equal(readFileSync(localYaml(), "utf8"), text);
+  }
+});
+
+test("disabledRepos names each off repo that is checked out, with its services (SW-1579)", () => {
+  writeAppAndDemo();
+  assert.deepEqual([...disabledRepos(repos)], [], "no services.local.yaml");
+  writeFileSync(localYaml(), "disabled_fragments: [demo, gone]\n");
+  assert.deepEqual([...disabledRepos(repos)], [["demo", ["api"]]]);
+  writeFileSync(localYaml(), "a: [\n");
+  assert.deepEqual([...disabledRepos(repos)], [], "unreadable: syncRegistry reports it");
 });
 
 test("branchRegistry honours disabled_fragments but never drops the gated repo (SW-129)", () => {

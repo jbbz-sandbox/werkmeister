@@ -11,7 +11,7 @@
  *                     workspace repo on GitHub (`overrides.workspace_repo`)
  *   2. browser      — which browser `werkmeister feature open` launches (`overrides.browser`)
  *   3. ingress      — base domains + cert directory (`ingress:`)
- *   4. registry     — which repo fragments will generate services.yaml; demo clone; k8s context
+ *   4. registry     — which checked-out repos this machine develops; demo clone; k8s context
  *   5. projects     — lists `projects:` (where workspaces take their issues from)
  *                     and offers `Add a project?` in a loop, the `project add` flow
  *   6. telepresence — OPTIONAL OSS client, via Homebrew on macOS, else a download to ~/.local/bin
@@ -73,6 +73,7 @@ import {
 import { PROJECTS_UP_TO_DATE, projectsStep } from "werkmeister-core/migrate";
 import { loadProjects, projectScope } from "werkmeister-core/projects";
 import {
+  disabledRepos,
   discoverFragments,
   FRAGMENT_REL,
   inheritedK8sContext,
@@ -81,7 +82,7 @@ import { rootWorkspaceState } from "werkmeister-core/root_workspace";
 import { getKubeContext } from "werkmeister-core/sdk";
 import { installMethod } from "werkmeister-core/telepresence";
 import { Colors, getSandboxRoot, info, success, warn } from "../lib/config.js";
-import { confirm, prompt, runWizard } from "../lib/wizard.js";
+import { confirm, prompt, promptOne, runWizard } from "../lib/wizard.js";
 import { pickWorkspaceRepo } from "../lib/workspace_repo_pick.js";
 import { interactiveAdd } from "./project.js";
 
@@ -97,6 +98,8 @@ interface Answers {
   repointWorkspaceOrigin: boolean;
   demo: boolean;
   k8sContext: string;
+  /** Section 4's repo list; undefined when nothing was asked, which leaves the machine's list alone. */
+  repos?: { shown: string[]; off: string[] };
   installTelepresence: boolean;
   optionalPlugins: string[];
   mapEditorSchemas: boolean;
@@ -253,9 +256,24 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
   } catch {
     // A broken fragment is reported by the registry step itself.
   }
+  const wasOff = disabledRepos(reposRoot);
+  let on = fragments.filter((repo) => !wasOff.has(repo));
+  if (fragments.length && interactive) {
+    const picked = await promptOne(
+      {
+        key: "repos",
+        label:
+          "Repos this machine develops (an unticked repo's services and k8s forwards are left out)",
+        multi: true,
+        choices: fragments,
+      },
+      on.join(","),
+    );
+    on = fragments.filter((repo) => picked.split(",").includes(repo));
+  }
   if (fragments.length) {
     info(
-      `${servicesYaml} will be generated from ${fragments.length} repo fragment(s): ${fragments.join(", ")}.`,
+      `${servicesYaml} will be generated from ${on.length} repo fragment(s): ${on.join(", ") || "none"}.`,
     );
   } else {
     info(`No <repo>/${FRAGMENT_REL} found under ${reposRoot}.`);
@@ -274,6 +292,11 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
       interactive,
     );
   }
+  // Saying yes to the demo apps turns them on, even when an earlier run turned them off.
+  const repos = {
+    shown: [...(interactive ? fragments : []), ...(demo ? ["demo-services"] : [])],
+    off: interactive ? fragments.filter((repo) => !on.includes(repo)) : [],
+  };
   if (!fs.existsSync(gc.servicesLocalYamlPath()) && interactive) {
     k8sContext = await prompt(
       "Kube context for `werkmeister infra intercept` (services.local.yaml k8s_context)",
@@ -541,6 +564,7 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
     repointWorkspaceOrigin,
     demo,
     k8sContext,
+    repos: repos.shown.length ? repos : undefined,
     installTelepresence,
     optionalPlugins,
     mapEditorSchemas,
@@ -633,7 +657,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   const steps = await runSetup({
     checkOnly: false,
     demo: answers.demo,
-    registry: { k8sContext: answers.k8sContext },
+    registry: { k8sContext: answers.k8sContext, repos: answers.repos },
     workspaceRepo: answers.workspaceRepo,
     repointWorkspaceOrigin: answers.repointWorkspaceOrigin,
     // A thunk, not a list: on a first run services.yaml does not exist yet, and

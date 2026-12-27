@@ -892,7 +892,7 @@ export function fragmentTouched(
   for (const n of setup.sort())
     if (!isDeepStrictEqual(branch.setup_services[n], before.setup_services[n]))
       reasons.push(`setup_services: ${n}`);
-  // Entries carry no repo:, but both sides hold the same other fragments, so a difference is this repo's (SW-665).
+  // Both sides hold the same other fragments, so a difference is this repo's (SW-665).
   for (const section of ["infrastructure", "caches"] as const) {
     const b = branch[section] ?? {};
     const m = before[section] ?? {};

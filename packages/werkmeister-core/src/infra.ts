@@ -29,16 +29,17 @@ import {
   composeInvocation,
   INFRA_PROJECT,
   infraProfiles,
+  K8S_FORWARDS_CONTAINER,
   LEGACY_INFRA_PROJECT,
   recreatePlan,
   staleInfraContainers,
 } from "./compose_infra.js";
-import { hostSessionSkipReason, sandboxHome } from "./config.js";
+import { hostSessionSkipReason, sandboxHome, sharedProxySkipReason } from "./config.js";
 import { execCapture, projectContainers } from "./docker.js";
 import { generateCaddyfile } from "./generate.js";
 import { configureGitHooksPath } from "./git_hooks.js";
 import { checkPortForwardHealth, ensurePortForwardsHealthy, refreshKubeconfig } from "./k8s.js";
-import { generateK8sForwards } from "./k8s_forwards.js";
+import { forwardSpecs, generateK8sForwards, NO_FORWARDS } from "./k8s_forwards.js";
 import { ProcError, run, runAsync } from "./proc.js";
 import { error, info, success, warn } from "./reporter.js";
 import { restartAll, startAll, stopAll } from "./web_servers.js";
@@ -127,7 +128,7 @@ function ensureCorpCa(): void {
 }
 
 /** Generate proxy/Caddyfile and refresh the k8s kubeconfig, under ~/.werkmeister/infra. */
-async function ensureProxyFiles(): Promise<void> {
+export async function ensureProxyFiles(): Promise<void> {
   // Always regenerate: the Caddyfile must carry the host routers (and any
   // active feature's routes) before Caddy loads it. generateCaddyfile() also
   // clears a directory Docker may have left at the path.
@@ -141,7 +142,26 @@ async function ensureProxyFiles(): Promise<void> {
   // Throws on a bad infra.baseline entry, before compose ever sees it.
   generateBaselineOverride();
 
-  refreshKubeconfig();
+  // Only the forwarder mounts it, and a machine with no forwards may have no kubectl.
+  if (forwardSpecs().length) refreshKubeconfig();
+}
+
+/** `compose up` leaves a container out of its profile running, still holding its ports and cluster credentials. */
+async function removeUnusedForwarder(): Promise<void> {
+  // A scratch config's registry says nothing about what the machine's workspaces need.
+  if (sharedProxySkipReason()) return;
+  if (!(await projectContainers(INFRA_PROJECT, "k8s-forwards"))?.length) return;
+  try {
+    run(["docker", "rm", "-f", K8S_FORWARDS_CONTAINER], {
+      check: true,
+      capture: true,
+      timeout: 60,
+    });
+    info(`Removed ${K8S_FORWARDS_CONTAINER}: ${NO_FORWARDS}`);
+  } catch (e) {
+    if (!(e instanceof ProcError)) throw e;
+    warn(`Could not remove ${K8S_FORWARDS_CONTAINER} (${NO_FORWARDS}): ${e.stderr || e.message}`);
+  }
 }
 
 /** The shared containers are the machine's, reached through the real DOCKER_CONFIG: a fixture or temp HOME leaves them be (SW-1054). */
@@ -169,14 +189,16 @@ export async function startSharedInfra(signal?: AbortSignal): Promise<boolean> {
   }
 
   takeDownProject(LEGACY_INFRA_PROJECT, "the pre-rename shared infra");
+  const forwards = forwardSpecs().length > 0;
   const started = [
-    "k8s-forwards",
+    ...(forwards ? ["k8s-forwards"] : []),
     "caddy",
     ...infraProfiles(),
     ...baselineSpecs().map((s) => `baseline-${s.service}`),
   ];
   info(`Starting shared infrastructure (${started.join(", ")})...`);
   try {
+    if (!forwards) await removeUnusedForwarder();
     const result = await runAsync([...argv, "up", "-d", "--build"], {
       capture: true,
       signal,
@@ -291,7 +313,8 @@ async function checkInfraHealth(): Promise<Record<string, boolean>> {
  *
  * Runs in-process. It writes the proxy files under `~/.werkmeister`, extracts
  * the corporate CA, runs `docker compose up -d --build` for the shared stack
- * (the Caddy proxy and the k8s port-forwards, plus any baseline services), then
+ * (the Caddy proxy, the k8s port-forwards when a repo that is on declares one,
+ * and any baseline services), then
  * builds and starts the host web servers (the workspaces dashboard and the MCP
  * server). Safe to re-run: the web servers restart only when they rebuilt.
  *
@@ -393,12 +416,12 @@ export async function infraHealth(timeoutSec: number): Promise<Record<string, bo
 // into its recovery hint.
 /**
  * Starts the Kubernetes port-forwards container on its own, without the rest
- * of the shared infrastructure. Does nothing when it is already healthy;
- * otherwise refreshes the kubeconfig and restarts it. Runs in-process and talks
- * to Docker directly.
+ * of the shared infrastructure. Does nothing when it is already healthy, or when
+ * no repo that is on declares a forward; otherwise refreshes the kubeconfig and
+ * restarts it. Runs in-process and talks to Docker directly.
  *
- * @returns True when the port-forwards are healthy; false when there is no
- *   kubeconfig, no reachable cluster, or the container did not come up.
+ * @returns True when the port-forwards are healthy or none is declared; false when there
+ *   is no kubeconfig, no reachable cluster, or the container did not come up.
  *
  * @example
  * ```ts
@@ -410,6 +433,10 @@ export async function infraHealth(timeoutSec: number): Promise<Record<string, bo
  * ```
  */
 export async function connectK8s(): Promise<boolean> {
+  if (!forwardSpecs().length) {
+    info(`Nothing to start: ${NO_FORWARDS}`);
+    return true;
+  }
   if ((await checkPortForwardHealth())["k8s-forwards"] ?? false) {
     success("k8s port-forwards container is already healthy");
     return true;

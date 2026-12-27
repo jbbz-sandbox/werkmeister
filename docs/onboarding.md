@@ -65,7 +65,7 @@ werkmeister registry --check   # prints "Registry is up to date."
 
 A duplicate service name or `port_offset` fails the sync and names both repos.
 
-If the repo still doesn't show up, look in `~/.werkmeister/services.local.yaml`. A repo named under `disabled_fragments:` there is left out of the merge on this machine, along with its local overrides.
+If the repo still doesn't show up, look in `~/.werkmeister/services.local.yaml`. A repo named under `disabled_fragments:` there is left out of the merge on this machine, along with its local overrides. To turn it on, tick it in `werkmeister machine setup` or delete its name from the list.
 
 ## 5. Workspaces read the fragment from their own worktree
 

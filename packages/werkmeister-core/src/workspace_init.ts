@@ -45,6 +45,7 @@ import {
   loadArchetypes,
   loadMcpServers,
   loadServices,
+  servicesLocalYamlPath,
 } from "./config.js";
 import { daemonPort } from "./daemon_client.js";
 import {
@@ -89,7 +90,7 @@ import { timed } from "./metrics.js";
 import { modelTiers } from "./model_tiers.js";
 import { pluginDriftWarnings } from "./plugin_check.js";
 import { run as procRun } from "./proc.js";
-import { syncRegistry } from "./registry_sync.js";
+import { disabledRepos, syncRegistry } from "./registry_sync.js";
 import { error, info, passthrough, raw, success, warn } from "./reporter.js";
 import { upServices } from "./scheduler_state.js";
 import { repoDirs } from "./standards.js";
@@ -478,6 +479,19 @@ async function selectRepos(
     servicesValue ?? null,
     servicesConfig,
   );
+  // Before the unknown check: a service of a repo that is off is not in the registry either.
+  const off = [...disabledRepos()]
+    .filter(([repo, own]) => resolvedRepos.includes(repo) || unknown.some((s) => own.includes(s)))
+    .map(([repo]) => repo);
+  if (off.length) {
+    const [are, them, names] =
+      off.length > 1 ? ["are", "them", "their names"] : ["is", "it", "its name"];
+    fail(
+      `${off.join(", ")} ${are} off on this machine, so no workspace was created. To turn ${them} on, ` +
+        `tick ${them} in \`werkmeister machine setup\`, or delete ${names} from disabled_fragments in ` +
+        `${servicesLocalYamlPath()}, then rerun.`,
+    );
+  }
   if (unknown.length) {
     fail(
       `Unknown service(s): ${unknown.join(", ")}. ` +

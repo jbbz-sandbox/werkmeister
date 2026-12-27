@@ -63,4 +63,4 @@ A feature's row ends with its CPU and memory and how long ago it started, when k
   To restart dead forwards: docker restart w9r-k8s-forwards
 ```
 
-When the forwards container is not running, it says so instead of listing rows: `not running` (start it with `werkmeister infra connect`), `container w9r-k8s-forwards is down`, or `stopped — not needed by any running workspace`.
+When the forwards container is not running, it says so instead of listing rows: `none: no repo that is on declares one`, `unknown: the registry can't be read`, `container w9r-k8s-forwards is down`, or `stopped — not needed by any running workspace`.

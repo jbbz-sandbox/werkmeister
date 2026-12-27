@@ -11,6 +11,8 @@ The container runs on the `werkmeister-shared` Docker network and is accessible 
 [ok]   k8s port-forwards started
 ```
 
+When no repo that is on for this machine declares a k8s forward, it says so and starts nothing.
+
 If the forwards can't be started, it prints `Failed to start k8s port-forwards.` and points at Docker and your kubeconfig. `werkmeister infra status` lists each forward and whether it is alive.
 
 Without `--k8s`, it starts all shared infrastructure, waits up to 90 seconds for it to settle, then prints a health summary (`caddy`, `k8s-forwards` and any opted-in tools), the issue-tracker check, and the developer-tool links:
@@ -25,3 +27,5 @@ Without `--k8s`, it starts all shared infrastructure, waits up to 90 seconds for
 
   All 2 services healthy
 ```
+
+When no repo that is on declares a k8s forward, `k8s-forwards` is not started, and a container left from before is removed.

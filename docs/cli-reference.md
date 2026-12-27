@@ -351,7 +351,7 @@ A feature's row ends with its CPU and memory and how long ago it started, when k
   To restart dead forwards: docker restart w9r-k8s-forwards
 ```
 
-When the forwards container is not running, it says so instead of listing rows: `not running` (start it with `werkmeister infra connect`), `container w9r-k8s-forwards is down`, or `stopped — not needed by any running workspace`.
+When the forwards container is not running, it says so instead of listing rows: `none: no repo that is on declares one`, `unknown: the registry can't be read`, `container w9r-k8s-forwards is down`, or `stopped — not needed by any running workspace`.
 
 ### Workspaces
 
@@ -938,6 +938,8 @@ The container runs on the `werkmeister-shared` Docker network and is accessible 
 [ok]   k8s port-forwards started
 ```
 
+When no repo that is on for this machine declares a k8s forward, it says so and starts nothing.
+
 If the forwards can't be started, it prints `Failed to start k8s port-forwards.` and points at Docker and your kubeconfig. `werkmeister infra status` lists each forward and whether it is alive.
 
 Without `--k8s`, it starts all shared infrastructure, waits up to 90 seconds for it to settle, then prints a health summary (`caddy`, `k8s-forwards` and any opted-in tools), the issue-tracker check, and the developer-tool links:
@@ -952,6 +954,8 @@ Without `--k8s`, it starts all shared infrastructure, waits up to 90 seconds for
 
   All 2 services healthy
 ```
+
+When no repo that is on declares a k8s forward, `k8s-forwards` is not started, and a container left from before is removed.
 
 #### werkmeister infra proxy-reload
 
@@ -1225,6 +1229,8 @@ Guided machine setup: walks through paths, ingress domains and the ~/.werkmeiste
 - `--yes`: Non-interactive: accept every default and skip optional installs
 
 The guided first run (and re-run) of a werkmeister machine. It asks everything up front, then walks through each prerequisite that lives outside the checkout: paths, browser, ingress, the service registry, the issue tracker, and optional tools (telepresence, the superpowers plugin, editor settings). It writes the machine-global config in `~/.werkmeister` and converges the rest.
+
+Setup lists the checked-out repos that have a registry fragment and asks which ones this machine develops. Every repo starts ticked. The services and k8s forwards of a repo you untick are left out of the registry; the answer is kept under `disabled_fragments` in `~/.werkmeister/services.local.yaml`. `--yes` and `--check` leave that list alone.
 
 It also writes the workspaces root's `CLAUDE.md`: a generated block between `<!-- >>> werkmeister root >>> -->` markers, refreshed on every run, with your own text below the end marker left alone. A hand-written `CLAUDE.md` with no block changes only if you say yes when setup asks (`--yes` and `--check` never change it). A hand copy in the root's `.claude/skills` of a skill the werkmeister plugin ships is reported, never removed.
 

@@ -41,7 +41,10 @@ beforeEach(async () => {
   delete process.env.WERKMEISTER_FIXTURE;
   home = await mkdtemp(path.join(tmpdir(), "sandbox-k8s-repair-"));
   process.env.WERKMEISTER_CONFIG_FILE = path.join(home, "config.yaml");
-  writeFileSync(path.join(home, "services.yaml"), "services: {}\n");
+  writeFileSync(
+    path.join(home, "services.yaml"),
+    "services: {}\ninfrastructure:\n  redis:\n    k8s_forward_port: 9050\n    internal_port: 6379\n",
+  );
   process.env.WERKMEISTER_SERVICES_YAML = path.join(home, "services.yaml");
   process.env.WERKMEISTER_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "apps", "cli");
 
@@ -92,6 +95,20 @@ esac`,
     "file",
     "kubeconfig was a file when compose up ran",
   );
+  // SW-1579: a repo turned back on since the last `connect` has no row in the old table.
+  const table = path.join(home, "infra", "k8s-port-forward", "forwards");
+  assert.match(readFileSync(table, "utf8"), /redis/);
+});
+
+test("starts nothing and exits early when no repo that is on declares a forward (SW-1579)", async () => {
+  writeFileSync(path.join(home, "services.yaml"), "services: {}\n");
+  stub("kubectl", path.join(home, "bin"), `echo "$*" >> "${path.join(home, "kubectl.log")}"`);
+
+  const reporter = collectingReporter();
+  assert.equal(await withReporter(reporter, async () => ensurePortForwardsHealthy()), "failed");
+  assert.match(reporter.text(), /not started: no repo that is on declares a k8s forward/);
+  assert.throws(() => statSync(upLog), /ENOENT/, "compose up never ran");
+  assert.throws(() => statSync(path.join(home, "kubectl.log")), /ENOENT/, "kubectl never ran");
 });
 
 test("fails without recreating when the kubeconfig can't be regenerated", async () => {
