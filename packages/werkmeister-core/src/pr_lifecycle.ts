@@ -1254,14 +1254,14 @@ async function groupCheck(
   const subjects: string[] = [];
   const empty: string[] = [];
   for (const [d, range] of ranges) {
-    const r = await deps.run("git", ["-C", path.join(ws, d), "log", "--format=%s", range]);
+    const r = await deps.run("git", ["-C", repoDir(ws, d), "log", "--format=%s", range]);
     if (r.code !== 0)
       return `warning: could not read ${d}'s commits in ${range} — ${(r.stderr || r.stdout).trim() || `exit ${r.code}`}`;
     subjects.push(...r.stdout.split("\n"));
     // SW-1297: a commit with no stat line changes nothing, and Rebase and merge drops it.
     const stat = await deps.run("git", [
       "-C",
-      path.join(ws, d),
+      repoDir(ws, d),
       "log",
       "--no-merges",
       "--format=%x00%s",
