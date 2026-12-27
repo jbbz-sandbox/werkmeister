@@ -6,6 +6,7 @@
 
 import os from "node:os";
 import { readWaiting } from "./agent_state.js";
+import { dockerSilent } from "./docker.js";
 import { runningLeases } from "./lifecycle.js";
 import { headCanWaitOut, queueOrder, STARVE_MS } from "./scheduler.js";
 import { waitingQueue } from "./scheduler_client.js";
@@ -15,6 +16,7 @@ import {
   hostLoadMacLimit,
   loadBudget,
   readLeases,
+  readQueue,
   readVmLoad,
   waiters,
 } from "./scheduler_state.js";
@@ -63,12 +65,14 @@ export async function hostLoads(
 }
 
 export async function budgetStatus() {
-  const budget = await loadBudget();
-  const hostLoad = await hostLoads();
+  // Side by side: the VM read has its own 4 s limit, so a silent Docker costs 5 s in all (SW-1561).
+  const [silent, hostLoad] = await Promise.all([dockerSilent(), hostLoads()]);
+  const budget = await loadBudget(silent ? async () => ({}) : undefined);
   // A snapshot for display: no `allocate` lock, so a lease taken mid-read shows next time.
   const leases = readLeases();
-  const waiting = await waitingQueue();
-  const running = runningLeases();
+  // The daemon reads Docker too, so a silent one would hold its answer.
+  const waiting = silent ? readQueue() : await waitingQueue();
+  const running = silent ? null : runningLeases();
   const order = queueOrder(waiters(waiting, running ?? [])).map((w, i) => {
     const ws = leases[w.feature]?.workspace;
     const services = (ws && readWaiting(ws)?.services) || null;
@@ -84,6 +88,7 @@ export async function budgetStatus() {
   const json = {
     budget: { memory: n(budget.memory), cpus: n(budget.cpus), preempt: budget.preempt },
     host_load: hostLoad,
+    docker_silent: silent,
     leases,
     waiting,
     running:

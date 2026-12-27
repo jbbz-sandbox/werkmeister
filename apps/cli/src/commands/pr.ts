@@ -36,6 +36,7 @@ import {
   threadVerdict,
   watchPrs,
 } from "werkmeister-core";
+import { waitForDocker } from "werkmeister-core/docker";
 import { installPrWatchSchedule, uninstallPrWatchSchedule } from "werkmeister-core/machine_setup";
 import { findRecordRoot } from "werkmeister-core/pr_guard";
 import { stopGateOnSignal } from "werkmeister-core/pr_lifecycle";
@@ -82,7 +83,11 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     error("Usage: werkmeister pr new <worktree> --slug <slug>");
     process.exit(1);
   }
-  if (args.action === "gate" || args.action === "open") stopGateOnSignal(ws);
+  if (args.action === "gate" || args.action === "open") {
+    stopGateOnSignal(ws);
+    // --revert-only is git alone.
+    if (!args.revertOnly) await waitForDocker();
+  }
   const result =
     args.action === "adopt"
       ? await adoptPr(ws, {

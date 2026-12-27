@@ -19,6 +19,7 @@ import { launchFeatureWindow, readWorkspaceYaml } from "werkmeister-core/browser
 import { composeLogs } from "werkmeister-core/compose";
 import { COMPOSE_FILE } from "werkmeister-core/compose_file";
 import { getReposRoot, loadServices, servicesLocalYamlPath } from "werkmeister-core/config";
+import { waitForDocker } from "werkmeister-core/docker";
 import { SandboxError } from "werkmeister-core/errors";
 import { featureUrl } from "werkmeister-core/feature_routing";
 import {
@@ -148,6 +149,7 @@ function registerLifecycleTools(server: McpServer): void {
     async (args, extra): Promise<CallToolResult> =>
       adapt(async () => {
         const { feature, dir } = resolveFeature(args.workspace, headersOf(extra));
+        await waitForDocker();
         return { ...(await up(feature, dir, { signal: extra.signal })) };
       }),
   );

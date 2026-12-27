@@ -49,6 +49,7 @@ import {
   WorkspaceError,
 } from "werkmeister-core";
 import { sandboxRoot } from "werkmeister-core/config";
+import { waitForDocker } from "werkmeister-core/docker";
 import { SandboxError } from "werkmeister-core/errors";
 import { ProjectError } from "werkmeister-core/issue_tracker";
 import { loadProjects, normalizeSite, projectRow } from "werkmeister-core/projects";
@@ -940,6 +941,7 @@ export function registerWorkspaceTools(server: McpServer): void {
     async (args, extra): Promise<CallToolResult> => {
       try {
         const ws = resolveWorkspace(args.workspace, headersOf(extra)).dir;
+        if (args.action === "gate" || args.action === "open") await waitForDocker();
         const result =
           args.action === "gate"
             ? await gatePrs(ws, args.repo)

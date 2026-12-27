@@ -7,6 +7,7 @@
  */
 
 import { budgetStatus, type hostLoads, type LoadReading } from "werkmeister-core/budget_status";
+import { DOCKER_ANSWER_S } from "werkmeister-core/docker";
 import { describeLease } from "werkmeister-core/lifecycle";
 
 const GIB = 2 ** 30;
@@ -32,8 +33,17 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     return;
   }
 
+  const silent = json.docker_silent;
+  if (silent)
+    console.log(
+      `Docker isn't answering (no reply in ${DOCKER_ANSWER_S} s), so what runs is unknown. If it stays this way, ` +
+        "restart Docker. A restart stops every workspace's containers.",
+    );
+  // With no `budget.memory` the limit comes from Docker, so "no limit" would be wrong here.
+  const memory =
+    silent && !Number.isFinite(budget.memory) ? "unknown" : limit(budget.memory / GIB, " GiB");
   console.log(
-    `Budget: ${limit(budget.memory / GIB, " GiB")} memory, ${limit(budget.cpus, " CPUs")}, ` +
+    `Budget: ${memory} memory, ${limit(budget.cpus, " CPUs")}, ` +
       `${hostLoadText(hostLoad)}, preemption ${budget.preempt ? "on" : "off"}`,
   );
   const held = Object.entries(leases).sort(([, a], [, b]) => a.slot - b.slot);

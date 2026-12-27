@@ -22,7 +22,7 @@ const spawnEnv = (
   env: NodeJS.ProcessEnv | undefined,
 ): NodeJS.ProcessEnv | undefined => (cmd[0] === "git" ? gitEnv(env) : env);
 
-const timeoutMs = (seconds: number): number =>
+export const timeoutMs = (seconds: number): number =>
   seconds * Number(process.env["WERKMEISTER_TIMEOUT_SCALE"] || 1) * 1000;
 
 export interface RunOptions {
