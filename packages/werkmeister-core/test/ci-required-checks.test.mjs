@@ -44,6 +44,36 @@ test("a normal PR reports every required check by name", () => {
   assert.deepEqual(missing(readFileSync(CI, "utf8"), "jayboyer/some-feature"), []);
 });
 
+/** The checks whose job runs core's test:no-match, by the `matrix.shard == N` its step names. */
+function noMatchChecks(yamlText) {
+  const { steps, strategy } = parse(yamlText).jobs["core-test"];
+  return steps
+    .filter((s) => s.run === "pnpm run test:no-match")
+    .map((s) => Number(/\bmatrix\.shard == (\d+)/.exec(s.if)?.[1]))
+    .filter((shard) => strategy.matrix.shard.includes(shard))
+    .map((shard) => `core-test (${shard})`);
+}
+
+// SW-1592: the gate's core row leaves it to CI, so nothing else stops a file whose hooks break under a name filter (SW-816).
+test("a required check runs core's test:no-match", () => {
+  const checks = noMatchChecks(readFileSync(CI, "utf8"));
+  assert.equal(checks.length, 1);
+  assert.ok(REQUIRED.includes(checks[0]), checks[0]);
+});
+
+test("test:no-match dropped, or on a shard the matrix lacks, is caught", () => {
+  const yml = (step) => `jobs:
+  core-test:
+    strategy: {matrix: {shard: [1, 2]}}
+    steps: [${step}]
+`;
+  assert.deepEqual(noMatchChecks(yml("{run: pnpm test}")), []);
+  assert.deepEqual(
+    noMatchChecks(yml('{run: "pnpm run test:no-match", if: "matrix.shard == 3"}')),
+    [],
+  );
+});
+
 test("a matrix job skipped at job level loses its legs", () => {
   const yml = `jobs:
   test: {if: "github.head_ref != 'changeset-release/main'"}

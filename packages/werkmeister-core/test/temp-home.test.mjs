@@ -472,6 +472,10 @@ test("SIGTERM to the wrapper ends its command and what it started, and removes t
 
 test("a command that ignores SIGTERM is killed after a grace, and the temp HOME removed (SW-1193)", async () => {
   const { root, bin } = wrapper();
+  // The shipped grace is 5 s; this copy waits 0.2.
+  const script = fs.readFileSync(bin, "utf8");
+  assert.ok(script.includes("(sleep 5; kill -s KILL"), "the wrapper's 5 s grace before KILL");
+  fs.writeFileSync(bin, script.replace("(sleep 5; kill -s KILL", "(sleep 0.2; kill -s KILL"));
   const child = spawn(bin, ["sh", "-c", 'trap "" TERM; sleep 300 & echo "$! $HOME"; wait'], {
     stdio: ["ignore", "pipe", "ignore"],
   });
@@ -484,7 +488,7 @@ test("a command that ignores SIGTERM is killed after a grace, and the temp HOME 
     const [pid, home] = out.trim().split(" ");
     cmdPid = Number(pid);
     child.kill("SIGTERM");
-    // SW-507: the grace is 5 s; the rest is headroom for a loaded host.
+    // SW-507: far over the grace, as headroom for a loaded host.
     const code = await Promise.race([
       exited,
       new Promise((r) => setTimeout(() => r("hung"), 60_000).unref()),

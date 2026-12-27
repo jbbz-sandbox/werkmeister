@@ -73,7 +73,7 @@ test("runAsync throws on non-zero status only when check is set", async () => {
 test("runAsync rejects with ETIMEDOUT, distinct from an abort", async () => {
   const err = await runAsync(["node", "-e", "setTimeout(() => {}, 60000)"], {
     capture: true,
-    timeout: 1,
+    timeout: 0.2,
   }).then(
     () => null,
     (e) => e,

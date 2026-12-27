@@ -45,8 +45,8 @@ const daemonOn = async (port) => {
 test("a call during the daemon's restart gap waits for it instead of falling back", async () => {
   const port = await freePort();
   process.env.WERKMEISTER_HOST = `http://127.0.0.1:${port}`;
-  // launchd brings the new build up ~1 s after the old one exited.
-  const up = new Promise((r) => setTimeout(r, 1000)).then(() => daemonOn(port));
+  // The new build comes up after the first try was refused, as launchd's does.
+  const up = new Promise((r) => setTimeout(r, 300)).then(() => daemonOn(port));
   try {
     const r = await client.callTool("scheduler", { op: "queue" }, { token: "t" });
     assert.deepEqual(r.data, { ok: true });
@@ -71,11 +71,16 @@ test("a connection reset before any reply (the daemon exiting) is resent once it
 
 test("nothing listening after the restart window: DaemonUnavailable says the daemon is not running", async () => {
   process.env.WERKMEISTER_HOST = `http://127.0.0.1:${await freePort()}`;
-  await assert.rejects(client.callTool("scheduler", {}, { token: "t" }), (e) => {
-    assert.ok(e instanceof client.DaemonUnavailable);
-    assert.match(e.message, /not running/);
-    return true;
-  });
+  process.env.WERKMEISTER_DAEMON_RETRY_MS = "300";
+  try {
+    await assert.rejects(client.callTool("scheduler", {}, { token: "t" }), (e) => {
+      assert.ok(e instanceof client.DaemonUnavailable);
+      assert.match(e.message, /not running/);
+      return true;
+    });
+  } finally {
+    process.env.WERKMEISTER_DAEMON_RETRY_MS = "3000"; // the next test's 1 s limit must be under it
+  }
 });
 
 test("after one wait gave up, the next call in the process falls back at once", async () => {

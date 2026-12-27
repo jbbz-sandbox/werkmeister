@@ -42,8 +42,8 @@ test("redis answering PING is healthy", async () => {
 
 // SW-299: a loaded host can delay the reply past a short probe limit; that is load, not a dead forward.
 test("a slow reply is still healthy", async () => {
-  assert.equal((await probe("+PONG\r\n", "redis", 500)).ok, true);
-  assert.equal((await probe("N", "postgres", 500)).ok, true);
+  assert.equal((await probe("+PONG\r\n", "redis", 100)).ok, true);
+  assert.equal((await probe("N", "postgres", 100)).ok, true);
 });
 
 test("postgres answering the SSLRequest is healthy", async () => {
