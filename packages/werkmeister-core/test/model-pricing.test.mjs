@@ -44,6 +44,7 @@ for (const model of [
   "claude-sonnet-5-5",
   "claude-haiku-5-5",
   "claude-fable-5-2",
+  "grok-4.7",
 ]) {
   test(`${model} is priced by the built-in defaults`, async () => {
     const u = await withPricing(null, () => rollUpUsage("ws", [tally(model)]));

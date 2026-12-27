@@ -166,6 +166,9 @@ const DEFAULT_PRICES: Record<string, ModelRate> = {
   // shortcut: ≤100K-token prompt tier only (over 100K costs 5×); add tiers if Haiku runs main sessions.
   "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 },
   "claude-haiku-4-5": { input: 1, output: 5, cacheWrite: 1.25, cacheRead: 0.1 },
+  // shortcut: ≤200K-token prompt tier only; add tiers if Grok sessions run past it. No session seen
+  // had cache-write tokens, so that rate is a guess: the input rate.
+  "grok-4.7": { input: 2, output: 6, cacheWrite: 2, cacheRead: 0.5 },
 };
 
 /** Locate `~/.werkmeister/model-pricing.yaml`, mirroring resolveServicesYaml. */
