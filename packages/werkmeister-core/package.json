@@ -118,6 +118,7 @@
     "./status": "./dist/status.js",
     "./strategies": "./dist/strategies/index.js",
     "./telepresence": "./dist/telepresence.js",
+    "./version_bump": "./dist/version_bump.js",
     "./web_servers": "./dist/web_servers.js",
     "./workspace_init": "./dist/workspace_init.js",
     "./workspace_prompts": "./dist/workspace_prompts.js",

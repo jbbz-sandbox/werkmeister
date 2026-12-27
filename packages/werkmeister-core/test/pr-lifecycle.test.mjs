@@ -2397,7 +2397,7 @@ test("openPrs: an unpushed branch behind origin/<base> rebases, then tests and o
     assert.ok(r.ok, r.lines.join("\n"));
     assert.match(
       r.lines.join("\n"),
-      /✓ base: rebased onto origin\/main \(was 3 commits behind origin\/main\); the tests below run on the rebased branch/,
+      /✓ base: rebased onto origin\/main \(was 3 commits behind origin\/main\); the rows below check the rebased branch/,
     );
     const at = (re) => d.calls.findIndex((c) => re.test(c));
     const order = [
