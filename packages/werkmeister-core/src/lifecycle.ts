@@ -679,15 +679,16 @@ async function failedSetupLines(feature: string): Promise<string> {
 }
 
 const SERVICE_POLL_MS = 15_000;
-const SERVICE_WAIT_MS = 10 * 60_000;
-/** Half the shortest wait (SERVICE_WAIT_MS): a hold as long as the wait would release only on its last poll (SW-1115). */
+// Past the 9-12 min waits seen in practice, under an agent session's 30 min background limit (SW-1529).
+const SERVICE_WAIT_MS = 20 * 60_000;
+/** Well under the shortest wait (SERVICE_WAIT_MS): a hold as long as the wait would release only on its last poll (SW-1115). */
 const EXEC_HOLD_MS = 5 * 60_000;
 /** One deadline for all of a `pr gate` / `pr open` run's service starts (SW-869): giving up drops the queue place, so wait longer in place rather than ask for a rerun. */
 export const GATE_CAPACITY_WAIT_MS = 30 * 60_000;
 
 /**
  * Admit starting *service* (and what compose starts with it) against the budget,
- * waiting in the queue up to 10 min (SW-540): since SW-342 these starts are the
+ * waiting in the queue up to *waitMs* (SW-540): since SW-342 these starts are the
  * only ones, so skipping admission here let a wave of 8 onto 12 cores. A fixed
  * poll, not a backoff: the queue is FIFO, so a sleeping head would idle freed room.
  *
@@ -833,7 +834,14 @@ export async function admitServiceStart(
         warn(
           // SW-734: say how a wait the person doesn't want ends.
           `Waiting for capacity to start ${services.join(", ")}: position ${position}, up to ${Math.round(waitMs / 60_000)} min. ` +
-            "Stopping the command ends the wait; `pr gate` and `pr open` start no service the PR file's `skip_tests` names.",
+            "Stopping the command ends the wait; `pr gate` and `pr open` start no service the PR file's `skip_tests` names, " +
+            "and with `--detach` they outlive a session's own time limit.\n" +
+            (await capacityWait(
+              feature,
+              position,
+              null,
+              featureCost(workspace, starting.services),
+            )),
         );
         // Wall-clock, not per poll: it also speaks during one slow daemon `admit` (a preemption, up to 15 min).
         stopBeat = startHeartbeat(
@@ -1001,23 +1009,30 @@ async function personBlocked(
 
 /**
  * Who holds the budget, the head *feature* waits behind, and what happens next: the same lines for a
- * queued `up` and a timed-out service start (SW-675). *stays*: still queued, so the grant starts it.
+ * queued `up` and a timed-out service start (SW-675). *stays*: still queued, so the grant starts it;
+ * null: a service start only beginning its wait, so nothing about the exit (SW-1529).
  */
 export async function capacityWait(
   feature: string,
   position: number,
-  stays: boolean,
+  stays: boolean | null,
   need: Cost,
 ): Promise<string> {
-  const running = runningLeases() ?? [];
+  const leases = runningLeases();
+  const running = leases ?? [];
+  // Admission also counts admitted starts not yet running (SW-907 review).
+  const reserved = reservedLeases(running, feature);
+  const holders = [
+    ...(leases?.map(describeLease) ?? ["unknown, Docker can't be read"]),
+    ...reserved.map((l) => `${l.feature} (${cpus(l.cost.cpus)}, ${gib(l.cost.memory)}, starting)`),
+  ];
   const lines = [
-    `running: ${running.map(describeLease).join(", ") || "nothing werkmeister started"}`,
+    `running: ${holders.join(", ") || "nothing werkmeister started, so no workspace holds the budget"}`,
   ];
   // What is asked against what is free, so a too-big request reads apart from a busy host (SW-763).
   const budget = await loadBudget();
-  // Admission also counts admitted starts not yet running (SW-907 review).
-  const reserved = reservedLeases(running, feature);
-  if (Number.isFinite(budget.memory)) {
+  // An unread Docker would show as all free.
+  if (leases && Number.isFinite(budget.memory)) {
     const used = [...running, ...reserved].reduce(
       (a, l) => ({ cpus: a.cpus + l.cost.cpus, memory: a.memory + l.cost.memory }),
       { cpus: 0, memory: 0 },
@@ -1052,13 +1067,14 @@ export async function capacityWait(
     lines.push(
       `${l.feature}: answer its question, or stop it from the pane (werkmeister feature stop ${l.feature}).`,
     );
-  lines.push(
-    stays
-      ? "It starts by itself when room frees, and the session is told to continue. Exit 75: queued, not a failure."
-      : blocked.length
-        ? "Exit 75: no capacity, not a failure of the change. Rerun the same command once one of these is answered or stopped."
-        : "Exit 75: no capacity yet, not a failure of the change. Rerun the same command; nothing to ask a person.",
-  );
+  if (stays !== null)
+    lines.push(
+      stays
+        ? "It starts by itself when room frees, however long that takes, and the session is told to continue. Exit 75: queued, not a failure."
+        : blocked.length
+          ? "Exit 75: no capacity, not a failure of the change. Rerun the same command once one of these is answered or stopped."
+          : "Exit 75: no capacity yet, not a failure of the change. Rerun the same command; nothing to ask a person.",
+    );
   // Never *feature* itself: a re-up of a running one waits here too, and its own stop frees nothing for it (SW-909).
   const others = running.filter((l) => l.feature !== feature);
   if (others.length && others.every((l) => l.rank === "person" && !l.graced))

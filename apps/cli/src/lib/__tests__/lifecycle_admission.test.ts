@@ -459,7 +459,7 @@ describe("admitServiceStart", () => {
   });
 
   // SW-869: a gate gave up at 10 min, which dropped its place; it now waits the whole command's budget in place.
-  it("a gate's start waits past 10 min in its place, keeping its wait, then starts", async () => {
+  it("a gate's start waits past the 20-min service wait in its place, keeping its wait, then starts", async () => {
     const other = workspace("other", { autonomous: true });
     session(other);
     const mine = workspace("mine", { autonomous: true });
@@ -471,10 +471,10 @@ describe("admitServiceStart", () => {
     const sleep = async () => {
       since ??= readWaiting(mine)?.since;
       expect(readWaiting(mine)?.since).toBe(since);
-      if (++polls === 41) busy(other, 4); // 41 polls of 15 s: past the 10-min service wait
+      if (++polls === 81) busy(other, 4); // 81 polls of 15 s: past the 20-min service wait
     };
     await admitServiceStart("mine", mine, "api", { sleep, waitMs: GATE_CAPACITY_WAIT_MS });
-    expect(polls).toBe(41);
+    expect(polls).toBe(81);
     expect(readQueue()).toEqual([]);
   });
 
@@ -507,8 +507,8 @@ describe("admitServiceStart", () => {
       await admitServiceStart("mine", mine, "api", { sleep });
       expect(polls).toBe(10);
       expect(beats()).toEqual([
-        "still waiting for capacity to start api: queue position 1, 1 min so far, up to 9 min left",
-        "still waiting for capacity to start api: queue position 1, 2 min so far, up to 8 min left",
+        "still waiting for capacity to start api: queue position 1, 1 min so far, up to 19 min left",
+        "still waiting for capacity to start api: queue position 1, 2 min so far, up to 18 min left",
       ]);
       vi.advanceTimersByTime(180_000);
       expect(beats()).toHaveLength(2);

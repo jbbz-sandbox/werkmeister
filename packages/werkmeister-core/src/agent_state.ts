@@ -1179,8 +1179,8 @@ export function serviceWaitContext(input: Record<string, any>, root: string): st
   return (
     `This session's own service start is waiting for capacity (position ${waiting.position}): ` +
     `${waiting.services.join(", ")}. The werkmeister command that started it (pr gate, pr open or ` +
-    "feature up --service), usually a background job in this session, polls every 15 s for up to " +
-    "10 min and goes on by itself when room frees. To stop the wait, stop that job (TaskStop, or kill " +
+    "feature up --service), usually a background job in this session, polls every 15 s (up to 20 min; a " +
+    "gate up to 30) and goes on by itself when room frees. To stop the wait, stop that job (TaskStop, or kill " +
     "its pid; never pkill)."
   );
 }
