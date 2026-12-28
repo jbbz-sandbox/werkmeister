@@ -2189,7 +2189,7 @@ test("gate: a branch behind origin/<base> fails in the quick rows, after a fetch
     assert.match(row, /git -C \S+ rebase --no-update-refs origin\/main/);
     assert.match(row, /`werkmeister pr open` does this rebase by itself/);
     assert.ok(!d.calls.some((c) => / rebase /.test(c)), "pr gate never rebases (SW-857)");
-    const fetchAt = d.calls.findIndex((c) => /fetch -q origin main$/.test(c));
+    const fetchAt = d.calls.findIndex((c) => /fetch -q -- origin main$/.test(c));
     const countAt = d.calls.findIndex((c) => /rev-list --count HEAD\.\.origin\/main$/.test(c));
     assert.ok(fetchAt >= 0 && fetchAt < countAt, "fetches before it counts");
     assert.deepEqual(
@@ -2340,7 +2340,7 @@ test("gate: a fetch that fails fails the base row, naming git's error (SW-669)",
   try {
     const d = deps([
       DIFF_API,
-      [/fetch -q origin main$/, { code: 128, stderr: "fatal: unable to access origin\n" }],
+      [/fetch -q -- origin main$/, { code: 128, stderr: "fatal: unable to access origin\n" }],
     ]);
     const g = await gate(ws, d);
     assert.deepEqual(failed(g), ["base", "tests"]);
@@ -2401,7 +2401,7 @@ test("openPrs: an unpushed branch behind origin/<base> rebases, then tests and o
     );
     const at = (re) => d.calls.findIndex((c) => re.test(c));
     const order = [
-      at(/fetch -q origin main$/),
+      at(/fetch -q -- origin main$/),
       at(/rev-list --count HEAD\.\.origin\/main$/),
       at(/status --porcelain$/),
       at(/ rebase -q --no-update-refs /),
@@ -6569,7 +6569,7 @@ test("newPr: cuts <branch>-<slug> from base and writes a draft follow-up (SW-103
     const r = await newPr(ws, "app", "fix", d);
     assert.ok(r.ok);
     const wt = path.join(ws, "app");
-    assert.ok(d.calls.includes(`git -C ${wt} fetch -q origin main`));
+    assert.ok(d.calls.includes(`git -C ${wt} fetch -q -- origin main`));
     assert.ok(d.calls.includes(`git -C ${wt} switch --no-track -c me/ws-fix origin/main`));
     const f = readPrFiles(ws).find((x) => x.stem === "app-fix");
     assert.equal(f.dir, "app");
