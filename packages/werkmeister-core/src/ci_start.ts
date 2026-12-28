@@ -66,7 +66,7 @@ export async function ciNeverStarted(
   const opened = Date.parse(view.createdAt ?? "") || 0;
   // GitHub runs no pull_request workflow on a PR that conflicts; the conflict wake covers that one.
   if (!head || view.statusCheckRollup?.length || view.mergeable !== "MERGEABLE") return null;
-  if (Date.now() - opened < CI_START_MS) return null;
+  if (Date.now() - opened > CI_START_MS) return null;
   if (!ciExpected(dir, view.baseRefName ?? String(f.fm["base"] ?? "main"))) return null;
   const repo = String(f.fm["repo"] ?? "");
   // Runs, not check suites: installed apps leave an empty queued suite on a head Actions never saw.
