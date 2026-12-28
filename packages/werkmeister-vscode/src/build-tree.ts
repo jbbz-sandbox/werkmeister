@@ -421,8 +421,8 @@ function prNode(ws: WorkspaceEntryLike, pr: WorkspaceDisplay["prs"][number]): Ws
     expanded: false,
     pr: {
       url: pr.url,
-      // The display model's word for an open, non-draft PR: one waiting on review.
-      open: pr.state.text === "Open",
+      // The display model's words for an open, non-draft PR.
+      open: ["Open", "Queued"].includes(pr.state.text),
       status: [
         { text: pr.state.text, color: prStateColor(pr.state) },
         ...(pr.ci ? [{ text: pr.ci.text, color: TONE_COLORS[pr.ci.tone] }] : []),

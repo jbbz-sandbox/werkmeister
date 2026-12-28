@@ -38,6 +38,8 @@ export interface FakeWorld {
   mergeSha?: string;
   /** `gh pr view`'s `mergeable` (default `MERGEABLE`), e.g. `CONFLICTING` for pr watch's conflict wake (SW-922). */
   mergeable?: string;
+  /** The PR's place in the merge queue (default: in none) (SW-1507). */
+  queuePosition?: number;
   /** `gh pr view`'s `files`, as paths (default none) (SW-959). */
   prFiles?: string[];
   /** `gh pr view`'s `headRefOid` (default `""`). */
@@ -92,6 +94,11 @@ if [ "$tool" = gh ]; then
       head=$(get headRefOid "")
       [ -f "$dir/headGitDir" ] && head=$(git -C "$(get headGitDir)" rev-parse --verify -q "refs/heads/$(get headBranch)")
       out "[{\\"after\\":\\"$head\\",\\"timestamp\\":\\"2026-01-02T03:04:05Z\\"}]" ;;
+    "api graphql")
+      # The merge queue (SW-1507): the first PR asked about is at \`queuePosition\`, or in no queue.
+      case "$*" in *mergeQueueEntry*) ;; *) fail "fake gh: unhandled: $*" ;; esac
+      place=$(get queuePosition "")
+      out "{\\"data\\":{\\"p0\\":{\\"mergeQueueEntry\\":$([ -n "$place" ] && printf '{"position":%s}' "$place" || printf null)}}}" ;;
     "api "*)
       # The gate's merge row (SW-457), pr watch's inline comments (SW-1510): any other \`gh api\` path still falls through to unhandled.
       case "$2" in */rules/branches/*) show rules.json ;; repos/*/pulls/*/comments) out '[]' ;; *) fail "fake gh: unhandled: $*" ;; esac ;;
@@ -166,6 +173,7 @@ export function writeFakes(dir: string, world: FakeWorld = {}): Fakes {
   if (world.prUrl !== undefined) put("prUrl", world.prUrl);
   if (world.prCreate !== undefined) put("prCreate", String(world.prCreate));
   if (world.prState !== undefined) put("prState", world.prState);
+  if (world.queuePosition !== undefined) put("queuePosition", String(world.queuePosition));
   if (world.mergeSha !== undefined) put("mergeSha", world.mergeSha);
   if (world.mergeable !== undefined) put("mergeable", world.mergeable);
   if (world.headRefOid !== undefined) put("headRefOid", world.headRefOid);

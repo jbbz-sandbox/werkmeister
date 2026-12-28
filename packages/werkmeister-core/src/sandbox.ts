@@ -153,6 +153,7 @@ import {
   stop,
   up,
 } from "./lifecycle.js";
+import { queuePositions } from "./merge_queue.js";
 import { recordTimed } from "./metrics.js";
 import { listNotes } from "./notes.js";
 import {
@@ -2346,6 +2347,9 @@ export interface RepoPr {
   review?: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
   /** `mergeStateStatus` is BEHIND: the branch is behind its base. */
   behind?: boolean;
+  // SW-1507.
+  /** Its place in GitHub's merge queue; absent when it is in none. */
+  queuePosition?: number;
   /** When the newest failing check completed. */
   ciAt?: string | null;
   /** When the newest review was submitted. */
@@ -2528,17 +2532,21 @@ export async function getWorkspacePRs(opts: { repo?: string } = {}): Promise<Wor
     .map((e) => e.name)
     .sort((a, b) => a.localeCompare(b));
 
-  return Promise.all(
-    names.map(async (name): Promise<WorkspacePrs> => {
+  const all = await Promise.all(
+    names.map(async (name) => {
       const repos = await listRepoWorktrees(path.join(root, name));
       const repoPrs = await Promise.all(
         repos.map(
           async ({ repo, dir }): Promise<RepoPr> => ({ repo, ...(await ghPrForWorktree(dir)) }),
         ),
       );
-      return { name, repos: repoPrs, ...prNeeds(repoPrs) };
+      return { name, repos: repoPrs };
     }),
   );
+  const open = all.flatMap((w) => w.repos).filter((p) => p.state === "OPEN" && !p.draft && p.url);
+  const queue = await queuePositions([...new Set(open.map((p) => p.url as string))], runCapture);
+  for (const p of open) p.queuePosition = queue.get(p.url as string);
+  return all.map((w) => ({ ...w, ...prNeeds(w.repos) }));
 }
 
 // ---- Open Pull Requests across the org (dashboard "Open Pull Requests" tab) ----

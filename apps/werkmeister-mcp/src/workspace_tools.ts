@@ -43,6 +43,7 @@ import {
   openPrs,
   openWorkspace,
   postSlackReviewRequest,
+  type RepoPr,
   refinePrompt,
   refreshPrStatus,
   switchKubeContext,
@@ -656,6 +657,7 @@ export function registerWorkspaceTools(server: McpServer): void {
                   .nullable()
                   .optional(),
                 behind: z.boolean().optional(),
+                queuePosition: z.number().optional(),
                 ciAt: z.string().nullable().optional(),
                 reviewAt: z.string().nullable().optional(),
               }),
@@ -684,8 +686,10 @@ export function registerWorkspaceTools(server: McpServer): void {
         const text =
           workspaces
             .map((w) => {
+              const state = (r: RepoPr) =>
+                r.queuePosition ? `QUEUED #${r.queuePosition}` : r.state;
               const repos = w.repos
-                .map((r) => `${r.repo}${r.state ? ` [${r.state}]` : ""}`)
+                .map((r) => `${r.repo}${r.state ? ` [${state(r)}]` : ""}`)
                 .join(", ");
               return `${w.name}: ${repos || "(no repos)"}`;
             })

@@ -97,6 +97,8 @@ export type RepoPr = {
   failingChecks?: number;
   /** GitHub's `mergeable`, as core's RepoPr; the strip's conflicts chip reads it (SW-1010). */
   mergeable?: "MERGEABLE" | "CONFLICTING" | "UNKNOWN" | null;
+  /** Its place in GitHub's merge queue; absent when it is in none (SW-1507). */
+  queuePosition?: number;
 };
 
 /** One container's health, as workspace-status reports it. */

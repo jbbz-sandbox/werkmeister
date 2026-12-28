@@ -6,6 +6,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
+import { queuePositions } from "./merge_queue.js";
 import { type Deps, defaultDeps, shipMerged } from "./pr_lifecycle.js";
 import { type Lifecycle, lifecycleOf, listPrFiles } from "./pr_state.js";
 import {
@@ -18,6 +19,7 @@ import {
   type WorkspaceEntry,
   type WorkspaceStatus,
 } from "./sandbox.js";
+import { runCapture } from "./tool_bins.js";
 import type { NeedItem, WorkspaceState } from "./workspace_state.js";
 
 // What a check-in courier can carry to the person and back; PR and lifecycle items need the person themselves.
@@ -79,6 +81,9 @@ export interface CheckInRow {
     status: string;
     /** The release tag that shipped it; null until one has. */
     release: string | null;
+    // SW-1507.
+    /** Its place in GitHub's merge queue; absent when it is in none. */
+    queuePosition?: number;
   }>;
   // SW-487.
   /** The status sweep's state model, read before merged PRs were shipped. */
@@ -242,6 +247,15 @@ async function waveRelease(
   );
 }
 
+/** *rows* with `queuePosition` on the open PRs: the sweep's one `gh` call, for all of them. */
+async function withQueuePlaces(rows: CheckInRow[], deps?: Deps): Promise<CheckInRow[]> {
+  const open = rows.flatMap((r) => r.prs).filter((p) => p.status === "open" && p.url);
+  const urls = open.map((p) => p.url as string);
+  const places = await queuePositions(urls, deps?.run ?? runCapture);
+  for (const p of open) p.queuePosition = places.get(p.url as string);
+  return rows;
+}
+
 /**
  * Sweeps the workspaces to find the ones waiting on a person: each one's labels,
  * container and agent state, stage outputs waiting for approval, and whether its
@@ -327,7 +341,7 @@ export async function checkInTriage(deps?: Deps): Promise<CheckInTriage> {
   return {
     root,
     since: sinceMs === null ? null : new Date(sinceMs).toISOString(),
-    workspaces: rows,
+    workspaces: await withQueuePlaces(rows, deps),
     dropped: workspaces.filter((w) => !keep(w)).map((w) => w.name),
     candidates: rows
       .filter(

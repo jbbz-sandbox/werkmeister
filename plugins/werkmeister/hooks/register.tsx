@@ -846,6 +846,7 @@ export function prInput(p: RepoPr): PrInput {
     ci: p.ci ?? null,
     failingChecks: p.failingChecks ?? 0,
     mergeable: p.mergeable,
+    queuePosition: p.queuePosition,
   };
 }
 

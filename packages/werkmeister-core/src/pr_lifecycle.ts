@@ -93,6 +93,7 @@ import {
   prWatchScheduleState,
   type Step,
 } from "./machine_setup.js";
+import { queuePositions } from "./merge_queue.js";
 import {
   gateRowKind,
   metricsPath,
@@ -3906,6 +3907,7 @@ async function refreshPrStatusLocked(
     const registryBefore = f.fm["registry_sync"];
     let notShipped = "";
     let partial = "";
+    let queued = "";
     if (opts.gh !== false && before === "open" && f.fm["url"]) {
       const viewArgs = [
         "pr",
@@ -3941,7 +3943,11 @@ async function refreshPrStatusLocked(
         lines.push(
           `${f.stem}: warning: ${f.fm["branch"]} has ${ahead} local commits PR head ${view.headRefOid?.slice(0, 7)} lacks; push them before it merges: git -C ${repoRel(ws, f.dir)} push --force-with-lease=${f.fm["branch"]}:${view.headRefOid} origin ${f.fm["branch"]}`,
         );
-      if (opts.threads && view.state === "OPEN") lines.push(...(await threadLines(f, deps)));
+      if (opts.threads && view.state === "OPEN") {
+        lines.push(...(await threadLines(f, deps)));
+        const [place] = (await queuePositions([String(f.fm["url"])], deps.run)).values();
+        if (place) queued = `, queued (#${place})`;
+      }
       const noCi =
         view.state === "OPEN" ? await ciNeverStarted(repoDir(ws, f.dir), f, view, deps.run) : null;
       if (typeof noCi === "string") lines.push(`${f.stem}: ${noCi}`);
@@ -4058,7 +4064,7 @@ async function refreshPrStatusLocked(
     )
       changed.push(path.relative(ws, f.path));
     lines.push(
-      `${f.stem}: ${after}${f.fm["release"] ? ` (${f.fm["release"]})` : ""}${f.fm["url"] ? ` ${f.fm["url"]}` : ""}`,
+      `${f.stem}: ${after}${queued}${f.fm["release"] ? ` (${f.fm["release"]})` : ""}${f.fm["url"] ? ` ${f.fm["url"]}` : ""}`,
     );
     if (notShipped) lines.push(`${f.stem}: not shipped yet: ${notShipped}`);
     if (partial) lines.push(`${f.stem}: ${partial}`);
