@@ -75,13 +75,23 @@ try {
     service: args.service,
     localServices: core.readServicesFromWorkspace(await core.resolveWorkspaceDir(args.name)),
   })
+  // SW-1305: every pane and band shares the daemon's one sweep. This child sweeps by itself only when the daemon can't
+  // (it is down, or Docker is, whose error the rows then carry) or a core older than callTool asks. Any other
+  // failure is shown: the daemon may still be on it.
+  const shared = async (tool, maxAgeMs, read) => {
+    if (!core.callTool) return read()
+    try { return (await core.callTool(tool, { maxAgeMs }, { retry: false })).data } catch (e) {
+      if (e.code === 'DAEMON_DOWN' || e.code === 'DOCKER_UNREACHABLE') return read()
+      throw e
+    }
+  }
   const run = async ({ op, ...args }) => {
   const ops = {
     'list-workspaces': async () => { const r = await core.listWorkspaces(); return { ...r, workspaces: await Promise.all(r.workspaces.map(details)) } },
-    'workspace-status': () => core.getWorkspaceStatuses(),
+    'workspace-status': () => shared('status', args.maxAgeMs, () => core.getWorkspaceStatuses()),
     'claim-resume-nudge': async () => ({ message: await core.claimResumeNudge(args.name) }),
     'restore-resume-nudge': async () => { await core.restoreResumeNudge(args.name, args.message); return {} },
-    'workspace-resources': () => core.getWorkspaceResources(),
+    'workspace-resources': () => shared('resources', args.maxAgeMs, () => core.getWorkspaceResources()),
     // The same snapshot \`werkmeister feature status --intercepts --json\` prints: the CLI stays the one source of intercept state.
     intercepts: () => core.interceptsSnapshot(),
     // docker mode from the pane: it has no TTY for host mode's root-daemon sudo prompt (SW-12).

@@ -1535,6 +1535,51 @@ test("polls every 5 s while open", async ($, on) => {
   expect(count()).toBe(n + 2);
 });
 
+/** The `maxAgeMs` each status read so far asked for. */
+const statusAges = (w: ReturnType<typeof world>) =>
+  w.calls.filter((c) => c.key === `${WS}/workspace-status`).map((c) => c.args.maxAgeMs);
+
+test("SW-1305: a timer accepts a shared sweep, a first paint does not; an idle pane reads every 30 s", async ($, on) => {
+  const w = world(on, stubs());
+  await openPane($);
+  expect(statusAges(w)).toEqual([undefined]);
+  await w.clock.advance(5000);
+  expect(statusAges(w)).toEqual([undefined, 4000]);
+  for (let i = 0; i < 60; i++) await w.clock.advance(5000);
+  const idle = statusAges(w).length;
+  for (let i = 0; i < 12; i++) await w.clock.advance(5000);
+  expect(statusAges(w).length - idle).toBe(2);
+  // A press wakes it.
+  const ui = await $.ui.mount({
+    plugin: "werkmeister",
+    surface: "desktop",
+    component: "Pane",
+    props: PANE_PROPS,
+    requestId: "workspaces",
+  });
+  await ui.press({ key: "legend" });
+  const pressed = statusAges(w).length;
+  for (let i = 0; i < 3; i++) await w.clock.advance(5000);
+  expect(statusAges(w).length - pressed).toBe(3);
+  await ui.unmount();
+});
+
+test("SW-1305: an idle band reads once a minute, and a prompt reads at once and brings 15 s back", async ($, on) => {
+  const { w } = heldWakeSession(on);
+  await $.session.start({ cwd: "/ws/abc/repo", surface: "terminal", isInteractive: true });
+  await w.clock.settle();
+  for (let i = 0; i < 20; i++) await w.clock.advance(15000);
+  const idle = statusAges(w).length;
+  for (let i = 0; i < 8; i++) await w.clock.advance(15000);
+  expect(statusAges(w).length - idle).toBe(2);
+  await $.prompt.submit({ text: "hello", wait: false, origin: { kind: "composer" } } as never);
+  await w.clock.settle();
+  expect(statusAges(w).length - idle).toBe(3);
+  expect(statusAges(w).at(-1)).toBe(undefined);
+  for (let i = 0; i < 3; i++) await w.clock.advance(15000);
+  expect(statusAges(w).length - idle).toBe(6);
+});
+
 /** Node children the module started: one-shot presses plus long-lived spawns (SW-1283). */
 const nodeChildren = (w: ReturnType<typeof world>) =>
   w.calls.filter((c) => c.via === "process" && c.key !== "install-check").length +

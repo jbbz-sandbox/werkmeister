@@ -87,10 +87,14 @@ import {
   scopeOfHeaders,
   workspaceId,
 } from "./lib/feature.js";
+import { sharedRead } from "./shared_read.js";
 import { headersOf, WORKSPACE_ARG } from "./tools.js";
 
 const RESOURCE_URI = "ui://workspace/mcp-app.html";
 const RESOURCE_URI_LIST = "ui://workspace/mcp-list.html";
+
+/** One per process, not per server: `/mcp` builds a server for each request (SW-1305). */
+const readStatuses = sharedRead(getWorkspaceStatuses);
 
 /** UI-only tools: the App's own plumbing, hidden from the model (ui-spec § One MCP server). */
 const APP_ONLY = { ui: { visibility: ["app"] } };
@@ -999,6 +1003,10 @@ export function registerWorkspaceTools(server: McpServer): void {
           .describe(
             "Add the host-wide `werkmeister feature status` snapshot. Slower: it probes every k8s forward.",
           ),
+        maxAgeMs: z
+          .number()
+          .optional()
+          .describe("For pollers: accept a sweep up to this old. Left out: sweep now."),
       },
       annotations: { readOnlyHint: true },
       outputSchema: z.object({
@@ -1069,7 +1077,7 @@ export function registerWorkspaceTools(server: McpServer): void {
     },
     async (args, extra): Promise<CallToolResult> => {
       try {
-        const all = await getWorkspaceStatuses();
+        const all = await readStatuses(args.maxAgeMs);
         // A per-workspace token sees its own workspace only (SW-184).
         const scope = scopeOfHeaders(headersOf(extra));
         const { infra } = all;

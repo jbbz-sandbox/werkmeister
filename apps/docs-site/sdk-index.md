@@ -118,7 +118,7 @@ UI-only tools render an interface in an MCP App client and return little to a sc
 | `issue` | Issue Card | `ref: string` |
 | `pr-reconcile` | Reconcile PR with Issue | `url: string`, `issueRef?: string` |
 | `workspace-pr` | Workspace PR: gate, open, status | `workspace?: string`, `action: "gate" \| "open" \| "status"`, `repo?: string` |
-| `status` | Werkmeister status | `detail?: boolean` |
+| `status` | Werkmeister status | `detail?: boolean`, `maxAgeMs?: number` |
 | `check-in` | Check-in Triage | none |
 | `workspace-usage` | Workspace Token Usage | `workspace?: string` |
 | `docker-ui` | Docker Container UI | none |
@@ -141,7 +141,7 @@ UI-only tools render an interface in an MCP App client and return little to a sc
 | `metrics-trends` | Metrics trends | `range?: "7d" \| "30d" \| "90d" \| "all"`, `bucket?: "day" \| "week"`, `work_type?: string` |
 | `cache` | Prune the shared build caches | `name?: string`, `reset?: boolean`, `force?: boolean`, `dryRun?: boolean` |
 | `registry` | Regenerate the service registry | `check?: boolean` |
-| `resources` | CPU and memory per workspace | none |
+| `resources` | CPU and memory per workspace | `maxAgeMs?: number` |
 | `budget` | Scheduler budget, running and waiting | none |
 | `intercepts` | Telepresence intercept state | none |
 | `scheduler` | Slot leases and the waiting queue | `op: "allocate" \| "lease" \| "release" \| "admit" \| "grant" \| "grant-later" \| "queue"`, `feature?: string`, `workspace?: string \| null`, `preferredSlot?: integer \| null`, `byPerson?: boolean`, `starting?: object`, `fromQueue?: boolean` |

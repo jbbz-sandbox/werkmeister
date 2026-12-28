@@ -30,6 +30,7 @@ import {
   type WorkspaceDisplay,
 } from "./display-model";
 import { gateRunning } from "./gate-running";
+import { active, due } from "./idle";
 import { stopGuard } from "./stop-guard";
 
 export const PLUGIN = "werkmeister";
@@ -206,6 +207,15 @@ export const PUSH_POLL_MS = 15000;
 export const BAND_POLL_MS = 15000;
 export const BAND_PR_POLL_MS = 300000;
 export const BAND_RESOURCE_POLL_MS = 60000;
+/**
+ * How old a timer's read may be (SW-1305): just under the fastest timer's gap, so every pane and band shares the
+ * daemon's one sweep. A press, a first paint and a refresh after a prompt name no age and get a fresh read.
+ */
+const STATUS_MAX_AGE_MS = 4000;
+const RESOURCES_MAX_AGE_MS = 25000;
+/** In an idle session the pane reads every 6th fire (30 s), the band every 4th (60 s). */
+const PANE_IDLE_EVERY = 6;
+const BAND_IDLE_EVERY = 4;
 
 const ROWS = { plugin: "werkmeister", key: "rows" } as const;
 const BAND_ROW = { plugin: "werkmeister", key: "bandRow" } as const;
@@ -1119,7 +1129,7 @@ async function deliverNudges($: EngineInterface, rows: WorkspaceRow[]): Promise<
 
 let ticking = false;
 /** Refreshes rows once. A tick that starts while one runs is skipped. */
-async function tick($: EngineInterface): Promise<void> {
+async function tick($: EngineInterface, maxAgeMs?: number): Promise<void> {
   if (ticking) return;
   ticking = true;
   try {
@@ -1127,7 +1137,7 @@ async function tick($: EngineInterface): Promise<void> {
     const intercepts = core<InterceptsSnapshot>($, "intercepts", {}, 20000).catch(() => null);
     const [list, status, sessionsR] = await Promise.all([
       core<ListResult>($, "list-workspaces"),
-      core<StatusResult>($, "workspace-status"),
+      core<StatusResult>($, "workspace-status", { maxAgeMs }),
       $.mcp.call("ccd_session_mgmt", "list_sessions", { limit: 50 }).catch(() => null),
     ]);
     let sessions: SessionInfo[] = [];
@@ -1657,11 +1667,12 @@ async function prTick($: EngineInterface): Promise<void> {
 
 let resourceTicking = false;
 /** One stats sweep; kept off the row tick so a slow daemon never costs the rows. */
-async function resourceTick($: EngineInterface): Promise<void> {
+async function resourceTick($: EngineInterface, maxAgeMs?: number): Promise<void> {
   if (resourceTicking) return;
   resourceTicking = true;
   try {
-    await $.state.set(RESOURCES, await core<WorkspaceResources>($, "workspace-resources"));
+    const swept = await core<WorkspaceResources>($, "workspace-resources", { maxAgeMs });
+    await $.state.set(RESOURCES, swept);
   } catch {
     await $.state.set(RESOURCES, null).catch(() => undefined);
   } finally {
@@ -1673,10 +1684,13 @@ let timers: { cancel: () => void }[] = [];
 
 function startPolling($: EngineInterface): void {
   stopPolling();
+  const fires = { skipped: 0 };
   timers = [
-    $.clock.every(POLL_MS, () => void tick($)),
+    $.clock.every(POLL_MS, async () => {
+      if (await due($, fires, PANE_IDLE_EVERY)) void tick($, STATUS_MAX_AGE_MS);
+    }),
     $.clock.every(PR_POLL_MS, () => void prTick($)),
-    $.clock.every(RESOURCE_POLL_MS, () => void resourceTick($)),
+    $.clock.every(RESOURCE_POLL_MS, () => void resourceTick($, RESOURCES_MAX_AGE_MS)),
   ];
 }
 
@@ -1782,13 +1796,13 @@ async function workspaceRoot($: EngineInterface, dir: string): Promise<string | 
 let bandTimers: { cancel: () => void }[] = [];
 let bandTicking = false;
 /** The band's row read: rows only, none of the pane tick's side effects (resume nudges, tracker check). */
-async function bandTick($: EngineInterface, root: string): Promise<void> {
+async function bandTick($: EngineInterface, root: string, maxAgeMs?: number): Promise<void> {
   if (bandTicking) return;
   bandTicking = true;
   try {
     const [list, status] = await Promise.all([
       core<ListResult>($, "list-workspaces"),
-      core<StatusResult>($, "workspace-status"),
+      core<StatusResult>($, "workspace-status", { maxAgeMs }),
     ]);
     const row = buildRows(list, status, []).find((r) => r.path === root) ?? null;
     await $.state.set(BAND_ROW, row);
@@ -1899,14 +1913,26 @@ async function promptNudge($: EngineInterface, row: WorkspaceRow | null): Promis
 /** Polls for the AbovePrompt band; kept apart from the pane's timers, so closing the pane leaves these running. */
 function startBand($: EngineInterface, root: string): void {
   for (const t of bandTimers) t.cancel();
+  bandRoot = root;
   void bandTick($, root);
   void prTick($);
   void resourceTick($);
+  const fires = { skipped: 0 };
   bandTimers = [
-    $.clock.every(BAND_POLL_MS, () => void bandTick($, root)),
+    $.clock.every(BAND_POLL_MS, async () => {
+      if (await due($, fires, BAND_IDLE_EVERY)) void bandTick($, root, STATUS_MAX_AGE_MS);
+    }),
     $.clock.every(BAND_PR_POLL_MS, () => void prTick($)),
-    $.clock.every(BAND_RESOURCE_POLL_MS, () => void resourceTick($)),
+    $.clock.every(BAND_RESOURCE_POLL_MS, () => void resourceTick($, RESOURCES_MAX_AGE_MS)),
   ];
+}
+
+let bandRoot = "";
+/** A prompt or a turn: an idle session's rows are up to a minute old, so read them now (SW-1305). */
+async function wake($: EngineInterface): Promise<void> {
+  if (!(await active($))) return;
+  if (timers.length) void tick($);
+  if (bandRoot) void bandTick($, bandRoot);
 }
 
 /** Files this session under SESSION_GROUP when that group exists and the session sits in no group yet. */
@@ -2028,6 +2054,7 @@ export const register: Register = (on) => {
   // and its sender never learns (SW-348): only the person's own typed prompt is refused, once.
   on("prompt.submit", async ($, e, next) => {
     await $.state.set(WRAP_UP_OPEN, false);
+    await wake($);
     const typed = (e.origin.kind === "composer" || e.origin.kind === "bridge") && !e.command;
     if (!typed) return next(e);
     const { value } = await $.state.get(RELINKED);
@@ -2042,6 +2069,7 @@ export const register: Register = (on) => {
 
   on("turn.start", async ($, e, next) => {
     if (e.agentId === undefined) {
+      await wake($);
       await $.state.set(TURN_RUNNING, true);
       // A turn began however the box was left, so it no longer waits on the person.
       await $.state.set(WRAP_UP_OPEN, false);
@@ -2049,7 +2077,14 @@ export const register: Register = (on) => {
     return next(e);
   });
   on("turn.complete", async ($, e, next) => {
-    if (e.agentId === undefined) await $.state.set(TURN_RUNNING, false);
+    if (e.agentId === undefined) {
+      await active($);
+      await $.state.set(TURN_RUNNING, false);
+    }
+    return next(e);
+  });
+  on("ui.press", { plugin: PLUGIN }, async ($, e, next) => {
+    await active($);
     return next(e);
   });
   // Also heard for /resume inside a running session, which fires no session.start.

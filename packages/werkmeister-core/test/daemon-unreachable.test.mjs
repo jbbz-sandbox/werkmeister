@@ -69,6 +69,16 @@ test("a connection reset before any reply (the daemon exiting) is resent once it
   }
 });
 
+test("retry: false does not wait for a daemon that is down (SW-1305)", async () => {
+  process.env.WERKMEISTER_HOST = `http://127.0.0.1:${await freePort()}`;
+  const t0 = Date.now();
+  await assert.rejects(
+    client.callTool("status", {}, { token: "t", retry: false }),
+    client.DaemonUnavailable,
+  );
+  assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
+});
+
 test("nothing listening after the restart window: DaemonUnavailable says the daemon is not running", async () => {
   process.env.WERKMEISTER_HOST = `http://127.0.0.1:${await freePort()}`;
   process.env.WERKMEISTER_DAEMON_RETRY_MS = "300";
