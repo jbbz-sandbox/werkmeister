@@ -64,7 +64,7 @@ if [ ! -f "$entry" ]; then
     exit 1
 fi
 
-# Resolution order: $WERKMEISTER_NODE → node on PATH → newest nvm install.
+# Resolution order: $WERKMEISTER_NODE → node on PATH → newest nvm install → Homebrew or installer node.
 node_bin="${WERKMEISTER_NODE:-}"
 if [ -z "$node_bin" ] && command -v node >/dev/null 2>&1; then
     node_bin="$(command -v node)"
@@ -72,7 +72,20 @@ fi
 if [ -z "$node_bin" ]; then
     nvm_root="${NVM_DIR:-$HOME/.nvm}/versions/node"
     newest="$(ls -d "$nvm_root"/v* 2>/dev/null | sort -V | tail -1 || true)"
-    [ -n "$newest" ] && node_bin="$newest/bin/node"
+    [ -n "$newest" ] && [ -x "$newest/bin/node" ] && node_bin="$newest/bin/node"
+fi
+# A GUI app (VS Code from the Dock, launchd) gets a PATH without these (SW-1638). The folders
+# also go on PATH: the CLI runs `docker`, which lives there. The prefix is for the wrapper's test.
+if [ -z "$node_bin" ]; then
+    brew_bin="${WERKMEISTER_NODE_PREFIX:-}/opt/homebrew/bin"
+    local_bin="${WERKMEISTER_NODE_PREFIX:-}/usr/local/bin"
+    for candidate in "$brew_bin/node" "$local_bin/node"; do
+        if [ -x "$candidate" ]; then
+            node_bin="$candidate"
+            export PATH="$PATH:$brew_bin:$local_bin"
+            break
+        fi
+    done
 fi
 if [ -z "$node_bin" ] || [ ! -x "$node_bin" ]; then
     echo "Error: could not locate a node runtime. Set WERKMEISTER_NODE=/path/to/node." >&2
