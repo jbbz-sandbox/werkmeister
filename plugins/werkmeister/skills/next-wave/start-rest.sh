@@ -2,7 +2,7 @@
 # Start a wave's workspaces in rank order as the budget fits (SW-1220). next-wave step 5 starts every
 # workspace through it (SW-1313): the first two with --no-fits, then the rest once, in the background.
 # One workspace at a time, each only while fewer than --cap of these workspaces have a session running
-# and `werkmeister budget fits --wait` has said yes (skipped with --no-fits).
+# (merged ones not counted) and `werkmeister budget fits --wait` has said yes (skipped with --no-fits).
 # Usage: start-rest.sh [--cap N] [--no-fits] [<started dir>... --] <workspace dir>...
 #   Dirs before `--` (the wave's starts so far) only count toward the cap; the rest start, in rank order.
 set -uo pipefail
@@ -44,10 +44,15 @@ attach() { echo "tmux attach -t '=${1//[.:]/_}'"; }
 werkmeister internal session-live "$S" >/dev/null 2>&1
 case $? in 0|3) ;; *) echo "stopped: \`werkmeister internal session-live\` is missing or failing; update the global werkmeister"; exit 2 ;; esac
 
-running() {
-  local n=0 d
-  for d in "${ALL[@]}"; do live "$d" && n=$((n + 1)); done
-  echo "$n"
+# Sets RUNNING, the live sessions that use a slot, and MERGED, those that don't: a merged workspace's session
+# stays open until the release, which waits for the queued ones too (SW-1623).
+count() {
+  local d s
+  RUNNING=0 MERGED=0
+  for d in "${ALL[@]}"; do
+    s=$(werkmeister internal session-live "$d" 2>/dev/null) || continue
+    case $s in *$'\n'"wave-ended "*) MERGED=$((MERGED + 1)) ;; *) RUNNING=$((RUNNING + 1)) ;; esac
+  done
 }
 
 # node, not jq: werkmeister always has node, and the plugin's tests run where jq isn't.
@@ -82,8 +87,9 @@ for D in "${START[@]}"; do
   W=$(basename "$D")
   said=
   live "$D" && { echo "skipped $W: it already has a live session"; continue; }
-  while [ "$(running)" -ge "$CAP" ]; do
-    [ -n "$said" ] || { echo "waiting: $(running) wave sessions running (cap $CAP), next is $W"; said=1; }
+  while count; [ "$RUNNING" -ge "$CAP" ]; do
+    [ "$MERGED" = 0 ] && left= || left=", $MERGED merged not counted"
+    [ -n "$said" ] || { echo "waiting: $RUNNING wave sessions running (cap $CAP$left), next is $W"; said=1; }
     sleep "$POLL"
   done
   if [ -n "$FITS" ]; then
