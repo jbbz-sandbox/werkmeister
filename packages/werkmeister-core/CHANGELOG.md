@@ -1,5 +1,19 @@
 # sandbox-core
 
+## 0.138.0
+
+### Minor Changes
+
+- c665b92: SW-1626: `pr gate --detach` and `pr open --detach` wait for room in the budget up to 4 hours in all, not 30 minutes. Beside containers a person had up, a start still waits 30 minutes. A detached run that gives up says so, naming the rows it did not test, in its log and to the workspace's open session. Any gate that ends `retry later` now keeps the lint and test rows that passed, in `.werkmeister/logs/gate-rows-<worktree>.json`: the next run on the same files, base and commands starts with the others. Without `--tests` it still tests the workspace's api and web services, whose baseline rows need them up. In the SDK, `defaultDeps({ detached: true })` waits as long.
+
+### Patch Changes
+
+- 37cde60: `werkmeister budget status` no longer says "docker unavailable" while Docker works, and a start no longer skips its budget check then (SW-1617). Two causes. The read asked the docker CLI for `NanoCpus`, a name it doesn't know (its own is `NanoCPUs`), so it fell back to the engine's raw reply, and on an engine that leaves out `MemoryReservation` (kiri) every read failed while a feature ran. And a container removed between `docker ps` and `docker inspect` threw away the features still running. Any other failed read still counts as unreadable. On such an engine the budget check, preemption and the idle reaper now see what runs, so a start can wait for room and an idle feature is stopped.
+- 5a8b0b9: next-wave's launcher no longer counts a merged workspace's session toward `--cap` (SW-1623). That session stays open until the release, and the release waits for the whole wave, so once merged sessions filled every slot nothing queued could start. `start-rest.sh` now leaves out a workspace whose PRs have all merged, or that was abandoned or closed out, on each poll, and its `waiting:` line says how many: `waiting: 4 wave sessions running (cap 4, 2 merged not counted)`. `werkmeister internal session-live` prints a second line, `wave-ended <state>`, for such a workspace; its exit codes are unchanged. Core exports `waveEnded`.
+- a7205ef: SW-1633: a PR file's `base:` that starts with `-` can no longer reach `git fetch` as an option. `base: "--upload-pack=<program>"` made `pr gate`, `pr new` and `pr watch` run that program. The base row now fails and nothing runs.
+- a932306: SW-1640: `pr gate` and `pr open` finish when the services they start don't fit the budget together. The gate runs what fits, then stops the containers it started and starts the next service, so each row gets its turn. Before, it waited 30 minutes for room its own containers held and ended `retry later`, the same way every time. A service that can't fit beside containers that were already up fails at once, with what it needs, what the feature holds, the budget and the ways out; `feature up --service` says the same.
+- 33cbc55: SW-1649: the rebase steps the gate's base row and `pr rebase` print now say what to do with a generated file, as `pr watch`'s conflict message did. All three also say that a file marked `merge=union` is never named as a conflict, and how to check it at each stop.
+
 ## 0.137.1
 
 ### Patch Changes
