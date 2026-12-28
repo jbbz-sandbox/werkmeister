@@ -59,16 +59,24 @@ test("the dictionary entry is on the Why page, under the foreman paragraph, not 
   );
 });
 
-test("a placeholder page holds its one line, the coming-soon line and a Related list", () => {
-  for (const f of [
-    "docs/pillars/gates.md",
-    "docs/pillars/sdlc.md",
-    "docs/pillars/metrics.md",
-    "docs/extend/container-manager.md",
-    "docs/extend/browser.md",
-  ]) {
-    const text = readFileSync(join(ROOT, f), "utf8");
-    assert.match(text, /^# .+\n\n.+\n\nMore on this is coming\.\n\n## Related\n\n- \[/m, f);
+test("each page that was a placeholder keeps its approved lead and has content under it", () => {
+  const leads = {
+    "docs/pillars/gates.md":
+      "Agents run on their own and stop at a gate where the call is a person's: what to build, whether it's right, and when it ships.",
+    "docs/pillars/sdlc.md":
+      "Each ticket goes from the tracker to a shipped PR, and its issue moves with it: In Progress, In Review, Done.",
+    "docs/pillars/metrics.md":
+      "Werkmeister records each run's timings and errors, so you can see where the time went and change what wasted it.",
+    "docs/extend/container-manager.md":
+      "Workspaces run in the OCI container manager you already use; Werkmeister drives it and doesn't replace it.",
+    "docs/extend/browser.md":
+      "Open any workspace in the browser you already use: a cookie picks which workspace's containers answer.",
+  };
+  for (const [f, lead] of Object.entries(leads)) {
+    const [title, first, next] = readFileSync(join(ROOT, f), "utf8").split("\n\n");
+    assert.match(title, /^# /, f);
+    assert.equal(first, lead, f);
+    assert.match(next, /^## (?!Related)/, f);
   }
 });
 
