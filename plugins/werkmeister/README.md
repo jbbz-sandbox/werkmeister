@@ -30,7 +30,7 @@ The **＋ Create** tab draws the same workspace form as the browser dashboard, w
 
 ## The workspace band
 
-In a session inside a workspace (its folder or one below holds `.werkmeister/workspace.yml`), a band above the prompt draws that workspace's card without its buttons: name and chips, work type · task, the containers · PRs · workflow line, resources, a crash loop, and the question a Needs you agent asked. Outside a workspace it draws nothing.
+In a session inside a workspace (its folder or one below holds `.werkmeister/workspace.yml`), a band above the prompt draws that workspace's card without its buttons. It shows the name and chips, work type · task, the containers · PRs · workflow line, resources, a crash loop, and the question a Needs you agent asked. Outside a workspace it draws nothing.
 
 ## Skills
 

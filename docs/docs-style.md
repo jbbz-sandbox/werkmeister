@@ -31,4 +31,4 @@ Every page on werkmeister.io but the home page shows an "Under construction" sig
 
 ## What the check catches
 
-`pnpm run docs:check` flags a stock phrase in the prose of a published page (the `BANNED_PHRASES` list in [`scripts/check-docs.mjs`](../scripts/check-docs.mjs)). Code spans, fences and links are skipped. A published line that has to quote one carries `<!-- docs-check: ignore -->`. Sentence length is not checked yet. A person reads every changed page before it merges.
+`pnpm run docs:check` flags a stock phrase in the prose of a published page (the `BANNED_PHRASES` list in [`scripts/check-docs.mjs`](../scripts/check-docs.mjs)). Code spans, fences and links are skipped. A published line that has to quote one carries `<!-- docs-check: ignore -->`. It also flags a sentence of more than 40 words, counted per line, where a code span or a link is one word. Table rows are skipped. Forty is the ceiling, not the aim. A person reads every changed page before it merges.

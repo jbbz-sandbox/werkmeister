@@ -5,7 +5,7 @@ werkmeister\-daemon \- The host daemon (the MCP server on port 3002)
 \fBwerkmeister daemon\fR [command]
 .SH DESCRIPTION
 .PP
-The host daemon is the werkmeister MCP server on port 3002 (\fBoverrides.mcp_port\fR). The VS Code extension, the SessionEnd stop and the scheduler reach it over HTTP. Once it is installed, launchd keeps it up on macOS and a systemd user unit (\fB~/.config/systemd/user/werkmeister\-daemon.service\fR) on Linux; elsewhere, or on a Linux machine without a user systemd (WSL with systemd off, a container), \fBwerkmeister infra connect\fR starts it with a PID file.
+The host daemon is the werkmeister MCP server on port 3002 (\fBoverrides.mcp_port\fR). The VS Code extension, the SessionEnd stop and the scheduler reach it over HTTP. Once it is installed, launchd keeps it up on macOS and a systemd user unit (\fB~/.config/systemd/user/werkmeister\-daemon.service\fR) on Linux. Elsewhere, or on a Linux machine without a user systemd (WSL with systemd off, a container), \fBwerkmeister infra connect\fR starts it with a PID file.
 .IP \(bu 3
 \fBstatus\fR says whether it is serving, which build it loaded (\fBstale (loaded <x>, on disk <y>)\fR after a rebuild or upgrade), and whether the launchd agent or systemd unit is installed and current.
 .IP \(bu 3
