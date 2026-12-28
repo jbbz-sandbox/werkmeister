@@ -122,8 +122,10 @@ task_signatures:           # optional; case-insensitive substrings matched again
   pointer to an exemplar file; when present it renders as a "Full file" link footer, and the
   literal placeholder `canonical: TODO` is rejected.
 - **Authoring / graduation flow:** review findings become `decision` notes; `werkmeister notes
-  graduate` scaffolds a standard entry with `TODO(graduate)` markers; the `w9r-author` skill
-  fills them; the validator blocks committing unfilled markers.
+  graduate` scaffolds a standard entry with `TODO(graduate)` markers in a draft PR to the
+  standards repo ([Where standards live](code-style-guide.md#where-standards-live)); the
+  `w9r-author` skill fills them, which makes the PR ready. A standards folder with no origin is
+  written in place, and the validator reports unfilled markers there.
   Eligibility is computed from *content shape* — a STANDARD.md carrying both `## Rules` and
   `## Don't` (`packages/werkmeister-core/src/graduate.ts::eligibleDomains`), not a fixed list.
 

@@ -33,7 +33,7 @@ import {
   validateFragment,
   writeFragment,
 } from "werkmeister-core/fragment_detect";
-import { graduateNote } from "werkmeister-core/graduate";
+import { graduateNoteByPr } from "werkmeister-core/graduate";
 import { harnessLayoutFor } from "werkmeister-core/harness_layout";
 import { connectK8s, up as infraUp } from "werkmeister-core/infra";
 import {
@@ -641,7 +641,8 @@ function registerAuthoringTools(server: McpServer): void {
       description:
         "`context` renders the session-start standards + notes block. `list` returns the " +
         "workspace's notes and its open `decisions` (icm reads them from stage outputs). " +
-        "`graduate` scaffolds one of those decisions into a standards domain — " +
+        "`graduate` scaffolds one of those decisions into a standards domain and opens a draft PR " +
+        "for it (`pr_url`; null when the standards folder has no origin and was written in place) — " +
         "domain and kind must be supplied, because the CLI's prompts are not available here.",
       inputSchema: {
         ...WORKSPACE_ARG,
@@ -689,7 +690,7 @@ function registerAuthoringTools(server: McpServer): void {
           throw new SandboxError(`Not a readable note: ${args.notePath}`, "ARGS");
         }
         return {
-          scaffolded: graduateNote(workspace, note, {
+          scaffolded: await graduateNoteByPr(workspace, note, {
             domain: args.domain,
             kind: args.kind,
             slug: args.slug ?? null,

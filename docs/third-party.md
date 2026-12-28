@@ -297,7 +297,7 @@ Found by grepping for the process helpers: `run([…])`, `runCapture`, `runCmd`,
 
 | Command | Category | Where (main call sites) | SPDX / terms |
 |---|---|---|---|
-| git | required | `werkmeister-core/src/sandbox.ts`, `werkmeister-core/src/{worktrees,pr_lifecycle,git_hooks,graduate,workspace_init,machine_setup}.ts`, `apps/cli/esbuild.mjs`, `build_freshness.ts` | GPL-2.0-only |
+| git | required | `werkmeister-core/src/sandbox.ts`, `werkmeister-core/src/{worktrees,pr_lifecycle,git_hooks,graduate,standards,standards_pr,workspace_init,machine_setup}.ts`, `apps/cli/esbuild.mjs`, `build_freshness.ts` | GPL-2.0-only |
 | docker (`docker compose`) | required | `werkmeister-core/src/{compose,compose_infra,lifecycle,pr_lifecycle,docker,caddy,infra}.ts` | Apache-2.0 |
 | node, npm, npx | required | `web_servers.ts` (`node`; `pnpm run build` in a checkout), wrapper npx bootstrap, `test_run.ts` (`npx playwright`), `scaffold.ts` (`npx @upstash/context7-mcp` in generated MCP config) | MIT, Artistic-2.0 |
 | claude | required for setup | `harness/claude/cli.ts` (`CLAUDE_BIN` override), `harness/claude/session.ts`, `machine_setup.ts` | proprietary (Anthropic) |
@@ -313,7 +313,7 @@ Found by grepping for the process helpers: `run([…])`, `runCapture`, `runCmd`,
 | ps | feature | `pr_lifecycle.ts` (close-out lists `claude` sessions) | system |
 | kubectl | optional | `k8s.ts`, `sandbox.ts`, `fragment_detect/kustomize.ts`; also inside the k8s-forwards image | Apache-2.0 |
 | helm | optional (`detect`) | `fragment_detect/helm.ts`; chart skipped when it fails | Apache-2.0 |
-| gh | optional | `pr_lifecycle.ts`, `sandbox.ts`, `issue_trackers/github.ts`, `machine_setup.ts` (`WERKMEISTER_GH_BIN` override) | MIT |
+| gh | optional | `pr_lifecycle.ts`, `standards_pr.ts`, `sandbox.ts`, `issue_trackers/github.ts`, `machine_setup.ts` (`WERKMEISTER_GH_BIN` override) | MIT |
 | telepresence | optional | `telepresence.ts`, `machine_setup.ts` | Apache-2.0 (OSS client) |
 | brew | optional | `machine_setup.ts` (Telepresence install) | BSD-2-Clause |
 | launchctl / crontab | optional | `machine_setup.ts` (`pr watch` scheduler) | Apple macOS component / system cron |

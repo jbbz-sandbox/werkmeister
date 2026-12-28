@@ -130,10 +130,15 @@ Do not rebuild the CLI or run `werkmeister registry sync` at close-out, even aft
    2. **Standards edit:** a property the code must have. Check
       `docs/code-style-guide.md` § Standard, skill, contract or check? in the
       werkmeister repo first: a procedure is a skill and a mechanical rule is a
-      check, and both are filed through rank 1. Make the edit on a branch of
-      the standards repo (`werkmeister standards check` prints the tree), never
-      on its `main`, and open a PR there. Show the person the edit before
-      committing it.
+      check, and both are filed through rank 1. Never edit the standards
+      checkout itself: `werkmeister standards edit` prints the folder to edit, a
+      worktree of its repo in this workspace. Run `werkmeister standards check
+      --tree <folder>`, show the person the edit (`git -C <folder> diff`), then
+      `werkmeister standards pr --title "<title>" --body "<why>"` with a 5 min
+      timeout. It opens the PR, removes the worktree and prints the URL for the
+      action row; if it fails, rerun it. Close-out refuses while an edit is not
+      published. When `standards edit` says there is no repo to open a PR on,
+      edit the folder it names in place.
    3. **Memory entry, only for one person's own preferences,** such as their PR
       rules. It lives in Claude Code's auto-memory on one machine
       (`~/.claude/projects/<project>/memory/`), in no repo, and never ships with

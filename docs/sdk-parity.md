@@ -25,7 +25,7 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `skills` | `strategyFor` | its `check` / `sync` |
 | `standards` | `checkStandards` | |
 | `hooks` | `strategyFor`, `harnessLayoutFor` | its `refresh` |
-| `notes` | `listNotes`, `parseNote`, `graduateNote` | |
+| `notes` | `listNotes`, `parseNote`, `graduateNoteByPr`, `graduateNote` | |
 | `connect` | `infraUp`, `infraHealth`, `connectK8s` | |
 | `open-feature` | `openFeatureBrowser` | |
 | `intercept` | `startIntercept`, `leaveIntercept` | |
@@ -133,8 +133,8 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `infra stop` | `infraStop` | |
 | `infra status` | `getK8sForwardsHealth` | |
 | `skills` | `strategyFor` | |
-| `standards` | `checkStandards` | |
-| `notes` | `listNotes`, `parseNote`, `graduateNote` | |
+| `standards` | `checkStandards` | its `check`; `edit` and `pr` are for an agent editing files in a workspace |
+| `notes` | `listNotes`, `parseNote`, `graduateNoteByPr`, `graduateNote` | |
 | `machine detect` | `planFragment`, `planSummary`, `collectQuestions`, `applyAnswers`, `renderFragment`, `validateFragment`, `writeFragment` | |
 | `machine clean` | `planClean`, `runClean` | |
 | `machine tokens` | `staleTokens`, `revokeWorkspaceToken` | |

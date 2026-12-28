@@ -116,6 +116,7 @@
     "./stats": "./dist/stats.js",
     "./test_run": "./dist/test_run.js",
     "./standards": "./dist/standards.js",
+    "./standards_pr": "./dist/standards_pr.js",
     "./status": "./dist/status.js",
     "./strategies": "./dist/strategies/index.js",
     "./telepresence": "./dist/telepresence.js",

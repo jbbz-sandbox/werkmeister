@@ -1053,16 +1053,20 @@ werkmeister skills sync
 
 #### werkmeister standards
 
-Validate the configured standards tree (structural regression gate) and match paths against it
+Validate the configured standards tree (structural regression gate), match paths against it, and change it by PR
 
 `werkmeister standards <action> [files...]`
 
 - `--tree <dir>`: standards tree to check or match (default: the configured one); check then doesn't check the repos' own trees
 - `--repo <checkout>`: match: also load \<checkout>/.werkmeister/standards/
+- `--title <title>`: pr: the commit's title, and the PR's when it is new
+- `--body <text>`: pr: the new PR's description
 
 Checks the configured standards tree for structural errors and exits 1 on any, so a malformed standards edit fails loudly instead of silently dropping out. It also checks each repo's own tree (`<repo>/.werkmeister/standards/`, for every main checkout under `paths.repos_root`) and fails when a repo module reuses a global module's `domain`, or when a repo's `standards` or `standards_remove` names a standard that no module has. An archetype no service uses that names a missing module prints a warning and does not fail the check. So does a configured tree whose git checkout has uncommitted changes, or commits that are not on origin: changes to the standards go by PR. It compares with what was last fetched and fetches nothing itself. It prints the tree's path. `--tree <dir>` checks another tree in place of the configured one, such as a branch of the standards repo before you merge it. The repos' own trees are then not checked, only read for the standards a service or a repo names. In `with-fixture-workspace`, `<dir>` must be below the workspace or the fixture and hold no symlink. Unlike `werkmeister skills check`, it is not tied to a workspace.
 
-`match` prints JSON. It names the standards tree it read: the configured one (`overrides.standards_dir`), or the one `--tree` gives. It lists every standard that is not universal, with its `summary`, `applies_to`, `task_signatures` and `references/` folder. For each file given, it lists the standards whose `applies_to` globs match it. Give files relative to the repo's root. Globs match the way the edit gate's do, against the path with the repo folder in front, and `*` and `**` both cross `/`. `--repo <checkout>` also loads that checkout's `.werkmeister/standards/`. It changes nothing. The `standards-coverage` skill calls it.
+`match` prints JSON. It names the standards tree it read: the configured one (`overrides.standards_dir`), or the one `--tree` gives. It lists every standard that is not universal, with its `summary`, `applies_to`, `task_signatures` and `references/` folder. For each file given, it lists the standards whose `applies_to` globs match it. Give files relative to the repo's root. Globs match the way the edit gate's do, against the path with the repo folder in front, and `*` and `**` both cross `/`. `--repo <checkout>` also loads that checkout's `.werkmeister/standards/`. In an autonomous workspace, `--tree` and `--repo` (for `check` too) must name a folder inside the workspace. It changes nothing. The `standards-coverage` skill calls it.
+
+`edit` and `pr` change the standards by PR, from inside a workspace. `edit` fetches the standards repo, opens a worktree of it at `.werkmeister/standards-edit/` on the branch `<user>/<workspace>-standards`, and prints the folder to edit. Run again, it prints the same folder. `pr --title <title>` commits what is there, pushes it, opens the PR (or adds to the open one), prints its URL and removes the worktree. The PR is a draft while an added line holds `TODO(graduate)`. If a step fails, the edit is kept and running `pr` again finishes it. The configured checkout is never edited, and `werkmeister workspace close` refuses while an edit is not published. When the configured tree is not in a git checkout with an `origin`, `edit` says so and exits 1.
 
 **Examples**
 
@@ -1070,6 +1074,8 @@ Checks the configured standards tree for structural errors and exits 1 on any, s
 werkmeister standards check
 werkmeister standards check --tree ./standards
 werkmeister standards match --repo . apps/werkmeister-dashboard/src/lib/browser-ui.ts
+werkmeister standards edit
+werkmeister standards pr --title "testing: no sleeps in tests"
 ```
 
 #### werkmeister notes
@@ -1084,7 +1090,7 @@ Workspace notes (.werkmeister/notes/). `context` prints the latest handoff + ope
 
 `context` prints the workspace's notes context for a fresh Claude Code window. It is the SessionStart hook's target: it reads the hook's payload on stdin, never fails, and always exits 0.
 
-`graduate` scaffolds an open `decision` note into the standards tree. At a terminal it asks for the domain and kind; otherwise pass `--domain` and `--kind`.
+`graduate` scaffolds an open `decision` note into the standards tree. At a terminal it asks for the domain and kind; otherwise pass `--domain` and `--kind`. It opens a draft PR on the standards repo and leaves the configured checkout alone; `werkmeister standards edit` opens the change again to fill in its placeholders. A standards tree with no git `origin` is written in place instead.
 
 **Examples**
 

@@ -8,7 +8,7 @@
  * from CWD, reads the hook's stdin payload, and writes the result to stdout —
  * plain text, hook-safe (never raises, always exits 0).
  *
- * `graduate`: scaffold an open `decision` note into `docs/standards/`
+ * `graduate`: scaffold an open `decision` note into the standards, by PR
  * (docs/jit-context-system.md §3.2). Mechanical scaffolding is
  * `graduate.ts`; this module resolves domain/kind
  * (interactively at a TTY, or via `--domain`/`--kind` flags otherwise) and is
@@ -23,7 +23,7 @@ import { candidateWorkspaceRoots, standardsDirPath } from "werkmeister-core/glob
 import {
   eligibleDomains,
   GraduationError,
-  graduateNote,
+  graduateNoteByPr,
   KINDS,
   matchDomainsForRefs,
 } from "werkmeister-core/graduate";
@@ -114,7 +114,7 @@ export async function graduateOne(
   const modules = loadStandardsModules();
   const resolvedDomain = await resolveDomain(note, modules, domain);
   const resolvedKind = await resolveKind(kind);
-  return graduateNote(workspace, note, {
+  return graduateNoteByPr(workspace, note, {
     domain: resolvedDomain,
     kind: resolvedKind,
     slug,
@@ -175,6 +175,15 @@ async function runGraduate(args: Record<string, unknown>): Promise<void> {
     throw exc;
   }
 
+  if (result["pr_url"]) {
+    success(`Scaffolded ${result["graduated_to"]} in ${result["pr_url"]}`);
+    info("Note marked graduating. It stays an open decision until the PR is merged.");
+    info(
+      "The PR is a draft until its placeholders are filled in: ask Claude to run the w9r-author skill, " +
+        "which opens the edit again with `werkmeister standards edit` and publishes it with `werkmeister standards pr`.",
+    );
+    return;
+  }
   success(`Scaffolded ${result["scaffold_path"]}`);
   info(`Note marked graduating → ${result["graduated_to"]}`);
   info(

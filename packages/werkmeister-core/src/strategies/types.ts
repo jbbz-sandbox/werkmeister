@@ -128,7 +128,7 @@ export interface ContextStrategy {
 export interface DecisionSource {
   /** Decisions not yet graduated or superseded (so `graduating` ones too), in sequence order. */
   open(workspaceRoot: string): Note[];
-  /** Merge *fields* (`status`, `graduated_to`) into *note*'s recorded state. */
+  /** Merge *fields* (`status`, `graduated_to`, `pr_since`) into *note*'s recorded state. */
   mark(workspaceRoot: string, note: Note, fields: Record<string, string>): void;
   /** What a `TODO(graduate)` marker tells the author to fill from: the decision's number and where it is recorded. */
   cite(workspaceRoot: string, note: Note): string;

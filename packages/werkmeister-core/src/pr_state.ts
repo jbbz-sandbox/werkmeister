@@ -12,6 +12,7 @@ import { dotDir, getReposRoot } from "./config.js";
 import { WorkspaceError } from "./errors.js";
 import { updateNoteStatus } from "./graduate.js";
 import { warn } from "./reporter.js";
+import { standardsEditBlocker } from "./standards_pr.js";
 import { childEnv, toolBin } from "./tool_bins.js";
 import { repoDir } from "./workspace_layout.js";
 
@@ -351,9 +352,10 @@ export async function removalBlockers(
   worktrees: Array<{ repo: string; dir: string }>,
   run: Run = execRun,
 ): Promise<string[]> {
-  if (fs.existsSync(path.join(ws, "closeout.md"))) return [];
+  const edit = standardsEditBlocker(ws);
+  if (fs.existsSync(path.join(ws, "closeout.md"))) return edit ? [edit] : [];
   const files = listPrFiles(ws);
-  const out: string[] = [];
+  const out: string[] = edit ? [edit] : [];
   for (const { repo, dir } of worktrees) {
     const mine = files.filter((x) => x.dir === repo);
     const open = mine.find((x) => statusOf(x) === "open");
