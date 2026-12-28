@@ -127,6 +127,4 @@ See `#artboard-StatesB`.
 
 ## Still open
 
-- The Build, Review and Close copy on the Follow a ticket board was written as a placeholder. Check it against how the workflow really works.
 - Hover colors are first picks.
-- Phone layouts for the home sections and the carousel aren't drawn yet.

@@ -1,10 +1,10 @@
 <!-- The Architecture page hero (SW-1500): the reader drives it; it never moves on its own (guide § Principles 4). -->
 <script setup>
 import { withBase } from "vitepress";
-import { nextTick, ref } from "vue";
 import SheetCover from "./SheetCover.vue";
 import SheetFloorPlan from "./SheetFloorPlan.vue";
 import SheetSection from "./SheetSection.vue";
+import { useTabs } from "./tabs.mjs";
 
 const sheets = [
   { id: "G-001", name: "Cover sheet", drawing: SheetCover },
@@ -24,26 +24,7 @@ const links = [
   },
   { title: "The gates", line: "Where the agent stops for a person", link: "/docs/pillars/gates" },
 ];
-const current = ref(0);
-const tabs = ref([]);
-
-const go = (n) => {
-  current.value = (n + sheets.length) % sheets.length;
-};
-// Arrow keys move between tabs while a tab has focus (roving tabindex, WAI-ARIA tabs pattern).
-const onKey = async (e) => {
-  const moves = {
-    ArrowLeft: current.value - 1,
-    ArrowRight: current.value + 1,
-    Home: 0,
-    End: sheets.length - 1,
-  };
-  if (!(e.key in moves)) return;
-  e.preventDefault();
-  go(moves[e.key]);
-  await nextTick();
-  tabs.value[current.value]?.focus();
-};
+const { current, tabs, go, onKey } = useTabs(sheets.length);
 </script>
 
 <template>
