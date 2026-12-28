@@ -1,5 +1,13 @@
 # sandbox-core
 
+## 0.137.0
+
+### Minor Changes
+
+- 88c6433: A repo can let agents inspect its running React app. List the new built-in MCP server `chrome-devtools-react` in an archetype of the repo's own, and load `react-devtools-cdt-mcp` in the app in development only. It drives a temporary window of the browser set in `overrides.browser`. No built-in archetype turns it on, so existing workspaces don't change. Steps: `docs/registry-fragments.md`, "React DevTools for agents".
+- 73911f3: The clone that holds workspace records is now named after its repo: `machine setup` clones `overrides.workspace_repo` to `<repos_root>/<its name>`, for example `werkmeister-workspace`. An existing `sandbox-workspace` clone stays in use where it is, so nothing to do on a machine that has one. If a folder of the new name is a clone of another repo, werkmeister says so and leaves it alone. How to move an old clone: `docs/configuration.md`, "overrides.workspace_repo". With no repo configured, the default is now `<you>/werkmeister-workspace`. In the SDK, `WORKSPACE_ROOT_REPO` is gone; `recordCheckout` gives the clone's path.
+- 9674f80: `werkmeister issue create` now places the ticket it files on Jira: it sets the component, ranks it on the project's board and adds it to a matching open group, or says why not. New flags: `--component`, `--blocks`, `--blocked-by` and `--no-group`. A body that says "Depends on KEY" is refused before filing unless `--blocked-by KEY` is passed. `/next-wave` checks the tickets created since the last triage and asks once about any that still need a place. In the SDK, `linkIssue` takes a link kind, `updateIssue` takes a `component`, and the Jira tracker gains `listOpen` and `rankIssue`.
+
 ## 0.136.0
 
 ### Minor Changes
