@@ -29,7 +29,7 @@ test("icm init on opencode: every stage's Human check names the `question` tool"
     for (const stage of stages) {
       const text = fs.readFileSync(path.join(root, "stages", stage, "CONTEXT.md"), "utf8");
       const check = text.slice(text.indexOf("## Human check"));
-      assert.match(check, /Ask this check through `question`:/, stage);
+      assert.match(check, /Ask anything you need from the person through `question`,/, stage);
       assert.doesNotMatch(text, /AskUserQuestion/, stage);
     }
   } finally {

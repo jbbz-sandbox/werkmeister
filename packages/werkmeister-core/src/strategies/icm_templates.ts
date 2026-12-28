@@ -10,6 +10,7 @@
  * `stages:`, or its archetype's (SW-143, SW-190), never here.
  */
 
+import { askAnything, NOT_ASKED } from "../ask_anything.js";
 import { COMPOSE_FILE } from "../compose_file.js";
 import type { StageRole } from "../config.js";
 import { generatedFileCheck } from "../generated_file_check.js";
@@ -425,9 +426,10 @@ const CRITERION_REACH =
 const ASK_EVERY_HIT =
   ' Before ending the turn, `grep -l "status: proposed" stages/*/output/*.md` and ask every hit. If the question call errors or is interrupted, ask it again.';
 // SW-517: a check left as a sentence at the end of a long reply is easy to miss; the question tool makes it a prompt.
-export const askLine = (tool?: string) =>
+// `checkOnly`: an autonomous run asks for its PR file only and records every other decision (SW-1624).
+export const askLine = (tool?: string, checkOnly = false) =>
   (tool
-    ? `Ask this check through \`${tool}\`: at most 4 questions per call (more than 4: batches of 4, one call after another), each standing on its own (what was checked, 2–3 concrete options with the exact wording or behaviour, the recommended one first; "Other" takes edits). Write each answer into the output file as its status, noted \`${APPROVAL_NOTE.chat}\` (a PR file: \`${APPROVAL_NOTE.chatPr}\`). A check left as a sentence at the end of a reply is not asked.`
+    ? `${checkOnly ? `Ask this check through \`${tool}\`` : `${askAnything(tool)}, this check included (a step that names a later moment to ask keeps it)`}: at most 4 questions per call (more than 4: batches of 4, one call after another), each standing on its own (what was checked, 2–3 concrete options with the exact wording or behaviour, the recommended one first; "Other" takes edits). Write each answer into the output file as its status, noted \`${APPROVAL_NOTE.chat}\` (a PR file: \`${APPROVAL_NOTE.chatPr}\`). ${checkOnly ? "A check left as a sentence at the end of a reply is not asked." : NOT_ASKED}`
     : `Ask this check as one numbered block at the end of your reply: each question stands on its own, options lettered with the recommended one first, then "reply with the letters, or your edits". Write each answer into the output file as its status, noted \`${APPROVAL_NOTE.chat}\` (a PR file: \`${APPROVAL_NOTE.chatPr}\`).`) +
   ASK_EVERY_HIT;
 
@@ -515,7 +517,7 @@ const propose: Stage = {
     ],
     humanCheck: `Read each \`pr-*.md\`. Set \`status: approved\` on each one to open — that flip is the approval. Ask it in the same turn you write the file, even while \`werkmeister pr gate --tests\` still runs, and say so in the question (\`pr open\` runs the gate again anyway); never end the turn on a draft PR file with nothing asked. Then \`werkmeister pr open\`, run detached as \`_shared/pr-rules.md\` rule 3 shows, runs the gate and opens it. Merging is yours. After the release, \`werkmeister pr status\`, then ${v.group.length ? `check each member reads Done — \`werkmeister issue view <KEY>\` for ${keys(v.group)}; \`pr status\` moves them with the workspace's issue, so move one by hand only if it didn't — then ` : ""}the post-mortem (\`postmortem\` skill), then ask the person before \`werkmeister workspace close\`. Code written after a PR merged (e.g. found at release) is a follow-up: \`werkmeister pr new <worktree> --slug <slug>\`. ${CHAT_APPROVAL}`,
     selfCheck:
-      `Review each \`pr-*.md\` once against \`../../BRIEF.md\` and the live issue. Add \`## Recommendations for reviewer\` to its body — every decision and question collected on the way — then ask the person to approve each PR file. ${askLine(v.questionTool)} On their yes, run \`werkmeister pr open\` detached, as \`_shared/pr-rules.md\` rule 3 shows. Stop at the PR URL. Merging is the person's.` +
+      `Review each \`pr-*.md\` once against \`../../BRIEF.md\` and the live issue. Add \`## Recommendations for reviewer\` to its body — every decision and question collected on the way — then ask the person to approve each PR file. ${askLine(v.questionTool, true)} On their yes, run \`werkmeister pr open\` detached, as \`_shared/pr-rules.md\` rule 3 shows. Stop at the PR URL. Merging is the person's.` +
       (v.group.length
         ? ` When the PR ships, check each member reads Done (\`werkmeister issue view <KEY>\` for ${keys(v.group)}) before the post-mortem; \`pr status\` moves them with the workspace's issue, so move one by hand only if it didn't.`
         : ""),

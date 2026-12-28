@@ -92,7 +92,7 @@ test("the export strips what werkmeister adds and restores the variables", async
     const spec = fs.readFileSync(path.join(out, "stages", "spec.md"), "utf8");
     assert.doesNotMatch(
       research,
-      /## Pre-approved|^0\. |Ask this check|Reference \(every run\): `\.\.\/\.\.\/_shared\/standards/m,
+      /## Pre-approved|^0\. |Ask anything you need|Reference \(every run\): `\.\.\/\.\.\/_shared\/standards/m,
     );
     assert.match(spec, /\{\{at:research\}\}\/output\/decisions\.md/);
     assert.doesNotMatch(spec, /\.\.\/01_research/);
