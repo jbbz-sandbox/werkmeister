@@ -22,7 +22,7 @@ import {
 } from "werkmeister-core";
 import type { AcpActivity } from "werkmeister-core/acp_relay";
 import { workspacesRoot } from "werkmeister-core/config";
-import { callTool, streamAcpActivity } from "werkmeister-core/daemon_client";
+import { callTool, streamAcpActivity, streamEvents } from "werkmeister-core/daemon_client";
 import { projectFor } from "werkmeister-core/issue_tracker";
 import type { WorkspaceResources } from "werkmeister-core/resources";
 import type { InterceptsSnapshot } from "werkmeister-core/status";
@@ -41,11 +41,12 @@ import {
 import { CARD_COMMANDS, findNode, renderCards } from "./cards.js";
 import { followWhileVisible, pollWhileVisible } from "./poll.js";
 import { VIEW_CSS } from "./view-css.js";
+import { type EventFollower, followEvents } from "./watch_events.js";
 
 const POLL_MS = 5000;
 /** The stats sweep costs the daemon about a second per run, so CPU/memory refresh on a slower clock (SW-41). */
 const RESOURCE_POLL_MS = 30000;
-/** How long to wait before following the ACP stream again after it dropped (daemon restart or down). */
+/** How long to wait before following a daemon stream again after it dropped (daemon restart or down). */
 const ACP_RETRY_MS = 5000;
 
 /** The page is a shell: the host posts the cards, a click posts back a command id and a node id. */
@@ -87,6 +88,10 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
   private strip: StatusStrip = { chips: [], host: null };
   /** ACP relay (spike): the latest pushed activity per workspace name. */
   private live = new Map<string, AcpActivity>();
+  /** Who hears the daemon's event stream (watch_events.ts). */
+  private readonly followers: EventFollower[] = [];
+  /** The lines under the strip, by who set them. */
+  private readonly notices = new Map<string, string>();
   private loading = false;
   /** Undefined until the first fetch lands; null when it failed (the card's "PRs unavailable"). */
   private prs: Map<string, PrInput[]> | null | undefined;
@@ -165,11 +170,13 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
       pollWhileVisible(visibility, () => void this.sweep(), RESOURCE_POLL_MS),
       followWhileVisible(visibility, () => this.followAcp()),
     ];
+    const unfollow = followEvents(visibility, streamEvents, this.followers, ACP_RETRY_MS);
     const messages = view.webview.onDidReceiveMessage((m) => this.onMessage(m));
     // The cue moves on a tab switch at once, from the cached cards: no fetch (SW-864).
     const terminal = vscode.window.onDidChangeActiveTerminal(() => this.post());
     view.onDidDispose(() => {
       for (const stop of stops) stop();
+      unfollow();
       messages.dispose();
       terminal.dispose();
       this.view = undefined;
@@ -232,6 +239,7 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
         workspacesRoot(),
       ),
       strip: this.strip,
+      notices: this.notices.values(),
       hideMerged: this.hideMerged,
       live: this.live,
     });

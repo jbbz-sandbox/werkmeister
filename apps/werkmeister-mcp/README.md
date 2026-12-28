@@ -76,6 +76,7 @@ was not meant for it.
 | `/mcp` | machine or workspace | Streamable HTTP MCP, stateless |
 | `POST /api/tool` | machine | `{ name, arguments }` → `{ structuredContent, text }`, or 400 `{ error, code }`. With request header `x-werkmeister-stream: 1` (SW-700): 200 at once with the header echoed, a space every 60 s, then the same JSON plus `status` |
 | `GET /api/logs/stream?feature=<ws>&service=<svc>` | machine, or the workspace's own | SSE: each `data:` is a JSON string chunk; `event: end` when the containers stop |
+| `GET /api/events/stream` | machine, or a workspace's own channel | SSE: `event: snapshot` with `[{ channel, type, value }]`, then `event: action` with one `{ channel, type, value }` per change; `value` is null once it is gone. Channels: `workspace:/<name>`, `daemon:/` |
 
 `WERKMEISTER_FIXTURE=1` keeps the daemon (and any core caller) off Caddy, k8s
 forwards, telepresence, `/etc/hosts` and the real `gh`: the switch tests use.

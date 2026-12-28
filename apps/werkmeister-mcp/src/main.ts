@@ -44,6 +44,7 @@ import { ownScheduler } from "werkmeister-core/scheduler_client";
 import { readQueue } from "werkmeister-core/scheduler_state";
 import { DAEMON_LABEL, DAEMON_SUPERVISOR_ENV } from "werkmeister-core/web_servers";
 import { activitiesOf, createAcpHub } from "./acp_hub.js";
+import { createEventHub } from "./event_hub.js";
 import { sqsBrokerSource, sqsSource, startGithubIngest } from "./github_ingest.js";
 import { resolveFeature, SCOPE_HEADER } from "./lib/feature.js";
 import { restartGuard } from "./lib/self_restart.js";
@@ -97,6 +98,9 @@ function textOf(result: CallToolResult): string {
 async function startHttp(): Promise<void> {
   // This process is the host daemon: it runs the scheduler, every other process asks it (SW-185).
   ownScheduler();
+  const live = createEventHub({
+    onError: (err) => daemonLog.error({ err }, "an event source failed to start"),
+  });
   const port = parseInt(
     process.env.PORT ?? process.env.WERKMEISTER_MCP_PORT ?? String(DEFAULT_DAEMON_PORT),
     10,
@@ -273,6 +277,13 @@ async function startHttp(): Promise<void> {
     }
   });
 
+  // The SSE responses still open: shutdown ends them, as their clients never do.
+  const openStreams = new Set<Response>();
+  const untilClosed = (res: Response) => {
+    openStreams.add(res);
+    res.on("close", () => openStreams.delete(res));
+  };
+
   // Follow logs (SW-184): SSE, as the dashboard's /api/session/stream. Each
   // chunk is a JSON string so embedded newlines can't split an event.
   app.get("/api/logs/stream", (req: Request, res: Response) => {
@@ -292,6 +303,7 @@ async function startHttp(): Promise<void> {
       Connection: "keep-alive",
     });
     res.flushHeaders?.();
+    untilClosed(res);
     const tail = composeLogsStream(feature, q("service") ?? null, (chunk) => {
       res.write(`data: ${JSON.stringify(chunk)}\n\n`);
     });
@@ -321,12 +333,44 @@ async function startHttp(): Promise<void> {
       Connection: "keep-alive",
     });
     res.flushHeaders?.();
+    untilClosed(res);
     const write = (a: AcpActivity) => {
       if (acpVisible(scope, a.workspace)) res.write(`data: ${JSON.stringify(a)}\n\n`);
     };
     for (const a of acp.snapshot()) write(a);
     const leave = acp.subscribe(write);
     // A comment line: keeps undici's body timeout and any proxy from closing a quiet stream.
+    const beat = setInterval(() => res.write(": keep-alive\n\n"), HEARTBEAT_MS);
+    req.on("close", () => {
+      clearInterval(beat);
+      leave();
+    });
+  });
+
+  // The state the UIs show, pushed: a snapshot, then one action per change (event_hub.ts).
+  app.get("/api/events/stream", (req: Request, res: Response) => {
+    untilClosed(res);
+    const scope = scopeOfReq(res);
+    const visible = (channel: string) =>
+      scope.scope === "machine" || channel === `workspace:/${scope.name}`;
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+    });
+    res.flushHeaders?.();
+    const write = (name: string, data: unknown) =>
+      res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+    const leave = live.subscribe({
+      snapshot: (events) =>
+        write(
+          "snapshot",
+          events.filter((e) => visible(e.channel)),
+        ),
+      action: (e) => {
+        if (visible(e.channel)) write("action", e);
+      },
+    });
     const beat = setInterval(() => res.write(": keep-alive\n\n"), HEARTBEAT_MS);
     req.on("close", () => {
       clearInterval(beat);
@@ -380,7 +424,11 @@ async function startHttp(): Promise<void> {
     process.exit(1);
   });
 
-  const shutdown = () => httpServer.close(() => process.exit(0));
+  const shutdown = () => {
+    httpServer.close(() => process.exit(0));
+    // An open VS Code view holds two for good, and `daemon restart` gives up after 15 s.
+    for (const res of openStreams) res.destroy();
+  };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
 }
