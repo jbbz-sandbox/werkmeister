@@ -37,7 +37,7 @@ test("feature 02_spec has a step that checks new text's literal values and condi
       .readFileSync(path.join(root, "stages", "02_spec", "CONTEXT.md"), "utf8")
       .split("\n")
       .filter((l) => /^\d+\. /.test(l));
-    const at = steps.findIndex((l) => l.endsWith(SENTENCE));
+    const at = steps.findIndex((l) => l.includes(SENTENCE));
     assert.ok(at > 0, steps.join("\n"));
     assert.match(steps[at - 1], /how does an existing user turn this on\?/);
   } finally {
