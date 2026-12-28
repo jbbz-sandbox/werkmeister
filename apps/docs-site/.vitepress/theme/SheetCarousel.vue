@@ -158,8 +158,8 @@ const onKey = async (e) => {
 .sheet {
   aspect-ratio: 16 / 10;
 }
-/* Sheet text, sized for the guide's 11px at display size: the 1280-unit sheets show at ~0.44 (960px, with the sidebar)
-   to ~0.51, so labels are 26 units; on a phone (~0.186 at 320px) only the 60-unit sheet title and number stay (11.1px). */
+/* Sheet text, sized for the guide's 11px at display size: the 1280-unit sheets show at ~0.41 (960px, with the sidebar)
+   to ~0.51, so labels are 27 units; on a phone (~0.186 at 320px) only the 60-unit sheet title and number stay (11.1px). */
 .sheet :deep(svg) {
   display: block;
   width: 100%;
@@ -168,7 +168,7 @@ const onKey = async (e) => {
 }
 .sheet :deep(text) {
   fill: var(--w9r-ink);
-  font-size: 26px;
+  font-size: 27px;
 }
 .sheet :deep(.m) {
   fill: var(--w9r-ink-muted);
