@@ -42,6 +42,7 @@ if [ "$1 $2" = "internal session-live" ]; then
   n=$(basename "$3")
   grep -qx -- "$n" "${live}" && {
     grep -qx -- "$n" "${t}/at-prompt" 2>/dev/null && echo "a harness process in the workspace" || echo "session s1 (pid 1)"
+    grep -qx -- "$n" "${t}/ended" 2>/dev/null && echo "wave-ended merged"
     exit 0
   }
   for p in $(cat "$3"/.werkmeister/sessions/*.json 2>/dev/null | grep -o '"pid":[0-9]*' | cut -d: -f2); do
@@ -72,6 +73,7 @@ const ws = (name) => {
 /** Runs the script; resolves with its stdout once it exits. *during* runs while it is still going. */
 function startRest(args, during, env = {}) {
   const child = spawn("bash", [SCRIPT, ...args], {
+    timeout: 30_000, // a script stuck at the cap fails its test instead of hanging the run
     env: {
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
@@ -296,4 +298,48 @@ test("a session waiting at the trust prompt is not started: the line says it nee
   assert.doesNotMatch(out, /started sw-1/);
   assert.match(out, /^needs a person sw-1: .*trust/m);
   assert.match(out, /^started sw-2$/m);
+});
+
+// SW-1623: a merged workspace's session stays open until the release, which waits for the whole wave, so
+// counting it toward the cap left the queued workspaces waiting for slots that never came.
+const ended = (...names) =>
+  fs.writeFileSync(path.join(t, "ended"), names.map((n) => `${n}\n`).join(""));
+
+test("a merged workspace's session uses no slot: the next queued workspace starts", async () => {
+  const [a, b, c, d, e] = ["sw-1", "sw-2", "sw-3", "sw-4", "sw-5"].map(ws);
+  fs.writeFileSync(live, "sw-1\nsw-2\nsw-3\nsw-4\n");
+  ended("sw-2");
+  const { code, out } = await startRest(["--cap", "4", a, b, c, d, "--", e]);
+  assert.equal(code, 0);
+  assert.deepEqual(opened(), ["sw-5"]);
+  assert.doesNotMatch(out, /waiting:/);
+});
+
+test("a session whose PRs merge during the wait frees its slot; the line counts the merged ones left out", async () => {
+  const [a, b, c, d, e, f] = ["sw-1", "sw-2", "sw-3", "sw-4", "sw-5", "sw-6"].map(ws);
+  fs.writeFileSync(live, "sw-1\nsw-2\nsw-3\nsw-4\nsw-5\n");
+  ended("sw-1", "sw-2");
+  let seenOpen;
+  const { code, out } = await startRest(["--cap", "3", a, b, c, d, e, "--", f], async (soFar) => {
+    await until(soFar, "waiting:");
+    await new Promise((r) => setTimeout(r, 500)); // two more polls at the cap
+    seenOpen = opened();
+    ended("sw-1", "sw-2", "sw-3"); // sw-3's last PR merges; its session stays open
+  });
+  assert.equal(code, 0);
+  assert.deepEqual(seenOpen, []);
+  assert.match(
+    out,
+    /^waiting: 3 wave sessions running \(cap 3, 2 merged not counted\), next is sw-6$/m,
+  );
+  assert.deepEqual(opened(), ["sw-6"]);
+});
+
+test("a merged workspace with a live session is never launched a second time", async () => {
+  const [a, b] = ["sw-1", "sw-2"].map(ws);
+  fs.writeFileSync(live, "sw-1\n");
+  ended("sw-1");
+  const { out } = await startRest(["--cap", "1", a, b]);
+  assert.match(out, /^skipped sw-1: it already has a live session$/m);
+  assert.deepEqual(opened(), ["sw-2"]);
 });

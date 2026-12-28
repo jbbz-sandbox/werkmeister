@@ -165,6 +165,12 @@ export async function waveRunning(): Promise<boolean> {
   return workspaces.some((w) => w.labels.includes("focus") && !WAVE_ENDED.has(w.lifecycle));
 }
 
+/** *ws*'s state when its part of the wave is over, else null: its open session then uses no launcher slot (SW-1623). */
+export function waveEnded(ws: string): Lifecycle | null {
+  const { state } = lifecycleOf(ws);
+  return WAVE_ENDED.has(state) ? state : null;
+}
+
 /** {@link CheckInTriage.release} for the kept rows and their workspace *dirs*. */
 async function waveRelease(
   rows: CheckInRow[],
