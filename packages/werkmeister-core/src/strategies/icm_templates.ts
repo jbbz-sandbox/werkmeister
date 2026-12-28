@@ -734,9 +734,13 @@ const bugfix: Stage[] = [
           KEPT_RULE_PROBES +
           " " +
           OPTION_REACH,
-        `Write \`output/repro.md\`: steps 1–7, and a proposed fix in one paragraph under a \`status: proposed\` line.${noCommitPlan(v.group)}${groupTouchPoints(v.group)} Check the proposed fix against the standards rows above and name any rule that already prescribes it. ${CRITERION_REACH}`,
+        // SW-1243: sw-955's fix stage, which never loads BRIEF.md, put a criterion's test in the wrong package's suite.
+        `Write \`output/repro.md\`: steps 1–7, an \`## Acceptance evidence\` list (for each acceptance criterion in \`BRIEF.md\`, the evidence it asks for: test kind, command, file), and a proposed fix in one paragraph under a \`status: proposed\` line.${noCommitPlan(v.group)}${groupTouchPoints(v.group)} Check the proposed fix against the standards rows above and name any rule that already prescribes it. ${CRITERION_REACH}`,
       ],
-      outputs: ["`output/repro.md`", "One failing test, uncommitted"],
+      outputs: [
+        "`output/repro.md`, with its `## Acceptance evidence` list",
+        "One failing test, uncommitted",
+      ],
       humanCheck: `Read \`output/repro.md\`. Correct the root cause or the proposed fix if needed, then change \`status: proposed\` to \`status: decided\`. That is the approval — the next session starts the fix without asking again. ${CHAT_APPROVAL}`,
     }),
   },
@@ -764,7 +768,7 @@ const bugfix: Stage[] = [
         ...IMPLEMENT_STEPS,
         baseCheck("repro.md"),
         ...groupStep(v),
-        "Apply the fix `repro.md` settled, at the root cause. Every caller `repro.md` lists gets the fix through the shared function — do not patch callers one by one.",
+        "Apply the fix `repro.md` settled, at the root cause. Every caller `repro.md` lists gets the fix through the shared function — do not patch callers one by one. Produce each item in its `## Acceptance evidence` list, of the kind and in the file it names; an item only the exercise stage can produce is named as such in `fix.md`.",
         CITE_OUT_OF_SCOPE,
         PREAPPROVED_IN_STAGE,
         `${OPTION_REACH}${LOCAL_ENDPOINT} Write the endpoint's three answers into \`fix.md\`; when \`repro.md\` already gives them, check the code matches.`,
@@ -799,7 +803,7 @@ const bugfix: Stage[] = [
       oneJob:
         "One job: show the original failure is gone in the running service or the built binary, not just in the test. Then review the diff and fix what must be fixed.",
       inputs: [
-        `Working (this run): \`${v.at("reproduce")}/output/repro.md\` — the reproduction steps`,
+        `Working (this run): \`${v.at("reproduce")}/output/repro.md\` — the reproduction steps and the \`## Acceptance evidence\` list`,
         `Working (this run): \`${v.at("fix")}/output/fix.md\``,
         "Reference (every run): `../../.werkmeister/werkmeister-context.md` — container names, published ports, test command",
       ],
