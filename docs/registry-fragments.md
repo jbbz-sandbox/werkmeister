@@ -105,7 +105,7 @@ repo:
 4. Standards whose `task_signatures` match the workspace's task text, only when `standards` is missing.
 5. Minus `standards_remove`.
 
-So `standards: []` does not switch off what an archetype asks for. The built-in `node-tool` asks for `engineering` and `testing`. A repo that wants no standards at all removes those by name too, or uses an archetype without `standards:`.
+So `standards: []` does not switch off what an archetype asks for. The built-in `node-tool` asks for `engineering`, `testing`, `security`, `typescript` and `cli`. A repo that wants no standards at all removes those by name too, or uses an archetype without `standards:`.
 
 **Several repos in one workspace.** Each repo is resolved on its own and the results are joined, so one repo's opt-out never changes another's rules. A standard that only some of the repos opted out of stays in the workspace's table, and its row names the repos it does not apply to.
 
@@ -175,7 +175,7 @@ An agent can read a running React app's component tree, props and hooks through 
    ```yaml
    archetypes:
      web-inspect:
-       standards: [ui, config, testing, react-19]
+       standards: [ui, config, testing, typescript, react-19]
        mcp_servers: [context7, chrome-devtools-react]
        test: "npm test"
        skills: [vercel-react-best-practices]

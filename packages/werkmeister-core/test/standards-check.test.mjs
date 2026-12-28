@@ -80,7 +80,6 @@ test("a used archetype naming a missing module is an error", () => {
   assert.equal(errors.length, 1);
   assert.match(errors[0], /archetype 'newbie' lists unknown standard 'missing'/);
   assert.deepEqual(warnings, []);
-  // The published errors-only API keeps its string[] shape.
   assert.deepEqual(validateServiceStandards(used, { demo: {} }, NEWBIE), errors);
 });
 
@@ -91,6 +90,24 @@ test("an unused archetype naming a missing module is a warning, not an error", (
   assert.deepEqual(validateServiceStandards(unused, { demo: {} }, NEWBIE), []);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /archetype 'newbie' lists unknown standard 'missing'/);
+});
+
+test("a used built-in archetype warns about a missing default and fails on any other name (SW-1631)", () => {
+  const used = { tool: { archetype: "node-tool" } };
+  const local = { "node-tool": { standards: ["testing", "security", "typo"] } };
+  const { errors, warnings } = serviceStandardsProblems(used, { testing: {} }, local);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /archetype 'node-tool' lists unknown standard 'typo'/);
+  assert.equal(warnings.length, 1);
+  assert.match(
+    warnings[0],
+    /archetype 'node-tool' lists unknown standard 'security'.*update your standards checkout/,
+  );
+  // JIT workspace init prints this list, so the missing default stays visible there.
+  assert.deepEqual(validateServiceStandards(used, { testing: {} }, local), [
+    ...errors,
+    ...warnings,
+  ]);
 });
 
 test("checkStandards returns an unused archetype's missing module in warnings", () => {

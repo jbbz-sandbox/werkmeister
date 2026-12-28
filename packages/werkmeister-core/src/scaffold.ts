@@ -183,26 +183,29 @@ file only when it is missing and never overwrites it.
 export const REGISTRY_DEFAULTS: Record<string, any> = {
   archetypes: {
     "node-web": {
-      standards: ["ui", "config", "testing"],
+      standards: ["ui", "config", "testing", "typescript"],
       mcp_servers: ["context7"],
       test: "npm test",
     },
     "react-19": {
-      standards: ["ui", "config", "testing", "react-19"],
+      standards: ["ui", "config", "testing", "typescript", "react-19"],
       mcp_servers: ["context7"],
       test: "npm test",
       skills: ["vercel-react-best-practices"],
     },
-    "node-service": { standards: ["service", "testing"], test: "npm test" },
+    "node-service": {
+      standards: ["service", "testing", "security", "typescript", "migrations"],
+      test: "npm test",
+    },
     "node-tool": {
-      standards: ["engineering", "testing"],
+      standards: ["engineering", "testing", "security", "typescript", "cli"],
       validate: "Library: run the unit/smoke tests. No URL, cookie, or Caddy step applies.",
     },
     // No mcp_servers (SW-115): .mcp.json is shared with host sessions, where the
     // werkmeister entry's host.docker.internal never resolves. A container opts in
     // with an archetype of its own (`mcp_servers`, docs/configuration.md).
     "mcp-client": {
-      standards: ["engineering", "testing"],
+      standards: ["engineering", "testing", "security", "typescript"],
       validate:
         "Build, then npm run test:integration (Extension Development Host via @vscode/test-cli). " +
         "Walk the open items in MANUAL-CHECKLIST.md for anything visual.",

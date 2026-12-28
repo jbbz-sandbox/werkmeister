@@ -152,11 +152,11 @@ contributes to a workspace:
 ```yaml
 archetypes:
   node-web:
-    standards:   [ui, config, testing]   # → routing table + generated skills
+    standards:   [ui, config, testing, typescript]  # → routing table + generated skills
     mcp_servers: [context7]              # → .mcp.json union
     test: "npm test"                     # → w9r-tester-<archetype> ({service} expands)
   react-19:                              # node-web plus the react-19 standard and a skill
-    standards:   [ui, config, testing, react-19]
+    standards:   [ui, config, testing, typescript, react-19]
     mcp_servers: [context7]
     test: "npm test"
     skills: [vercel-react-best-practices]  # → .claude/skills/, from infra/archetype-skills/ or <standards_dir>/.werkmeister/skills/ (init only)
@@ -490,8 +490,9 @@ imported, to keep the import graph light. It carries a `ponytail:` comment sayin
   `validateStandardModules` (frontmatter integrity, summary/applies_to/phase shape,
   domain-matches-location) + `validateModuleReferences` (dead pointers, lingering
   `TODO(graduate)` markers, placeholder `canonical: TODO`, unlinked references) +
-  `validateServiceStandards` (services.yaml ↔ standards drift; an archetype no service uses
-  gives a warning, not an error). Scans files directly, upstream
+  `serviceStandardsProblems` (services.yaml ↔ standards drift; an archetype no service uses, or
+  a missing module that werkmeister's own defaults name for a built-in archetype, gives a
+  warning, not an error). Scans files directly, upstream
   of the forgiving loader, so silent-drop breakage is caught. Exits 1 on any malformed
   standard.
 - **`werkmeister skills check` / `sync`** — per-workspace projection freshness: missing, stale, or
