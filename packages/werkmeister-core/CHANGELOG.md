@@ -1,5 +1,15 @@
 # sandbox-core
 
+## 0.137.1
+
+### Patch Changes
+
+- 0116178: SW-1055: `health_endpoint: mysql` checks a MySQL or MariaDB server by its handshake, as `postgres` and `redis` already do, in the compose healthcheck, the k8s forward probes and the gate's baseline row. It works on `extra_services` sidecars too, and `machine detect` proposes it for `mysql` and `mariadb` images. Outside the compose healthcheck the probe ends with a login for user `w9r` that the server refuses, because hanging up instead can make a server block the host. A sidecar now has 60 seconds to start before failed checks count, up from 5: a cold `mysql:8` needs up to 41.
+- ec01c8d: SW-1310: `pr gate --tests` now checks that the branch can be pushed, with the same `git push --dry-run` and message as `pr gate`. Missing access shows in the implement stage instead of first at `pr open`. A failed check makes the gate red, but lint and the tests still run and their pass is kept.
+- 1307fd6: SW-1444: a PR from a worktree of the standards tree (`overrides.standards_dir`) no longer needs `skip_tests`. `pr gate` and `pr open` treat its files as docs and pass the tests row. Other repos with no services still fail until they get a registry entry or a reason.
+- 4849575: SW-1545: a release that lands between `pr gate --tests` and `pr open` no longer reruns the tests. When the base moved only by a changesets version commit, and rebasing changed nothing else in the branch's files, `pr open` reuses the recorded pass and says so. Any other base move still reruns them.
+- 897f5ab: SW-1610: `pr open` reuses a passing `pr gate --tests` run on uncommitted files once those same files are committed. The recorded pass is now keyed on the content the gate tested, not on the commit. A changed file, a moved base or a changed test command still reruns the tests, and a gate whose files change while it runs records nothing. The first `pr open` after upgrading runs the tests once more, since older records don't hold the content.
+
 ## 0.137.0
 
 ### Minor Changes
