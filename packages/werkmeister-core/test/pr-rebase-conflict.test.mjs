@@ -109,6 +109,8 @@ const TWO = {
 
 const STEPS = `Finish by hand from the workspace root, each command on its own, as written (no cd, -c or &&):
   git -C code/app rebase --no-update-refs origin/main
+Never hand-merge a generated file: take main's copy and regenerate it.
+One marked merge=union in .gitattributes is never named as a conflict: at each stop, check every \`linguist-generated\` file in \`git -C code/app diff --cached --stat\` too.
 At each stop, resolve the files it names, then:
   git -C code/app add <file>
   git -C code/app commit -C REBASE_HEAD
