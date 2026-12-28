@@ -2178,7 +2178,8 @@ async function gateChecks(
     // A fixture whose origin is not local never reaches it (SW-381): count against the ref it has.
     const fetched = push.skipped
       ? { code: 0, stdout: "", stderr: "" }
-      : await deps.run("git", ["-C", dir, "fetch", "-q", "origin", base]);
+      : // `--`: the PR file's base: could be an option, and --upload-pack= runs a program (SW-1633).
+        await deps.run("git", ["-C", dir, "fetch", "-q", "--", "origin", base]);
     const behind = fetched.code
       ? fetched
       : await deps.run("git", ["-C", dir, "rev-list", "--count", `HEAD..origin/${base}`]);
@@ -5111,7 +5112,7 @@ async function wakeEvents(
   if (view.mergeable === "CONFLICTING" && (!flagged || headless)) {
     const base = view.baseRefName ?? String(f.fm["base"] ?? "main");
     const dir = repoDir(ws, f.dir);
-    const fetched = await deps.run("git", ["-C", dir, "fetch", "-q", "origin", base]);
+    const fetched = await deps.run("git", ["-C", dir, "fetch", "-q", "--", "origin", base]);
     const log =
       fetched.code === 0
         ? await deps.run("git", ["-C", dir, "log", "--oneline", "-10", `HEAD..origin/${base}`])
@@ -5784,7 +5785,7 @@ export async function newPr(
   const branch = `${String(prev.fm["branch"] ?? "")}-${slug}`;
   const base = String(prev.fm["base"] ?? "main");
   for (const args of [
-    ["fetch", "-q", "origin", base],
+    ["fetch", "-q", "--", "origin", base],
     ["switch", "--no-track", "-c", branch, `origin/${base}`],
   ]) {
     const r = await deps.run("git", ["-C", wt, ...args]);
