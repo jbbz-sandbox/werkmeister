@@ -748,6 +748,35 @@ export async function containerLogs(
   while (running.size > 0) await Promise.all(running);
 }
 
+/** What moves a card's state; a health check's `exec_*` events, one per interval, do not. */
+const STATE_EVENTS = [
+  "start",
+  "die",
+  "stop",
+  "pause",
+  "unpause",
+  "destroy",
+  "health_status",
+] as const;
+
+/**
+ * Calls *onChange* when any container starts, stops or changes health (SW-1612), and once on
+ * connecting, for what happened before. Resolves when the event stream ends, *signal* aborts it or
+ * the Engine can't be reached; the caller reconnects.
+ */
+export async function watchContainers(onChange: () => void, signal: AbortSignal): Promise<void> {
+  try {
+    const events = (await docker().getEvents({
+      filters: { type: ["container"], event: [...STATE_EVENTS] },
+      abortSignal: signal,
+    } as Dockerode.GetEventsOptions)) as Readable;
+    onChange();
+    for await (const _ of events) onChange();
+  } catch {
+    // Resolving is the answer: the caller tries again.
+  }
+}
+
 /**
  * Copy one host file into a container, as `docker cp <file> <container>:<path>`
  * does. The Engine API takes a tar stream, so the file is packed into one whose

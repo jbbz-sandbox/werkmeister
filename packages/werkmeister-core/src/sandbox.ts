@@ -2237,6 +2237,14 @@ export interface StageOutput {
   proposed: boolean;
 }
 
+/** What a card needs of one workspace: the daemon's `workspace/status` event (SW-1612). */
+export interface PushedWorkspace {
+  /** Its row from `status`, with `oldestNeedMs` null: an age changes on every read. */
+  status: WorkspaceStatus;
+  lifecycle: ReturnType<typeof lifecycleOf>;
+  outputs: StageOutput[];
+}
+
 /** Every visible `.md` file in each `stages/NN_<name>/output/`, stage order then name order; [] with no `stages/`. */
 export async function stageOutputs(dir: string): Promise<StageOutput[]> {
   const stages = await fs.readdir(path.join(dir, "stages")).catch(() => [] as string[]);

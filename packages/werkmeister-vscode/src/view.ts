@@ -1,23 +1,26 @@
 /**
  * VS Code plumbing for the Workspaces view: fetch the three payloads, hand them
  * to the pure builder, and post the cards to the webview. No display logic lives
- * here — build-tree.ts decides the words, cards.ts the markup. Docker and
- * telepresence reads go to the host daemon (SW-184); the workspace list and
- * lifecycle are file reads, kept local.
+ * here — build-tree.ts decides the words, cards.ts the markup. The host daemon
+ * pushes each workspace's state (SW-1612) and does the Docker and telepresence
+ * reads (SW-184); the workspace list is a file read, kept local.
  *
  * A webview rather than a TreeView because a tree row is one line that cannot wrap.
  */
 
 import { randomBytes } from "node:crypto";
+import { join } from "node:path";
 import * as vscode from "vscode";
 import {
   getWorkspacePRs,
   type InfraStatus,
+  type InterceptsResult,
   interceptsFromSnapshot,
   lifecycleOf,
   listWorkspaces,
   type NeedItem,
   stageOutputs,
+  type WorkspaceEntry,
   type WorkspaceStatus,
 } from "werkmeister-core";
 import type { AcpActivity } from "werkmeister-core/acp_relay";
@@ -39,11 +42,13 @@ import {
   type WsNode,
 } from "./build-tree.js";
 import { CARD_COMMANDS, findNode, renderCards } from "./cards.js";
+import { applyEvent, fromPoll, fromSnapshot, type LiveCards, treeInputs } from "./live_cards.js";
 import { followWhileVisible, pollWhileVisible } from "./poll.js";
 import { VIEW_CSS } from "./view-css.js";
 import { type EventFollower, followEvents } from "./watch_events.js";
 
-const POLL_MS = 5000;
+/** SW-1612: the daemon pushes the cards; this poll runs only while its event stream is down. */
+const FALLBACK_POLL_MS = 15_000;
 /** The stats sweep costs the daemon about a second per run, so CPU/memory refresh on a slower clock (SW-41). */
 const RESOURCE_POLL_MS = 30000;
 /** How long to wait before following a daemon stream again after it dropped (daemon restart or down). */
@@ -93,6 +98,10 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
   /** The lines under the strip, by who set them. */
   private readonly notices = new Map<string, string>();
   private loading = false;
+  /** What the daemon pushed last, or the last poll found while its stream was down. */
+  private cards: LiveCards | undefined;
+  private streaming = false;
+  private listed: { workspaces: WorkspaceEntry[]; intercepts: InterceptsResult } | undefined;
   /** Undefined until the first fetch lands; null when it failed (the card's "PRs unavailable"). */
   private prs: Map<string, PrInput[]> | null | undefined;
   private prNeeds = new Map<string, { prNeeds: NeedItem[]; phaseDetail: string | null }>();
@@ -103,11 +112,12 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
   /** Undefined until the first sweep lands; null when it failed. */
   private resources: WorkspaceResources | null | undefined;
   private sweeping = false;
-  /** SW-1003; kept in the extension, since the webview redraws every 5 s and would reset a control in it. */
+  /** SW-1003; kept in the extension, since the webview redraws on every change and would reset a control in it. */
   private hideMerged: boolean;
 
   constructor(private readonly memento: vscode.Memento) {
     this.hideMerged = memento.get(HIDE_MERGED, false);
+    this.followers.push(this.liveCards);
     void vscode.commands.executeCommand("setContext", HIDE_MERGED, this.hideMerged);
   }
 
@@ -166,7 +176,6 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
         view.onDidChangeVisibility(() => listener({ visible: view.visible })),
     };
     const stops = [
-      pollWhileVisible(visibility, () => this.refresh(), POLL_MS),
       pollWhileVisible(visibility, () => void this.sweep(), RESOURCE_POLL_MS),
       followWhileVisible(visibility, () => this.followAcp()),
     ];
@@ -180,8 +189,36 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
       messages.dispose();
       terminal.dispose();
       this.view = undefined;
+      // A view opened again starts with a poll, not with cards from before.
+      this.streaming = false;
     });
   }
+
+  /** SW-1612: the cards follow the daemon's stream, and are polled while it is down. */
+  private readonly liveCards: EventFollower = {
+    snapshot: (events) => {
+      this.cards = fromSnapshot(events);
+      this.streaming = true;
+      this.refresh();
+    },
+    action: (e) => {
+      if (!this.cards) return;
+      const before = this.cards;
+      this.cards = applyEvent(before, e);
+      if (this.cards === before) return;
+      // A workspace that came or went: the list itself has to be read again.
+      const known = (cards: LiveCards) => [...cards.workspaces.keys()].join();
+      if (known(before) === known(this.cards)) this.draw();
+      else this.refresh();
+    },
+    state: (up) => {
+      this.streaming = up;
+      if (up) this.notices.delete("live");
+      else this.notices.set("live", "Live updates are off: checking every 15 s");
+      this.post();
+    },
+    fallback: { poll: () => this.refresh(), everyMs: FALLBACK_POLL_MS },
+  };
 
   /**
    * ACP relay (spike): follow the daemon's pushed activity while the view shows, so a card's
@@ -276,46 +313,60 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
     if (!this.prsRequested) void this.refreshPrs();
     try {
       // Independent reads — a failed intercept lookup must not cost the list.
-      const [workspaces, statuses, intercepts] = await Promise.all([
+      const [{ workspaces }, polled, intercepts] = await Promise.all([
         listWorkspaces(),
-        callTool<{ statuses: WorkspaceStatus[]; infra: InfraStatus }>("status").then((r) => r.data),
+        this.streaming ? null : pollCards(),
         callTool<InterceptsSnapshot>("intercepts").then((r) => interceptsFromSnapshot(r.data)),
       ]);
-      // Files only, so cheap enough for every poll.
-      const life = new Map(workspaces.workspaces.map((w) => [w.name, lifecycleOf(w.path)]));
-      const prFiles = prFilesKey(new Map([...life].map(([name, l]) => [name, l.prs])));
-      if (this.prFiles !== undefined && prFiles !== this.prFiles) void this.refreshPrs();
-      this.prFiles = prFiles;
-      const outputs = new Map(
-        await Promise.all(
-          workspaces.workspaces.map(async (w) => [w.name, await stageOutputs(w.path)] as const),
-        ),
-      );
-      const extra = {
-        outputs,
-        prs: this.prs,
-        prNeeds: this.prNeeds,
-        lifecycles: new Map([...life].map(([name, l]) => [name, l.state])),
-        usage: this.resources?.projects,
-        host: this.host(),
-        infra: statuses.infra,
-      };
-      this.roots = buildTree(
-        workspaces.workspaces,
-        statuses.statuses,
-        intercepts,
-        currentFolderPaths(),
-        extra,
-      );
-      this.strip = stripOf(this.roots, statuses.statuses, extra);
+      this.listed = { workspaces, intercepts };
+      // A snapshot that landed meanwhile is newer than the poll.
+      if (polled && !this.streaming) this.cards = polled;
+      this.draw();
     } catch (e) {
-      this.roots = [refreshErrorNode(e)];
-      this.strip = stripOf([], [], { host: this.host() });
+      this.failed(e);
     } finally {
       this.loading = false;
-      this.post();
     }
   }
+
+  /** Every card from what is in memory: no fetch, so an event can afford it. */
+  private draw(): void {
+    if (!this.listed || !this.cards) return;
+    if (this.cards.error) {
+      this.failed(this.cards.error);
+      return;
+    }
+    const { statuses, extra: pushed, prFiles: files } = treeInputs(this.cards);
+    const prFiles = prFilesKey(files);
+    if (this.prFiles !== undefined && prFiles !== this.prFiles) void this.refreshPrs();
+    this.prFiles = prFiles;
+    const extra = {
+      ...pushed,
+      prs: this.prs,
+      prNeeds: this.prNeeds,
+      usage: this.resources?.projects,
+      host: this.host(),
+    };
+    const { workspaces, intercepts } = this.listed;
+    this.roots = buildTree(workspaces, statuses, intercepts, currentFolderPaths(), extra);
+    this.strip = stripOf(this.roots, statuses, extra);
+    this.post();
+  }
+
+  private failed(e: unknown): void {
+    this.roots = [refreshErrorNode(e)];
+    this.strip = stripOf([], [], { host: this.host() });
+    this.post();
+  }
+}
+
+/** What the daemon would push, read once: the fallback while the stream is down. */
+async function pollCards(): Promise<LiveCards> {
+  const { data } = await callTool<{ statuses: WorkspaceStatus[]; infra: InfraStatus }>("status");
+  return fromPoll(data, async (name) => {
+    const dir = join(workspacesRoot(), name);
+    return { lifecycle: lifecycleOf(dir), outputs: await stageOutputs(dir) };
+  });
 }
 
 /**

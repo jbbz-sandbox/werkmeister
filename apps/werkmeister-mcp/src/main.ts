@@ -50,6 +50,7 @@ import { resolveFeature, SCOPE_HEADER } from "./lib/feature.js";
 import { restartGuard } from "./lib/self_restart.js";
 import { readOrCreateToken, type Scope, scopeOf } from "./lib/token.js";
 import { connectInMemoryClient, createServer } from "./server.js";
+import { watchWorkspaces } from "./workspace_watch.js";
 
 export { connectInMemoryClient, createServer };
 
@@ -136,6 +137,7 @@ async function startHttp(): Promise<void> {
   });
   setInterval(() => guard.check(), 5000).unref();
   setInterval(() => grantAfterLoadDrop(), 60_000).unref();
+  live.source(() => watchWorkspaces(live));
 
   // Lifecycle notices stay on stderr, launchd's mcp-server.log: the daemon logs at error, which would drop them.
   const log = (msg: string) => console.error(`[werkmeister-mcp] ${msg}`);

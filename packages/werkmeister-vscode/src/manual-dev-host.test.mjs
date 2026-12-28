@@ -29,6 +29,21 @@ test("the fixture daemon answers status, resources and intercepts from the fixtu
   assert.match(d.calls.at(-1), /"name":"stop"/);
 });
 
+test("the fixture daemon streams every row in one snapshot, and still closes with it open", async (t) => {
+  const d = await startFixtureDaemon("busy");
+  t.after(() => d.close());
+  const res = await fetch(`${d.url}/api/events/stream`);
+  const { value } = await res.body.getReader().read();
+  const [, name, data] = /^event: (.*)\ndata: (.*)\n\n$/.exec(Buffer.from(value).toString());
+  assert.equal(name, "snapshot");
+  const { statuses, infra } = snapshot("busy");
+  assert.deepEqual(
+    JSON.parse(data).map((e) => e.channel),
+    [...statuses.map((s) => `workspace:/${s.name}`), "daemon:/"],
+  );
+  assert.deepEqual(JSON.parse(data).at(-1).value, infra);
+});
+
 test("prepare: temp HOME, workspaces root and VS Code dirs, a folder per row, and CLI stubs that only log", (t) => {
   // The caller's shell exports these (~/.werkmeister/env.sh); none may reach the window (SW-1020 review).
   const inherited = {
