@@ -40,7 +40,12 @@ import {
   validateServiceStandards,
   writeStandardsManifest,
 } from "../standards.js";
-import { loadConfigFile, loadSandboxServiceConfigs, planFor } from "../workspace_prompts.js";
+import {
+  loadConfigFile,
+  loadSandboxServiceConfigs,
+  planFor,
+  readAutonomous,
+} from "../workspace_prompts.js";
 import {
   checkSkills,
   checkStandardsManifest,
@@ -251,6 +256,8 @@ function init(ctx: InitContext): void {
     meta,
     standardsSection,
     ctx.issue ?? null,
+    // Nobody is there to answer an autonomous run (SW-1624).
+    readAutonomous(workspaceRoot) ? undefined : layout.questionTool,
   );
   fs.writeFileSync(instructionsPath, content + layout.notice());
   if (layout.importStub)

@@ -996,7 +996,7 @@ test("human checks ask through the harness's question tool, or a numbered block 
     for (const c of claude.contracts)
       assert.match(
         human(c),
-        /Ask this check through `AskUserQuestion`: at most 4 questions per call/,
+        /Ask anything you need from the person through `AskUserQuestion`, .*: at most 4 questions per call/,
       );
 
     const [bugRoot, bugStd] = tmp();

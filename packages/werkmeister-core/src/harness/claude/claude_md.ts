@@ -22,6 +22,7 @@ import {
   validationRows,
   wrappedTestCommand,
 } from "../../archetypes.js";
+import { askAnything, NOT_ASKED } from "../../ask_anything.js";
 import { cacheSource } from "../../build_caches.js";
 import {
   type ArchetypeRegistry,
@@ -245,6 +246,7 @@ export function buildClaudeMd(
   meta: Record<string, string>,
   standardsSection: string | null = null,
   issue: IssueRef | null = null,
+  questionTool?: string,
 ): string {
   const layoutLines = repos
     .map(([name, branch]) => `- ${repoRel(workspaceRoot, name)}/ — branch: ${branch}`)
@@ -316,6 +318,10 @@ ${contractRule}`;
       "\n\n";
   }
 
+  const askSection = questionTool
+    ? `\n## Asking the person\n\n${askAnything(questionTool)}. ${NOT_ASKED}\n`
+    : "";
+
   return `# Workspace: ${workspaceName}
 
 ${currentTaskSection}
@@ -325,7 +331,7 @@ ${layoutHeader}
 
 ${layoutLines}
 ${routingSection}
-${codeStandardsSection}${notesSection}
+${codeStandardsSection}${notesSection}${askSection}
 ## Issues
 
 Hit a bug, or need to log a feature or task, in the \`werkmeister\` tool or a repo's code? If this workspace's changes caused a bug, fix it here; otherwise file an issue (bug | feature | task) where it belongs (the werkmeister repo, or the project's issue tracker) and report the URL. Rules, labels and templates: [.werkmeister/issues-report.md](.werkmeister/issues-report.md).
