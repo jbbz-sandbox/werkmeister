@@ -6,7 +6,7 @@ import * as path from "node:path";
 
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
-import { parse } from "../../commands/fixture.js";
+import { parse } from "../fixture_parse.js";
 
 let tmp: string;
 let ws: string;

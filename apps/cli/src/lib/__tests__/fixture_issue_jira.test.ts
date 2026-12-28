@@ -8,7 +8,7 @@ import { expect, it } from "vitest";
 import { fixturePreset, seedFixture } from "werkmeister-core/fixture_workspace";
 import YAML from "yaml";
 
-import { parse } from "../../commands/fixture.js";
+import { parse } from "../fixture_parse.js";
 
 it("takes a Jira key with --jira, in either order", () => {
   expect(parse(["--jira", "--issue", "SW-595", "issue", "view"]).opts?.issue).toBe("SW-595");
