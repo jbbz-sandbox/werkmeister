@@ -10,7 +10,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { writeFixtureWrapper, writeTempHomeWrapper } from "werkmeister-core/temp_home";
 import YAML from "yaml";
 
-import { parse, run } from "../../commands/fixture.js";
+import { run } from "../../commands/fixture.js";
+import { parse } from "../fixture_parse.js";
 
 const REPO = path.resolve(import.meta.dirname, "../../../../..");
 const OUT = "stages/03_exercise/output";

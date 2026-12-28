@@ -6,7 +6,8 @@ import * as path from "node:path";
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { parse, run } from "../../commands/fixture.js";
+import { run } from "../../commands/fixture.js";
+import { parse } from "../fixture_parse.js";
 
 const argv1 = process.argv[1] as string;
 const row = (feature: string) => `${feature}\t${feature}\t2026-11-13T00:00:00Z\t0\t6000000000\n`;

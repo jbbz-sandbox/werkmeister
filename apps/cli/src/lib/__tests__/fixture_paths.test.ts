@@ -11,7 +11,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { type Fixture, seedFixture } from "werkmeister-core/fixture_workspace";
 
-import { parse, run } from "../../commands/fixture.js";
+import { run } from "../../commands/fixture.js";
+import { parse } from "../fixture_parse.js";
 import { inside } from "../fixture_paths.js";
 import { restoreRecord } from "../fixture_record.js";
 import { append } from "../fixture_steps.js";

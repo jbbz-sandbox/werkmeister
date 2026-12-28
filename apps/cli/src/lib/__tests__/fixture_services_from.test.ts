@@ -7,8 +7,9 @@ import * as path from "node:path";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import YAML from "yaml";
 
-import { parse, run } from "../../commands/fixture.js";
+import { run } from "../../commands/fixture.js";
 import { servicesFrom } from "../fixture_fragment.js";
+import { parse } from "../fixture_parse.js";
 
 const FRAGMENT = `services:
   api: &base

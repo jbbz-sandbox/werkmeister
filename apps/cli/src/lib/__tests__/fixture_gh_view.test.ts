@@ -2,7 +2,8 @@
 
 import { expect, it, vi } from "vitest";
 
-import { parse, run } from "../../commands/fixture.js";
+import { run } from "../../commands/fixture.js";
+import { parse } from "../fixture_parse.js";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 

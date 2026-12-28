@@ -2,7 +2,7 @@
 
 import { expect, it } from "vitest";
 
-import { parse } from "../../commands/fixture.js";
+import { parse } from "../fixture_parse.js";
 
 it("takes repo-relative paths, repeated, beside --change", () => {
   const { opts } = parse(
