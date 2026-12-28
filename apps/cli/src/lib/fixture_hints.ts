@@ -24,6 +24,8 @@ export const BAD_HINT: Record<string, string> = {
   "--gh-files": "--gh-files: repo-relative paths, comma-separated, e.g. .werkmeister/services.yaml",
   "--config projects:":
     "--config projects: the file may add projects as config.yaml holds them, e.g. { other: { tracker: { id: github, org: o }, repos: [app] } }; a Jira one takes site: fake, which --jira answers",
+  "--config overrides:":
+    "--config overrides: the file may set only overrides.standards_dir, an organization folder under the worktree or the workspace, copied into the fixture, or a path in the fixture, e.g. '{{repos_root}}/app'",
   "--jira-statuses":
     '--jira-statuses: up to 8 status names (letters and spaces), comma-separated, e.g. "To Do,In Progress,Done"',
   "--then-anyway":
