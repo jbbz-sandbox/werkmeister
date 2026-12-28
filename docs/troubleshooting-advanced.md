@@ -182,7 +182,10 @@ grep -v '^\s*#' ~/.werkmeister/infra/proxy/Caddyfile | grep -c '\breverse_proxy\
 ```bash
 ls -la ~/.docker/certs/
 openssl x509 -in ~/.docker/certs/localhost.crt -noout -dates 2>/dev/null
+grep -E '^[^ #].* \{$|^ +tls ' ~/.werkmeister/infra/proxy/Caddyfile
 ```
+
+A host with `tls internal` isn't covered by that certificate, or the certificate is missing, broken or expired. Setup keeps an expired one, or one whose key doesn't match, so delete `localhost.crt` and `localhost.key` first. Then run `werkmeister machine setup` to make a new pair, and `werkmeister infra proxy-reload`.
 
 ---
 

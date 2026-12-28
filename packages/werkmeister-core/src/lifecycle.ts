@@ -2425,8 +2425,8 @@ export interface ProxyOps {
   >;
   /** Whether the Caddy container is up. */
   running: () => Promise<boolean>;
-  /** Hands Caddy the new Caddyfile; false when Caddy rejected it. */
-  reload: () => Promise<boolean>;
+  /** Hands Caddy the new Caddyfile, even an unchanged one with `force`; false when Caddy rejected it. */
+  reload: (opts: { force: boolean }) => Promise<boolean>;
   /** Starts Caddy when it is down; false when it failed to start. */
   start: () => boolean;
   /** Every host the Caddyfile just written routes. */
@@ -2443,7 +2443,7 @@ const REAL_PROXY_OPS: ProxyOps = {
   generate: () => generateCaddyfile(),
   slots: () => getAllSlots(),
   running: () => isCaddyRunning(),
-  reload: () => reloadCaddy(),
+  reload: (opts) => reloadCaddy(opts),
   start: () => startCaddy(),
   hosts: () => ingressHostnames(),
 };
@@ -2546,7 +2546,7 @@ export async function reloadProxy(
     if (start) {
       info("Reloading Caddy...");
     }
-    ok = await ops.reload();
+    ok = await ops.reload({ force: start });
   } else if (start) {
     warn("Caddy is not running -- starting it...");
     ok = ops.start();

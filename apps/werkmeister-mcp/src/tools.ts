@@ -430,7 +430,8 @@ function registerLifecycleTools(server: McpServer): void {
       annotations: { readOnlyHint: false },
       description:
         "Rebuild the Caddyfile from the active features and hand it to Caddy, starting Caddy if " +
-        "it is down. Call this after tearing features down.",
+        "it is down. `down` already reloads the proxy. Use this when routing is stale or the " +
+        "certificate changed: it cuts open WebSockets in every workspace.",
       inputSchema: {},
     },
     async (): Promise<CallToolResult> =>

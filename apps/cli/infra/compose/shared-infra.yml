@@ -175,8 +175,8 @@ services:
       # in the shipped ui dir, which fresh clones and npm installs don't have.
       - ${WERKMEISTER_STATE_DIR}/proxy/features.json:/srv/features.json:ro
       # Cert location comes from `ingress.certs_dir` in ~/.werkmeister/config.yaml,
-      # exported as WERKMEISTER_CERTS_DIR by ~/.werkmeister/env.sh. The default keeps
-      # this working for a shell that hasn't sourced env.sh.
+      # which the CLI passes as WERKMEISTER_CERTS_DIR. The default keeps this working
+      # for a `docker compose` run by hand in a shell that hasn't sourced env.sh.
       - ${WERKMEISTER_CERTS_DIR:-${HOME}/.docker/certs}:/etc/caddy/certs:ro
       - caddy-data:/data
       - caddy-config:/config

@@ -79,6 +79,22 @@ test("cwd is the directory holding corp-ca.crt, so bake can read the secret", ()
   assert.equal(cwd, home);
 });
 
+test("mounts the certs_dir the Caddyfile was generated from, whatever the shell exports (SW-1643)", async () => {
+  const saved = process.env.WERKMEISTER_CERTS_DIR;
+  process.env.WERKMEISTER_CERTS_DIR = "/stale";
+  try {
+    const certs = path.join(home, "certs");
+    await writeFile(
+      process.env.WERKMEISTER_CONFIG_FILE,
+      `version: 1\ningress:\n  certs_dir: ${certs}\n`,
+    );
+    assert.equal(composeInvocation().env.WERKMEISTER_CERTS_DIR, certs);
+  } finally {
+    if (saved === undefined) delete process.env.WERKMEISTER_CERTS_DIR;
+    else process.env.WERKMEISTER_CERTS_DIR = saved;
+  }
+});
+
 // Inside a workspace container the generated `.env` exports
 // COMPOSE_PROJECT_NAME=sandbox-<feature>, which beats shared-infra.yml's
 // `name:` — the shared stack was then addressed as the workspace's project

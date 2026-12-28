@@ -10,6 +10,7 @@
  * directory is no longer produced.
  */
 
+import { createPrivateKey, X509Certificate } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -46,7 +47,7 @@ import {
   stateInfraRoot,
 } from "./config.js";
 import { loadFeatureRouters } from "./feature_routing.js";
-import { refuseInsideContainer } from "./global_config.js";
+import { loadIngress, refuseInsideContainer } from "./global_config.js";
 import { buildSandboxContextMd } from "./harness/claude/claude_md.js";
 import { sandboxLock } from "./locks.js";
 import { workspaceServices } from "./registry_sync.js";
@@ -1629,11 +1630,28 @@ function featureCookieRegexp(name: string): string {
 /** One Caddy site block; snake_case keys because the Caddyfile template reads them. */
 interface HostRouter {
   hostname: string;
+  /** Argument of the site's `tls` directive: the mounted certificate pair, or `internal`. */
+  tls: string;
   service: string;
   upstream: string;
   features?: { name: string; upstream: string; matcher: string; cookie_regexp: string }[];
   /** Local-only host: the feature `upstream` belongs to, served only when nothing is selected. */
   fallback?: string;
+}
+
+/**
+ * The certificate `machine setup` made, or null when Caddy couldn't serve it. Caddy
+ * refuses its whole config over one pair it can't load, which takes every route down (SW-1643).
+ */
+function setupCertificate(): X509Certificate | null {
+  const dir = loadIngress().certs_dir;
+  try {
+    const cert = new X509Certificate(fs.readFileSync(path.join(dir, "localhost.crt")));
+    const key = createPrivateKey(fs.readFileSync(path.join(dir, "localhost.key")));
+    return cert.checkPrivateKey(key) && Date.parse(cert.validTo) > Date.now() ? cert : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -1672,11 +1690,18 @@ function buildHostRouters(
   servicesConfig: ServicesConfig,
 ): HostRouter[] {
   const routers: HostRouter[] = [];
+  const cert = setupCertificate();
+  // shared-infra.yml mounts `ingress.certs_dir` at /etc/caddy/certs.
+  const tlsFor = (host: string) =>
+    cert?.checkHost(host)
+      ? "/etc/caddy/certs/localhost.crt /etc/caddy/certs/localhost.key"
+      : "internal";
   for (const [svcName, rc] of Object.entries(loadFeatureRouters(servicesConfig))) {
     // Remote (K8s) face: static upstream, independent of running features.
     if (rc.remoteHostname && rc.remoteUpstream) {
       routers.push({
         hostname: rc.remoteHostname,
+        tls: tlsFor(rc.remoteHostname),
         service: svcName,
         upstream: rc.remoteUpstream,
       });
@@ -1717,6 +1742,7 @@ function buildHostRouters(
     }
     routers.push({
       hostname: rc.hostname,
+      tls: tlsFor(rc.hostname),
       service: svcName,
       upstream: defaultUpstream,
       ...(candidates.length ? { features: candidates } : {}),
@@ -1749,7 +1775,7 @@ function hostRouterLines(routers: HostRouter[]): string[] {
   for (const r of routers) {
     lines.push(`# ${r["service"]} — Caddy terminates ${r["hostname"]} directly`);
     lines.push(`${r["hostname"]} {`);
-    lines.push("    tls internal");
+    lines.push(`    tls ${r["tls"]}`);
     lines.push("");
     lines.push("    # Feature selector UI (sets/clears the X-Feature cookie).");
     lines.push("    @selector_features path /__werkmeister/features.json");

@@ -195,7 +195,7 @@ An agent can read a running React app's component tree, props and hooks through 
    Keep the `NODE_ENV` check: it is what leaves the package out of a production build. To confirm, build and search the output for `react-devtools-cdt-mcp`. A copied `package.json` may name it; no JavaScript file should.
 3. **Run** `werkmeister registry sync`, then `werkmeister workspace init` in each open workspace that should get it.
 
-In a Claude Code session on your own machine, the agent then opens the app on its container's own port, `http://localhost:<port>/`, and lists the React tools with `list_3p_developer_tools`. The port is in the workspace's `.werkmeister/werkmeister-context.md`. That address needs no `X-Feature` cookie. The routed `https://` address fails in this window with `ERR_CERT_AUTHORITY_INVALID` unless your machine trusts the proxy's certificate.
+In a Claude Code session on your own machine, the agent then opens the app on its container's own port, `http://localhost:<port>/`, and lists the React tools with `list_3p_developer_tools`. The port is in the workspace's `.werkmeister/werkmeister-context.md`. That address needs no `X-Feature` cookie.
 
 - **The browser** is a separate temporary window of the one in `overrides.browser` or `overrides.browser_path`. With no Chromium browser installed there, the server looks for Chrome.
 - **Not in containers.** A session inside a workspace container has no browser to drive.

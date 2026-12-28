@@ -15,10 +15,13 @@ Safely reload Caddy with validation and smoke tests.
 (`werkmeister-core/caddy.ts::reloadCaddy`) that already does the
 `docker cp` -> structural lint (advisory) -> `caddy adapt` (validates AND
 yields the compiled route count in one call) -> compare against a
-config-derived expected count -> `caddy reload` sequence, and it fails loudly
-with specific diagnostics (which counts it compared, or the adapt error) if
+config-derived expected count -> `caddy validate` (opens the certificate
+files) -> `caddy reload --force` sequence (`--force` picks up a new
+certificate behind an unchanged config, and cuts every workspace's open
+WebSockets), and it fails loudly with specific
+diagnostics (which counts it compared, or the adapt or validate error) if
 anything is wrong -- it never reloads a config with a route-count drop or a
-failed adapt.
+failed adapt or validate.
 
 **Your first move for "Caddyfile changed, need to reload" should be:**
 
@@ -91,6 +94,8 @@ dropped (the historic handle-vs-route bug, or a duplicate/overlapping
 ```bash
 docker exec w9r-caddy caddy reload --config /tmp/Caddyfile.new 2>&1
 ```
+
+Add `--force` if only the certificate changed: Caddy skips an unchanged config.
 
 ## Step 4: Smoke Test Routes
 
