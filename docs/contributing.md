@@ -89,16 +89,8 @@ A single run can be about 30 % off when other workspaces load the host, so compa
 
 ## Docs screenshots
 
-Every screenshot in the docs shows demo data. To make them, run `scripts/docs-demo-home.sh [features root]`: it seeds three demo workspaces in a throwaway home and prints the env to export before starting the dashboard. The Claude Code pane has its own: `node plugins/werkmeister/scripts/render-pane.mjs docs/images/uis/claude-code-pane.png` draws the pane from the same three demo workspaces with no Claude session and no daemon. It needs the `claude` CLI on PATH, not a login.
+Every screenshot in the docs shows demo data, never a live session. A new or retaken image is 1280px wide and under 400 KB.
 
 ### Retaking the screenshots
 
-Follow this and a refresh needs no retakes for size, width, theme or browser chrome.
-
-- Render the dashboard in headless Chrome (Playwright's `chrome-headless-shell`) with `--window-size=640,1500 --force-device-scale-factor=2`, light theme. That gives a full-page image 1280 px wide, around 300 KB.
-- Every image in the docs is 1280 px wide and under 400 KB.
-- The home page hero is a drawing, not a screenshot: `apps/docs-site/.vitepress/theme/CraneHero.vue`, drawn from the site theme tokens (`docs/design/site-theme/tokens.css`). `dashboard.png` appears on the Dashboard page.
-- To resample a capture to 1280 px, render it in an `<img>` through the same headless Chrome. Do not re-encode it with `sips`: that made a PNG larger (412 KB to 427 KB), and no PNG optimizer is installed.
-- The pane render's `.png` needs Chrome. It takes `CHROME` if set, else Playwright's chrome-headless-shell from `PLAYWRIGHT_BROWSERS_PATH`, else from the Playwright cache in your real home (`~/Library/Caches/ms-playwright` or `~/.cache/ms-playwright`), even under a workspace's `.werkmeister/bin/with-temp-home`, whose temporary HOME would hide it. Its `.ans` writes the same pane as ANSI text anywhere.
-- A PR that changes what the Claude Code pane draws re-renders `claude-code-pane.png` in the same PR, with the `render-pane.mjs` command above. The werkmeister-core container has no Chrome, so render it on the host.
-- Never screenshot a live session that lists real workspaces. Capture only the demo seed above.
+Use the `docs-screenshots` skill ([`.claude/skills/docs-screenshots/SKILL.md`](../.claude/skills/docs-screenshots/SKILL.md)). It retakes the dashboard, its New workspace form and the Claude Code pane from the demo seed, and checks each image. A PR that changes what one of them draws retakes it in the same PR.

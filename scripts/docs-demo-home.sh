@@ -5,7 +5,7 @@
 # its buttons cannot reach the real daemon. Capture only: click nothing.
 #   sh scripts/docs-demo-home.sh [features root]
 # A short features root (SW-628) keeps /var/folders/... out of the dashboard header.
-# How to capture (headless Chrome, 1280 px, under 400 KB): docs/contributing.md § Docs screenshots.
+# The docs-screenshots skill runs it: .claude/skills/docs-screenshots/SKILL.md.
 set -e
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 FIX="$REPO/apps/cli/src/lib/__tests__/fixtures"
