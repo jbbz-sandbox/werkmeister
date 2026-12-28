@@ -49,6 +49,7 @@ import { sqsBrokerSource, sqsSource, startGithubIngest } from "./github_ingest.j
 import { resolveFeature, SCOPE_HEADER } from "./lib/feature.js";
 import { restartGuard } from "./lib/self_restart.js";
 import { readOrCreateToken, type Scope, scopeOf } from "./lib/token.js";
+import { createPrEvents } from "./pr_events.js";
 import { connectInMemoryClient, createServer } from "./server.js";
 import { watchWorkspaces } from "./workspace_watch.js";
 
@@ -143,6 +144,7 @@ async function startHttp(): Promise<void> {
   const log = (msg: string) => console.error(`[werkmeister-mcp] ${msg}`);
   const ingest = githubIngestConfig();
   const broker = githubIngestBrokerConfig();
+  const prEvents = createPrEvents(live, { log });
   let events: ReturnType<typeof startGithubIngest> | undefined;
   if (broker) {
     // With broker_url set the key pair is ignored (SW-1382).
@@ -151,6 +153,7 @@ async function startHttp(): Promise<void> {
         watch: (opts) => watchPrs(opts),
         track: (work) => guard.track(work),
         log,
+        ...prEvents,
       });
       log(`github ingest: polling via broker ${broker.brokerUrl}`);
     } catch (e) {
@@ -163,6 +166,7 @@ async function startHttp(): Promise<void> {
         watch: (opts) => watchPrs(opts),
         track: (work) => guard.track(work),
         log,
+        ...prEvents,
       });
       log(`github ingest: polling ${ingest.queueUrl}`);
     } catch (e) {

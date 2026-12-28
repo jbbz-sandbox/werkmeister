@@ -54,6 +54,7 @@
     "./env_file": "./dist/env_file.js",
     "./errors": "./dist/errors.js",
     "./repo_origin": "./dist/repo_origin.js",
+    "./workspace_state": "./dist/workspace_state.js",
     "./workspace_token": "./dist/workspace_token.js",
     "./feature_routing": "./dist/feature_routing.js",
     "./form_schema": "./dist/form_schema.js",

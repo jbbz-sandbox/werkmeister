@@ -419,7 +419,7 @@ export function registerCommands(provider: WorkspacesView): vscode.Disposable[] 
         ? [{ ref: node.pr.url, url: node.pr.url }]
         : (node?.workspace?.prs ?? []);
       if (!prs.length) {
-        void vscode.window.showInformationMessage("No PR yet. Try ↻ Refresh PRs.");
+        void vscode.window.showInformationMessage("No PR yet.");
         return;
       }
       const pick =
