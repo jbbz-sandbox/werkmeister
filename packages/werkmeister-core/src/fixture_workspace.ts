@@ -399,7 +399,11 @@ export function fixturePreset({
   // The seeded merge holds the branch as seeded: main can't have moved, nor the branch gain a commit.
   if (opts.released && (opts.behind || opts.staleCompose))
     throw new Error("--released doesn't combine with --behind or --stale-compose");
-  const problems = projectProblems({ projects: givenProjects(opts.config, NO_JIRA) });
+  // No shared projects: the host's own standards dir must not decide whether a fixture is valid.
+  const problems = projectProblems(
+    { projects: givenProjects(opts.config, NO_JIRA) },
+    { file: "", entries: {} },
+  );
   if (problems.length) throw new Error(`--config ${problems.join("; ")}`);
   const libChange = "packages/lib/index.js";
   const gateChange = change ?? (opts.fragmentChange === undefined ? libChange : undefined);

@@ -1289,11 +1289,13 @@ export async function syncProjectSignIns(
       : /default: true/.test(problem)
         ? "werkmeister project default <name>"
         : "werkmeister machine config --check";
+    const detail = m ? m[2] : problem;
     steps.push({
       label: m ? `project ${m[1]}` : "projects",
       ok: false,
       optional: true,
-      detail: `${m ? m[2] : problem} — run \`${fix}\``,
+      // A shared project's problem names the command itself.
+      detail: detail.includes(fix) ? detail : `${detail} — run \`${fix}\``,
     });
   }
   for (const p of loadProjects()) {

@@ -609,6 +609,35 @@ projects:
 
 Names are lowercase letters, digits and single hyphens.
 
+<a id="shared-projects"></a>**Shared projects.** A team keeps the fields that are the same for everyone in one file,
+`.werkmeister/projects.yaml` in the repo `overrides.standards_dir` points at. It has the same shape as `projects:` above:
+
+```yaml
+# <standards_dir>/.werkmeister/projects.yaml
+projects:
+  werkmeister:
+    tracker: { id: jira, site: https://jory.atlassian.net, project: SW }
+    board: { id: 42, ready: Selected for Development }
+```
+
+Each person's config.yaml then holds only what is theirs. `werkmeister project add` writes it:
+
+```yaml
+projects:
+  werkmeister:
+    tracker: { email: you@jory.org }
+    default: true
+```
+
+- Entries match by name. A field you set in config.yaml wins over the shared one. The fields of `tracker`, `board` and
+  `issue_statuses` are taken one by one; a list (`repos`) replaces the whole shared list. An entry of yours with another
+  `tracker.id` is a separate project, and takes nothing from the shared one.
+- A shared Jira project loads once you add your email. Until then werkmeister skips it with a warning, and
+  `werkmeister machine config --check` names what is missing. A shared GitHub project loads for everyone.
+- The shared file must hold no email, no `default` and no key that looks like a secret (`token`, `password`, `auth` and the like).
+  If it does, werkmeister ignores the whole file and names the key.
+- No command copies shared fields into config.yaml. To change or remove a shared project, edit the shared file.
+
 **The tracker.**
 
 - **Jira** needs `site` (an `https` URL on the default port, no trailing slash: Atlassian Cloud)
@@ -634,7 +663,8 @@ werkmeister project default <name>
 eval "$(werkmeister project env <name>)"   # exports JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN for scripts
 ```
 
-`add <existing name>` stores a missing site token, or completes a project migration left incomplete.
+`add <existing name>` stores a missing site token, or completes a project migration left incomplete or your team
+shares. With no name, `add` offers the shared projects you haven't completed.
 
 **Which project a workspace uses.** A workspace records `project:` in `workspace.yml`, and its
 issue link, status moves and `pr open` / ship updates go to that project's tracker with its status

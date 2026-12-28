@@ -26,7 +26,7 @@ Werkmeister keeps team context in git and in the tracker. Machine state stays on
 | Per repo | Team work types with their own stages | `<repo>/.werkmeister/workflows/<type>/` ([ICM workflows](icm-workflows.md)) | `git pull` |
 | Per workspace | The run's record: stage outputs, PR files, `postmortem.md`, `closeout.md`, `usage.json`, `metrics.jsonl` | The workspace's record branch in the workspace repo | Fetch the branch. Close-out pushes it ([Close-out](workspace-lifecycle.md#close-out)) |
 | Per workspace | PR rules, standards pointers, how to file issues | `_shared/` on the record branch | Same as the record |
-| Per project | Tracker, its scope and statuses | The tracker itself, and `projects:` in each person's `~/.werkmeister/config.yaml` ([Issue trackers](issue-trackers.md)) | The tracker is shared. Each person keeps their own copy of the config entry |
+| Per project | Tracker, its scope and statuses | The tracker itself, and `.werkmeister/projects.yaml` in the standards repo ([Shared projects](configuration.md#shared-projects)) | `git pull` in the standards repo. Each person's `~/.werkmeister/config.yaml` adds their email, their default project and any override |
 | Per machine, never shared | Config, secrets, tracker credentials, ports and slots, `services.local.yaml`, the metrics event log (except each closed run's own events, which close-out pushes as `metrics.jsonl` on its record branch), Claude Code transcripts | `~/.werkmeister/` and the harness's own folders | Nothing. Each person sets these up on their own machine |
 
 Post-mortems close the loop: when a run's `postmortem.md` names a change to a standard, the post-mortem shows you the edit, then opens a PR to the standards repo ([Post-mortem](workspace-lifecycle.md#post-mortem)). Once the PR merges, the change reaches each machine at its next wave start, when its standards checkout is pulled ([Where standards live](code-style-guide.md#where-standards-live)).
@@ -66,7 +66,7 @@ Three more numbers matter once agents do the work:
 2. Clone the team's repos under your repos folder. `werkmeister registry` picks up their fragments.
 3. Clone the team's standards repo and point `overrides.standards_dir` at it.
 4. Point `overrides.workspace_repo` at the team's workspace repo, so your record branches land next to everyone else's. `werkmeister machine setup` lists the workspace repos your login and orgs already have, so you can pick it there. When an owner has none, it offers to create a private `werkmeister-workspace` and asks before creating it.
-5. Add your own tracker credentials and the team's project under `projects:` ([Issue trackers](issue-trackers.md)).
+5. Run `werkmeister project add`. It offers the projects your team shares in the standards repo's `.werkmeister/projects.yaml` and asks only for what is missing: on Jira, your email and an API token ([Shared projects](configuration.md#shared-projects)). If your team shares none, it asks for the whole project ([Issue trackers](issue-trackers.md)).
 6. Create a first workspace for a small ticket and take it through every stage ([Use it](tasks/index.md)).
 
 ## Ownership and handoff
