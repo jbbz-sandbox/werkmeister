@@ -37,7 +37,7 @@ import {
 } from "./config.js";
 import { loadManifest } from "./gate.js";
 import { standardsDirPath, standardsDirProblem } from "./global_config.js";
-import { run } from "./proc.js";
+import { capture, run } from "./proc.js";
 import { repoDirs } from "./workspace_layout.js";
 import type { PhaseGate } from "./workspace_prompts.js";
 
@@ -577,7 +577,10 @@ export interface StandardsCheck {
   moduleCount: number;
   /** One message per problem found; empty means every module is well-formed. */
   errors: string[];
-  /** Problems that do not fail the check: an archetype no service uses that names a missing module. Empty when there are none. */
+  /**
+   * Problems that do not fail the check: an archetype no service uses that names a missing module, and uncommitted
+   * changes or commits not on origin in the global folder's git checkout. Empty when there are none.
+   */
   warnings: string[];
 }
 
@@ -591,8 +594,9 @@ export interface StandardsCheck {
  * setting in your werkmeister config, if set) and each repo's
  * `.werkmeister/standards` folder. It validates each module's frontmatter, the
  * references between modules, name clashes between repo and global modules, and
- * the standards each registered service and repo names. Runs in-process and only reads
- * files; it does not call the werkmeister daemon.
+ * the standards each registered service and repo names. It also runs `git` in the global
+ * folder, to warn about changes there that are not on origin (as last fetched). It changes
+ * nothing and does not call the werkmeister daemon.
  *
  * @param tree - Another standards folder to check in place of the global one, such as a branch of it
  *   before you merge. The repos' folders are then not checked, only read for the standards services and repos name.
@@ -665,8 +669,37 @@ export function checkStandards(tree?: string): StandardsCheck {
       ...service.errors,
       ...repoStandardsProblems(loadReposConfig(), modules, ownModules),
     ],
-    warnings: service.warnings,
+    warnings: [...service.warnings, ...(tree === undefined ? checkoutWarnings(dir) : [])],
   };
+}
+
+/**
+ * SW-1515: changes to the standards go by PR, so a checkout with its own changes is one nobody reviewed.
+ * Silent when git can't answer or *dir* is not a tracked folder: a warning never rests on a guess.
+ */
+function checkoutWarnings(dir: string): string[] {
+  const git = (...args: string[]): string | null => {
+    try {
+      // --no-optional-locks: a check must not hold the index lock of a checkout a person works in.
+      return capture(["git", "--no-optional-locks", "-C", dir, ...args], { timeout: _GIT_TIMEOUT });
+    } catch {
+      return null;
+    }
+  };
+  if (!git("ls-files", "--error-unmatch", ".")) return [];
+  const byPr = "Changes to the standards go by PR";
+  const out: string[] = [];
+  const dirty = git("status", "--porcelain", "--", ".");
+  if (dirty)
+    out.push(`${dir} has uncommitted changes: ${dirty.split("\n").length} file(s). ${byPr}`);
+  // With no origin ref, every commit would count as local.
+  if (git("for-each-ref", "--count=1", "refs/remotes/origin")) {
+    const ahead = Number(
+      git("rev-list", "--count", "HEAD", "--not", "--remotes=origin", "--", "."),
+    );
+    if (ahead > 0) out.push(`${dir} has ${ahead} local commit(s) that are not on origin. ${byPr}`);
+  }
+  return out;
 }
 
 /**
