@@ -235,6 +235,22 @@ export const REGISTRY_DEFAULTS: Record<string, any> = {
       args: ["-y", "@upstash/context7-mcp"],
       env: { CONTEXT7_API_KEY: "${CONTEXT7_API_KEY:-}" },
     },
+    // In no built-in archetype: a repo opts in with one of its own (SW-1432). Isolated profile, no
+    // file: pages, nothing sent to Google. Init fills in the browser from the machine's config.
+    "chrome-devtools-react": {
+      type: "stdio",
+      command: "npx",
+      args: [
+        "-y",
+        "chrome-devtools-mcp@^1.17.0",
+        "--categoryExperimentalThirdParty=true",
+        "--isolated",
+        "--no-usage-statistics",
+        "--no-performance-crux",
+        "--fileNavigations=false",
+        "${WERKMEISTER_BROWSER_ARG}",
+      ],
+    },
     werkmeister: {
       type: "http",
       // The workspace token (.werkmeister/token) names the workspace; no feature header (SW-184).

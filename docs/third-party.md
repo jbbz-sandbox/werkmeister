@@ -361,6 +361,7 @@ Werkmeister runs without each of these. The person turns one on.
 | Homebrew | Telepresence install | installed by the person | "Homebrew not found — …" | BSD-2-Clause |
 | Slack | dashboard "Request review" | `WERKMEISTER_REVIEW_SLACK_TOKEN`, `WERKMEISTER_REVIEW_SLACK_CHANNEL` | "Slack is not configured…" | Slack Terms of Service |
 | Context7 MCP | docs MCP server in generated workspaces | archetype `mcp_servers` (`CONTEXT7_API_KEY`) | not configured | MIT (`@upstash/context7-mcp`); Upstash terms for the API |
+| Chrome DevTools MCP | React component inspection for agents, in repos that opt in | an archetype of the repo's own with `mcp_servers: [chrome-devtools-react]` (`docs/registry-fragments.md`), run through npx. The app itself adds `react-devtools-cdt-mcp` | not configured | BSD-3-Clause (`chrome-devtools-mcp`); MIT (`react-devtools-cdt-mcp`) |
 | Graphify MCP | code-graph answers in three plugin skills: symbols, callers and tests in `triage`, the overlap check in `next-wave`, and all of `standards-coverage` | the person connects the Graphify MCP in Claude Code under their own Graphify account and has the repo indexed there | `triage` and `next-wave` skip the graph steps and use the repo's files and `git grep`. `standards-coverage` says it needs Graphify and writes no report | Graphify Terms of Service (hosted service, proprietary). Graphify's open-source code is Apache-2.0 (MIT before v0.9.25); Werkmeister bundles none of it |
 
 ## Terms that need attention
