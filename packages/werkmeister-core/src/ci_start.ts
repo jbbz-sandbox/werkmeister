@@ -97,3 +97,4 @@ export const startCiCommands = (wt: string, base: string) => ({
   amend: `git -C ${wt} commit --amend --no-edit`,
   push: `werkmeister pr push ${path.basename(wt)}`,
 });
+// SW-1486 test PR, never merged.
