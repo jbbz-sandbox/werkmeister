@@ -185,7 +185,9 @@ const diffCheck = (doc: string) =>
 // SW-613: sw-594's browser row listed pages only ("what am I looking for?"); sw-601 saw another workspace's copy with no cookie set.
 // SW-1066: the review briefs code worktrees only, and the host script is written after it; review the script itself.
 const HOST_SCRIPT_REVIEW =
-  " Before giving the person a host script, start a fresh subagent with the review step's brief over that script file (its path in place of the worktree's commits), fix its **Must fix** findings, and record its result in `review.md`: a script the person runs on the host is reviewed code first.";
+  // SW-1647: sw-1502's script was tried only where node_modules is; on the host it saved bad screenshots and exited 0.
+  // The review stays first: the container can mount the Docker socket and the real home, and a temp HOME blocks neither.
+  " Before giving the person a host script, start a fresh subagent with the review step's brief over that script file (its path in place of the worktree's commits), asking it also to list every absolute path, Docker call and host process the script reaches, and fix its **Must fix** findings. Only then try it under the host's conditions: in the container, with a temporary `HOME` (through `.werkmeister/bin/with-temp-home` when the container mounts the workspace folder), from a copy of the files it needs with no `node_modules` (outside the worktree, where none is found in a parent folder either). Read what it wrote, not only its exit code; when the trial leads to a fix, review that fix before you try the script again. Name each step that can't run there (a browser, a login) in the hand-off, and record both results in `review.md`: a script the person runs on the host is reviewed code first.";
 // SW-1438: sw-1429's browser check opened `localhost:<port>`, which skips Caddy, routing and TLS; the routed host is the standard.
 const manualStep = ({ permissionProbe }: IcmVars) =>
   "Before asking for approval, list the exercise rows only a person can run (a real VS Code window, a device, a browser). " +
