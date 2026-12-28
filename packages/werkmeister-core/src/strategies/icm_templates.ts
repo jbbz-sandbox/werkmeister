@@ -151,15 +151,16 @@ const TEST_TAIL =
 const GATE_LOGS =
   " Each record commit after a gate run stages the gate's logs by name, `git -C <absolute workspace path> add '.werkmeister/logs/gate-*.log'` (`gate-run.log` and the per-row `gate-<repo>-<row>.log` the gate writes beside it), never `git commit -a`.";
 // SW-1395: sw-1365 lost two gate runs to a stale man page and an older test whose mock lacked a new import.
-const FIX_TEST_REACH =
-  "After editing a command's help text or docs, regenerate what the repo builds from them (man pages, a CLI reference) with its own docs command and run its docs check, where its tests run. Before `pr gate --tests`, also run every test file that mocks or covers the touched command or module (`git grep -l <module or command>` in the tests), not only the new test file: an older test's mock can lack a new import. ";
+// SW-1650: sw-1444 (a feature run) reworded a gate row; the one test quoting the old words failed the full gate.
+const TEST_REACH =
+  "After editing a command's help text or docs, regenerate what the repo builds from them (man pages, a CLI reference) with its own docs command and run its docs check, where its tests run. Before `pr gate --tests`, when the change rewords text a program prints or a value it exports, first search the tests for the old text and for readers of that value (`git grep -nF '<old text>'`) and update or run what matches; also run every test file that mocks or covers the touched command or module (`git grep -l <module or command>` in the tests), not only the new test file: an older test's mock can lack a new import. ";
 // SW-1601: the full gate ran here, before the review; each review fix then wasted a 12-16 min run.
 const FIX_TEST_STEP =
   HOST_TESTS +
-  FIX_TEST_REACH +
+  TEST_REACH +
   "Record its exit code. The full gate (`werkmeister pr gate --tests`) runs once, in the exercise stage after the review, not here. " +
   TEST_TAIL;
-const HOST_TEST_STEP = `${HOST_TESTS}Record its exit code. ${TEST_TAIL}`;
+const HOST_TEST_STEP = `${HOST_TESTS}${TEST_REACH}Record its exit code. ${TEST_TAIL}`;
 // SW-825: sw-798's check after the gate hit "container … is not running". SW-1046: a passing gate keeps its starts.
 const GATE_CONTAINERS =
   "a failing `werkmeister pr gate --tests` stops the containers it started (a passing one leaves them running for `pr open`), and the idle reaper stops containers left idle past `idle_stop_minutes`: before testing anything after the gate, check `docker ps` and start the service's container with `werkmeister feature up --service <name>` if it is not running.";
