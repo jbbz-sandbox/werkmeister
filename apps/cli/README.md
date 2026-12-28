@@ -13,7 +13,7 @@ pnpm run build
 ```
 
 `./werkmeister` (alias `./w9r`) resolves a node runtime
-(WERKMEISTER_NODE → PATH → newest nvm) and execs
+(WERKMEISTER_NODE → PATH → newest nvm → Homebrew or installer node) and execs
 `dist/main.js`. `werkmeister internal gate` bypasses the CLI import chain via
 `dist/lib/gate.js` for a fast PreToolUse cold start.
 

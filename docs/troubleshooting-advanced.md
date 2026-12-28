@@ -256,7 +256,8 @@ werkmeister --help
 node --version
 
 # werkmeister picks a runtime: WERKMEISTER_NODE, then PATH, then the newest nvm
-# install. Pin it explicitly if the wrong one is found:
+# install, then /opt/homebrew/bin/node, then /usr/local/bin/node. Pin it
+# explicitly if the wrong one is found:
 WERKMEISTER_NODE=/opt/homebrew/bin/node werkmeister --help
 
 # Update a dependency

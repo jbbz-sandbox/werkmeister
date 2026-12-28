@@ -13,8 +13,8 @@ corepack enable
 pnpm install
 pnpm turbo run build --filter=werkmeister
 
-# apps/cli/werkmeister resolves a node runtime (WERKMEISTER_NODE -> PATH -> newest nvm)
-# and execs apps/cli/dist/main.js.
+# apps/cli/werkmeister resolves a node runtime (WERKMEISTER_NODE -> PATH -> newest nvm
+# -> Homebrew or installer node) and execs apps/cli/dist/main.js.
 apps/cli/werkmeister --help
 ```
 
