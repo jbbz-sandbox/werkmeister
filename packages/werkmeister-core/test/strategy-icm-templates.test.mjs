@@ -404,7 +404,7 @@ test("each template renders with no undefined and a route per stage", async () =
           assert.ok(manual > c.indexOf("Write `output/exercise.md`"), `${wt}/${d}`);
           assert.match(
             c,
-            /Before giving the person a host script, start a fresh subagent with the review step's brief over that script file/,
+            /Before giving the person a host script, start a fresh subagent with the review step's brief over that script file .* Only then try it under the host's conditions:/,
             `${wt}/${d}: host script reviewed`,
           );
         }
