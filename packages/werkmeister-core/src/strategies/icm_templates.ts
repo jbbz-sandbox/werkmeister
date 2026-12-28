@@ -706,7 +706,8 @@ const bugfix: Stage[] = [
       doNotLoad: "other stages' contracts, `.werkmeister/*.yml`.",
       process: [
         // SW-392: a grep for a line the reporter never prints read "0/25 failures" for a flake nobody reproduced.
-        `Reproduce the failure against the running service or with a test. Record the exact command and its output. Judge each run by its exit code, or by a check you have shown fails on a known-bad run — never by grepping the output for a line that may not be printed. ${PROBE_RULE}`,
+        // SW-1583: sw-1503 reproduced a crashing `docs:check` with a unit test only; the command still crashed after the fix.
+        `Reproduce the failure. When the issue names a command, run that command and record its failure; a unit test is in addition to it, never instead of it. Run it where and how the service's How-to-validate text says (its container, \`with-temp-home\`), and when it can't run, say why in \`repro.md\`. When the issue names no command, reproduce against the running service or with a test. Record the exact command and its output. Judge each run by its exit code, or by a check you have shown fails on a known-bad run — never by grepping the output for a line that may not be printed. ${PROBE_RULE}`,
         "Write the smallest failing test that captures it, in the style of the nearest existing test. Do not commit it yet." +
           // SW-1340: sw-1329 put its tests in a shared file; 02_fix's grouped rule then moved them out again.
           (v.group.length
