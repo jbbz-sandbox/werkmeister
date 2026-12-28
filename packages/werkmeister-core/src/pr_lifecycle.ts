@@ -19,6 +19,7 @@ import {
   raiseNotice,
   readLastStop,
   writeLastStop,
+  writeNudge,
   writeWakeNudge,
 } from "./agent_state.js";
 import {
@@ -72,6 +73,7 @@ import {
 import type { IssueTrackerStrategy } from "./issue_trackers/types.js";
 import { checkForwardHealth } from "./k8s.js";
 import {
+  DETACHED_CAPACITY_WAIT_MS,
   GATE_CAPACITY_WAIT_MS,
   gateRunningMarker,
   grantWaiters,
@@ -347,6 +349,8 @@ export interface Deps {
  * own tracker, git and Docker. Spread it and replace one seam to change only
  * that.
  *
+ * @param opts - `detached: true` for a run no session waits on: its services
+ *   then wait for room up to 4 hours in all, not 30 minutes.
  * @returns A fresh set; the gate's capacity wait counts from this call.
  * @throws `Error` when the machine's `services.yaml` is missing: it reads the
  *   registry now, as {@link gatePrs} and the others do when you leave `deps` out.
@@ -359,9 +363,10 @@ export interface Deps {
  * console.log((await openPrs("/home/me/features/my-workspace", undefined, deps)).ok);
  * ```
  */
-export function defaultDeps(): Deps {
+export function defaultDeps(opts: { detached?: boolean } = {}): Deps {
   // Built once per command, so the wait is a total across its starts, not per start (SW-869).
-  const capacityDeadline = Date.now() + GATE_CAPACITY_WAIT_MS;
+  const capacityDeadline =
+    Date.now() + (opts.detached ? DETACHED_CAPACITY_WAIT_MS : GATE_CAPACITY_WAIT_MS);
   return {
     run: execRun,
     probe: checkForwardHealth,
@@ -1017,8 +1022,8 @@ interface GatePass {
   by: "pr gate --tests" | "pr gate" | "pr open";
 }
 type GateKey = Omit<GatePass, "at" | "by">;
-/** What gateChecks hands back to runGate: the key once it reached the rows, and whether it reused a pass. */
-type PassState = { key?: GateKey; reused?: boolean };
+/** What gateChecks hands back to runGate: the key once it reached the rows, whether it reused a pass, and the rows it kept (SW-1626). */
+type PassState = { key?: GateKey; reused?: boolean; kept?: Record<string, string> };
 
 const gatePassPath = (ws: string, dir: string) => path.join(logsDir(ws), `gate-pass-${dir}.json`);
 const commandsSha = (commands: string[]) =>
@@ -1045,6 +1050,57 @@ function saveGatePass(ws: string, dir: string, pass: GatePass | null): void {
   } catch {
     /* best effort */
   }
+}
+
+/** SW-1626: the rows that passed in a gate that ended `retry later`, each with when, for the next run on the same key. */
+type GateRows = GateKey & { rows: Record<string, string> };
+
+const gateRowsPath = (ws: string, dir: string) => path.join(logsDir(ws), `gate-rows-${dir}.json`);
+
+function readGateRows(ws: string, dir: string): GateRows | null {
+  try {
+    const r = JSON.parse(fs.readFileSync(gateRowsPath(ws, dir), "utf8")) as GateRows;
+    const rows = Object.values(r.rows);
+    return typeof r.tree === "string" && rows.every((at) => typeof at === "string") ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps the passed rows of a gate that ended `retry later`, else drops the record; a failure only costs a rerun. */
+function saveGateRows(ws: string, dir: string, pass: PassState, retried: GateCheck[] | null): void {
+  try {
+    if (!pass.key || !retried) {
+      fs.rmSync(gateRowsPath(ws, dir), { force: true });
+      return;
+    }
+    const at = new Date().toISOString();
+    const rows = { ...pass.kept };
+    for (const c of retried)
+      if (c.ok && /^(lint|test .+)$/.test(c.name) && !c.detail.startsWith("skipped: "))
+        rows[c.name] = at;
+    fs.mkdirSync(logsDir(ws), { recursive: true });
+    const record: GateRows = { ...pass.key, rows };
+    fs.writeFileSync(gateRowsPath(ws, dir), `${JSON.stringify(record, null, 2)}\n`);
+  } catch {
+    /* best effort */
+  }
+}
+
+/**
+ * The line a detached *command* that gave up waiting ends with, naming the rows it did not test. An open
+ * session is told it too: the command that followed the run may be long gone (SW-1626).
+ */
+export function detachedGaveUp(ws: string, command: string, lines: string[]): string {
+  const why = lines.map((l) => /: gate retry later \((.+)\)$/.exec(l)?.[1]).find(Boolean);
+  const names = lines.map((l) => /^ {2}- ([^:]+): /.exec(l)?.[1]);
+  const untested = names.filter((n) => n && !/^(start |containers$|memory$)/.test(n));
+  const message =
+    `\`werkmeister ${command} --detach\` gave up${why ? ` (${why})` : ""}, which is no failure of the change. ` +
+    `Not tested: ${untested.join(", ") || "every row"}. Give the same command again: it keeps lint and test rows ` +
+    "that passed while the files, the base and the commands stay the same.";
+  if (liveSessions(ws).length) writeNudge(ws, message);
+  return message;
 }
 
 /**
@@ -1141,7 +1197,9 @@ export async function runGate(
     if (passed) macLoadReruns(ws, file.stem, null);
     if (pass.key && !pass.reused) {
       const by = testsOnly ? "pr gate --tests" : rebase ? "pr open" : "pr gate";
-      const now = passed ? await treeOrNone(repoDir(ws, file.dir), deps) : "";
+      const now = passed || result?.retry ? await treeOrNone(repoDir(ws, file.dir), deps) : "";
+      const same = now !== "" && now === pass.key.tree;
+      saveGateRows(ws, file.dir, pass, result?.retry && same ? result.checks : null);
       if (!passed) saveGatePass(ws, file.dir, null);
       else if (now && now === pass.key.tree)
         saveGatePass(ws, file.dir, { ...pass.key, at: new Date().toISOString(), by });
@@ -2568,7 +2626,7 @@ async function gateChecks(
       : [
           ...new Set([...mapTouched(files, repo), ...(fragment?.services ?? []), ...lockServices]),
         ].sort();
-  const skips = (file.fm["skip_tests"] ?? {}) as Record<string, unknown>;
+  const skips = { ...((file.fm["skip_tests"] ?? {}) as Record<string, unknown>) };
   if (fragment)
     add(
       "tests",
@@ -2666,6 +2724,29 @@ async function gateChecks(
     } else if (stale) add("tests", true, `rerunning — ${stale} since the recorded pass`);
   }
   const reused = Boolean(pass.reused);
+  // SW-1626: the rows that passed in a run that ended `retry later` don't run again on the same key.
+  if (pass.key && !reused) {
+    const { key } = pass;
+    const was = await pastVersionBumps(readGateRows(ws, file.dir), key, dir, deps, () => {});
+    const same = (["tree", "base", "base_sha", "commands_sha256"] as const).every(
+      (k) => was?.[k] === key[k],
+    );
+    pass.kept = was && same ? was.rows : {};
+    const from = (at: string) =>
+      `passed in the gate run of ${at}, which ended \`retry later\`: same files, base and commands`;
+    for (const [row, at] of Object.entries(pass.kept)) {
+      if (row === "lint") {
+        repo = { ...repo, lint: undefined };
+        add(row, true, `skipped: ${from(at)}`);
+        continue;
+      }
+      const svc = row.slice("test ".length);
+      // Its baseline row needs its container up, and may never have passed.
+      const served = local.has(svc) && ["api", "web"].includes(services[svc]?.["type"] ?? "");
+      if (served && !testsOnly) continue;
+      if (!reason(skips[svc])) skips[svc] = `its test ${from(at)}`;
+    }
+  }
 
   const releaseRuns =
     repo["ship"] === "tag" && Boolean(repo["release_check"]) && !reason(file.fm["skip_release"]);
@@ -5830,13 +5911,13 @@ async function untouchedBlockers(ws: string, run: Run): Promise<string[]> {
  * files differ from the tested ones by exactly those bumps, which rebasing onto them brings in. Anything
  * else, a git failure too, returns *was* as it is, and the gate reruns.
  */
-async function pastVersionBumps(
-  was: GatePass | null,
+async function pastVersionBumps<T extends GateKey>(
+  was: T | null,
   now: GateKey,
   dir: string,
   deps: Deps,
   note: (detail: string) => void,
-): Promise<GatePass | null> {
+): Promise<T | null> {
   if (!was || was.base !== now.base || was.base_sha === now.base_sha) return was;
   // The record is a file an agent can write: git would read a value that isn't a sha as an option.
   if (!SHA.test(was.base_sha) || !SHA.test(was.tree)) return was;

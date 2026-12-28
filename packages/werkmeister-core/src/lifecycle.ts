@@ -693,6 +693,8 @@ const SERVICE_WAIT_MS = 20 * 60_000;
 const EXEC_HOLD_MS = 5 * 60_000;
 /** One deadline for all of a `pr gate` / `pr open` run's service starts (SW-869): giving up drops the queue place, so wait longer in place rather than ask for a rerun. */
 export const GATE_CAPACITY_WAIT_MS = 30 * 60_000;
+/** The same for a detached run, which no session's time limit ends (SW-1626). Not endless: a start at the queue's head holds the others back. */
+export const DETACHED_CAPACITY_WAIT_MS = 4 * 60 * 60_000;
 
 /**
  * Admit starting *service* (and what compose starts with it) against the budget,
@@ -739,6 +741,9 @@ export async function admitServiceStart(
     clearWaiting(workspace);
     info(`'${feature}' left the queue for its whole start; starting ${service} instead`);
   }
+  // SW-1626: a person's containers stay up while it waits, and two such waits can each hold what the other needs.
+  if (ownRunning.length && !readAutonomous(workspace))
+    waitMs = Math.min(waitMs, GATE_CAPACITY_WAIT_MS);
   let starting: Starting = { services };
   let released: string[] = [];
   let admitted = false;

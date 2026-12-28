@@ -755,6 +755,25 @@ describe("admitServiceStart", () => {
     expect(composeStop).not.toHaveBeenCalledWith("mine");
   });
 
+  it("a person's workspace waits 30 min at most beside its own containers, detached or not (SW-1626)", async () => {
+    fs.writeFileSync(path.join(tmp, "config.yaml"), "budget:\n  memory: 8G\n  cpus: 6\n");
+    const other = workspace("other", { autonomous: true });
+    session(other);
+    const mine = workspace("mine", { autonomous: false });
+    fs.writeFileSync(path.join(mine, "compose.yml"), CORE_AND_API);
+    writeLeases({ mine: { slot: 2, workspace: mine } });
+    both(other, mine, 3, () => 3);
+    vi.mocked(getContainerStatus).mockResolvedValueOnce([
+      { name: "mine-core", status: "running", service: "core" } as never,
+    ]);
+    // Still busy at each poll, as a real session's hooks keep it.
+    const sleep = vi.fn(async () => void session(other));
+    await expect(
+      admitServiceStart("mine", mine, "api", { sleep, waitMs: 4 * 60 * 60_000 }),
+    ).rejects.toThrow("after 30 min");
+    expect(sleep).toHaveBeenCalledTimes(120); // 15 s each
+  });
+
   // SW-741: which of a waiting workspace's own containers run, per wait.
   it("a gate's wait stops only its own set, never the holder's, and brings back only what ran (SW-741)", async () => {
     fs.writeFileSync(path.join(tmp, "config.yaml"), "budget:\n  memory: 8G\n  cpus: 6\n");
