@@ -293,10 +293,10 @@ body {
   margin: 32px 0;
 }
 
-/* VitePress shows the six nav menus from 768px, but they need ~960px (more in Space Grotesk): until then the bar
-   ran up to 232px past the page edge. Keep the hamburger and its screen, which holds the menus and the mode toggle. */
-/* 959.98: a fractional viewport (959.2px at DPR 2.5) would fall between 959 and VitePress's 960. */
-@media (min-width: 768px) and (max-width: 959.98px) {
+/* VitePress shows the six nav menus from 768px, but beside the sidebar they need ~1280px: until then the last ones
+   sat past the page edge, out of reach. Keep the hamburger and its screen, which holds the menus and the mode toggle. */
+/* 1279.98: a fractional viewport (1279.2px at DPR 2.5) would fall between 1279 and VitePress's 1280. */
+@media (min-width: 768px) and (max-width: 1279.98px) {
   .VPNavBarMenu,
   .VPNavBarExtra {
     display: none !important;
@@ -306,6 +306,16 @@ body {
   }
   .VPNavScreen {
     display: block !important;
+  }
+}
+
+/* From 1280px the full bar is ~75px too long, which cut off the GitHub link: tighter menus, no search shortcut hint. */
+@media (min-width: 1280px) and (max-width: 1439.98px) {
+  .VPNavBarMenu .VPFlyout > .button {
+    padding: 0 8px;
+  }
+  .VPNavBarSearch .DocSearch-Button-Keys {
+    display: none;
   }
 }
 
