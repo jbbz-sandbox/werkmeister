@@ -614,7 +614,7 @@ test("each template renders with no undefined and a route per stage", async () =
           if (d === "02_fix") {
             assert.match(
               c,
-              /^10\. .*After editing a command's help text or docs, regenerate what the repo builds from them \(man pages, a CLI reference\) with its own docs command and run its docs check, where its tests run\. Before `pr gate --tests`, also run every test file that mocks or covers the touched command or module \(`git grep -l <module or command>` in the tests\), not only the new test file/m,
+              /^10\. .*After editing a command's help text or docs, regenerate what the repo builds from them \(man pages, a CLI reference\) with its own docs command and run its docs check, where its tests run\. Before `pr gate --tests`, when the change rewords text .*; also run every test file that mocks or covers the touched command or module \(`git grep -l <module or command>` in the tests\), not only the new test file/m,
               `${wt}/${d}`,
             );
             assert.ok(
