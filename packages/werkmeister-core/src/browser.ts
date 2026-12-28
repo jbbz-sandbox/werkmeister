@@ -159,6 +159,17 @@ export function resolveBrowserBinary(): string | null {
   return spec.macPath;
 }
 
+/** `resolveBrowserBinary`'s choice when that file exists, else null. Prints nothing. */
+export function installedBrowserPath(): string | null {
+  const overrides = (gc.load()["overrides"] ?? {}) as Record<string, string>;
+  const spec = BROWSERS[overrides.browser || DEFAULT_BROWSER];
+  const file =
+    process.env.CHROME_BIN ||
+    overrides.browser_path ||
+    (spec?.engine === "chromium" ? spec.macPath : "");
+  return file && fs.existsSync(file) ? file : null;
+}
+
 // --------------------------------------------------------------------------
 // Minimal CDP websocket client (stdlib only)
 // --------------------------------------------------------------------------

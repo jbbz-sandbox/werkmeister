@@ -33,6 +33,7 @@ import * as YAML from "yaml";
 
 import { writeNudge } from "./agent_state.js";
 import { presentArchetypes } from "./archetypes.js";
+import { installedBrowserPath } from "./browser.js";
 import { Colors } from "./colors.js";
 import { ensureSharedVolumes, retireLegacyProject, workspaceComposeArgv } from "./compose.js";
 import { COMPOSE_FILE } from "./compose_file.js";
@@ -1023,11 +1024,16 @@ async function initWorkspaceUntimed(
   // that silently resolves to no feature, where a literal `${FEATURE}` left in
   // the file makes the misconfiguration visible.
   const mcpFeature = (meta["FEATURE"] ?? "").trim();
+  const browserPath = installedBrowserPath();
   const mcpPath = writeWorkspaceMcp(
     workspaceRoot,
     resolveWorkspaceMcpServers(present, archetypes),
     mcpDefinitions,
-    mcpFeature ? { FEATURE: mcpFeature } : {},
+    {
+      ...(mcpFeature ? { FEATURE: mcpFeature } : {}),
+      // stable is the server's own default: it looks for an installed Chrome.
+      WERKMEISTER_BROWSER_ARG: browserPath ? `--executablePath=${browserPath}` : "--channel=stable",
+    },
   );
   if (mcpPath) {
     success(`Wrote ${mcpPath}`);

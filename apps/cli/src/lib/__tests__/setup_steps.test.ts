@@ -164,7 +164,11 @@ describe("scaffold content", () => {
       "node-tool",
       "mcp-client",
     ]);
-    expect(Object.keys(REGISTRY_DEFAULTS.mcp_servers)).toEqual(["context7", "werkmeister"]);
+    expect(Object.keys(REGISTRY_DEFAULTS.mcp_servers)).toEqual([
+      "context7",
+      "chrome-devtools-react",
+      "werkmeister",
+    ]);
   });
 
   it("ships react-19 as node-web plus the react-19 standard and its skill (SW-1428)", () => {

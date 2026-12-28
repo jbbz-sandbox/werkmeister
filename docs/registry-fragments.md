@@ -165,6 +165,43 @@ List `<name>` in an archetype's `skills:`. `werkmeister workspace init` copies t
 
 A new or changed archetype reaches workspaces after its PR merges and the registry is synced. The PR gate doesn't wait for that: it uses the `test:` of the archetypes on the PR's own branch, and re-tests the repo's services whose archetype changed.
 
+## React DevTools for agents
+
+An agent can read a running React app's component tree, props and hooks through `chrome-devtools-mcp`. No built-in archetype turns this on. To opt a repo in:
+
+1. **Declare an archetype** that lists the `chrome-devtools-react` server, and put it on the service. Copy every other field from the archetype the service uses now. For `react-19`:
+
+   ```yaml
+   archetypes:
+     web-inspect:
+       standards: [ui, config, testing, react-19]
+       mcp_servers: [context7, chrome-devtools-react]
+       test: "npm test"
+       skills: [vercel-react-best-practices]
+   services:
+     web:
+       archetype: web-inspect
+   ```
+
+2. **Load the React side in the app, in development only.** Add `react-devtools-cdt-mcp` to `devDependencies` and load it before React. In Next.js that is `instrumentation-client.js`, beside `package.json`:
+
+   ```js
+   if (process.env.NODE_ENV === "development") {
+     require("react-devtools-cdt-mcp/register");
+   }
+   ```
+
+   Keep the `NODE_ENV` check: it is what leaves the package out of a production build. To confirm, build and search the output for `react-devtools-cdt-mcp`. A copied `package.json` may name it; no JavaScript file should.
+3. **Run** `werkmeister registry sync`, then `werkmeister workspace init` in each open workspace that should get it.
+
+In a Claude Code session on your own machine, the agent then opens the app on its container's own port, `http://localhost:<port>/`, and lists the React tools with `list_3p_developer_tools`. The port is in the workspace's `.werkmeister/werkmeister-context.md`. That address needs no `X-Feature` cookie. The routed `https://` address fails in this window with `ERR_CERT_AUTHORITY_INVALID` unless your machine trusts the proxy's certificate.
+
+- **The browser** is a separate temporary window of the one in `overrides.browser` or `overrides.browser_path`. With no Chromium browser installed there, the server looks for Chrome.
+- **Not in containers.** A session inside a workspace container has no browser to drive.
+- **Use test data.** The agent sees every prop and hook value on the page.
+- **Server components** are missing from the tree. They show up only in a component's owner stack.
+- **Both packages are experimental here.** React tools need `chrome-devtools-mcp` 1.3.0 or later with `--categoryExperimentalThirdParty=true`. The server entry sets both.
+
 ## Test commands and validation guidance
 
 Each service can carry two related keys. They do different jobs, and a change needs both.
