@@ -138,7 +138,11 @@ services:
     memory_reservation: 256M
 ```
 
-The CLI writes them as `deploy.resources` in the feature's generated `<workspace>/compose.yml`.
+The CLI writes them as `deploy.resources` in the feature's generated `<workspace>/compose.yml`: `memory_limit` is a hard ceiling, and `memory_reservation` is what the budget counts.
+
+The generated compose also sets `memswap_limit` equal to each service's memory
+limit. Without it Docker allows twice the limit in swap, so a container
+near its limit slows down on a host with swap and is killed on one without.
 
 ### Shared infrastructure
 
@@ -149,95 +153,8 @@ next upgrade. `werkmeister infra restart` restarts the stack with them.
 
 ## Tune feature limits
 
-### 1. Monitor usage
-
-```bash
-# Snapshot of every Werkmeister container: CPU, memory, limit and usage %
-werkmeister machine stats
-
-# Collect for 15 minutes with 10-second intervals (default)
-werkmeister machine stats --collect 15
-
-# Collect for 30 minutes with 5-second intervals, save to stats/
-werkmeister machine stats --collect 30 -i 5 --save
-```
-
-Collect while you edit, build, test and use the app, so the peaks are real. Press `Ctrl+C` to stop early; samples already taken are still shown.
-
-`--save` writes two files to `stats/`:
-
-| File | Description |
-|------|-------------|
-| `docker-stats-{timestamp}.csv` | Raw data for analysis |
-| `resource-summary-{timestamp}.txt` | Human-readable summary with recommendations |
-
-### 2. Compare against limits
-
-```bash
-werkmeister machine optimize
-```
-
-It takes a snapshot (or `--collect N`), loads the limits from `~/.werkmeister/services.yaml`, flags services near their limit (risk of OOM) or over-provisioned, and recommends `max_usage * 1.5`.
-
-Example output:
-```
---- Usage vs Configured Limits ---
-
-  Service                         Max Mem     Limit   Usage  Status
-  ──────────────────────────────────────────────────────────────────
-  feat-myfeature-frontend-1      2.1G     2560M     84%  RISK - near limit
-  feat-myfeature-backend-1       892M        4G     22%  OK
-
---- Recommendations ---
-
-  ! feat-myfeature-frontend-1: Using 84% of memory limit. Consider increasing.
-```
-
-### 3. Apply changes
-
-Edit the service's `memory_limit`, `memory_reservation` or `cpus` in `.werkmeister/services.yaml`, then restart the feature:
-
-```bash
-werkmeister feature restart my-feature
-```
-
-| Setting | Purpose |
-|---------|---------|
-| `limits` | Hard ceiling — container cannot exceed this |
-| `reservations` | Guaranteed minimum — Docker ensures this is available, and the budget counts it |
-
-The generated compose also sets `memswap_limit` equal to each service's memory
-limit. Without it Docker allows twice the limit in swap, so a container
-near its limit slows down on a host with swap and is killed on one without.
-
-### 4. Verify
-
-```bash
-werkmeister machine stats
-
-# Look for OOM kills
-docker inspect <container> --format='{{.State.OOMKilled}}'
-
-# Check container logs for memory pressure
-docker logs <container> 2>&1 | grep -i "memory\|heap\|oom"
-```
-
-### Signs You Need More Resources
-
-| Symptom | Solution |
-|---------|----------|
-| Container killed with OOM | Increase `memory_limit` in `services.yaml` |
-| Slow hot reload / builds | Increase CPU limit |
-| "JavaScript heap out of memory" | Increase memory + add `NODE_OPTIONS=--max-old-space-size=X` |
-| Container won't start | Check reservations aren't exceeding available Docker resources |
-
-### Signs You Can Reduce Resources
-
-| Symptom | Solution |
-|---------|----------|
-| `werkmeister machine optimize` shows OVER-PROVISIONED | Reduce memory limit to max + 50% headroom |
-| CPU consistently low | Reduce CPU limit |
-| Container mostly idle | Consider removing from feature with `werkmeister feature drop` |
+Run `/werkmeister:tune-limits` in Claude Code, from the workspace whose feature you want to tune.
+It measures usage, asks you to approve each limit change before writing it to `.werkmeister/services.yaml`, and re-checks, OOM kills included.
 
 ## Troubleshooting
 
