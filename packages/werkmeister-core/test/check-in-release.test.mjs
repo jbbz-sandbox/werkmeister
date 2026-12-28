@@ -126,8 +126,10 @@ test("lifecycle, prs and readyToClose; a new tag ships a merged PR during the sw
   // e-shipped is a first-run candidate (Claude spoke last) but goes to readyToClose only.
   assert.deepEqual(r.candidates, []);
 
-  // Tags fetched only where a merged PR could ship; no gh call, not even for the open PR.
-  assert.ok(d.calls.every((c) => !c.startsWith("gh ")));
+  // Tags fetched only where a merged PR could ship; one gh call, for the open PR's queue place (SW-1507).
+  const gh = d.calls.filter((c) => c.startsWith("gh "));
+  assert.equal(gh.length, 1);
+  assert.match(gh[0], /mergeQueueEntry/);
   assert.deepEqual(
     d.calls.filter((c) => c.includes("fetch")).map((c) => c.split(" ")[2]),
     [path.join(waits, "app"), path.join(ships, "app")],
@@ -143,7 +145,10 @@ test("the sweep skips shipping while a callback pass holds the lock", async () =
   try {
     const d = deps([[/tag --contains abc/, "v1.2.0\n"]]);
     const r = await checkInTriage(d);
-    assert.deepEqual(d.calls, []);
+    assert.deepEqual(
+      d.calls.filter((c) => !c.includes("mergeQueueEntry")),
+      [],
+    );
     assert.match(prOf(ws), /status: merged/);
     assert.equal(r.workspaces.find((w) => w.name === "k-locked").lifecycle, "merged");
     assert.ok(!r.readyToClose.includes("k-locked"));

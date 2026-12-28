@@ -71,7 +71,7 @@ Every row reads werkmeister-core; no surface computes its own. The shapes and th
 
 | Concept | Canonical | Tone |
 |---|---|---|
-| PR state | `Open` · `Draft` (dashed) · `Merged` · `Released vX.Y.Z` · `Closed` | ok · off · pr · pr · off |
+| PR state | `Open` · `Queued` (in GitHub's merge queue; the phase line adds `queued (#2)`) · `Draft` (dashed) · `Merged` · `Released vX.Y.Z` · `Closed` | ok · warn · off · pr · pr · off |
 | CI | `CI ✓` · `CI running` · `CI ✗ N failing` | ok · warn · err |
 | Issue / PR link | `owner/repo#123`; a card may drop the owner for the default org (`werkmeister#231`) | info |
 | Containers summary | all up · some up · none up · unknown | ok · warn · off · off |

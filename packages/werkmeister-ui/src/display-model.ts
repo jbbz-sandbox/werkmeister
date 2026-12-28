@@ -65,6 +65,8 @@ export interface PrInput {
   failingChecks: number;
   mergeable?: RepoPr["mergeable"];
   draft?: boolean;
+  /** Its place in GitHub's merge queue; absent when it is in none (SW-1507). */
+  queuePosition?: number;
   /** The release tag (`v0.14.0`) once the merged PR shipped. */
   release?: string | null;
 }
@@ -413,10 +415,12 @@ function prRef(url: string): string {
 }
 
 function prState(p: PrInput): Text & { dashed: boolean } {
-  if (p.state === "OPEN")
-    return p.draft
-      ? { text: "Draft", tone: "off", dashed: true }
+  if (p.state === "OPEN") {
+    if (p.draft) return { text: "Draft", tone: "off", dashed: true };
+    return p.queuePosition
+      ? { text: "Queued", tone: "warn", dashed: false }
       : { text: "Open", tone: "ok", dashed: false };
+  }
   if (p.state === "MERGED")
     return { text: p.release ? `Released ${p.release}` : "Merged", tone: "pr", dashed: false };
   return { text: "Closed", tone: "off", dashed: false };

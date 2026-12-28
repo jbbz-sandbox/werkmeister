@@ -2593,6 +2593,24 @@ test("the lifecycle takes each PR's state from the PR poll, so it never contradi
   await ui.unmount();
 });
 
+test("SW-1507: a PR in the merge queue reads Queued on the PR line", async ($, on) => {
+  const repos = PRS[0]?.repos.map((r) => (r.state === "OPEN" ? { ...r, queuePosition: 2 } : r));
+  const w = world(on, stubs({ [`${WS}/workspace-prs`]: () => ok([{ name: "ab", repos }]) }));
+  await openPane($);
+  await w.clock.settle();
+  const ui = await $.ui.mount({
+    plugin: "werkmeister",
+    surface: "desktop",
+    component: "Pane",
+    props: PANE_PROPS,
+    requestId: "workspaces",
+  });
+  expect((await ui.find({ key: "meta:ab" }))?.text).toContain(
+    "PRs sandbox#12 Queued, api#7 Merged",
+  );
+  await ui.unmount();
+});
+
 test("a failed PR poll says PRs unavailable on the card, and the lifecycle keeps the PR files", async ($, on) => {
   const w = world(
     on,

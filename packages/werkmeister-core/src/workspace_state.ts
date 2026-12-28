@@ -632,7 +632,9 @@ export function prNeeds(prs: RepoPr[]): { needs: NeedItem[]; phaseDetail: string
         since: p.reviewAt ?? null,
         action: "Tell the workspace to address the review",
       });
-    if (!p.draft && p.ci === "pass" && p.review === "APPROVED" && p.mergeable !== "CONFLICTING")
+    const ready = p.ci === "pass" && p.review === "APPROVED" && p.mergeable !== "CONFLICTING";
+    // In the queue GitHub merges it (SW-1507).
+    if (!p.draft && ready && !p.queuePosition)
       needs.push({
         ...base,
         id: `merge:${p.repo}`,
@@ -644,7 +646,9 @@ export function prNeeds(prs: RepoPr[]): { needs: NeedItem[]; phaseDetail: string
   }
   const detail = [
     open.some((p) => p.review === "REVIEW_REQUIRED") && "waiting on review",
-    open.some((p) => p.behind) && "behind main",
+    // The queue brings a PR up to date itself.
+    open.some((p) => p.behind && !p.queuePosition) && "behind main",
+    ...open.map((p) => p.queuePosition && `queued (#${p.queuePosition})`),
   ].filter(Boolean);
   return { needs, phaseDetail: detail.length ? detail.join(" · ") : null };
 }
