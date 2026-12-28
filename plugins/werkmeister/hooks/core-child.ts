@@ -15,6 +15,12 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 const out = o => console.log(JSON.stringify(o))
+// The plugin and the CLI update separately, so a core function this script calls can be missing: say what to update (SW-758).
+const reason = e => {
+  const msg = (e && e.message) || String(e)
+  const fn = e instanceof TypeError && msg.match(/^[(]?core[.]([A-Za-z]+).* is not a function$/)?.[1]
+  return fn ? 'The werkmeister plugin and CLI are on different versions (core.' + fn + ' is missing). Update both: npm i -g werkmeister@latest and claude plugin update werkmeister@werkmeister, then restart Claude.' : msg
+}
 try {
   // A core older than SW-655 has no ./sdk export: name the fix rather than fall back to its internals.
   const sdkFrom = from => {
@@ -162,7 +168,7 @@ try {
           const { timeoutMs, ...r } = JSON.parse(b)
           if (!allowed.has(r.op)) throw new Error('op ' + r.op + ' is not served here')
           o = { ok: true, result: await timed(run(r), timeoutMs || 30000) }
-        } catch (e) { o = { ok: false, error: (e && e.message) || String(e) }; end = !!(e && e.timedOut) }
+        } catch (e) { o = { ok: false, error: reason(e) }; end = !!(e && e.timedOut) }
         if (end && !retiring) { retiring = true; server.close() }
         if (retiring) o.retiring = true
         res.end(JSON.stringify(o))
@@ -171,7 +177,7 @@ try {
     server.listen(sock, () => out({ ok: true, sock }))
   }
 } catch (e) {
-  out({ ok: false, error: (e && e.message) || String(e) })
+  out({ ok: false, error: reason(e) })
 }
 `;
 
