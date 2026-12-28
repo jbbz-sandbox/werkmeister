@@ -243,6 +243,17 @@ It acts only on a thread of the workspace's own open PR, and every reply carries
 
 **Token scope.** `pr thread` replies and resolves with your own `gh` login. A classic token needs the `repo` scope (`gh auth refresh -s repo`); a fine-grained one needs Pull requests: Read and write on the repo. Without it, the resolve fails and `pr thread` prints that fix.
 
+### Claude review
+
+On the werkmeister repo, Claude reviews each pull request and comments on what it finds. The workflow is [`.github/workflows/claude-review.yml`](../.github/workflows/claude-review.yml). It runs when a PR is opened, reopened, pushed to or marked ready for review. A new push cancels the review in flight.
+
+- **What it posts.** One summary comment, edited on each push. A confirmed bug or security problem also gets an inline comment, at most 5 per review. Settle those like any other [review thread](#review-threads).
+- **What it skips.** Drafts, the Changesets version PR, PRs from forks, and PRs that change only docs (`.md` files, `docs/`, `apps/docs-site/`). A PR opened with the Actions `GITHUB_TOKEN` starts no workflow, so it gets no review either.
+- **It never blocks a merge by itself.** It isn't a required check, and its check stays green when the review fails. A failed checkout still shows red. An unresolved inline comment holds a PR back, and `queue-pr.sh` waits for a running review.
+- **Run it again.** Press "Re-run jobs" on the run's page, or run `gh run rerun <run id>`. `gh run list --workflow claude-review.yml` lists the ids. `gh workflow run` doesn't work here, because the review needs a PR.
+- **Permissions.** `contents: read` and `pull-requests: write`. Claude can read the checkout, except `.git`, and post inline comments. It has no shell.
+- **Secret.** `CLAUDE_CODE_OAUTH_TOKEN`, so reviews use the Claude subscription of the person who made it. Make one with `claude setup-token`, then store it with `gh secret set CLAUDE_CODE_OAUTH_TOKEN`. It lasts a year.
+
 ## Check-in
 
 From the folder of workspaces, the `check-in` skill shows each workspace waiting on you and relays your answer, and ships merged PRs as it goes. [The foreman's workspace](foreman.md#the-courier-pattern) covers how the answer travels.
