@@ -15,7 +15,11 @@
 
 import * as fs from "node:fs";
 import type { ServicesConfig } from "./config.js";
+import { machineToken } from "./daemon_client.js";
 import { secretsPath } from "./global_config.js";
+
+/** The one key this machine already holds outside secrets.env, in the daemon's `mcp-token` file. */
+export const MCP_TOKEN_KEY = "WERKMEISTER_MCP_TOKEN";
 
 /** Same rule as the generated `<PREFIX>_URL` keys: `werkmeister-core` → `WERKMEISTER_CORE`. */
 export function secretPrefix(svcName: string): string {
@@ -36,6 +40,7 @@ export interface ResolvedSecrets {
  * machine-global file. Then `<PREFIX>__KEY`, so two services can hold different
  * values under one name; plain `KEY` is the shared / pre-namespacing fallback.
  * An empty value counts as unset and falls through to the next source.
+ * `WERKMEISTER_MCP_TOKEN` has one more, the machine's own token, so nobody copies it by hand (SW-1620).
  */
 export function resolveSecrets(
   all: Record<string, string>,
@@ -54,8 +59,10 @@ export function resolveSecrets(
       for (const raw of declared) {
         const key = String(raw);
         const namespaced = `${prefix}__${key}`;
-        const value = [overrides[key], all[namespaced], all[key]].find((v) => (v ?? "").trim());
-        if (value === undefined) {
+        const value =
+          [overrides[key], all[namespaced], all[key]].find((v) => (v ?? "").trim()) ??
+          (key === MCP_TOKEN_KEY ? machineToken() : null);
+        if (value === null) {
           missing.add(`${namespaced} / ${key}`);
         } else {
           resolved[key] = value;

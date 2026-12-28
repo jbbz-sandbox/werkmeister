@@ -52,12 +52,17 @@ function readToken(file: string): string | null {
   }
 }
 
+/** The token the daemon writes on its first start; null before that. */
+export function machineToken(): string | null {
+  return readToken(path.join(sandboxHome(), "mcp-token"));
+}
+
 /** WERKMEISTER_MCP_TOKEN, else the workspace's own token, else the machine token. */
 export function daemonToken(workspaceRoot?: string): string | null {
   return (
     envVar("MCP_TOKEN") ||
     (workspaceRoot ? readToken(workspaceTokenFile(workspaceRoot)) : null) ||
-    readToken(path.join(sandboxHome(), "mcp-token"))
+    machineToken()
   );
 }
 
