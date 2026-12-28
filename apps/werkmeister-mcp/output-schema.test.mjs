@@ -168,3 +168,41 @@ test("project-add, project-default and project-remove match their schemas; a Jir
     { config: `paths:\n  workspaces_root: ${root}\n` },
   );
 });
+
+test("project-add of a shared project needs its name and email, and stores only the email (SW-1597)", async () => {
+  await withSandboxHome(async (home) => {
+    const org = path.join(home, "standards", ".werkmeister");
+    fs.mkdirSync(org, { recursive: true });
+    fs.writeFileSync(
+      path.join(org, "projects.yaml"),
+      "projects:\n  sw: { tracker: { id: jira, site: acme.atlassian.net, project: SW } }\n",
+    );
+    const client = await connect();
+    const add = () =>
+      client.callTool({ name: "project-add", arguments: { name: "sw", email: "a@acme.com" } });
+    const noToken = await add();
+    assert.ok(noToken.isError);
+    assert.match(noToken.content[0].text, /acme\.atlassian\.net has no Jira API token/);
+    fs.writeFileSync(path.join(home, "secrets.env"), "JIRA_API_TOKEN_ACME_ATLASSIAN_NET=tok1\n");
+    // The default first: it leaves an entry with no email, which the add then completes.
+    const d = await client.callTool({ name: "project-default", arguments: { name: "sw" } });
+    assert.ok(!d.isError, JSON.stringify(d.content));
+    const r = await add();
+    assert.ok(!r.isError, JSON.stringify(r.content));
+    assert.deepEqual(r.structuredContent.projects, [
+      {
+        name: "sw",
+        tracker: "jira",
+        site: "https://acme.atlassian.net",
+        email: "a@acme.com",
+        key: "SW",
+        default: true,
+      },
+    ]);
+    const cfg = fs.readFileSync(path.join(home, "config.yaml"), "utf8");
+    assert.match(
+      cfg,
+      /projects:\n {2}sw:\n {4}default: true\n {4}tracker:\n {6}email: a@acme\.com\n$/,
+    );
+  });
+});

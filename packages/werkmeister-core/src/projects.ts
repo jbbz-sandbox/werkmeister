@@ -16,9 +16,18 @@
  *       default: true
  *     acme:
  *       tracker: { id: github, org: acme, repos: [acme/web] }
+ *
+ * SW-1597: `<standards_dir>/.werkmeister/projects.yaml` holds the same map for the whole
+ * organization, without `email`, `default` or secrets. The person's entry goes on top of the
+ * shared one of the same name while parsing only: the loaded config stays as the file has it,
+ * so a command that saves it can't copy shared fields in.
  */
 
-import { type GlobalConfig, load } from "./config.js";
+import fs from "node:fs";
+import path from "node:path";
+import { parse as parseYaml } from "yaml";
+import { type GlobalConfig, load, SECRET_KEY, standardsDirPath } from "./config.js";
+import { dotDir } from "./dot_dir.js";
 import {
   type Board,
   TRACKER_IDS,
@@ -183,33 +192,130 @@ export function parse(name: string, raw: unknown): Project | string {
   };
 }
 
-function parseAll(cfg: GlobalConfig): { projects: Project[]; problems: string[] } {
-  const raw = cfg["projects"];
+/** The organization's `projects.yaml`: its entries by name, or why the whole file is refused. */
+export interface SharedProjects {
+  file: string;
+  entries: Record<string, unknown>;
+  problem?: string;
+}
+
+const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+
+/** The path of the first key under *value* that may not be shared: an email, `default` or a secret; else null. */
+function personalKey(value: unknown, at: string): string | null {
+  if (typeof value === "string") return EMAIL.test(value) ? at : null;
+  if (typeof value !== "object" || value === null) return null;
+  for (const [k, v] of Object.entries(value)) {
+    const here = `${at}.${k}`;
+    if (k === "default" || /e-?mail/i.test(k) || SECRET_KEY.test(k)) return here;
+    const found = personalKey(v, here);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Read `<standards_dir>/.werkmeister/projects.yaml`; no file means no shared projects. */
+export function sharedProjects(cfg?: GlobalConfig): SharedProjects {
+  const file = path.join(dotDir(standardsDirPath(cfg)), "projects.yaml");
+  const refuse = (why: string): SharedProjects => ({
+    file,
+    entries: {},
+    problem: `shared projects refused: ${file}: ${why}`,
+  });
+  let doc: unknown;
+  try {
+    doc = parseYaml(fs.readFileSync(file, "utf8"), { logLevel: "error" });
+  } catch (e) {
+    const { code, syscall } = e as NodeJS.ErrnoException;
+    if (code === "ENOENT" || code === "ENOTDIR") return { file, entries: {} };
+    if (syscall) return refuse(`can't be read (${code})`);
+    // Never the parser's own message (nor its warnings, above): it quotes the file, which may hold a secret.
+    const line = (e as { linePos?: { line: number }[] }).linePos?.[0].line;
+    return refuse(`not valid YAML${line ? ` (line ${line})` : ""}`);
+  }
+  if (doc === null || doc === undefined) return { file, entries: {} };
+  if (!isDict(doc) || !("projects" in doc)) return refuse("it needs a top-level projects: map");
+  const { projects, ...rest } = doc;
+  const entries = projects ?? {};
+  if (!isDict(entries)) return refuse("projects: must be a map of name → project");
+  // Each entry apart, so a project's own name (auth-service) is never taken for a secret key.
+  const bad = [
+    ...Object.entries(rest).map(([k, v]) => personalKey({ [k]: v }, "")?.slice(1)),
+    ...Object.entries(entries).map(([name, v]) => personalKey(v, `projects.${name}`)),
+  ].find(Boolean);
+  if (bad) return refuse(`${bad} is not allowed there (no emails, default or secrets)`);
+  return { file, entries };
+}
+
+/** *own* on top of *shared*: maps merge key by key; a list, a value or a null in *own* replaces. */
+export function mergeEntry(shared: unknown, own: unknown): unknown {
+  if (own === undefined) return shared;
+  if (!isDict(shared) || !isDict(own)) return own;
+  const out = { ...shared };
+  for (const [k, v] of Object.entries(own)) out[k] = mergeEntry(shared[k], v);
+  return out;
+}
+
+/**
+ * The shared entry *own* goes on top of; undefined when there is none. A person's project on another
+ * tracker only happens to have the name: merging would put, say, a Jira board on a GitHub project.
+ */
+export function sharedBase(name: string, own: unknown, { entries }: SharedProjects): unknown {
+  if (!Object.hasOwn(entries, name)) return undefined;
+  const id = (e: unknown) => (isDict(e) && isDict(e.tracker) ? e.tracker.id : undefined);
+  const [ours, theirs] = [id(own), id(entries[name])];
+  return ours !== undefined && theirs !== undefined && ours !== theirs ? undefined : entries[name];
+}
+
+/** *name*'s entry as `parse` takes it: the person's *own* on top of the shared one. A bare `name:` (null) sets nothing. */
+export const effectiveEntry = (name: string, own: unknown, shared: SharedProjects): unknown =>
+  mergeEntry(sharedBase(name, own, shared), own ?? undefined);
+
+function parseAll(cfg: GlobalConfig, shared: SharedProjects) {
+  const raw = cfg["projects"] ?? {};
   const projects: Project[] = [];
-  const problems: string[] = [];
-  if (raw === undefined || raw === null) return { projects, problems };
-  if (!isDict(raw)) return { projects, problems: ["projects: must be a map of name → project"] };
-  for (const name of Object.keys(raw).sort()) {
-    const p = parse(name, raw[name]);
-    if (typeof p === "string") problems.push(`projects.${name}: ${p}`);
-    else projects.push(p);
+  const incomplete: string[] = [];
+  const problems: string[] = shared.problem ? [shared.problem] : [];
+  if (!isDict(raw)) {
+    problems.push("projects: must be a map of name → project");
+    return { projects, incomplete, problems };
+  }
+  for (const name of [...new Set([...Object.keys(raw), ...Object.keys(shared.entries)])].sort()) {
+    const p = parse(name, effectiveEntry(name, raw[name], shared));
+    if (typeof p !== "string") {
+      projects.push(p);
+      continue;
+    }
+    incomplete.push(name);
+    const from = sharedBase(name, raw[name], shared)
+      ? ` (shared in ${shared.file}; run: werkmeister project add ${name})`
+      : "";
+    problems.push(`projects.${name}: ${p}${from}`);
   }
   const defaults = projects.filter((p) => p.default).map((p) => p.name);
   if (defaults.length > 1)
     problems.push(`projects: only one project may set default: true (${defaults.join(", ")})`);
-  return { projects, problems };
+  return { projects, incomplete, problems };
 }
 
-/** Each invalid project as "projects.<name>: <why>"; [] when none or no `projects:`. */
-export function projectProblems(cfg?: GlobalConfig): string[] {
-  return parseAll(cfg ?? load()).problems;
+/** Each invalid project as "projects.<name>: <why>", and why the shared file is refused; [] when all is well. */
+export function projectProblems(
+  cfg: GlobalConfig = load(),
+  shared: SharedProjects = sharedProjects(cfg),
+): string[] {
+  return parseAll(cfg, shared).problems;
+}
+
+/** The names of the projects that don't parse, the person's and the shared ones, sorted. */
+export function incompleteNames(cfg: GlobalConfig = load()): string[] {
+  return parseAll(cfg, sharedProjects(cfg)).incomplete;
 }
 
 const warned = new Set<string>();
 
 /** The valid projects, sorted by name; [] when the machine has none. Invalid ones warn once and are left out. */
-export function loadProjects(cfg?: GlobalConfig): Project[] {
-  const { projects, problems } = parseAll(cfg ?? load());
+export function loadProjects(cfg: GlobalConfig = load()): Project[] {
+  const { projects, problems } = parseAll(cfg, sharedProjects(cfg));
   for (const p of problems) {
     if (warned.has(p)) continue;
     warned.add(p);

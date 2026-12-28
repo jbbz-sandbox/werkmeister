@@ -72,7 +72,7 @@ import {
   workspaceRepoUrl,
 } from "werkmeister-core/machine_setup";
 import { PROJECTS_UP_TO_DATE, projectsStep } from "werkmeister-core/migrate";
-import { loadProjects, projectScope } from "werkmeister-core/projects";
+import { incompleteNames, loadProjects, projectScope } from "werkmeister-core/projects";
 import {
   disabledRepos,
   discoverFragments,
@@ -319,14 +319,8 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
     const projects = loadProjects();
     for (const p of projects)
       info(`  ${p.name}  ${projectScope(p)}${p.default ? "  default" : ""}`);
-    // An entry that does not parse (the incomplete main migration leaves) still counts as a project.
-    const raw = gc.load().projects;
-    const incomplete =
-      raw && typeof raw === "object" && !Array.isArray(raw)
-        ? Object.keys(raw)
-            .filter((n) => !projects.some((p) => p.name === n))
-            .sort()
-        : [];
+    // An entry that does not parse (the incomplete main migration leaves, a shared project with no email) still counts.
+    const incomplete = incompleteNames();
     for (const n of incomplete) info(`  ${n}  incomplete — run \`werkmeister project add ${n}\``);
     return projects.length + incomplete.length;
   };

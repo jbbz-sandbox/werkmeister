@@ -413,3 +413,113 @@ it("a blank ready column saves nothing and names the command", async () => {
   );
   expect(config()).not.toContain("ps:");
 });
+
+// SW-1597: the organization's projects.yaml, in the default standards dir beside this config.
+const NAME = "Project name, e.g. acme (blank to cancel)";
+function shareProjects() {
+  const dir = path.join(home, "standards", ".werkmeister");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "projects.yaml"),
+    YAML.stringify({
+      projects: {
+        ps: {
+          tracker: { id: "jira", site: "acme.atlassian.net", project: "PS" },
+          board: { id: 9, ready: "Ready" },
+          group_cap: 15,
+        },
+        web: { tracker: { id: "github", org: "acme" } },
+      },
+    }),
+  );
+}
+const stored = () => {
+  expect((process.env.WERKMEISTER_CONFIG_FILE as string).startsWith(home)).toBe(true);
+  return YAML.parse(config()).projects;
+};
+
+it("add with no name offers the shared projects to complete, and asks only the email and the token", async () => {
+  shareProjects();
+  s.answers = { [NAME]: "ps", "Jira account email": "a@acme.com", [TOKEN]: "good" };
+  await run({ action: "add", repo: [] });
+  expect(s.offered[NAME]).toEqual(["ps"]); // web needs nothing, so it is loaded already
+  expect(s.asked).toEqual([NAME, "Jira account email", TOKEN]);
+  expect(stored()).toEqual({ ps: { tracker: { email: "a@acme.com" }, default: true } });
+  expect(secrets()).toContain("JIRA_API_TOKEN_ACME_ATLASSIAN_NET=good");
+  out = [];
+  await run({ action: "list", json: true });
+  expect(JSON.parse(out.join("\n"))).toEqual([
+    {
+      name: "ps",
+      tracker: "jira",
+      site: "https://acme.atlassian.net",
+      email: "a@acme.com",
+      key: "PS",
+      board: { id: "9", ready: "Ready" },
+      default: true,
+    },
+    { name: "web", tracker: "github", org: "acme", default: false },
+  ]);
+});
+
+it("flags on a shared project store only what differs from it, and --default works", async () => {
+  shareProjects();
+  await run({ action: "add", name: "mine", githubOrg: "me", repo: [] });
+  s.answers = { [TOKEN]: "good" };
+  await jira("ps", "OPS", { default: true });
+  expect(s.asked).toEqual([TOKEN]);
+  expect(stored()).toEqual({
+    mine: { tracker: { id: "github", org: "me" } },
+    ps: { tracker: { email: "a@acme.com", project: "OPS" }, default: true },
+  });
+});
+
+it("a refused token stores nothing of a shared project", async () => {
+  shareProjects();
+  s.answers = { "Jira account email": "a@acme.com", [TOKEN]: "bad" };
+  await expect(run({ action: "add", name: "ps", repo: [] })).rejects.toThrow(/Jira refused/);
+  expect(stored()).toBeUndefined();
+});
+
+it("a shared project whose site the JIRA_* variables point at asks no token", async () => {
+  shareProjects();
+  Object.assign(process.env, {
+    JIRA_BASE_URL: "https://acme.atlassian.net",
+    JIRA_EMAIL: "a@acme.com",
+    JIRA_API_TOKEN: "good",
+  });
+  await run({ action: "add", name: "ps", email: "a@acme.com", repo: [] });
+  expect(s.asked).toEqual([]);
+  expect(stored()).toEqual({ ps: { tracker: { email: "a@acme.com" }, default: true } });
+});
+
+it("completing your own project on another tracker still asks its key, though a shared one has the name", async () => {
+  shareProjects();
+  fs.appendFileSync(
+    path.join(home, "config.yaml"),
+    "projects:\n  web:\n    tracker: { id: jira, site: acme.atlassian.net }\n",
+  );
+  s.answers = {
+    "Jira account email": "a@acme.com",
+    "Jira project key, e.g. SW (blank: the whole site)": "WEB",
+    [TOKEN]: "good",
+  };
+  await run({ action: "add", name: "web", repo: [] });
+  expect(stored().web.tracker).toEqual({
+    id: "jira",
+    site: "https://acme.atlassian.net",
+    email: "a@acme.com",
+    project: "WEB",
+  });
+});
+
+it("machine config --write keeps shared fields out of config.yaml", async () => {
+  shareProjects();
+  const own = { ps: { tracker: { email: "a@acme.com" }, default: true } };
+  const dirs = Object.fromEntries(["repos", "ws"].map((d) => [d, path.join(home, d)]));
+  for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true });
+  fs.appendFileSync(path.join(home, "config.yaml"), YAML.stringify({ projects: own }));
+  await configRun({ repos_root: dirs.repos, workspaces_root: dirs.ws });
+  expect(YAML.parse(config()).paths.repos_root).toBe(dirs.repos);
+  expect(stored()).toEqual(own);
+});

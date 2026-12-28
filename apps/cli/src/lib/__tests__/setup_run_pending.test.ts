@@ -246,10 +246,19 @@ it("offers the demo apps only with a kube context", async () => {
 async function runWith(
   cfg: Record<string, unknown>,
   args: Record<string, unknown>,
+  sharedProjects?: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "setup-cfg-"));
   const file = nodePath.join(dir, "config.yaml");
   nodeFs.mkdirSync(nodePath.join(dir, "ws"));
+  if (sharedProjects) {
+    const org = nodePath.join(dir, "standards", ".werkmeister");
+    nodeFs.mkdirSync(org, { recursive: true });
+    nodeFs.writeFileSync(
+      nodePath.join(org, "projects.yaml"),
+      YAML.stringify({ projects: sharedProjects }),
+    );
+  }
   nodeFs.writeFileSync(
     file,
     YAML.stringify({
@@ -302,6 +311,20 @@ it("section 5 lists an incomplete project with the command that finishes it", as
   const out = said.join("\n");
   expect(out).toContain("main  incomplete — run `werkmeister project add main`");
   expect(out).not.toMatch(/no projects/);
+});
+
+it("section 5 lists the shared projects, and setup writes none of their fields (SW-1597)", async () => {
+  const tracker = (project: string) => ({ id: "jira", site: "jory.atlassian.net", project });
+  const own = { sw: { tracker: { email: "j@jory.dev" }, default: true } };
+  const written = await runWith(
+    { projects: own },
+    { yes: true },
+    { sw: { tracker: tracker("SW"), group_cap: 15 }, ops: { tracker: tracker("OPS") } },
+  );
+  const out = said.join("\n");
+  expect(out).toContain("sw  jira SW @ jory.atlassian.net  default");
+  expect(out).toContain("ops  incomplete — run `werkmeister project add ops`");
+  expect(written.projects).toEqual(own);
 });
 
 it("writes no jira: and no overrides.issue_tracker once the projects step has run", async () => {

@@ -36,10 +36,12 @@ import {
   load,
   modelPricingYamlPath,
   portsYamlPath,
+  SECRET_KEY,
   sandboxHome,
   servicesLocalYamlPath,
   servicesYamlPath,
   sharedProxySkipReason,
+  standardsDirPath,
 } from "./config.js";
 import { SandboxError } from "./errors.js";
 import { projectProblems } from "./projects.js";
@@ -90,6 +92,7 @@ export {
   sandboxHome,
   servicesLocalYamlPath,
   servicesYamlPath,
+  standardsDirPath,
 };
 
 /** Path to the generated shell export file (sibling of the config). */
@@ -106,25 +109,6 @@ export function envShPath(): string {
 // (re-exported above) — out-of-process consumers now read the same YAML this
 // does, instead of relying on the WERKMEISTER_*_YAML exports having been sourced.
 // Those exports (see _ENV_MAP) remain as the fallback for a shell.
-
-/**
- * Root of the code-standards source tree (`overrides.standards_dir` →
- * `~/.werkmeister/standards`).
- *
- * The standards are one organization's *content*; the CLI is a reusable tool.
- * This is the seam between them — point it at any directory laid out the way
- * `loadStandardsModules` expects and `werkmeister standards check` gates it there
- * too. The default sits beside the registry files, outside the package: the
- * tree must stay writable (`notes graduate` commits into it) and survive an
- * upgrade, and `machine setup` seeds it (SW-640).
- */
-export function standardsDirPath(): string {
-  const override = load()["overrides"]?.["standards_dir"];
-  if (override) {
-    return path.resolve(expandUser(String(override)));
-  }
-  return path.join(sandboxHome(), "standards");
-}
 
 /**
  * Describe why the standards tree is unusable, or "" when it is fine.
@@ -289,9 +273,6 @@ export function pathDefault(
 export function isDict(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-
-// By key name, not a list: config is hand-edited, so a new secret must be masked by default.
-const SECRET_KEY = /token|secret|pass(word|wd)|credential|api_?key|private_?key|access_?key|auth/i;
 
 const isEmpty = (v: unknown): boolean =>
   v === "" || v == null || (typeof v === "object" && Object.keys(v).length === 0);

@@ -71,7 +71,7 @@ import {
   type Step,
 } from "./machine_setup.js";
 import { resolveModel } from "./model_tiers.js";
-import { jiraTokenName, normalizeSite } from "./projects.js";
+import { effectiveEntry, jiraTokenName, normalizeSite, sharedProjects } from "./projects.js";
 import { syncRegistry } from "./registry_sync.js";
 import { pluginSkillsDir, syncRootWorkspace } from "./root_workspace.js";
 import {
@@ -677,13 +677,20 @@ export function projectsStep(checkOnly: boolean): Step & { changed: boolean } {
   const jiraSite = jira ? normalizeSite(text(jira.base_url)) : null;
   const jiraEmail = jira ? text(jira.email) : "";
 
+  const shared = sharedProjects(cfg);
+  /** A project's Jira site, its shared entry's included; "" when it has none. */
+  const siteOf = (name: string, p: unknown): string => {
+    const e = effectiveEntry(name, p, shared);
+    return isDict(e) && isDict(e.tracker) && e.tracker.id === "jira" ? text(e.tracker.site) : "";
+  };
+
   // 1. Jira projects without site/email take them from jira:; never overwritten.
   const filled: string[] = [];
   for (const [name, p] of Object.entries(projects)) {
     const t = isDict(p) && isDict(p.tracker) ? p.tracker : null;
     if (t?.id !== "jira") continue;
     const add = {
-      ...(!text(t.site) && jiraSite ? { site: jiraSite } : {}),
+      ...(!siteOf(name, p) && jiraSite ? { site: jiraSite } : {}),
       ...(!text(t.email) && jiraEmail ? { email: jiraEmail } : {}),
     };
     if (!Object.keys(add).length) continue;
@@ -697,12 +704,8 @@ export function projectsStep(checkOnly: boolean): Step & { changed: boolean } {
   const secretOld = secretValue("JIRA_API_TOKEN");
   const oldToken = secretOld ?? (text(jira?.api_token) || undefined);
   const sites = new Set(
-    Object.values(projects)
-      .map((p) =>
-        isDict(p) && isDict(p.tracker) && p.tracker.id === "jira"
-          ? normalizeSite(text(p.tracker.site))
-          : null,
-      )
+    Object.entries(projects)
+      .map(([name, p]) => normalizeSite(siteOf(name, p)))
       .filter((s): s is string => !!s),
   );
   const site = jiraSite ?? (sites.size === 1 ? [...sites][0] : null);
@@ -731,9 +734,13 @@ export function projectsStep(checkOnly: boolean): Step & { changed: boolean } {
 
   // 3. Stamp every workspace without project: with the project holding its ref, else the old tracker.
   // Only while the old settings are here (or workspaces but no projects: yet): later workspaces are
-  // create's, and a new machine's first project is `project add`'s.
+  // create's, and a new machine's first project is `project add`'s. A machine whose projects are all
+  // shared has no projects: of its own, and never had an old tracker to turn into `main`; a refused
+  // shared file may hold some, so it doesn't count as none.
   const dirs = workspaceDirs(workspacesRoot()).filter((d) => fs.existsSync(path.join(d, DOT_DIR)));
-  const pending = oldKeys.length > 0 || (!isDict(cfg.projects) && dirs.length > 0);
+  const noProjects =
+    !isDict(cfg.projects) && !shared.problem && !Object.keys(shared.entries).length;
+  const pending = oldKeys.length > 0 || (noProjects && dirs.length > 0);
   const stamps: [string, string][] = [];
   const defaultName = Object.entries(projects).find(
     ([, p]) => isDict(p) && p.default === true,

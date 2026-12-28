@@ -52,9 +52,19 @@ import { sandboxRoot } from "werkmeister-core/config";
 import { waitForDocker } from "werkmeister-core/docker";
 import { SandboxError } from "werkmeister-core/errors";
 import { ProjectError } from "werkmeister-core/issue_tracker";
-import { loadProjects, normalizeSite, projectRow } from "werkmeister-core/projects";
+import {
+  effectiveEntry,
+  loadProjects,
+  mergeEntry,
+  normalizeSite,
+  projectRow,
+  sharedProjects,
+} from "werkmeister-core/projects";
 import {
   addProject,
+  completeProject,
+  incompleteProject,
+  isSharedProject,
   projectRaw,
   removeProject,
   setDefaultProject,
@@ -1370,7 +1380,7 @@ export function registerWorkspaceTools(server: McpServer): void {
     {
       title: "Projects",
       description:
-        "List the projects in ~/.werkmeister/config.yaml: each one's issue tracker (a Jira site, " +
+        "List the projects in ~/.werkmeister/config.yaml and the organization's projects.yaml: each one's issue tracker (a Jira site, " +
         "email and key, or a GitHub org and repos), board, and which is the default.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
@@ -1394,7 +1404,8 @@ export function registerWorkspaceTools(server: McpServer): void {
         "Add a project: a Jira site (jiraSite, email, optional key) or GitHub (githubOrg and/or " +
         "repos), with an optional board. Takes no token: a Jira site without one is refused, since " +
         "only the CLI asks for and checks a token (`werkmeister project add`). The first project " +
-        "becomes the default; `default` moves it.",
+        "becomes the default; `default` moves it. A project the organization shares in its " +
+        "projects.yaml needs only its name and, on Jira, the email.",
       inputSchema: {
         ...PROJECT_NAME,
         jiraSite: z.string().optional().describe("Jira: the site, e.g. acme.atlassian.net."),
@@ -1414,13 +1425,21 @@ export function registerWorkspaceTools(server: McpServer): void {
     },
     async (args): Promise<CallToolResult> => {
       try {
-        const site = args.jiraSite && normalizeSite(args.jiraSite);
+        const shared = isSharedProject(args.name);
+        const entry = effectiveEntry(args.name, projectRaw(args, shared), sharedProjects());
+        const { site: raw } = (entry as { tracker: { site?: string } }).tracker;
+        const site = raw && normalizeSite(raw);
         if (site && !siteHasToken(site))
           throw new ProjectError(
             `${site} has no Jira API token; the CLI asks for one and checks it: werkmeister project add ${args.name} --jira-site ${site}`,
           );
         const email = args.email ?? (site ? siteEmail(site) : undefined);
-        addProject(args.name, projectRaw({ ...args, email }));
+        const own = projectRaw({ ...args, email }, shared);
+        // A shared project with no email yet, which `project-default` may have given an entry.
+        const partial = shared && incompleteProject(args.name);
+        if (partial)
+          completeProject(args.name, mergeEntry(partial, own) as Record<string, unknown>);
+        else addProject(args.name, own);
         if (args.default) setDefaultProject(args.name);
         return projectsResult(`Added project ${args.name}.`);
       } catch (e) {

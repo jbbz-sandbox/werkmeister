@@ -140,6 +140,30 @@ export function load(): GlobalConfig {
 }
 
 /**
+ * Root of the code-standards source tree (`overrides.standards_dir` →
+ * `~/.werkmeister/standards`), which is also the organization repo: its
+ * `.werkmeister/projects.yaml` holds the shared projects (SW-1597).
+ *
+ * The standards are one organization's *content*; the CLI is a reusable tool.
+ * This is the seam between them — point it at any directory laid out the way
+ * `loadStandardsModules` expects and `werkmeister standards check` gates it there
+ * too. The default sits beside the registry files, outside the package: the
+ * tree must stay writable (`notes graduate` commits into it) and survive an
+ * upgrade, and `machine setup` seeds it (SW-640).
+ */
+export function standardsDirPath(cfg: GlobalConfig = load()): string {
+  const override = cfg["overrides"]?.["standards_dir"];
+  if (override) {
+    return path.resolve(expandUser(String(override)));
+  }
+  return path.join(sandboxHome(), "standards");
+}
+
+// By key name, not a list: these files are hand-edited, so a new secret must be caught by default.
+export const SECRET_KEY =
+  /token|secret|pass(word|wd)|credential|api_?key|private_?key|access_?key|auth/i;
+
+/**
  * Resolve one registry file: `overrides.<overrideKey>` → `$*_<envName>` →
  * `~/.werkmeister/<basename>`.
  *

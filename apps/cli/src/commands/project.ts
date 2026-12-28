@@ -9,7 +9,8 @@
  * The projects under `projects:` in ~/.werkmeister/config.yaml (projects.ts). `add` asks for what
  * its flags leave out; with no tracker flag it is the whole interactive flow (`interactiveAdd`, which
  * `machine setup` runs too). A Jira site's API token is asked once per site, checked with a live
- * GET /rest/api/3/myself, and only then saved, to secrets.env.
+ * GET /rest/api/3/myself, and only then saved, to secrets.env. With no name, `add` offers the
+ * organization's shared projects this person hasn't completed, and asks those only for what is missing.
  */
 
 import { load, writeSecret } from "werkmeister-core/global_config";
@@ -22,16 +23,22 @@ import {
   jiraMyselfAs,
 } from "werkmeister-core/jira-rest";
 import {
+  effectiveEntry,
+  incompleteNames,
   jiraTokenName,
   loadProjects,
+  mergeEntry,
   normalizeSite,
   parse,
   projectRow,
+  sharedBase,
+  sharedProjects,
 } from "werkmeister-core/projects";
 import {
   addProject,
   completeProject,
   incompleteProject,
+  isSharedProject,
   type ProjectFields,
   projectRaw,
   removeProject,
@@ -132,9 +139,20 @@ async function checkToken(name: string, site: string, email: string, token: stri
   }
 }
 
+const NAME_LABEL = "Project name, e.g. acme (blank to cancel)";
+
+/** Pick one of the shared projects still to complete, or type another name. */
+async function askName(): Promise<string> {
+  const shared = incompleteNames().filter(isSharedProject);
+  if (!shared.length) return prompt(NAME_LABEL);
+  // Printed as well as offered: piped stdin gets no picker, only a typed answer.
+  info(`Shared projects to complete: ${shared.join(", ")}`);
+  return promptOne({ key: "name", label: NAME_LABEL }, "", shared);
+}
+
 /** Add a project from *a*'s flags, asking for the rest. Its name, or null when no name is given. */
 async function add(a: Record<string, unknown>, { check = true } = {}): Promise<string | null> {
-  const name = (a.name as string) || (await prompt("Project name, e.g. acme (blank to cancel)"));
+  const name = (a.name as string) || (await askName());
   if (!name) return null;
   const existing = loadProjects().find((p) => p.name === name);
   if (existing) {
@@ -238,19 +256,28 @@ async function reportCheck(name: string): Promise<void> {
 }
 
 /**
- * Fill in a project that is in the config but does not parse (a migrated `main` with no site):
- * ask only for what is missing, keep the rest (key, board, issue_statuses, default).
+ * Fill in a project that does not parse (a migrated `main` with no site, a shared project with no
+ * email): ask only for what is missing, keep the rest (key, board, issue_statuses, default). On a
+ * shared project, *a*'s flags override its shared fields.
  */
 async function complete(
   name: string,
   raw: Record<string, unknown>,
   a: Record<string, unknown>,
 ): Promise<string> {
-  const t = { ...((raw.tracker ?? {}) as Record<string, unknown>) };
+  const all = sharedProjects();
+  const shared = sharedBase(name, raw, all) !== undefined;
+  const mine = (
+    shared ? mergeEntry(raw, projectRaw({ ...a, repos: a.repo } as ProjectFields, true)) : raw
+  ) as Record<string, unknown>;
+  const t = { ...((mine.tracker ?? {}) as Record<string, unknown>) };
+  const entry = { ...mine, tracker: t };
+  const merged = effectiveEntry(name, entry, all) as { tracker: Record<string, unknown> };
   let token: string | undefined;
-  if (t.id === "jira") {
-    const site =
-      normalizeSite(String(t.site ?? "")) ??
+  let site: string | null = null;
+  if (merged.tracker.id === "jira") {
+    site =
+      normalizeSite(String(merged.tracker.site ?? "")) ??
       normalizeSite((a.jiraSite as string) || (await prompt("Jira site, e.g. acme.atlassian.net")));
     if (!site)
       throw new ProjectError(
@@ -259,23 +286,28 @@ async function complete(
     t.site = site;
     if (!String(t.email ?? "").includes("@"))
       t.email = (a.email as string) || (await prompt("Jira account email", siteEmail(site) ?? ""));
-    if (t.project === undefined) {
+    // A shared project with no key covers the whole site on purpose.
+    if (t.project === undefined && !shared) {
       const key =
         (a.key as string) ?? (await prompt("Jira project key, e.g. SW (blank: the whole site)"));
       if (key) t.project = key;
     }
   }
-  const entry = { ...raw, tracker: t };
-  const bad = parse(name, entry);
+  const bad = parse(name, effectiveEntry(name, entry, all));
   if (typeof bad === "string")
     throw new ProjectError(
-      `projects.${name}: ${bad}; fix it in config.yaml, or remove it with: werkmeister project remove ${name}`,
+      shared
+        ? `projects.${name}: ${bad}; fix it in ${all.file} or in config.yaml`
+        : `projects.${name}: ${bad}; fix it in config.yaml, or remove it with: werkmeister project remove ${name}`,
     );
-  if (t.id === "jira" && !siteHasToken(t.site as string)) {
-    token = await prompt(`Jira API token for ${t.site}`, "", { secret: true });
-    await checkToken(name, t.site as string, t.email as string, token);
+  const signedIn =
+    site && (siteHasToken(site) || (shared && jiraCredsFor({ site, email: t.email as string })));
+  if (site && !signedIn) {
+    token = await prompt(`Jira API token for ${site}`, "", { secret: true });
+    await checkToken(name, site, t.email as string, token);
   }
   completeProject(name, entry, { token });
+  if (shared && a.default) setDefaultProject(name);
   success(`Completed project ${name}.`);
   return name;
 }
