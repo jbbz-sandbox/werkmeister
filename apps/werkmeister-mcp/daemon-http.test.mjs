@@ -589,3 +589,56 @@ test("/api/acp a workspace token posts and sees only its own workspace", async (
 test("/api/acp refuses a request with no token", async () => {
   assert.equal((await postAcp("nope", [acpLine()])).status, 401);
 });
+
+/** The first event of `GET /api/events/stream`, then hangs up. */
+async function firstEvent(token) {
+  const abort = new AbortController();
+  const res = await fetchFresh(`${base}/api/events/stream`, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: abort.signal,
+  });
+  if (res.status !== 200) return { status: res.status };
+  let buffer = "";
+  const timer = setTimeout(() => abort.abort(), 10_000);
+  try {
+    for await (const bytes of res.body) {
+      buffer += Buffer.from(bytes).toString();
+      // `m`: a keep-alive comment can come before the snapshot.
+      const m = /^event: (.*)\ndata: (.*)\n\n/m.exec(buffer);
+      if (m) return { status: 200, name: m[1], data: JSON.parse(m[2]) };
+    }
+  } finally {
+    clearTimeout(timer);
+    abort.abort();
+  }
+}
+
+test("/api/events/stream opens with a snapshot, and a workspace token sees only its own channel", async () => {
+  assert.equal((await firstEvent("nope")).status, 401);
+  const all = await firstEvent(machineToken);
+  assert.equal(all.name, "snapshot");
+  assert.ok(Array.isArray(all.data));
+  const own = await firstEvent(tokenA);
+  assert.equal(own.name, "snapshot");
+  assert.ok(
+    own.data.every((e) => e.channel === "workspace:/a"),
+    JSON.stringify(own.data),
+  );
+});
+
+// Last: it ends the daemon the tests above share.
+test("SIGTERM ends the daemon with every stream open", async () => {
+  const open = [];
+  for (const route of ["/api/events/stream", "/api/acp/stream", "/api/logs/stream?feature=a"]) {
+    const res = await fetchFresh(`${base}${route}`, {
+      headers: { Authorization: `Bearer ${machineToken}` },
+    });
+    assert.equal(res.status, 200, route);
+    open.push(res);
+  }
+  const exited = new Promise((r) => server.once("exit", r));
+  server.kill("SIGTERM");
+  const late = sleep(5000, "still running", { ref: false });
+  assert.equal(await Promise.race([exited, late]), 0);
+  for (const res of open) await res.body.cancel().catch(() => {});
+});

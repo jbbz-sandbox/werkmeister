@@ -226,6 +226,8 @@ export interface RenderOptions {
   inTerminal?: InTerminal;
   /** The pinned strip above the cards (SW-1009). */
   strip?: StatusStrip;
+  /** One dim line each under the strip, e.g. that live updates are off. */
+  notices?: Iterable<string>;
   /** The title-bar toggle (SW-1003): leave out the cards {@link hiddenByToggle} picks. */
   hideMerged?: boolean;
   /** ACP relay (spike): the latest activity the daemon pushed, by workspace name. */
@@ -273,6 +275,7 @@ export function renderCards(nodes: WsNode[], o: RenderOptions = {}): string {
   // The counts still read every workspace, hidden or not.
   return [
     strip(o.strip, nodes.length - shown.length),
+    ...[...(o.notices ?? [])].map((n) => line("notice dim", n)),
     ...shown.map((n) =>
       n.kind === "workspace"
         ? workspaceCard(n, t?.kind === "workspace" && t.name === n.workspace?.name, o)

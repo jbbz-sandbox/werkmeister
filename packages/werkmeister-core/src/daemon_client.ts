@@ -517,24 +517,21 @@ export function acpActivitySender(opts: { token?: string | null } = {}): {
   };
 }
 
-/**
- * Follows the ACP activity of every relayed session (`werkmeister internal acp`) and passes each
- * {@link AcpActivity} to *onActivity*: first the latest line of every session the daemon knows,
- * then each new one as it arrives. A workspace token sees only its own workspace. Returns at
- * once; failures, a daemon that is down included, reject `done` instead of throwing.
- */
-export function streamAcpActivity(
-  onActivity: (activity: AcpActivity) => void,
-  opts: { token?: string | null } = {},
+/** One of the daemon's SSE routes, followed until it ends or `stop()`; `done` carries any failure. */
+function followSse(
+  route: string,
+  onEvent: (event: { name: string; data: string }) => void,
+  opts: { token?: string | null; retry?: boolean },
 ): { stop: () => void; done: Promise<void> } {
   const abort = new AbortController();
   const done = (async () => {
-    const res = await send(`${daemonUrl()}/api/acp/stream`, {
-      headers: headers(opts.token),
-      signal: abort.signal,
-    });
+    const res = await send(
+      `${daemonUrl()}${route}`,
+      { headers: headers(opts.token), signal: abort.signal },
+      opts.retry,
+    );
     if (!res.ok || !res.body) {
-      throw new SandboxError(`ACP stream refused: HTTP ${res.status}`, `HTTP_${res.status}`);
+      throw new SandboxError(`${route} refused: HTTP ${res.status}`, `HTTP_${res.status}`);
     }
     const decoder = new TextDecoder();
     let buffer = "";
@@ -545,7 +542,7 @@ export function streamAcpActivity(
         const event = parseEvent(buffer.slice(0, end));
         buffer = buffer.slice(end + 2);
         // A keep-alive is a comment line: no data.
-        if (event.data) onActivity(JSON.parse(event.data) as AcpActivity);
+        if (event.data) onEvent(event);
         end = buffer.indexOf("\n\n");
       }
     }
@@ -554,4 +551,44 @@ export function streamAcpActivity(
     throw e;
   });
   return { stop: () => abort.abort(), done };
+}
+
+/**
+ * Follows the ACP activity of every relayed session (`werkmeister internal acp`) and passes each
+ * {@link AcpActivity} to *onActivity*: first the latest line of every session the daemon knows,
+ * then each new one as it arrives. A workspace token sees only its own workspace. Returns at
+ * once; failures, a daemon that is down included, reject `done` instead of throwing.
+ */
+export function streamAcpActivity(
+  onActivity: (activity: AcpActivity) => void,
+  opts: { token?: string | null } = {},
+): { stop: () => void; done: Promise<void> } {
+  return followSse("/api/acp/stream", (e) => onActivity(JSON.parse(e.data) as AcpActivity), opts);
+}
+
+/** One change the daemon pushes: *value* is the new state of *type* on *channel*, null once it is gone. */
+export interface DaemonEvent {
+  /** `workspace:/<name>`, or `daemon:/` for what belongs to no workspace. */
+  channel: string;
+  /** What changed, e.g. `workspace/status`. */
+  type: string;
+  value: unknown;
+}
+
+/**
+ * Follows the daemon's state (`GET /api/events/stream`): *snapshot* once, with all it keeps, then
+ * *action* per change. A workspace token sees only its own workspace. Returns at once; a daemon that
+ * is down, or too old to have the route, rejects `done`. It never waits for a restart: the caller,
+ * which has a fallback to switch to, decides when to follow again.
+ */
+export function streamEvents(
+  on: { snapshot: (events: DaemonEvent[]) => void; action: (event: DaemonEvent) => void },
+  opts: { token?: string | null } = {},
+): { stop: () => void; done: Promise<void> } {
+  return followSse(
+    "/api/events/stream",
+    (e) =>
+      e.name === "snapshot" ? on.snapshot(JSON.parse(e.data)) : on.action(JSON.parse(e.data)),
+    { ...opts, retry: false },
+  );
 }

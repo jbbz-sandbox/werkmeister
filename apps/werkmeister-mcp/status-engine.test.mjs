@@ -63,6 +63,8 @@ test("status is a tool error naming the cause when the daemon socket is missing"
   const r = await callStatus();
   assert.equal(r.isError, true, JSON.stringify(r));
   assert.match(r.content[0].text, /Can't reach the Docker engine: .*ENOENT/);
+  // What `/api/tool` passes on, and VS Code's "Docker not responding" card reads.
+  assert.equal(r.structuredContent.code, "DOCKER_UNREACHABLE");
   // The rows still come back (checked against the outputSchema after tools/list), agent state included.
   assert.deepEqual(
     r.structuredContent.statuses.map((s) => [s.name, s.state, s.workspaceState.agent.id]),

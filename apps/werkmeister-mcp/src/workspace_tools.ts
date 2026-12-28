@@ -1059,6 +1059,7 @@ export function registerWorkspaceTools(server: McpServer): void {
           }),
         ),
         host: z.record(z.string(), z.unknown()).optional(),
+        code: z.string().optional(),
       }),
     },
     async (args, extra): Promise<CallToolResult> => {
@@ -1072,8 +1073,12 @@ export function registerWorkspaceTools(server: McpServer): void {
         // still ride along, so a dashboard keeps who needs you while Docker is down (SW-1423).
         if (all.engineError)
           return {
-            ...fail(new SandboxError(all.engineError, "DOCKER_UNREACHABLE")),
-            structuredContent: { statuses, infra } as unknown as Record<string, unknown>,
+            ...fail(new WorkspaceError(all.engineError)),
+            // The code rides here: `/api/tool` reads it to tell a client why.
+            structuredContent: { code: "DOCKER_UNREACHABLE", statuses, infra } as unknown as Record<
+              string,
+              unknown
+            >,
           };
         const host =
           args.detail && !scope
