@@ -39,7 +39,7 @@ import {
 import { waitForDocker } from "werkmeister-core/docker";
 import { installPrWatchSchedule, uninstallPrWatchSchedule } from "werkmeister-core/machine_setup";
 import { findRecordRoot } from "werkmeister-core/pr_guard";
-import { stopGateOnSignal } from "werkmeister-core/pr_lifecycle";
+import { defaultDeps, detachedGaveUp, stopGateOnSignal } from "werkmeister-core/pr_lifecycle";
 import { error } from "../lib/config.js";
 import { followDetached, recordDetached } from "../lib/detach.js";
 
@@ -63,7 +63,9 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     process.exitCode = await followDetached(ws, process.argv.slice(2));
     return;
   }
-  recordDetached(ws, process.argv.slice(2));
+  const detached = recordDetached(ws, process.argv.slice(2));
+  // Only a detached run needs its own: it waits longer for capacity (SW-1626).
+  const deps = detached ? defaultDeps({ detached }) : undefined;
   const repo = (args.repo as string | null) ?? undefined;
   if (args.action === "thread") {
     const given = (["fixed", "declined", "outdated", "ask"] as const).filter(
@@ -98,9 +100,11 @@ export async function run(args: Record<string, unknown>): Promise<void> {
       : args.action === "new"
         ? await newPr(ws, repo as string, args.slug as string)
         : args.action === "gate"
-          ? await (args.revertOnly ? gateRevertOnly : args.tests ? gateTests : gatePrs)(ws, repo)
+          ? args.revertOnly
+            ? await gateRevertOnly(ws, repo)
+            : await (args.tests ? gateTests : gatePrs)(ws, repo, deps)
           : args.action === "open"
-            ? await openPrs(ws, repo)
+            ? await openPrs(ws, repo, deps)
             : args.action === "push"
               ? await pushPrs(ws, repo)
               : args.action === "autosquash"
@@ -108,6 +112,8 @@ export async function run(args: Record<string, unknown>): Promise<void> {
                 : args.action === "rebase"
                   ? await rebasePrs(ws, repo, undefined, Boolean(args.autosquash))
                   : { ok: true, ...(await refreshPrStatus(ws, undefined, { threads: true })) };
+  if (detached && "retry" in result && result.retry)
+    result.lines.push(detachedGaveUp(ws, process.argv.slice(2).join(" "), result.lines));
   // SW-527: a bare redirected `pr open > .werkmeister/logs/pr-open.log` has no echo, so the log ends with its own exit line.
   if (args.action === "open" && !args.json)
     result.lines.push(

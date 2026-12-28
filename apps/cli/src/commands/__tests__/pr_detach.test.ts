@@ -84,7 +84,9 @@ it("a detached gate outlives the command that started it, and the same command f
     await until("the second follower", () => waiting.test(second.text()), second.text);
     expect(second.text()).toContain(`Following the run already going (pid ${pid})`);
     // From the run's start, not from where the second one joined.
-    expect(second.text()).toContain("Waiting for capacity to start lib: position 1");
+    expect(second.text()).toContain(
+      "Waiting for capacity to start lib: position 1, up to 240 min", // SW-1626
+    );
 
     process.kill(pid, "SIGTERM");
     expect(await second.code, second.text()).toBe(143);
@@ -141,6 +143,29 @@ it("a detached gate that passes returns 0", async () => {
     });
   expect(await new Promise((r) => child.on("close", r)), out).toBe(0);
   expect(out).toContain("not a grouped PR, nothing to check"); // its last line
+}, 60_000);
+
+it("a detached gate that ends in a retry says it gave up; one that isn't detached doesn't (SW-1626)", async () => {
+  const config = fs.readFileSync(fx.configFile, "utf8");
+  // Always under it, so the gate ends in a retry before it starts anything.
+  const low = config.replace(/^( *)cpus: 6$/m, "$&\n$1free_memory: 100");
+  expect(low).not.toBe(config);
+  fs.writeFileSync(fx.configFile, low);
+  try {
+    const detached = follow();
+    expect(await detached.code, detached.text()).toBe(75);
+    expect(detached.text()).toContain(
+      "`werkmeister pr gate --tests --detach` gave up (low memory)",
+    );
+    const plain = await promisify(execFile)(process.execPath, [MAIN, "pr", "gate", "--tests"], {
+      cwd: fx.workspace,
+      env,
+    }).catch((e) => e);
+    expect(plain.code).toBe(75);
+    expect(plain.stdout).not.toContain("gave up");
+  } finally {
+    fs.writeFileSync(fx.configFile, config);
+  }
 }, 60_000);
 
 it("a second call right after the first follows it, and a reused pid is never followed", async () => {

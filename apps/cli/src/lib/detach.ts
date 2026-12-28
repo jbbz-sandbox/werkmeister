@@ -69,16 +69,17 @@ const writeRun = (file: string, run: Run) => fs.writeFileSync(file, JSON.stringi
 
 /**
  * In the detached run itself: record its exit code when it ends, and itself now, in case its follower was
- * stopped before it could. Does nothing in any other run.
+ * stopped before it could. Does nothing in any other run, and returns false there.
  */
-export function recordDetached(ws: string, args: string[]): void {
-  if (!process.env[DETACHED]) return;
+export function recordDetached(ws: string, args: string[]): boolean {
+  if (!process.env[DETACHED]) return false;
   // Not for what this run starts: a nested `werkmeister pr` is no detached run.
   delete process.env[DETACHED];
   const { state } = filesOf(ws, args);
   const run = { pid: process.pid, start: startOf(process.pid) };
   writeRun(state, { ...run, exit: null });
   process.on("exit", (exit) => writeRun(state, { ...run, exit }));
+  return true;
 }
 
 /** Start *args* as a CLI run with no parent in this session, its output in *log*; returns its pid. */
