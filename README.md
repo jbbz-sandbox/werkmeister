@@ -284,7 +284,7 @@ apps/cli/werkmeister machine setup            # guided wizard
 The wizard walks through your repo/workspace paths, the ingress base domains,
 and the service registry (generated from each repo's `.werkmeister/services.yaml`),
 then converges the rest: the `werkmeister` plugin (plus the optional
-`superpowers` plugin, if you say yes), the companion `sandbox-workspace` checkout, a TLS <!-- name-check: ignore -->
+`superpowers` plugin, if you say yes), the companion workspace repo checkout, a TLS
 certificate covering every routed hostname, and the issue-tracker and
 Telepresence prerequisites. It is safe to re-run — nothing already configured
 is overwritten.

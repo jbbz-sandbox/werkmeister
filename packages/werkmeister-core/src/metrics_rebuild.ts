@@ -13,7 +13,7 @@ import { getReposRoot, sandboxHome, workspacesRoot } from "./config.js";
 import { coverageRows, type PackageCoverage } from "./coverage.js";
 import { loadWorkspaceRepo } from "./global_config.js";
 import { findClaudeProjectDir, listSessionFiles } from "./harness/claude/transcript.js";
-import { WORKSPACE_ROOT_REPO, workspaceRepoUrl } from "./machine_setup.js";
+import { originMismatch, recordCheckout, workspaceRepoUrl } from "./machine_setup.js";
 import {
   appendLogLine,
   branchFiles,
@@ -173,10 +173,17 @@ function git(dir: string, ...args: string[]): string | null {
 }
 
 function originUrl(): string {
-  const checkout = path.join(getReposRoot(), WORKSPACE_ROOT_REPO);
+  const slug = loadWorkspaceRepo();
+  const checkout = recordCheckout(getReposRoot(), slug);
+  // Another repo has no usage on its branches: reading it would empty the cached figures.
+  const other = slug && originMismatch(checkout, workspaceRepoUrl(slug));
+  if (other)
+    throw new Error(
+      `${checkout}'s origin is ${other}, but the configured workspace repo is ${slug}: ` +
+        "`werkmeister machine config --check` says how to fix it",
+    );
   const url = fs.existsSync(checkout) ? git(checkout, "remote", "get-url", "origin")?.trim() : "";
   if (url) return url;
-  const slug = loadWorkspaceRepo();
   if (slug) return workspaceRepoUrl(slug);
   throw new Error("no workspace repo: run `werkmeister machine setup`");
 }

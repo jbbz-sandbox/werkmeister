@@ -165,7 +165,7 @@ Measured on 2026-10-15 in workspace `sandbox-135-docker-socket-mount`, at `173ac
 - **Four test suites without host access.** A throwaway `node:22` container with only the
   generator's mounts: no socket, no `docker` CLI, no `~/.werkmeister`, `~/.kube`, `~/repos` or
   `~/features`, running as root. Command:
-  `npx turbo run test --force --continue --filter=werkmeister --filter=werkmeister-core --filter=werkmeister-vscode --filter=sandbox-workspace-mcp-app`.
+  `npx turbo run test --force --continue --filter=werkmeister --filter=werkmeister-core --filter=werkmeister-vscode --filter=sandbox-workspace-mcp-app`. <!-- name-check: ignore -->
   The first run, with all four suites at once, timed out across the CLI suite under machine load.
   So `werkmeister` and `werkmeister-core` were rerun alone. The baseline column is one run of all four
   suites at once, in today's `cli` container:
@@ -173,7 +173,7 @@ Measured on 2026-10-15 in workspace `sandbox-135-docker-socket-mount`, at `173ac
   | Suite | Without host access | Today's `cli` container (socket + host mounts) |
   |---|---|---|
   | `werkmeister-vscode` | 40 pass, 0 fail | 40 pass, 0 fail |
-  | `sandbox-workspace-mcp-app` | pass | pass |
+  | `sandbox-workspace-mcp-app` | pass | pass <!-- name-check: ignore --> |
   | `werkmeister-core` | 456 pass, 2 fail: the new guard test (expected), and #190, which needs a `docker` CLI (§ Tests) | 457 pass, 2 fail: the new guard test, and `claude-md.test.mjs` "the active table is identical across work types", which reads the host's standards tree through the `~/.werkmeister` mount |
   | `werkmeister` | 421 pass, 2 fail: `generate_certs.test.ts` 5 s timeouts, the subject of #178 | 419 pass, 4 fail: 5 s and 30 s timeouts under load |
 

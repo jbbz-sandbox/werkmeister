@@ -17,7 +17,6 @@ import { containerOf } from "./config.js";
 import { dotDir } from "./dot_dir.js";
 import { writeFakes } from "./fixture_fakes.js";
 import { _INGRESS_PROMPTS, isDict, loadIngress } from "./global_config.js";
-import { WORKSPACE_ROOT_REPO } from "./machine_setup.js";
 import { gitEnv } from "./proc.js";
 import { projectProblems } from "./projects.js";
 import { expandPlaceholders } from "./registry_sync.js";
@@ -108,7 +107,7 @@ export interface FixtureOptions {
   queue?: string[];
   /** A `postmortem.md` at the workspace root, on the record branch, so close-out runs without `--skip-postmortem` (SW-896). */
   postmortem?: boolean;
-  /** `<repos_root>/sandbox-workspace`, a clone of the record origin (`o/ws`, the configured `workspace_repo`) as `machine setup` clones it, so `metrics rebuild` reads the record branch (SW-1126) and `workspace new` has a record repo (SW-1309). Default true; false tests the refusal. */
+  /** `<repos_root>/ws`, a clone of the record origin (`o/ws`, the configured `workspace_repo`) as `machine setup` clones it, so `metrics rebuild` reads the record branch (SW-1126) and `workspace new` has a record repo (SW-1309). Default true; false tests the refusal. */
   workspaceRepo?: boolean;
   /** Each repo a worktree of its source clone, as init makes them, on `<os user>/demo`, so `pr push` takes it (SW-896). */
   worktrees?: boolean;
@@ -663,7 +662,7 @@ ${YAML.stringify({ ...opts.config, projects })}`,
   if (opts.workspaceRepo !== false) {
     // A `main` for the clone's origin/HEAD: a create cuts the new record branch from it.
     git(workspace, "push", "-q", "origin", `${FIXTURE_BRANCH}:main`);
-    git(root, "clone", "-q", record, path.join(root, "repos", WORKSPACE_ROOT_REPO));
+    git(root, "clone", "-q", record, path.join(root, "repos", "ws"));
   }
 
   const leases: Record<string, { slot: number; workspace: string }> = {};

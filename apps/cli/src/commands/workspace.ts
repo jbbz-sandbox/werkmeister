@@ -10,10 +10,9 @@
  *   1. resolves inputs (CLI switches / an existing workspace.yml / the interactive
  *      wizard) — a ``feature`` is required;
  *   2. creates the workspace directory as a git worktree of the dedicated
- *      ``sandbox-workspace`` repo (``overrides.workspace_repo``) on the
+ *      workspace repo (``overrides.workspace_repo``) on the
  *      ``<user>/<workspace>`` branch — the container the nested repo worktrees
- *      live in. Without a local ``sandbox-workspace`` checkout the root falls
- *      back to a plain directory (no history);
+ *      live in. Without a local clone of it the create stops;
  *   3. writes ``.werkmeister/workspace.yml`` (the durable source of truth, including
  *      the resolved ``repos`` set); and
  *   4. runs ``werkmeister workspace init`` inside it, which creates the nested repo

@@ -405,11 +405,11 @@ export const _WORKSPACE_REPO_PROMPT: PromptSpec = {
   help:
     "GitHub repo cloned under the repos root and worktree'd as the root of " +
     "every feature workspace, so .werkmeister/ configs and notes get history. " +
-    "Defaults to your own; point it at a shared <org>/sandbox-workspace to " +
+    "Defaults to your own; point it at a shared <org>/werkmeister-workspace to " +
     "share workspace configs with your team.",
   acceptEmpty: false,
   pattern: _REPO_SLUG,
-  placeholder: "your-org/sandbox-workspace",
+  placeholder: "your-org/werkmeister-workspace",
 };
 
 // A DNS domain: dot-separated labels, no scheme, no path, no trailing dot.

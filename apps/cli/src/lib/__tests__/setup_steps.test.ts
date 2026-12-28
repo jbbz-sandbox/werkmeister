@@ -23,6 +23,8 @@ import {
   defaultWorkspaceRepo,
   githubOwners,
   LEGACY_PLUGIN,
+  NEW_WORKSPACE_REPO,
+  OLD_RECORD_CLONE,
   OPTIONAL_PLUGINS,
   originSlug,
   type PluginSpec,
@@ -44,7 +46,6 @@ import {
   syncTelepresence,
   syncVscodeExtension,
   vscodeExtensionState,
-  WORKSPACE_ROOT_REPO,
   workspaceRepoChoices,
   workspaceRepoProblems,
   workspaceRepoUrl,
@@ -1142,11 +1143,11 @@ describe("syncRepo", () => {
 });
 
 describe("workspace repo", () => {
-  const label = `repo ${WORKSPACE_ROOT_REPO}`;
+  const label = `repo ${OLD_RECORD_CLONE}`;
 
   it("defaults to the authenticated GitHub user's own repo", () => {
     const runner = fakeRunner({ "gh api user": [0, "octocat\n"] });
-    expect(defaultWorkspaceRepo(runner)).toBe(`octocat/${WORKSPACE_ROOT_REPO}`);
+    expect(defaultWorkspaceRepo(runner)).toBe(`octocat/${NEW_WORKSPACE_REPO}`);
   });
 
   it("resolves nothing when gh is absent or logged out", () => {
@@ -1185,12 +1186,12 @@ describe("workspace repo", () => {
       "git",
       "clone",
       "https://github.com/acme/sandbox-workspace.git",
-      path.join(home.dir, WORKSPACE_ROOT_REPO),
+      path.join(home.dir, OLD_RECORD_CLONE),
     ]);
   });
 
   it("fails --check when the checkout's origin is not the configured repo (SW-205)", async () => {
-    fs.mkdirSync(path.join(home.dir, WORKSPACE_ROOT_REPO, ".git"), { recursive: true });
+    fs.mkdirSync(path.join(home.dir, OLD_RECORD_CLONE, ".git"), { recursive: true });
     const runner = fakeRunner({
       "git -C": [0, "https://github.com/JayAndCory/sandbox-workspace.git\n"],
     });
@@ -1209,7 +1210,7 @@ describe("workspace repo", () => {
   });
 
   it("passes --check when origin is the configured repo in SSH form (SW-205)", async () => {
-    fs.mkdirSync(path.join(home.dir, WORKSPACE_ROOT_REPO, ".git"), { recursive: true });
+    fs.mkdirSync(path.join(home.dir, OLD_RECORD_CLONE, ".git"), { recursive: true });
     const steps = await runSetup({
       checkOnly: true,
       reposRoot: home.dir,
@@ -1229,7 +1230,7 @@ describe("workspace repo", () => {
       hostnames: [],
       pathDirs: {},
     });
-    const step = steps.find((s) => s.label === label) as (typeof steps)[number];
+    const step = steps.find((s) => s.label === `repo ${NEW_WORKSPACE_REPO}`) as Step;
     expect([step.ok, step.optional]).toEqual([false, true]);
     expect(step.detail).toContain("overrides.workspace_repo");
   });
@@ -1238,7 +1239,7 @@ describe("workspace repo", () => {
 describe("workspace repo origin (SW-205)", () => {
   const OLD = "https://github.com/JayAndCory/sandbox-workspace.git";
   const spec = {
-    name: WORKSPACE_ROOT_REPO,
+    name: OLD_RECORD_CLONE,
     url: workspaceRepoUrl("jbbz-sandbox/sandbox-workspace"),
     missingConsequence: "",
   };
@@ -1257,7 +1258,7 @@ describe("workspace repo origin (SW-205)", () => {
 
   beforeEach(() => {
     network.length = 0;
-    dest = path.join(home.dir, WORKSPACE_ROOT_REPO);
+    dest = path.join(home.dir, OLD_RECORD_CLONE);
     spawnSync("git", ["init", "-q", "-b", "main", dest]);
     spawnSync("git", ["-C", dest, "remote", "add", "origin", OLD]);
   });
@@ -1306,7 +1307,7 @@ describe("demo-services clone gating and registry ordering", () => {
   it("includes the repo when the wizard said yes", async () => {
     const labels = (await runSetupNow(true)).map((s) => s.label);
     expect(labels).toContain(`repo ${DEMO_SERVICES_REPO}`);
-    expect(labels).toContain(`repo ${WORKSPACE_ROOT_REPO}`);
+    expect(labels).toContain(`repo ${NEW_WORKSPACE_REPO}`);
   });
 
   it("includes the repo when it is already checked out", async () => {
@@ -1320,7 +1321,7 @@ describe("demo-services clone gating and registry ordering", () => {
     const labels = (await runSetupNow(false)).map((s) => s.label);
     expect(labels).not.toContain(`repo ${DEMO_SERVICES_REPO}`);
     // The workspace root repo is unconditional — it is not demo content.
-    expect(labels).toContain(`repo ${WORKSPACE_ROOT_REPO}`);
+    expect(labels).toContain(`repo ${NEW_WORKSPACE_REPO}`);
   });
 
   it("generates the registry after the clone steps and fails loud with no fragments", async () => {
@@ -1328,7 +1329,7 @@ describe("demo-services clone gating and registry ordering", () => {
     const labels = steps.map((s) => s.label);
     const registryAt = labels.indexOf("config services.yaml");
     expect(registryAt).toBeGreaterThan(labels.indexOf(`repo ${DEMO_SERVICES_REPO}`));
-    expect(registryAt).toBeGreaterThan(labels.indexOf(`repo ${WORKSPACE_ROOT_REPO}`));
+    expect(registryAt).toBeGreaterThan(labels.indexOf(`repo ${NEW_WORKSPACE_REPO}`));
     expect(steps[registryAt].ok).toBe(false);
     expect(steps[registryAt].detail).toContain("no .werkmeister/services.yaml found");
   });
@@ -1572,7 +1573,7 @@ describe("syncEditorSchemas", () => {
 
 describe("workspaceRepoProblems (SW-1365)", () => {
   const slug = "jbbz-sandbox/sandbox-workspace";
-  const clone = () => path.join(home.dir, WORKSPACE_ROOT_REPO);
+  const clone = () => path.join(home.dir, OLD_RECORD_CLONE);
   const withClone = () => fs.mkdirSync(path.join(clone(), ".git"), { recursive: true });
   const visible = { "gh repo view": [0, "{}"] as [number, string] };
 
@@ -1620,7 +1621,7 @@ describe("workspaceRepoProblems (SW-1365)", () => {
       hostnames: [],
       pathDirs: {},
     });
-    const bad = steps.filter((s) => s.label === `repo ${WORKSPACE_ROOT_REPO}` && !s.ok);
+    const bad = steps.filter((s) => s.label === "repo sandbox-workspaces" && !s.ok);
     expect(bad.map((s) => s.optional ?? false)).toContain(false);
     expect(bad[0].detail).toContain("gh repo view jbbz-sandbox/sandbox-workspaces");
   });

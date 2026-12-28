@@ -417,7 +417,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     // SW-1309: a plain folder has no record branch; starting work there loses the run's outputs at close.
     if (!fs.existsSync(path.join(workspace, ".git")))
       fail(
-        `${workspace} is not a git repository, so this run's record has no branch. It was made with no sandbox-workspace clone: run \`werkmeister machine setup\`, then make a new workspace.`,
+        `${workspace} is not a git repository, so this run's record has no branch. It was made with no workspace repo clone: run \`werkmeister machine setup\`, then make a new workspace.`,
       );
     // SW-1085: a ref starts that issue; --attach first records it as the workspace's own, with no init rerun.
     const ref = args.ref

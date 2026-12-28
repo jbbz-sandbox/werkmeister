@@ -510,6 +510,22 @@ Any label starting with `wave-` counts as a machine label once `machine` is set.
 
 This replaces a hand-written "Two-machine waves" section in the root `CLAUDE.md`: once each machine has the setting, delete that section. The rules it held about building from one commit and releasing once are in the `/next-wave` skill.
 
+### ~/.werkmeister/config.yaml: overrides.workspace_repo
+
+The GitHub repo that holds each workspace's record branch. `werkmeister machine setup` asks for it and clones it to `<repos_root>/<name>`, where `<name>` is the repo's own name. For `acme/werkmeister-workspace` that is `<repos_root>/werkmeister-workspace`.
+
+An older setup always named that folder `sandbox-workspace`. Such a clone stays in use, and setup never moves it, because every open workspace is a git worktree of it. If both folders exist, the one whose `origin` is the configured repo is used. <!-- name-check: ignore -->
+
+To move an old clone to the new name yourself:
+
+```bash
+cd <repos_root>
+mv sandbox-workspace <name>                              # name-check: ignore
+git -C <name> worktree repair <path of each open workspace>
+```
+
+If `<repos_root>/<name>` is already a clone of some other repo, werkmeister stops and says so. It never changes that folder.
+
 ### Optional integrations
 
 None of these are required; each turns on only when configured.

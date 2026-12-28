@@ -26,7 +26,8 @@ test("keeps identifiers, the kept names and opted-out lines", () => {
   assert.deepEqual(check("https://github.com/jbbz-sandbox/werkmeister"), []);
   // SW-122: the transition names are gone, so they are flagged like any other old name.
   assert.equal(check("process.env.SANDBOX_FEATURE ?? headers['x-sandbox-feature']").length, 1);
-  assert.deepEqual(check("clones <org>/sandbox-workspace"), []);
+  // SW-1555: the record clone is named after its repo; the old folder name needs the ignore mark.
+  assert.equal(check("clones <org>/sandbox-workspace").length, 1);
   assert.deepEqual(check('"sandbox " // name-check: ignore'), []);
 });
 

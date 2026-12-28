@@ -1231,7 +1231,7 @@ werkmeister machine optimize --collect 5  # collect for 5 minutes first, then an
 
 #### werkmeister machine setup
 
-Guided machine setup: walks through paths, ingress domains and the ~/.werkmeister service registry, then converges the plugins, the sandbox-workspace checkout, the TLS certificate and the optional issue tracker, Telepresence and VS Code YAML-schema prerequisites <!-- name-check: ignore -->
+Guided machine setup: walks through paths, ingress domains and the ~/.werkmeister service registry, then converges the plugins, the workspace repo checkout, the TLS certificate and the optional issue tracker, Telepresence and VS Code YAML-schema prerequisites
 
 `werkmeister machine setup`
 
@@ -1395,7 +1395,7 @@ Backfill the metrics event log from record branches, GitHub and transcripts
 
 **What it does:**
 
-1. Clones the workspace repo (the origin of `<repos_root>/sandbox-workspace`, else `overrides.workspace_repo`) into a temporary bare clone, removed when the command ends. The shared checkout is never fetched into or written
+1. Clones the workspace repo (the origin of its clone under `<repos_root>`, else `overrides.workspace_repo`) into a temporary bare clone, removed when the command ends. The shared checkout is never fetched into or written
 2. On each record branch except the default one, first: copies the lines of its `metrics.jsonl`, the events its close-out pushed (a teammate's too). It also caches the branch's `usage.json` in `~/.werkmeister/metrics/usage-branches.jsonl`, rewritten each run, for the `metrics` report's per-person and per-work-type rollups. The cached line carries the branch's git author email and its `.werkmeister/workspace.yml` `work_type` (`unknown` when the file can't be read or has none, never guessed)
 3. On each record branch: writes `stage.done` for each stage at the commit that first filled its `output/`, and `pr.open` / `pr.merged` at GitHub's `createdAt` / `mergedAt` for each PR file's `url:` (through `gh`). The ticket comes from the branch's `usage.json`
 4. Writes `ask` / `answer` pairs (AskUserQuestion, ExitPlanMode) from the workspace's Claude Code transcripts still on disk

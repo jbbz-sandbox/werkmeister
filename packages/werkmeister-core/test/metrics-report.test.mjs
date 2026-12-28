@@ -461,7 +461,7 @@ test("metricsReport reads the log, workspace folders and local record branches u
       fs.writeFileSync(path.join(closed, ".werkmeister", "workspace.yml"), "work_type: refactor\n");
 
       // The shared checkout: main has no usage.json; ws-closed's branch duplicates the folder copy.
-      const repo = path.join(os.homedir(), "repos", "sandbox-workspace");
+      const repo = path.join(os.homedir(), "repos", "werkmeister-workspace");
       fs.mkdirSync(repo, { recursive: true });
       git(repo, "init", "-q", "-b", "main");
       git(repo, "config", "user.email", "t@t");

@@ -34,7 +34,7 @@ test("create refuses when the workspace repo has no clone, naming the fix, and m
         withReporter(reporter, () =>
           provisionWorkspace({ feature: "norecord", repos: "app" }, { build: false }),
         ),
-        /sandbox-workspace[\s\S]*werkmeister machine setup/,
+        /No workspace repo clone at \S+\/repos\/ws:[\s\S]*werkmeister machine setup/,
       );
       assert.ok(!fs.existsSync(path.join(path.dirname(fx.workspace), "norecord")));
     },

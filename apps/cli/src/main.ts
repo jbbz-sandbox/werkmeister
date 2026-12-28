@@ -1132,7 +1132,7 @@ const SPECS: CommandSpec[] = [
         .description(
           "Guided machine setup: walks through paths, ingress domains and the " +
             "~/.werkmeister service registry, then converges the plugins, the " +
-            "sandbox-workspace checkout, the TLS certificate and the optional " +
+            "workspace repo checkout, the TLS certificate and the optional " +
             "issue tracker, Telepresence and VS Code YAML-schema prerequisites",
         )
         .option(

@@ -2,7 +2,7 @@
  * Shared git-worktree helpers for workspaces.
  *
  * `werkmeister workspace new` creates the workspace ROOT (a worktree of the
- * sandbox-workspace repo); `werkmeister workspace init` reconciles the nested
+ * workspace repo); `werkmeister workspace init` reconciles the nested
  * per-repo worktrees against the desired set declared in
  * `.werkmeister/workspace.yml`. Both commands share the primitives here so
  * worktree creation/removal behaves identically wherever it runs — and so the

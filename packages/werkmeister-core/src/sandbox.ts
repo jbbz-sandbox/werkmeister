@@ -2978,7 +2978,7 @@ export async function fetchIssueCard(text: string): Promise<Issue> {
   return card ?? { ref, url: tracker.url(ref) ?? undefined };
 }
 
-/** The git worktrees in a workspace: the root (sandbox-workspace repo) + each repo subdir. */
+/** The git worktrees in a workspace: the root (workspace repo) + each repo subdir. */
 async function listWorkspaceWorktrees(workspaceDir: string): Promise<string[]> {
   const dirs = [workspaceDir, ...(await listRepoWorktrees(workspaceDir)).map((r) => r.dir)];
   const out: string[] = [];
@@ -3205,7 +3205,7 @@ async function keepUntracked(dir: string, tarball: string): Promise<string[] | s
 
 /**
  * Hand off a workspace, then tear it down. The "handoff": commit + push every
- * branch (the sandbox-workspace root branch AND each repo subdir) so the work
+ * branch (the workspace repo's root branch AND each repo subdir) so the work
  * survives on the remote and can be picked up elsewhere. Only once every push
  * succeeds does it `werkmeister feature down` (stop containers + release the slot), delete
  * the workspace directory, and `git worktree prune` each source clone.
@@ -3271,7 +3271,7 @@ export async function removeWorkspace(
       `Handoff failed — workspace '${name}' NOT deleted so no work is lost:\n${parts.join("\n")}`,
     );
   }
-  // SW-1309: a root made with no sandbox-workspace clone has no record branch to push; keep it whole
+  // SW-1309: a root made with no workspace repo clone has no record branch to push; keep it whole
   // (less its code worktrees, pushed above) before the rm, or its stage outputs are lost.
   if (!existsSync(path.join(target, ".git"))) {
     const tarball = path.join(keepDir, `${name}-record.tgz`);
