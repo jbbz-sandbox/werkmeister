@@ -288,7 +288,7 @@ export interface GraduateNoteOptions {
  *   `scaffold_path` (the file that got the placeholder), `note_path`, and
  *   `graduated_to` (the scaffold's path inside the standards folder).
  * @throws `GraduationError` (a {@link SandboxError} with code `GRADUATION`)
- *   when the note is not an open decision, `kind` is unknown, the module does
+ *   when the note is not an open decision, `kind` is unknown, `slug` is not a plain file name, the module does
  *   not exist or lacks those sections, the standards folder is not writable,
  *   or the references file already exists.
  *
@@ -324,6 +324,10 @@ export function graduateNote(
     throw new GraduationError(
       `unknown kind '${kind}' (expected one of ('rule', 'example', 'anti-pattern'))`,
     );
+  }
+  // It becomes a file name, so a `/` in it could write outside the standards folder (SW-1629).
+  if (slug && !/^[\w.-]+$/.test(slug)) {
+    throw new GraduationError(`slug '${slug}': only letters, digits, _ . and -`);
   }
 
   if (standardsDir === undefined || standardsDir === null) {

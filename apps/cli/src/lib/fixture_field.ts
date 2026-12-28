@@ -16,7 +16,8 @@ export function workspaceField(arg: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
-  // No allowed key takes a mapping: this is text with an unquoted `: `, which would be seeded as an object.
-  if (value === null || (typeof value === "object" && !Array.isArray(value))) return null;
+  // Only standards_override takes a mapping: any other is text with an unquoted `: `, which would be seeded as an object.
+  const mapping = typeof value === "object" && !Array.isArray(value);
+  if (value === null || (mapping && m[1] !== "standards_override")) return null;
   return { [m[1] as string]: value };
 }

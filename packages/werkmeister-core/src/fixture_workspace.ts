@@ -97,6 +97,8 @@ export interface FixtureOptions {
   dirty?: string[];
   /** Top-level keys added to the fixture's config.yaml, e.g. `{ budget: { host_load: 0.01 } }` (SW-670); fixturePreset refuses any key but CONFIG_KEYS. */
   config?: Record<string, unknown>;
+  /** An organization folder, copied into the fixture and set as its `overrides.standards_dir` in place of `config`'s path (SW-1629); `keep` picks the files. A copy, since `notes graduate` writes there. */
+  standards?: { dir: string; keep?: (file: string) => boolean };
   /** Containers the fake docker shows the scheduler as running, so a start can wait for capacity (SW-685). */
   containers?: FixtureContainer[];
   /**
@@ -170,6 +172,7 @@ const WORKSPACE_KEYS = [
   "labels",
   "model",
   "repos",
+  "standards_override",
   "starting_prompt",
   "task",
   "work_type",
@@ -274,6 +277,39 @@ function givenProjects(config: FixtureOptions["config"], site: string): unknown 
   );
 }
 
+/** What `{{home}}` and the like stand for in a fixture at *root*. */
+const fixturePaths = (root: string, config: FixtureOptions["config"]) => {
+  const home = path.join(root, "home");
+  return {
+    home,
+    repos_root: path.join(root, "repos"),
+    workspaces_root: path.join(root, "ws"),
+    werkmeister_home: dotDir(home),
+    local_domain: loadIngress(config ?? {}).local_domain,
+  };
+};
+
+/** `--config`'s `overrides.standards_dir` in a fixture at *root* (SW-1629). Any other override, or a folder outside *root*, is real. */
+function givenStandardsDir({ config, standards }: FixtureOptions, root: string) {
+  const over = config?.["overrides"];
+  if (over === undefined) return standards && path.join(root, "standards");
+  const only = "only overrides.standards_dir";
+  if (!isDict(over) || !Object.keys(over).length)
+    throw new Error(`--config may not set overrides: ${only}, a folder`);
+  const refused = Object.keys(over).filter((k) => k !== "standards_dir");
+  if (refused.length)
+    throw new Error(
+      `--config may not set ${refused.map((k) => `overrides.${k}`).join(", ")}: ${only}`,
+    );
+  const given = over["standards_dir"];
+  if (typeof given !== "string") throw new Error("--config overrides.standards_dir: a folder");
+  if (standards) return path.join(root, "standards");
+  const dir = path.resolve(expandPlaceholders(given, fixturePaths(root, config)));
+  if (!dir.startsWith(root + path.sep))
+    throw new Error(`--config overrides.standards_dir: ${given} is outside the fixture`);
+  return dir;
+}
+
 // What the fake gh's `issue view` answers for every ref: open, no status label yet.
 const FIXTURE_ISSUE = {
   title: "fixture issue",
@@ -322,7 +358,7 @@ export function fixturePreset({
   ...opts
 }: FixturePresets & FixtureOptions): FixtureOptions {
   const preset: FixtureOptions = {};
-  const allowed = [...CONFIG_KEYS, "projects"];
+  const allowed = [...CONFIG_KEYS, "projects", "overrides"];
   const refused = Object.keys(opts.config ?? {}).filter((k) => !allowed.includes(k));
   if (refused.length)
     throw new Error(`--config may not set ${refused.join(", ")}: only ${allowed.join(", ")}`);
@@ -346,6 +382,7 @@ export function fixturePreset({
   if (opts.ghFiles?.some((f) => !GH_FILE.test(f)))
     throw new Error("ghFiles: repo-relative paths of letters, digits, _ . - and /");
   // Here too, so a bad one is refused before anything is seeded.
+  givenStandardsDir(opts, "/fixture");
   fixtureIssue(opts);
   const unlisted = Object.keys(opts.workspace ?? {}).filter((k) => !WORKSPACE_KEYS.includes(k));
   if (unlisted.length)
@@ -466,15 +503,10 @@ export function seedFixture(root: string, opts: FixtureOptions = {}): Fixture {
   const repos = opts.repos ?? [{ name: "app" }];
 
   // At the temp HOME's default path, so `machine migrate` treats it as the home it is (SW-581).
-  const home = path.join(root, "home");
+  const paths = fixturePaths(root, opts.config);
+  const { home } = paths;
   // A repo's own fragment uses the placeholders `registry sync` expands; this file skips that sync (SW-1144).
-  const services = expandPlaceholders(opts.services ?? SERVICES, {
-    home,
-    repos_root: path.join(root, "repos"),
-    workspaces_root: path.join(root, "ws"),
-    werkmeister_home: dotDir(home),
-    local_domain: loadIngress(opts.config ?? {}).local_domain,
-  });
+  const services = expandPlaceholders(opts.services ?? SERVICES, paths);
   write(path.join(root, "services.yaml"), services);
   write(path.join(root, "ports.yaml"), PORTS);
   const configFile = path.join(dotDir(home), "config.yaml");
@@ -484,6 +516,14 @@ export function seedFixture(root: string, opts: FixtureOptions = {}): Fixture {
     ).projects,
     ...(givenProjects(opts.config, opts.jira ?? NO_JIRA) as object | undefined),
   };
+  const standardsDir = givenStandardsDir(opts, root);
+  if (opts.standards)
+    fs.cpSync(opts.standards.dir, standardsDir as string, {
+      recursive: true,
+      dereference: true,
+      ...(opts.standards.keep && { filter: opts.standards.keep }),
+    });
+  const { overrides: _, ...config } = opts.config ?? {};
   write(
     configFile,
     `version: 1
@@ -494,7 +534,7 @@ overrides:
   services_yaml: ${root}/services.yaml
   ports_yaml: ${root}/ports.yaml
   workspace_repo: o/ws
-${YAML.stringify({ ...opts.config, projects })}`,
+${standardsDir ? `  standards_dir: ${JSON.stringify(standardsDir)}\n` : ""}${YAML.stringify({ ...config, projects })}`,
   );
 
   const workspace = path.join(root, "ws", FIXTURE_FEATURE);

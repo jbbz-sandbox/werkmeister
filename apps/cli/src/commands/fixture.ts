@@ -27,6 +27,7 @@ import {
 } from "werkmeister-core/fixture_workspace";
 import { MAC_LOAD, macArgs } from "../lib/fixture_darwin.js";
 import { servicesFrom } from "../lib/fixture_fragment.js";
+import { withStandards } from "../lib/fixture_global_config.js";
 import { BAD_HINT, outsideHint } from "../lib/fixture_hints.js";
 import { parse } from "../lib/fixture_parse.js";
 import { inside } from "../lib/fixture_paths.js";
@@ -94,7 +95,8 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
       if (opts.services !== undefined) throw new Error("--services-from replaces --services");
       opts.services = servicesFrom(opts.servicesFrom.fragment, opts.servicesFrom.names);
     }
-    seed = fixturePreset({ ...opts, daemon: undefined, jira: undefined, engine: undefined });
+    const given = withStandards(opts, base);
+    seed = fixturePreset({ ...given, daemon: undefined, jira: undefined, engine: undefined });
     for (const s of steps)
       if ("stop" in s && !opts.containers?.some((c) => c.feature === s.stop))
         throw new Error(`--then-stop ${s.stop}: no such feature in the --running file`);

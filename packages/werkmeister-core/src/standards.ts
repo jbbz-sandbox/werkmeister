@@ -335,7 +335,8 @@ function loadTree(standardsDir: string): StandardModules {
   for (const filePath of iterStandardFiles(standardsDir)) {
     const meta = parseFrontmatter(filePath);
     const domain = meta["domain"];
-    if (!domain) continue;
+    // It becomes a folder name (`w9r-<domain>-standard`), so a `/` in it could write outside the workspace (SW-1629).
+    if (!domain || !/^[\w.-]+$/.test(String(domain))) continue;
     meta["path"] = filePath;
     meta["root"] = standardsDir;
     if (path.basename(filePath) === "STANDARD.md") {
