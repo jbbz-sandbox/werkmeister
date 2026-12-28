@@ -188,7 +188,7 @@ Optional per stage: `enter`, `gate`, `standards`, `grants` and `role`. Init rend
 
 ### Stage files
 
-Each `stages/<name>.md` uses the sections of a rendered stage `CONTEXT.md`. The text before the first `##` is the stage's one job. Then come `## Inputs`, `## Do NOT load`, `## Process`, `## Outputs` and `## Human check`, plus an optional `## Self-check`. A `##` line inside a code fence is text, not a section. In `## Inputs`, `## Process` and `## Outputs` an unindented `- ` or `N.` line outside a code fence starts an item, and every line under it (a table, an indented paragraph or sub-list, a code fence, a blank line inside) stays in that item as written. Leave out `## Pre-approved` and the issue-start step: werkmeister adds them.
+Each `stages/<name>.md` uses the sections of a rendered stage `CONTEXT.md`. The text before the first `##` is the stage's one job. Then come `## Inputs`, `## Do NOT load`, `## Process`, `## Outputs` and `## Human check`, plus an optional `## Self-check`. A `##` line inside a code fence is text, not a section. In `## Inputs`, `## Process` and `## Outputs` an unindented `- ` or `N.` line outside a code fence starts an item. Every line under it (a table, an indented paragraph or sub-list, a code fence, a blank line inside) stays in that item as written. Leave out `## Pre-approved` and the issue-start step: werkmeister adds them.
 
 Three variables are filled in:
 
@@ -206,7 +206,7 @@ Init checks the whole workflow after it makes the worktrees (a repo's workflow l
 [err]  ICM workflow ~/.werkmeister/workflows/review: stages[0]: grants pr open not allowed (allowed: issue start, issue view, pr push:*)
 ```
 
-It also fails on a `version` other than 1, an empty `stages:`, a stage without `name`, `job`, `writes` or `check`, a missing `stages/<name>.md`, an unknown or empty section, a line in Inputs, Process or Outputs above the section's first item (named by its line number), and an unknown <code v-pre>{{variable}}</code>.
+It also fails on a `version` other than 1, an empty `stages:`, a stage without `name`, `job`, `writes` or `check`, or a missing `stages/<name>.md`. In a stage file it fails on an unknown or empty section, a line in Inputs, Process or Outputs above the section's first item (named by its line number), and an unknown <code v-pre>{{variable}}</code>.
 
 ### Create a workflow
 
@@ -252,7 +252,7 @@ with-fixture-workspace --workflow .werkmeister/fixture/workflows/review workspac
 
 ### Example: a sprint workflow
 
-[`docs/examples/workflows/sprint/`](examples/workflows/sprint/workflow.yaml) runs one Scrum sprint per workspace, for product and delivery work rather than code. It has five stages: `refine` (refined backlog and definition of done), `plan` (sprint goal and sprint backlog), `standup` (one dated progress entry per check-in), `review` (verdicts against the definition of done, demo notes, velocity, carry-over) and `retro` (owned actions and the next sprint's brief). The sprint length and capacity come from each run's `BRIEF.md`. Tracker keys are plain references: the tracker keeps each item's status, and every tracker change is a step for the person.
+[`docs/examples/workflows/sprint/`](examples/workflows/sprint/workflow.yaml) runs one Scrum sprint per workspace, for product and delivery work rather than code. It has five stages. The first three are `refine` (refined backlog and definition of done), `plan` (sprint goal and sprint backlog) and `standup` (one dated progress entry per check-in). Then come `review` (verdicts against the definition of done, demo notes, velocity, carry-over) and `retro` (owned actions and the next sprint's brief). The sprint length and capacity come from each run's `BRIEF.md`. Tracker keys are plain references: the tracker keeps each item's status, and every tracker change is a step for the person.
 
 It shows three optional fields at work. `gate: sprint-plan.md` makes the team's commitment a `status: decided` flip. `standup` repeats, so `review` uses `enter:` to start only once `progress.md` ends with `## Sprint closed`. `grants: [issue view]` lets refine and plan read tracker keys. To use it, copy the folder to `<repo>/.werkmeister/workflows/sprint/` or `~/.werkmeister/workflows/sprint/`, then create a workspace with `--work-type sprint`. [Product-lifecycle workflows](research/product-lifecycle-workflows.md) ranks other candidates.
 

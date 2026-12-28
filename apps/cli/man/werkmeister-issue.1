@@ -11,7 +11,7 @@ Reads or updates one issue in this machine's tracker (\fBwerkmeister machine set
 .IP \(bu 3
 \fBupdate\fR moves its status and/or adds a comment; at least one is required.
 .IP \(bu 3
-\fBcreate\fR files a new issue and prints its URL. \fB\-\-project\fR takes a Jira key, filed on the site of the project that holds it (the workspace's own project first; a specific key beats a project with no key, which beats the default), or a project's name, which files under its key. A key two projects hold is an error naming them: pass \fB\-\-project <name>\fR. \fB\-\-relates <key>\fR (repeatable) then links it "relates to" each key and prints each link; every key's format is checked (exactly one key per value, no comma lists; not that it exists) before the issue is filed. Only trackers with an API path (Jira); file GitHub issues with \fBgh issue create\fR.
+\fBcreate\fR files a new issue and prints its URL. \fB\-\-project\fR takes a Jira key or a project's name, which files under its key. A key is filed on the site of the project that holds it: the workspace's own project first, then a specific key beats a project with no key, which beats the default. A key two projects hold is an error naming them: pass \fB\-\-project <name>\fR. \fB\-\-relates <key>\fR (repeatable) then links it "relates to" each key and prints each link; every key's format is checked (exactly one key per value, no comma lists; not that it exists) before the issue is filed. Only trackers with an API path (Jira); file GitHub issues with \fBgh issue create\fR.
 .PP
 It then places the issue. The component is \fB\-\-component\fR, else the one whose paths cover the files the body names. On a project with a \fBboard:\fR it ranks just below the issues it relates to, else at the bottom of its priority; \fB\-\-blocks <key>\fR links it and ranks it above that issue, \fB\-\-blocked\-by <key>\fR below it. It joins an open group with the same component, work type and named function, unless \fB\-\-no\-group\fR. A body that says "Depends on KEY" needs \fB\-\-blocked\-by KEY\fR, or nothing is filed. After filing, a placement step that fails is a warning, exit 0.
 .IP \(bu 3
@@ -19,7 +19,7 @@ It then places the issue. The component is \fB\-\-component\fR, else the one who
 .IP \(bu 3
 \fBready\fR lists a project's open work in priority order: its board's ready column, else the open issues.
 .IP \(bu 3
-\fBsearch <terms...>\fR lists a project's open issues whose text matches the words (Jira \fBtext ~\fR, GitHub's issue search), so a post\-mortem finds an open ticket for the same change and comments on it or files with \fB\-\-relates\fR to it, instead of filing a parallel one.
+\fBsearch <terms...>\fR lists a project's open issues whose text matches the words (Jira \fBtext ~\fR, GitHub's issue search). A post\-mortem uses it to find an open ticket for the same change. It then comments on that ticket or files with \fB\-\-relates\fR to it, instead of filing a parallel one.
 .PP
 Inside a workspace the issue reference can be left out: it is read from \fB.werkmeister/workspace.yml\fR.
 .SH EXAMPLES

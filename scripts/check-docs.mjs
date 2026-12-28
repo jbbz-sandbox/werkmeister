@@ -16,6 +16,7 @@ import { dirname, join, normalize, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { route } from "../apps/docs-site/site-graph.mjs";
 import { slug } from "../apps/docs-site/slug.mjs";
+import { sentenceLines } from "./check-docs-sentences.mjs";
 import {
   BUILD_FIRST,
   CLI_PACKAGE,
@@ -493,6 +494,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       : []),
     ...pagesOnDisk.flatMap((rel) => jiraKeyLines(rel, readFileSync(join(ROOT, rel), "utf8"))),
     ...pagesOnDisk.flatMap((rel) => phraseLines(rel, readFileSync(join(ROOT, rel), "utf8"))),
+    ...pagesOnDisk.flatMap((rel) => sentenceLines(rel, readFileSync(join(ROOT, rel), "utf8"))),
     // Every docs/*.md, SKIP's records too, and every site page in a docs/ subfolder.
     ...tracked
       .filter((rel) => /^docs\/[^/]+\.md$/.test(rel) || site.PAGES.includes(rel))
