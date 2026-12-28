@@ -371,6 +371,10 @@ const PLATFORM_WALK =
 const RESOLVER_CALLERS =
   " When the fix changes a shared root or path resolver (a function that picks the tool's root, home or infra folder), list every caller that writes or starts something outside the workspace (a daemon or launchd entry, a proxy config, shared infra, the tool's home folder) and settle how the change reaches each before the fix is decided.";
 
+// SW-1414: sw-1403's fix dropped NODE_TEST_CONTEXT; the grep listed its readers, but nothing asked what they guard.
+const DROPPED_ENV_READERS =
+  "When the proposed fix unsets, drops or overrides an env var or flag, list every place that reads it (`git grep`) and what each one guards, and settle each before the fix is decided: the proposed fix says how the change reaches each guard.";
+
 // SW-960: sw-891 gated on CLAUDECODE; the daemon behind the workspace-pr MCP tool and the pane ran the same gate without it.
 const GATE_ROUTES =
   " For a change that gates or refuses a command, every route that runs it is a caller to check: the CLI, daemon or MCP tools, the pane, headless wakes, and other harnesses.";
@@ -732,7 +736,7 @@ const bugfix: Stage[] = [
           GATE_ROUTES +
           SHARED_WRITER_CALLERS,
         // SW-442: sessionBusy had two true cases; stage 01 listed callers, so only review caught the second (sw-418).
-        `When the proposed fix branches on a predicate, list each condition that makes it true and give each one a test. ${PREAPPROVED_INPUT}${UNATTENDED_PATH}${BRANCH_CODE_GRANT}${STATE_CLEAR_POINTS}${HOLD_BOUND}${LOCAL_ENDPOINT}`,
+        `When the proposed fix branches on a predicate, list each condition that makes it true and give each one a test. ${DROPPED_ENV_READERS} ${PREAPPROVED_INPUT}${UNATTENDED_PATH}${BRANCH_CODE_GRANT}${STATE_CLEAR_POINTS}${HOLD_BOUND}${LOCAL_ENDPOINT}`,
         NAME_HISTORY_STEP,
         // SW-564: sw-521's root cause was a permission rule; step 4 listed the callers of one builder and missed two other sources of a matching rule.
         "When the root cause is a permission rule (allow, deny, ask), step 4 lists every source of a matching rule: each builder, each rule derived from a registered command (its `&&` segments included), rules recorded in existing workspaces and how a refresh or migrate removes them, and the list a headless wake passes (`--allowedTools` / `--disallowedTools`). The failing test probes each source. Also `git grep -F` the exact old rule text across the whole repo, tests and `apps/` included, and list each hit as a site the fix must update (SW-820). " +
