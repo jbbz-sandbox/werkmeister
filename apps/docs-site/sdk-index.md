@@ -77,7 +77,7 @@ UI-only tools render an interface in an MCP App client and return little to a sc
 
 <!-- generated:sdk-call-tools -->
 
-64 tools.
+65 tools.
 
 | Tool | What it does | Arguments |
 | --- | --- | --- |
@@ -144,6 +144,7 @@ UI-only tools render an interface in an MCP App client and return little to a sc
 | `resources` | CPU and memory per workspace | `maxAgeMs?: number` |
 | `budget` | Scheduler budget, running and waiting | none |
 | `intercepts` | Telepresence intercept state | none |
+| `workspaces_pane_fill_create_form` | Fill the pane's create form | `fields: object` |
 | `scheduler` | Slot leases and the waiting queue | `op: "allocate" \| "lease" \| "release" \| "admit" \| "grant" \| "grant-later" \| "queue"`, `feature?: string`, `workspace?: string \| null`, `preferredSlot?: integer \| null`, `byPerson?: boolean`, `starting?: object`, `fromQueue?: boolean` |
 
 <!-- /generated -->

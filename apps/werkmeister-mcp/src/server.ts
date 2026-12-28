@@ -7,6 +7,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createLogger, withLogger } from "werkmeister-core/logger";
 import { registerDaemonTools, registerSchedulerTool } from "./daemon_tools.js";
+import { registerFormTool } from "./form_tool.js";
 import { connectInMemoryClient } from "./lib/in_memory.js";
 import { WORKSPACE_SCOPED_TOOLS } from "./scope.js";
 import { registerTools } from "./tools.js";
@@ -44,6 +45,7 @@ export function createServer(opts: { scoped?: boolean; scheduler?: boolean } = {
   registerTools(server);
   registerWorkspaceTools(server);
   registerDaemonTools(server);
+  registerFormTool(server);
   if (opts.scheduler) registerSchedulerTool(server);
   if (opts.scoped) {
     // The SDK's private registry is the only list of what was registered.

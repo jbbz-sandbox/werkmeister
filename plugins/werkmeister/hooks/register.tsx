@@ -435,9 +435,7 @@ export function applyFormFields(
   return { draft: out, problems };
 }
 
-const FORM_TOOL = "workspaces_pane_fill_create_form";
-
-/** The workspaces_pane_fill_create_form tool: fill the Create tab from the prompt, then the person reviews and creates. */
+/** The workspaces_pane_fill_create_form tool (listed by the MCP server, answered here): fill the Create tab from the prompt, then the person reviews and creates. */
 async function fillFormTool($: EngineInterface, input: Record<string, unknown>): Promise<string> {
   await openPane($);
   await openCreate($);
@@ -2005,32 +2003,6 @@ export const register: Register = (on) => {
       name: "workspaces",
       description: "Open the werkmeister workspaces pane",
     });
-    await $.tool.register({
-      name: FORM_TOOL,
-      description:
-        "Served by the werkmeister plugin's /workspaces pane (its hook module, not the werkmeister CLI MCP server). " +
-        "Fills fields of the pane's Create tab (the New Werkmeister Workspace form), so the person can " +
-        "set them from the prompt (e.g. paste a long starting prompt) and review before creating. Opens the pane on " +
-        'the Create tab. Each value replaces the field; "" clears it. Fields: issue_id, feature (lowercase-hyphen ' +
-        'slug), work_type, context_strategy, autonomous ("true" or "false"), model (an alias like sonnet, or a claude-… id), auto_stop ("true" or "false"), services (a list of choices), labels, group (comma-separated member issue keys of a grouped PR), test_path, task, ' +
-        "description, starting_prompt (multi-line). Pass {} as fields to read the current values. Returns what the " +
-        "form holds, values it left out and why, and what is still required. It never creates the workspace: the " +
-        "person presses Create in the pane.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          fields: {
-            type: "object",
-            description: "Field key → value: a string, or a list of strings for services.",
-            additionalProperties: {
-              anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }],
-            },
-          },
-        },
-        required: ["fields"],
-      },
-      isDeferred: false,
-    });
     // A hot reload drops the old environment's timer but leaves the pane open: re-arm it.
     const panes = await $.ui.panes();
     if (panes.some((p) => p.id === PANE)) {
@@ -2111,11 +2083,11 @@ export const register: Register = (on) => {
     return { text: "Workspaces pane opened." };
   });
 
-  // A regex: the tool-name type only lists tools laid when the types were written, and this one registers at start.
-  // The call's input fields arrive on the event itself, beside `tool` and `tool_use_id`.
+  // The MCP server lists this tool (SW-1568), under a name that depends on how it was installed; the call is
+  // answered here and never reaches it. Its input fields arrive on the event itself, beside `tool` and `tool_use_id`.
   on(
     "tool.call",
-    { tool: /^mcp__werkmeister__workspaces_pane_fill_create_form$/ },
+    { tool: /^mcp__.*werkmeister__workspaces_pane_fill_create_form$/ },
     async ($, e) => ({
       result: await fillFormTool($, e as unknown as Record<string, unknown>),
     }),

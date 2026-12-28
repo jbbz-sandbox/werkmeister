@@ -175,7 +175,10 @@ function world(on: On, stubs: McpStub = {}, check: CheckAnswer = CLEAN) {
     return { value: undefined };
   });
   on("command.register", (_$, e) => ({ value: { command: e.name } }));
-  on("tool.register", (_$, e) => ({ value: { tool: `mcp__werkmeister__${e.name}` } }));
+  // SW-1568: a tool the plugin registers shows as a second werkmeister in /mcp.
+  on("tool.register", (_$, e) => {
+    throw new Error(`the plugin registered ${e.name}`);
+  });
   on("mcp.call", async (_$, e) => {
     const key = `${e.server}/${e.tool}`;
     calls.push({ key, args: e.args, via: "mcp" });
@@ -2431,7 +2434,7 @@ test("the workspaces_pane_fill_create_form tool opens the Create tab filled, say
   on("fs.list", () => ({ value: [] }));
   await $.session.start({ cwd: "/elsewhere", surface: "desktop", isInteractive: true });
   const r = await $.tool.call({
-    tool: "mcp__werkmeister__workspaces_pane_fill_create_form",
+    tool: "mcp__plugin_werkmeister_werkmeister__workspaces_pane_fill_create_form",
     fields: { feature: "rate-limit", starting_prompt: "Do it.\nThen test." },
   } as never);
   const text = String((r as { result?: unknown }).result);
