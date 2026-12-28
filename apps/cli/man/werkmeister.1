@@ -60,6 +60,9 @@ Open a workspace in VS Code
 \fBworkspace serve\fR [dir]
 Serve a folder inside this workspace, or with \-\-dashboard a seeded dashboard, on 127.0.0.1 for a browser check
 .TP
+\fBworkspace context\fR
+Print this workspace's context usage so far: each session's peak % of its window and its compactions
+.TP
 \fBworkspace init\fR
 Reconcile a workspace from .werkmeister/workspace.yml: create/remove repo worktrees to match the \fBrepos\fR/\fBservices\fR fields, then (re)generate AGENTS.md / CLAUDE.md / .env / compose.yml. Idempotent — edit workspace.yml and rerun. Inputs resolve as CLI flag > env (WERKMEISTER_*) > workspace.yml.
 .TP
@@ -261,6 +264,7 @@ Restart the daemon, through launchd or systemd when one owns it
 \fBwerkmeister\-workspace\-list\fR(1),
 \fBwerkmeister\-workspace\-code\fR(1),
 \fBwerkmeister\-workspace\-serve\fR(1),
+\fBwerkmeister\-workspace\-context\fR(1),
 \fBwerkmeister\-workspace\-init\fR(1),
 \fBwerkmeister\-workspace\-close\fR(1),
 \fBwerkmeister\-workspace\-abandon\fR(1),
