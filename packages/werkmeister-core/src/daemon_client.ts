@@ -312,7 +312,8 @@ export interface ToolResult<T> {
  * @param args - The tool's arguments. Defaults to none.
  * @param opts - `token`: the bearer token to send; by default `WERKMEISTER_MCP_TOKEN`, else the
  * machine token; `null` sends none. `signal`: aborts the call. `timeoutMs`: how long to wait for
- * the answer, in milliseconds; defaults to 120000.
+ * the answer, in milliseconds; defaults to 120000. `retry`: `false` gives up at once instead of
+ * waiting for a restarting daemon.
  * @returns The tool's {@link ToolResult}. `T` is your assertion about `data`; it is not checked.
  * @throws {@link DaemonUnavailable} when the daemon is not running or something else holds its
  * port: the daemon never ran the tool, so you may run the work another way. Also when *signal*
@@ -338,11 +339,11 @@ export interface ToolResult<T> {
 export async function callTool<T = unknown>(
   name: string,
   args: Record<string, unknown> = {},
-  opts: { token?: string | null; signal?: AbortSignal; timeoutMs?: number } = {},
+  opts: { token?: string | null; signal?: AbortSignal; timeoutMs?: number; retry?: boolean } = {},
 ): Promise<ToolResult<T>> {
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? 120_000);
   const build = buildToSend();
-  const res = await send(`${daemonUrl()}/api/tool`, {
+  const init = {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -352,7 +353,8 @@ export async function callTool<T = unknown>(
     },
     body: JSON.stringify({ name, arguments: args }),
     signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout,
-  });
+  };
+  const res = await send(`${daemonUrl()}/api/tool`, init, opts.retry);
   checkBuild(build, res);
   // The daemon answers every /api/tool call in JSON, bar its empty 401/403 for a bad token or Origin.
   if (

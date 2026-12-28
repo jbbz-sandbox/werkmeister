@@ -34,7 +34,10 @@ import { optimizeReport, runCollection } from "werkmeister-core/stats";
 import { interceptsSnapshot } from "werkmeister-core/status";
 import { z } from "zod";
 
+import { sharedRead } from "./shared_read.js";
 import { adapt } from "./tools.js";
+
+const readResources = sharedRead(getWorkspaceResources);
 
 const DRY_RUN = z
   .boolean()
@@ -478,7 +481,12 @@ export function registerDaemonTools(server: McpServer): void {
       description:
         "Container CPU and memory summed per Compose project, plus the host's load: what the " +
         "VS Code extension polls every 30 s.",
-      inputSchema: {},
+      inputSchema: {
+        maxAgeMs: z
+          .number()
+          .optional()
+          .describe("For pollers: accept a sweep up to this old. Left out: sweep now."),
+      },
       outputSchema: z.looseObject({
         projects: z.record(
           z.string(),
@@ -491,8 +499,8 @@ export function registerDaemonTools(server: McpServer): void {
         }),
       }),
     },
-    async (): Promise<CallToolResult> =>
-      adapt(async () => ({ ...(await getWorkspaceResources()) })),
+    async (args): Promise<CallToolResult> =>
+      adapt(async () => ({ ...(await readResources(args.maxAgeMs)) })),
   );
 
   server.registerTool(
