@@ -4,8 +4,10 @@ import { h } from "vue";
 import "../../../../docs/design/site-theme/tokens.css";
 import CraneHero from "./CraneHero.vue";
 import DictHero from "./DictHero.vue";
+import FeatureRouting from "./FeatureRouting.vue";
 import FieldManual from "./FieldManual.vue";
 import FlowDiagram from "./FlowDiagram.vue";
+import FollowTicket from "./FollowTicket.vue";
 import GateStrip from "./GateStrip.vue";
 import SheetCarousel from "./SheetCarousel.vue";
 import SurfaceTabs from "./SurfaceTabs.vue";
@@ -21,6 +23,7 @@ export default {
     h(DefaultTheme.Layout, null, {
       "home-hero-image": () => h(CraneHero),
       "home-hero-after": () => h(GateStrip),
+      "home-features-before": () => [h(FollowTicket), h(FeatureRouting)],
       "home-features-after": () => h(FieldManual),
       "layout-bottom": () => [h(TapeMeasure), h(UnderConstruction)],
     }),
