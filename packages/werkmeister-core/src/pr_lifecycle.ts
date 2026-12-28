@@ -4627,6 +4627,9 @@ const handRebaseSteps = (wt: string, base: string) =>
   [
     "Finish by hand from the workspace root, each command on its own, as written (no cd, -c or &&):",
     `  git -C ${wt} rebase --no-update-refs origin/${base}`,
+    `Never hand-merge a generated file: take ${base}'s copy and regenerate it.`,
+    // SW-1649: union keeps both sides' lines without a conflict, so a stale line is committed unseen.
+    `One marked merge=union in .gitattributes is never named as a conflict: at each stop, check every \`linguist-generated\` file in \`git -C ${wt} diff --cached --stat\` too.`,
     "At each stop, resolve the files it names, then:",
     `  git -C ${wt} add <file>`,
     `  git -C ${wt} commit -C REBASE_HEAD`,
@@ -4643,7 +4646,6 @@ const conflictSteps = (e: Extract<WakeEvent, { kind: "conflict" }>) =>
     `    werkmeister pr rebase ${path.basename(e.dir)}`,
     "  It regenerates a generated file (a snapshot) at each commit with the repo's registry regenerate:. If it stops on a conflict it aborts and names the files. Then, or if the command is refused:",
     indent(handRebaseSteps(e.dir, e.base)),
-    `  Never hand-merge a generated file: take ${e.base}'s copy and regenerate it.`,
     // SW-890: the lease is the head this wake saw (conflict_head), so a fetch can't move it.
     "  Then push it (a lease on the PR head this message saw; refuses anything but this workspace's own clean branch):",
     `    werkmeister pr push ${path.basename(e.dir)}`,
