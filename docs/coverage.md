@@ -74,3 +74,5 @@ Nothing to set up: after upgrading, the gate rows change with the repo's `servic
 - The CLI's BDD suite (`bdd/`) and the suites that need a real Docker daemon aren't measured.
 - A server a test starts as a child process and stops with a signal reports nothing, for example the MCP server's `dist/main.js`. The code it runs counts only where a test imports it directly.
 - c8 adds about a quarter to a suite's wall time (core: 121 s against 97 s, mean of three paired runs).
+
+SW-1486 test PR, never merged.
