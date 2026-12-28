@@ -3,6 +3,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { repoDirs } from "werkmeister-core/standards";
+import { WORKSPACE_TOKEN_FILES } from "werkmeister-core/workspace_token";
 
 /**
  * *p* resolved under *base*, real path, or null when it escapes it (absolute, `..`, a symlink out).
@@ -23,8 +24,7 @@ function workspaceDir(): string | null {
   return ws && fs.existsSync(ws) ? fs.realpathSync(ws) : null;
 }
 
-/** The files init writes the workspace token to; the second on `harness: cursor`. */
-const TOKEN_FILES = [path.join(".werkmeister", "token"), path.join(".cursor", "mcp.json")];
+const TOKEN_FILES = Object.values(WORKSPACE_TOKEN_FILES).map((f) => path.sep + path.normalize(f));
 
 /**
  * Whether *real* is a file no flag may read, since a run can print what it reads: an `.env*`, a `.git` or the
@@ -36,7 +36,8 @@ function holdsSecret(real: string): boolean {
     if (rel.startsWith("..")) return false;
     return (
       rel.split(path.sep).some((s) => /^\.(env|git$)/i.test(s)) ||
-      TOKEN_FILES.includes(rel.toLowerCase())
+      // In any folder: `harness: cursor` writes one in each code worktree too (SW-1537).
+      TOKEN_FILES.some((f) => (path.sep + rel.toLowerCase()).endsWith(f))
     );
   });
 }

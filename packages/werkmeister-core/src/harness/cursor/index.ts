@@ -12,13 +12,13 @@ import { daemonPort } from "../../daemon_client.js";
 import { run } from "../../proc.js";
 import { warn } from "../../reporter.js";
 import { repoDirs } from "../../workspace_layout.js";
-import { workspaceTokenFile } from "../../workspace_token.js";
+import { WORKSPACE_TOKEN_FILES, workspaceTokenFile } from "../../workspace_token.js";
 import { mcpLayout } from "../mcp/index.js";
 import type { HarnessLayout } from "../types.js";
 
 // The paths `grok inspect` reported on 1.0.116.
 export const CURSOR_HOOKS_FILE = ".cursor/hooks.json";
-export const CURSOR_MCP_FILE = ".cursor/mcp.json";
+const CURSOR_MCP_FILE = WORKSPACE_TOKEN_FILES.cursor;
 
 export const cursorLayout: HarnessLayout = {
   ...mcpLayout,
