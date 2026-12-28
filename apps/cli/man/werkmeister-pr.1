@@ -39,6 +39,8 @@ A base that moved only by version bumps (a changesets release: CHANGELOG.md file
 .IP \(bu 3
 Each \fBgate\fR test row also counts the test rows other workspaces' gates are running. It waits while available memory less their containers' compose memory limits and its own would fall under \fBbudget.free_memory\fR. After 10 min it reads \fBnot run: … rerun\fR and the gate exits 75. A running row holds its limit in \fB~/.werkmeister/gate\-rows/\fR until it ends; a file a killed gate left stops counting after 3 min. \fBbudget.free_memory: 0\fR turns it off.
 .IP \(bu 3
+When the services a gate starts don't fit the budget together, their rows run in turns: the gate stops the containers it started, never one that was up before it, and starts the next service. Such a \fBpr gate\fR leaves none of them up for \fBpr open\fR. A service that can't fit beside the feature's own containers fails its start row at once (exit 1, not 75: a rerun ends the same way). Give the Docker VM more memory, stop what runs with \fBwerkmeister feature stop\fR, or name the service in \fBskip_tests\fR with a reason.
+.IP \(bu 3
 \fBadopt\fR records a PR opened outside the workspace.
 .IP \(bu 3
 \fBwatch\fR resumes each opening session once its PR merges, ships or closes; \fB\-\-install\fR schedules it.

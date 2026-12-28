@@ -155,6 +155,7 @@ import {
   readHostLoad,
   readHostMemory,
   readVmLoad,
+  serviceStarts,
   waitForHostLoadNow,
   waitForMacLoad,
 } from "./scheduler_state.js";
@@ -321,6 +322,8 @@ export interface Deps {
     feature: string,
     service: string,
     composeName?: string,
+    /** Throw `NO_CAPACITY` at once when there is no room, waiting for none. */
+    noWait?: boolean,
   ) => Promise<void>;
   /** Write compose.gate.yml from *services*; the services whose compose.yml entry it changes. */
   gateCompose: (ws: string, feature: string, services: ServicesConfig) => string[];
@@ -411,10 +414,11 @@ export function defaultDeps(): Deps {
       const granted = await grantWaiters().catch((e: Error) => [`waiting queue: ${e.message}`]);
       return { lines: [...lines, ...granted.map((f) => `${f}: started from the waiting queue`)] };
     },
-    startService: (ws, feature, service, composeName) =>
+    startService: (ws, feature, service, composeName, noWait) =>
       startService(feature, ws, service, composeName, {
         skipCurrentSetups: true,
         waitMs: Math.max(0, capacityDeadline - Date.now()),
+        noWait,
       }),
     portHolders: (ws, feature, services) => portHolders(feature, ws, services),
     gateCompose: (ws, feature, services) =>
@@ -563,6 +567,8 @@ export interface GateResult {
   retry?: true;
   /** Docker dropped or was unreachable under a row or a start (SW-1606). */
   dockerDropped?: true;
+  /** Set when the budget didn't hold the services together, so they ran in turns: the containers stopped between (SW-1640). */
+  inTurns?: string[];
   /** `none` when the release check ran and found nothing to bump: the merge ships without a tag (SW-193). */
   release?: "none";
 }
@@ -1070,6 +1076,7 @@ export async function runGate(
     testsOnly = false,
     rebase = false,
     keepStarted = false,
+    leftUp = [],
     reuse = false,
   }: {
     testsOnly?: boolean;
@@ -1077,6 +1084,8 @@ export async function runGate(
     reuse?: boolean;
     /** SW-1046: `pr open` re-gates next; stopping them would queue its starts for capacity again. The idle reaper still stops them. */
     keepStarted?: boolean;
+    /** SW-1640: what this command's earlier gates started and left up, added to here; a turn may stop them. */
+    leftUp?: string[];
     /** SW-857: rebase an unpushed branch behind its base, as `pr open` does. */
     rebase?: boolean;
   } = {},
@@ -1119,6 +1128,7 @@ export async function runGate(
       run,
       reuse,
       pass,
+      leftUp,
     );
     result.checks.unshift(snapshot);
   } finally {
@@ -1153,14 +1163,16 @@ export async function runGate(
       }
       result?.checks.push({ name: "containers", ok: true, detail });
     }
-    if (started.length && keepStarted && result?.ok)
+    // Not after turns: the last one's container would leave no room for `pr open`'s first start (SW-1640).
+    if (started.length && keepStarted && result?.ok && !result.inTurns) {
+      leftUp.push(...started);
       result.checks.push({
         name: "containers",
         ok: true,
         detail: `started ${started.join(", ")} for the gate, left running for \`pr open\``,
       });
-    else if (started.length) {
-      recordGateStop(ws, started, startedMs);
+    } else if (started.length) {
+      recordGateStop(ws, [...(result?.inTurns ?? []), ...started], startedMs);
       const stop = await deps.run("docker", ["stop", ...started]);
       result?.checks.push({
         name: "containers",
@@ -1662,6 +1674,7 @@ async function gateChecks(
   run: string,
   reuse = false,
   pass: PassState = {},
+  leftUp: string[] = [],
 ): Promise<GateResult> {
   const tag = runTag(ws);
   let rowStart = Date.now();
@@ -1698,8 +1711,44 @@ async function gateChecks(
   };
   // A start that passes adds no check, so without its own row its capacity wait would land in the next row (SW-1101).
   const startTimed = async (...args: Parameters<Deps["startService"]>) => {
-    await deps.startService(...args);
-    recordRow(`start ${args[2]}`, true);
+    const [ws, feature, svc, composeName] = args;
+    // SW-1640: an earlier worktree's containers make room first; no wait frees what this command holds.
+    const fits =
+      leftUp.length > 0 &&
+      (await deps.startService(ws, feature, svc, composeName, true).then(
+        () => true,
+        async (e) => {
+          if (!noRoom(e)) throw e;
+          await stopLeftUp(svc);
+          return false;
+        },
+      ));
+    if (!fits) await deps.startService(...args);
+    recordRow(`start ${svc}`, true);
+  };
+  const noRoom = (e: unknown) =>
+    ["NO_CAPACITY", "OWN_SET_FULL"].includes((e as { code?: string }).code ?? "");
+  // SW-1640: services with no room beside the containers this gate started, and the compose file each starts
+  // from. Their rows run last, one at a time, each after the gate stops what it started before.
+  const putOff = new Map<string, string | undefined>();
+  const turnStops: string[] = [];
+  const began = Date.now();
+  /** Start *svc*, or put it off when there is no room now and the gate itself holds some; true when started. */
+  const startOrPutOff = async (feature: string, svc: string, composeName?: string) => {
+    const holds = started.length + leftUp.length > 0;
+    try {
+      await startTimed(ws, feature, svc, composeName, holds);
+      return true;
+    } catch (e) {
+      if (!holds || !noRoom(e)) throw e;
+      if (started.length + leftUp.length > 0) {
+        putOff.set(svc, composeName);
+        return false;
+      }
+      // Making room stopped all it held: from here a wait can help.
+      await startTimed(ws, feature, svc, composeName);
+      return true;
+    }
   };
   /** Every row that took time goes through here, so each one is timed and a failed one is logged (SW-404). */
   const push = (check: GateCheck) => {
@@ -1795,6 +1844,7 @@ async function gateChecks(
       ...extra,
       ...(retry && { retry: true as const }),
       ...(dockerDropped && { dockerDropped: true as const }),
+      ...((putOff.size > 0 || turnStops.length > 0) && { inTurns: turnStops }),
     };
   };
   // Admission prices reservations, not the host's live memory: Claude Code stops an idle background
@@ -2370,6 +2420,7 @@ async function gateChecks(
   const listed = await ps();
   // `docker ps` lists paused containers too: they stay in `running` (their ports are held) but are no ✓ (SW-391).
   const running = new Set(listed.map(([name]) => name));
+  const upBefore = new Set([...running].filter((c) => !leftUp.includes(c)));
   const paused = new Set(listed.filter(([, state]) => state === "paused").map(([name]) => name));
   // SW-1070: a start that waited for capacity stops the containers read above while it waits (SW-675),
   // and they stay stopped when it gives up; a row run in one fails and blames an outside stop.
@@ -2390,6 +2441,45 @@ async function gateChecks(
       .map((s) => containerOf(feature, s))
       .find((c) => running.has(c));
     return sibling ?? null;
+  };
+  /** *svc*'s container is up by this gate's own start, with what compose started beside it (a database). */
+  const startedHere = async (svc: string) => {
+    const [own, ...beside] = serviceStarts(ws, svc).map((s) => containerOf(feature, s));
+    running.add(own);
+    const now = beside.length ? (await ps()).map(([name]) => name) : [];
+    for (const c of [own, ...beside.filter((b) => now.includes(b) && !upBefore.has(b))])
+      if (!started.includes(c)) started.push(c);
+  };
+  /** Stop *containers*, all of them this command's own starts, to make room for *svc* (SW-1640). */
+  const stopForRoom = async (containers: string[], svc: string) => {
+    const now = new Set((await ps()).map(([name]) => name));
+    const mine = [...new Set(containers)].filter((c) => now.has(c));
+    if (!mine.length) return;
+    turnStops.push(...mine);
+    recordGateStop(ws, turnStops, began);
+    const stop = await deps.run("docker", ["stop", ...mine]);
+    const list = mine.join(", ");
+    add(
+      "containers",
+      true,
+      stop.code
+        ? `could not stop ${list} to make room for ${svc} — ${stop.stderr.trim()}`
+        : `stopped ${list} to make room for ${svc}`,
+    );
+    if (stop.code) return;
+    for (const held of [started, leftUp])
+      held.splice(0, held.length, ...held.filter((c) => !mine.includes(c)));
+    for (const c of mine) running.delete(c);
+  };
+  /** Stop what earlier worktrees' gates left up, but not what this repo's own rows use. */
+  const stopLeftUp = async (svc: string) => {
+    const used = [...((repo["services"] ?? []) as string[]), ...rendered]
+      .flatMap((s) => serviceStarts(ws, s))
+      .map((s) => containerOf(feature, s));
+    await stopForRoom(
+      leftUp.filter((c) => !used.includes(c)),
+      svc,
+    );
   };
 
   // Fails before any test runs: a start that hits a bound port fails ten minutes late otherwise (SW-173).
@@ -2735,8 +2825,7 @@ async function gateChecks(
     touchExecMarker(ws);
     try {
       await startTimed(ws, feature, pick);
-      running.add(containerOf(feature, pick));
-      started.push(containerOf(feature, pick));
+      await startedHere(pick);
       clearEarlierStart(pick);
     } catch (e) {
       await startFailedOrSkipped(pick, e);
@@ -2797,9 +2886,10 @@ async function gateChecks(
       if (wasRunning) recreated.push(svc);
       touchExecMarker(ws);
       try {
-        await startTimed(ws, feature, svc, GATE_COMPOSE_FILE);
-        if (!wasRunning) started.push(container);
-        running.add(container);
+        // A running one is only recreated, in the room it already holds.
+        if (wasRunning) await startTimed(ws, feature, svc, GATE_COMPOSE_FILE);
+        else if (!(await startOrPutOff(feature, svc, GATE_COMPOSE_FILE))) continue;
+        if (!wasRunning) await startedHere(svc);
       } catch (e) {
         await startFailed(`start ${svc}`, e, "with the branch's container settings: ");
       }
@@ -2814,7 +2904,9 @@ async function gateChecks(
       `compose.yml still names ${renamed.map((s) => `${s} as ${toRendered(s)}`).join(", ")} — ` +
         "resync the machine registry with `werkmeister registry`",
     );
-  const ownStarts = testedIds.filter((s) => !running.has(containerOf(feature, s)));
+  const ownStarts = testedIds.filter(
+    (s) => !running.has(containerOf(feature, s)) && !putOff.has(s),
+  );
   // Services whose startService call is skipped because a container is up; a recreated one was restarted
   // above, and one the release check started (SW-638) is the gate's own.
   const alreadyUp = testedIds
@@ -2825,9 +2917,8 @@ async function gateChecks(
   for (const svc of ownStarts) {
     touchExecMarker(ws);
     try {
-      await startTimed(ws, feature, svc);
-      running.add(containerOf(feature, svc));
-      started.push(containerOf(feature, svc));
+      if (!(await startOrPutOff(feature, svc))) continue;
+      await startedHere(svc);
       clearEarlierStart(svc);
     } catch (e) {
       await startFailedOrSkipped(svc, e);
@@ -2941,9 +3032,85 @@ async function gateChecks(
     }
   }
 
-  for (const svc of reused ? [] : touched) {
+  const slot = Number(readEnv(ws, "WERKMEISTER_SLOT"));
+  // Only a served endpoint has a baseline; the test check already proved a container ran the rest.
+  const isServed = (s: string) => ["api", "web"].includes(services[s]?.["type"] ?? "");
+  const probed = new Set<string>();
+  /** The baseline rows not written yet; with *onlyUp*, those a turn is about to take the container from (SW-1640). */
+  const baselines = async (onlyUp = false) => {
+    if (testsOnly || reused) return;
+    for (const svc of touched.filter((s) => local.has(s) && isServed(s) && !probed.has(s))) {
+      const up = running.has(containerOf(feature, svc));
+      if (onlyUp && !up) continue;
+      probed.add(svc);
+      const def = services[svc] ?? {};
+      const why = reason(skips[svc]);
+      if (why) {
+        add(`baseline ${svc}`, true, `skipped: ${why}`);
+        continue;
+      }
+      if (!up) {
+        add(
+          `baseline ${svc}`,
+          false,
+          startError(svc) ?? "container not running — run `werkmeister feature up`",
+        );
+        continue;
+      }
+      const port = getServicePort(slot, def["port_offset"] ?? 0);
+      const health = healthEndpointOf(def);
+      const what = health.startsWith("/")
+        ? `GET http://localhost:${port}${health}`
+        : `${health || "tcp"} localhost:${port}`;
+      let r = await deps.probe(port, health);
+      // SW-1590: a busy host or an idle page answers late once; a page that is down times out again.
+      const retried = r.detail === "timeout";
+      if (retried) r = await deps.probe(port, health);
+      const detail = `${what} → ${r.detail}${retried ? ", retried once after timeout" : ""}`;
+      // A daemon that dropped earlier in the run took this endpoint with it, back or not (SW-1606).
+      if (!r.ok && (dockerDropped || (await dockerCause())))
+        push({
+          name: `baseline ${svc}`,
+          ok: false,
+          detail: `${detail}\nDocker dropped during this gate. ${DOCKER_RERUN}`,
+          retry: true,
+        });
+      else add(`baseline ${svc}`, r.ok, detail);
+    }
+  };
+
+  /** Stop what this gate started, never what was up before it, then start the put-off *svc* (SW-1640). */
+  const takeTurn = async (svc: string) => {
+    await baselines(true);
+    await stopForRoom([...started, ...leftUp], svc);
+    const composeName = putOff.get(svc);
+    touchExecMarker(ws);
+    try {
+      await startTimed(ws, feature, svc, composeName);
+      await startedHere(svc);
+      clearEarlierStart(svc);
+    } catch (e) {
+      if (composeName)
+        await startFailed(`start ${svc}`, e, "with the branch's container settings: ");
+      else await startFailedOrSkipped(svc, e);
+    }
+    await dropStopped();
+  };
+  const turnOf = (svc: string) => [svc, toRendered(svc)].find((id) => id && putOff.has(id));
+  const inOrder = [
+    ...touched.filter((s) => !turnOf(s)),
+    ...[...putOff.keys()].flatMap((id) => touched.filter((s) => turnOf(s) === id)),
+  ];
+  const turnsTaken = new Set<string>();
+
+  for (const svc of reused ? [] : inOrder) {
     // A refused one's row would test compose.yml's container, not the branch's (SW-891).
     if (covers[svc] || refused.has(svc)) continue;
+    const turn = turnOf(svc);
+    if (turn && !turnsTaken.has(turn)) {
+      turnsTaken.add(turn);
+      await takeTurn(turn);
+    }
     const cmd = serviceTestCommand(svc, services[svc], archetypes);
     const why = reason(skips[svc]);
     const noTests = serviceNoTests(services[svc]);
@@ -3035,44 +3202,7 @@ async function gateChecks(
 
   if (testsOnly) return done();
 
-  const slot = Number(readEnv(ws, "WERKMEISTER_SLOT"));
-  // Only a served endpoint has a baseline; the test check already proved a container ran the rest.
-  const isServed = (s: string) => ["api", "web"].includes(services[s]?.["type"] ?? "");
-  for (const svc of (reused ? [] : touched).filter((s) => local.has(s) && isServed(s))) {
-    const def = services[svc] ?? {};
-    const why = reason(skips[svc]);
-    if (why) {
-      add(`baseline ${svc}`, true, `skipped: ${why}`);
-      continue;
-    }
-    if (!running.has(containerOf(feature, svc))) {
-      add(
-        `baseline ${svc}`,
-        false,
-        startError(svc) ?? "container not running — run `werkmeister feature up`",
-      );
-      continue;
-    }
-    const port = getServicePort(slot, def["port_offset"] ?? 0);
-    const health = healthEndpointOf(def);
-    const what = health.startsWith("/")
-      ? `GET http://localhost:${port}${health}`
-      : `${health || "tcp"} localhost:${port}`;
-    let r = await deps.probe(port, health);
-    // SW-1590: a busy host or an idle page answers late once; a page that is down times out again.
-    const retried = r.detail === "timeout";
-    if (retried) r = await deps.probe(port, health);
-    const detail = `${what} → ${r.detail}${retried ? ", retried once after timeout" : ""}`;
-    // A daemon that dropped earlier in the run took this endpoint with it, back or not (SW-1606).
-    if (!r.ok && (dockerDropped || (await dockerCause())))
-      push({
-        name: `baseline ${svc}`,
-        ok: false,
-        detail: `${detail}\nDocker dropped during this gate. ${DOCKER_RERUN}`,
-        retry: true,
-      });
-    else add(`baseline ${svc}`, r.ok, detail);
-  }
+  await baselines();
 
   // Only when no container could run it before the tests (SW-638).
   if (releaseRuns && !checks.some((c) => c.name === "release")) {
@@ -3227,8 +3357,9 @@ export async function gatePrs(
   let ok = true;
   // Every failure a capacity wait: the command exits 75, rerun (SW-668).
   let retryOnly = true;
+  const leftUp: string[] = [];
   for (const f of files) {
-    const g = await runGate(ws, f, deps, { keepStarted: true });
+    const g = await runGate(ws, f, deps, { keepStarted: true, leftUp });
     ok &&= g.ok;
     if (!g.ok && !g.retry) retryOnly = false;
     lines.push(...formatGate(f.stem, g));
@@ -3259,6 +3390,7 @@ export async function gateTests(
   let ok = true;
   // Every failure a capacity wait: the command exits 75, rerun (SW-668).
   let retryOnly = true;
+  const leftUp: string[] = [];
   for (const dir of dirs) {
     // A PR file, when one exists, supplies its base and skip_tests.
     const file = all.filter((f) => f.dir === dir && !superseded(f, all)).at(-1) ?? {
@@ -3269,7 +3401,7 @@ export async function gateTests(
       title: "",
       body: "",
     };
-    const g = await runGate(ws, file, deps, { testsOnly: true, keepStarted: true });
+    const g = await runGate(ws, file, deps, { testsOnly: true, keepStarted: true, leftUp });
     ok &&= g.ok;
     if (!g.ok && !g.retry) retryOnly = false;
     lines.push(...formatGate(dir, g));
