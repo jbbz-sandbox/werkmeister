@@ -35,11 +35,11 @@ Footer (home page): Contributing (`docs/contributing.md` on GitHub) and Third-pa
 
 | Pillar | Page |
 |---|---|
-| Human-in-the-loop gates | [pillars/gates.md](pillars/gates.md) (placeholder) |
+| Human-in-the-loop gates | [pillars/gates.md](pillars/gates.md) |
 | Agent workflows | [pillars/workflows.md](pillars/workflows.md) |
 | The right setup for every task | [pillars/setup.md](pillars/setup.md) |
-| SDLC management | [pillars/sdlc.md](pillars/sdlc.md) (placeholder) |
-| Metrics and self-improvement loops | [pillars/metrics.md](pillars/metrics.md) (placeholder) |
+| SDLC management | [pillars/sdlc.md](pillars/sdlc.md) |
+| Metrics and self-improvement loops | [pillars/metrics.md](pillars/metrics.md) |
 | Resource and container management | [concepts.md](concepts.md) |
 | Extensibility | [extend/index.md](extend/index.md) |
 
