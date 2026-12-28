@@ -17,7 +17,7 @@ graduate: override the derived reference\-file slug
 .PP
 \fBcontext\fR prints the workspace's notes context for a fresh Claude Code window. It is the SessionStart hook's target: it reads the hook's payload on stdin, never fails, and always exits 0.
 .PP
-\fBgraduate\fR scaffolds an open \fBdecision\fR note into the standards tree. At a terminal it asks for the domain and kind; otherwise pass \fB\-\-domain\fR and \fB\-\-kind\fR.
+\fBgraduate\fR scaffolds an open \fBdecision\fR note into the standards tree. At a terminal it asks for the domain and kind; otherwise pass \fB\-\-domain\fR and \fB\-\-kind\fR. It opens a draft PR on the standards repo and leaves the configured checkout alone; \fBwerkmeister standards edit\fR opens the change again to fill in its placeholders. A standards tree with no git \fBorigin\fR is written in place instead.
 .SH EXAMPLES
 .PP
 .nf

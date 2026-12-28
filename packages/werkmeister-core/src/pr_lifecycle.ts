@@ -163,6 +163,7 @@ import {
 } from "./scheduler_state.js";
 import { getServicePort } from "./slots.js";
 import { repoDirs } from "./standards.js";
+import { standardsEditBlocker } from "./standards_pr.js";
 import { STDIN_GUARD, TEMP_HOME_SCRIPT } from "./temp_home.js";
 import { readTurboTasks, recordTestRuns } from "./test_runs.js";
 import { childEnv, shellQuote, toolBin } from "./tool_bins.js";
@@ -6959,6 +6960,9 @@ async function closeOutLocked(
 ): Promise<{ command: string; output: string; path: string; terminals: string[] }> {
   const command = `werkmeister workspace ${why ? "abandon <reason>" : "close"} ${name}`;
   const cfg = loadConfigFile(ws, null);
+  // SW-1516: close-out skips removalBlockers, and the post-mortem just before it is what makes these edits.
+  const edit = standardsEditBlocker(ws);
+  if (edit) throw new WorkspaceError(`'${name}' is not closed out: ${edit}.`);
   // SW-108: a run's lessons go with the workspace unless someone asks for them on purpose.
   // A retry (closeout.md written, removal failed) already passed this.
   const postmortem = path.join(ws, "postmortem.md");

@@ -542,7 +542,9 @@ export const AUTONOMOUS_RULES = [
     "pr adopt",
     "issue view",
     "skills",
-    "standards",
+    // SW-1516: no bare `standards`: `edit` and `pr` write the machine's standards repo and open a PR on it.
+    "standards check",
+    "standards match",
     "notes context",
   ].flatMap((cmd) => cli(`${cmd}:*`)),
   // SW-1085: exact: a ref would move any ticket, and --attach rewrites the issue_id the --relates rule keys on.

@@ -24,9 +24,19 @@ import { standardsDirPath } from "./global_config.js";
 import { type Note, openDecisions } from "./notes.js";
 import { run } from "./proc.js";
 import { fnmatch, loadStandardsModules } from "./standards.js";
+import {
+  discardStandardsEdit,
+  openStandardsEdit,
+  publishStandardsEdit,
+  standardsEditBlocker,
+  standardsEditBranch,
+  standardsEditDirty,
+} from "./standards_pr.js";
 import type { DecisionSource } from "./strategies/types.js";
 
 const _GIT_TIMEOUT = 5; // seconds; this can run from a SessionStart path
+
+const MERGED_AT = ["--json", "mergedAt", "--jq", ".mergedAt"];
 
 export const KINDS: readonly string[] = ["rule", "example", "anti-pattern"];
 
@@ -203,6 +213,9 @@ export const noteDecisions: DecisionSource = {
  * "scaffold sitting untracked in someone's working copy" from "this rule is
  * real now".
  *
+ * A graduation by PR has landed when the PR is merged: a `rule` goes into a file
+ * git already tracks, which says nothing (SW-1516).
+ *
  * Returns the notes it closed. Silent and best-effort: a standards tree that is
  * not a git checkout leaves every note `graduating`, which is the honest answer
  * — nothing can confirm the rule landed, so nothing claims it did.
@@ -221,19 +234,28 @@ export function reconcileGraduating(
   }
   const dir = standardsDir ?? standardsDirPath();
   const closed: Note[] = [];
+  /** Its trimmed stdout, or null when it failed. */
+  const ask = (...cmd: string[]): string | null => {
+    try {
+      const res = run(cmd, { capture: true, timeout: _GIT_TIMEOUT, cwd: dir });
+      return res.status === 0 ? res.stdout.trim() : null;
+    } catch {
+      return null;
+    }
+  };
+  // One call for all notes: they share the branch. Named here, never read from a note, which can hold any PR's URL.
+  const merged =
+    pending.some((n) => n.frontmatter["pr_since"]) && !standardsEditBlocker(workspaceRoot)
+      ? ask("gh", "pr", "view", standardsEditBranch(workspaceRoot), ...MERGED_AT)
+      : null;
   for (const note of pending) {
     const rel = String(note.frontmatter["graduated_to"]);
-    let tracked = false;
-    try {
-      tracked =
-        run(["git", "-C", dir, "ls-files", "--error-unmatch", rel], {
-          capture: true,
-          timeout: _GIT_TIMEOUT,
-        }).status === 0;
-    } catch {
-      tracked = false;
-    }
-    if (tracked) {
+    const since = note.frontmatter["pr_since"];
+    // A PR merged before the graduation is an earlier one of the same branch.
+    const landed = since
+      ? Date.parse(merged ?? "") > Date.parse(String(since))
+      : ask("git", "ls-files", "--error-unmatch", rel) !== null;
+    if (landed) {
       decisions.mark(workspaceRoot, note, { status: "graduated" });
       closed.push(note);
     }
@@ -415,4 +437,68 @@ export function graduateNote(
     note_path: note["path"],
     graduated_to: graduatedTo,
   };
+}
+
+/**
+ * {@link graduateNote} by pull request: writes the placeholder in a git worktree of the
+ * standards repo inside the workspace, pushes it on a branch named after the workspace and opens a
+ * draft PR (or adds to the open one). The checkout your werkmeister config names is never
+ * edited. A standards folder with no `origin` remote has nowhere to open a PR, so it is
+ * written in place, as {@link graduateNote} does. Runs `git` and `gh`.
+ *
+ * @param workspaceRoot - The workspace folder the note belongs to.
+ * @param note - The decision note, as {@link parseNote} or {@link listNotes} returns it.
+ * @param options - Where to write and in what form; see {@link GraduateNoteOptions}.
+ * @returns What {@link graduateNote} returns, plus `pr_url`: the PR's address, or null when
+ *   the folder was written in place. With a PR, the worktree the paths are in is removed;
+ *   `werkmeister standards edit` opens it again at the same place.
+ * @throws `GraduationError` as {@link graduateNote} does, and when the workspace has an
+ *   unpublished standards edit, or a fetch, push or `gh` call fails. After a failed push or
+ *   PR the worktree is kept and the message says how to finish.
+ *
+ * @example
+ * ```ts
+ * import { graduateNoteByPr, listNotes } from "werkmeister-core/sdk";
+ *
+ * const ws = "/work/my-workspace";
+ * const decision = listNotes(ws).find((n) => n.type === "decision");
+ * if (decision) {
+ *   const { pr_url } = await graduateNoteByPr(ws, decision, { domain: "testing", kind: "rule" });
+ *   console.log(pr_url ?? "written in place; commit it by hand");
+ * }
+ * ```
+ */
+export async function graduateNoteByPr(
+  workspaceRoot: string,
+  note: Note,
+  options: Omit<GraduateNoteOptions, "standardsDir">,
+): Promise<Record<string, any>> {
+  try {
+    const edit = await openStandardsEdit(workspaceRoot);
+    if (!edit) return { ...graduateNote(workspaceRoot, note, options), pr_url: null };
+    // Its changes would go out under this note's title.
+    if (!edit.opened && (await standardsEditDirty(edit)))
+      throw new GraduationError(
+        `${edit.dir} has uncommitted changes. Publish them first with \`werkmeister standards pr --title "<title>"\``,
+      );
+    let result: Record<string, any>;
+    try {
+      result = graduateNote(workspaceRoot, note, { ...options, standardsDir: edit.tree });
+    } catch (e) {
+      if (edit.opened) await discardStandardsEdit(edit);
+      throw e;
+    }
+    const decisions = options.decisions ?? noteDecisions;
+    // Before publishing: a failed publish is finished by `standards pr`, which knows no note.
+    decisions.mark(workspaceRoot, note, { pr_since: new Date().toISOString() });
+    const cite = decisions.cite(workspaceRoot, note);
+    const { url } = await publishStandardsEdit(workspaceRoot, {
+      title: `Graduate ${options.slug || note["slug"]} into ${options.domain}`,
+      body: `A ${options.kind} scaffolded from ${cite} in workspace ${path.basename(workspaceRoot)}. A draft until its TODO(graduate) placeholders are filled in.`,
+    });
+    return { ...result, pr_url: url };
+  } catch (e) {
+    if (e instanceof GraduationError) throw e;
+    throw new GraduationError(e instanceof Error ? e.message : String(e));
+  }
 }

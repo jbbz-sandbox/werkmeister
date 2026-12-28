@@ -90,9 +90,11 @@ async function printNotes(feature: string): Promise<void> {
           slug: null,
         });
         info(
-          `Scaffolded ${result["scaffold_path"]} — run w9r-author to fill it ` +
-            "in, then `werkmeister skills check`. Commit it in the standards repo; " +
-            "the note stays open until that file is tracked.",
+          result["pr_url"]
+            ? `Scaffolded ${result["graduated_to"]} in ${result["pr_url"]} (a draft) — run w9r-author to fill it in.`
+            : `Scaffolded ${result["scaffold_path"]} — run w9r-author to fill it ` +
+                "in, then `werkmeister skills check`. Commit it in the standards repo; " +
+                "the note stays open until that file is tracked.",
         );
       } catch (exc) {
         if (exc instanceof GraduationError) {

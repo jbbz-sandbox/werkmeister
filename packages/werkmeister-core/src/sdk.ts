@@ -58,7 +58,12 @@ export type {
   FindingKind,
   Skipped,
 } from "./fragment_detect/types.js";
-export { type GraduateNoteOptions, GraduationError, graduateNote } from "./graduate.js";
+export {
+  type GraduateNoteOptions,
+  GraduationError,
+  graduateNote,
+  graduateNoteByPr,
+} from "./graduate.js";
 export { type ClaudeSessionSignal, relayPickedUp } from "./harness/claude/session.js";
 export { harnessLayoutFor } from "./harness/layout.js";
 export type {

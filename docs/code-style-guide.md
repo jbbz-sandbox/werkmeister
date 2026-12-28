@@ -50,7 +50,7 @@ Decided in SW-1352.
 
 - **One checkout per machine.** The standards repo has one checkout per machine, found through `overrides.standards_dir` (default `~/.werkmeister/standards`). A workspace gets no standards worktree of its own. Standards for one repo's own code go in `<repo>/.werkmeister/standards/` instead. They load from the workspace's own worktree, so they are pinned and reviewed with that repo's code.
 - **Pinned per wave.** The checkout stays on `main` and should move only at the start of a wave, when the CLI is rebuilt (SW-1220). ICM stages read it live, so its HEAD is the wave's standards. No wave step pulls it yet (SW-1514, below), so until then it moves only when someone pulls it. JIT workspaces copy the modules into their `w9r-<domain>-standard` skills at init.
-- **Changed by PR.** Every change to the standards repo, post-mortem edits and new modules included, goes through a PR there. Nobody commits to the checkout's `main`.
+- **Changed by PR.** Every change to the standards repo, post-mortem edits and new modules included, goes through a PR there. Nobody commits to the checkout's `main`, and `werkmeister standards check` warns when its changes are not on origin. `werkmeister standards edit` opens a worktree of the repo inside the workspace, on the branch `<user>/<workspace>-standards`; `werkmeister standards pr --title "<title>"` opens the PR and removes the worktree. `werkmeister notes graduate` does both itself; its PR stays a draft until the `TODO(graduate)` placeholders are filled in. Close-out refuses while an edit is not published.
 - **Kept in their own repo.** The alternatives, and why not:
   - Moving them into werkmeister as a default set: only some modules are generic (others are about one org's auth, data or service stack), and today an override replaces the default rather than adding to it.
   - Shipping them as a package: the tree would be read-only, and `notes graduate` writes to it.
@@ -59,8 +59,6 @@ Decided in SW-1352.
 Not built yet:
 
 - [SW-1514](https://jory-group.atlassian.net/browse/SW-1514): wave start pulls the checkout and records its commit. Until then, run `git pull --ff-only` in the checkout at wave start, by hand.
-- [SW-1515](https://jory-group.atlassian.net/browse/SW-1515): `werkmeister standards check` warns about a dirty checkout, or one ahead of origin.
-- [SW-1516](https://jory-group.atlassian.net/browse/SW-1516): post-mortem edits and `notes graduate` open the PR themselves. Until then, make the branch and the PR by hand.
 
 ## Candidate standards
 

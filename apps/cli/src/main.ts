@@ -816,14 +816,16 @@ const SPECS: CommandSpec[] = [
     configure: (cmd) => {
       cmd
         .description(
-          "Validate the configured standards tree (structural regression gate) and match paths against it",
+          "Validate the configured standards tree (structural regression gate), match paths against it, and change it by PR",
         )
         .addArgument(
           new Argument(
             "<action>",
             "check: exit 1 if any standard module is structurally malformed; " +
-              "match: print the configured standards and which applies_to globs each file matches, as JSON",
-          ).choices(["check", "match"]),
+              "match: print the configured standards and which applies_to globs each file matches, as JSON; " +
+              "edit: open this workspace's own worktree of the standards repo and print its path; " +
+              "pr: commit that edit, open its PR and remove the worktree",
+          ).choices(["check", "match", "edit", "pr"]),
         )
         .argument(
           "[files...]",
@@ -833,13 +835,17 @@ const SPECS: CommandSpec[] = [
           "--tree <dir>",
           "standards tree to check or match (default: the configured one); check then doesn't check the repos' own trees",
         )
-        .option("--repo <checkout>", "match: also load <checkout>/.werkmeister/standards/");
+        .option("--repo <checkout>", "match: also load <checkout>/.werkmeister/standards/")
+        .option("--title <title>", "pr: the commit's title, and the PR's when it is new")
+        .option("--body <text>", "pr: the new PR's description");
     },
     namespace: ([action, files], o) => ({
       action,
       files: files ?? [],
       tree: o.tree,
       repo: o.repo,
+      title: o.title,
+      body: o.body,
     }),
   },
   {

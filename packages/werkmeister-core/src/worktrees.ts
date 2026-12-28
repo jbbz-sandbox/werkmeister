@@ -62,6 +62,8 @@ export const RUNTIME_FILES = [
   // tracked: pr open commits the retry counters with the gate logs (SW-778, SW-1001).
   ".werkmeister/pr-status.lock",
   ".werkmeister/.gate/",
+  // SW-1516: a worktree of the standards repo, there while an edit is not published.
+  ".werkmeister/standards-edit/",
 ];
 const _GITIGNORE_GENERATED = [
   "/.env",
