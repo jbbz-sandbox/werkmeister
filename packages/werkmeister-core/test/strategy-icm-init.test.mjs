@@ -928,7 +928,7 @@ for (const autonomous of ["true", "false"])
         for (const d of ["01_reproduce", "02_fix", "03_exercise", "04_propose"])
           assert.match(
             fs.readFileSync(path.join(root, "stages", d, "CONTEXT.md"), "utf8"),
-            /^- A step only the person can take \(a manual step, a `!` command for them to run, a browser or host check you can't run\) is a hand-off: put each `!` or terminal command on its own line in your reply first, then ask for its result through `AskUserQuestion`; the question may repeat the command but never carries it alone\. When the command writes a log, .* a missing log means it did not run \(SW-1566\)\. A sentence in a reply, without the question, is not a hand-off\. When a decision rests on a hand-off, .* the other decisions may stay in one batch\.$/m,
+            /^- A step only the person can take \(a manual step, a `!` command for them to run, a browser or host check you can't run\) is a hand-off: put each `!` or terminal command on its own line in your reply first, for copying, then ask for its result through `AskUserQuestion`; the question must repeat the exact, complete command, .* and say where to run it \(which machine, which terminal\), but never carries it alone\. When the command writes a log, .* a missing log means it did not run \(SW-1566\)\. A sentence in a reply, without the question, is not a hand-off\. When a decision rests on a hand-off, .* the other decisions may stay in one batch\.$/m,
             d,
           );
       },
