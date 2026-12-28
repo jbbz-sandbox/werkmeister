@@ -26,6 +26,16 @@ button{margin-top:2px;padding:3px 10px;border:1px solid var(--vscode-button-bord
 button:hover{background:var(--vscode-button-secondaryHoverBackground)}
 button.primary{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
 button.primary:hover{background:var(--vscode-button-hoverBackground)}
+/* SW-865: a whole card as one line over its progress bar; the name takes the room and wraps before the state word is cut. */
+button.slim{width:calc(100% - 16px);margin:0 8px 4px;padding:4px 12px;border:1px solid color-mix(in srgb,var(--vscode-foreground) 18%,transparent);border-radius:6px;background:none;color:inherit;flex-flow:row wrap;gap:0 6px;align-items:baseline;text-align:left}
+.slim .name{flex:1;min-width:0}
+.slim .name+span{white-space:nowrap}
+.slim .stages{flex-basis:100%}
+.chevron{flex:none;align-self:center;display:block;width:6px;height:6px;margin:0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+.chevron.up{transform:translateY(2px) rotate(-135deg)}
+/* The padding makes the small arrow easy to hit; the margins keep it where the closed line has it. */
+button.toggle{align-self:center;margin:-8px -14px -8px -8px;padding:8px;border:0;background:none;color:inherit}
+.toggle+.name{flex:1;min-width:0}
 a.name{color:inherit}
 a.name:hover{color:var(--vscode-textLink-activeForeground)}
 a:focus-visible,button:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:2px}

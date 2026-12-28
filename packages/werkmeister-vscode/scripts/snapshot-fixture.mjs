@@ -48,6 +48,12 @@ const up = (running, total = running) => ({
   state: running === total ? "up" : "partial",
   running,
   total,
+  services: ["api", "web", "db", "worker"]
+    .slice(0, total)
+    .map((name, i) => ({ name, state: i < running ? "healthy" : "down" })),
+});
+const at = (index) => ({
+  stage: { index, total: 4, name: ["research", "spec", "implement", "propose"][index - 1] },
 });
 const pr = (n, over = {}) => ({
   url: `https://github.com/o/werkmeister/pull/${n}`,
@@ -82,15 +88,21 @@ const BUSY = {
   statuses: [
     status("sw-201-checkout-flow-rewrite", {
       ...up(4),
+      ...at(4),
       agent: "needs-you",
       question: "Ship the migration now or after the release?",
     }),
     status("sw-202-search", { ...up(1, 3), agent: "needs-you", question: "Which port?" }),
-    status("sw-203-billing", { ...up(2), agent: "needs-you", question: "Keep the old webhook?" }),
-    status("sw-204-mobile-auth", { ...up(3), agent: "working", activity: "testing" }),
-    status("sw-205-notifications", { ...up(2), agent: "working", activity: "tool" }),
-    status("sw-206-reports", { ...up(2), agent: "working", activity: "thinking" }),
-    status("sw-207-queue-a", { agent: "working", activity: "queued" }),
+    status("sw-203-billing", {
+      ...up(2),
+      ...at(1),
+      agent: "needs-you",
+      question: "Keep the old webhook?",
+    }),
+    status("sw-204-mobile-auth", { ...up(3), ...at(3), agent: "working", activity: "testing" }),
+    status("sw-205-notifications", { ...up(2), ...at(2), agent: "working", activity: "tool" }),
+    status("sw-206-reports", { ...up(2), ...at(4), agent: "working", activity: "thinking" }),
+    status("sw-207-queue-a", { ...at(1), agent: "working", activity: "queued" }),
     status("sw-208-queue-b", { agent: "working", activity: "queued" }),
     status("sw-209-shipped", { agent: "done", finishedStages: 4 }),
   ],
