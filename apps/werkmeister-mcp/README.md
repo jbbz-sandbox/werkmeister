@@ -120,7 +120,7 @@ server. Until that is widened, use:
 
 <!-- generated:mcp-tools -->
 
-64 tools (5 UI-only).
+65 tools (5 UI-only).
 
 | Tool | What it does |
 | --- | --- |
@@ -135,6 +135,7 @@ server. Until that is widened, use:
 | `budget` | Scheduler budget, running and waiting |
 | `intercepts` | Telepresence intercept state |
 | `scheduler` | Slot leases and the waiting queue |
+| `workspaces_pane_fill_create_form` | Fill the pane's create form |
 | `up` | Bring a feature up |
 | `down` | Tear a feature down |
 | `stop` | Stop a feature's containers |

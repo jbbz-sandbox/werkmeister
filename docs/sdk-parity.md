@@ -31,6 +31,7 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `intercept` | `startIntercept`, `leaveIntercept` | |
 | `create-workspace-form` | `getFormSchema`, `fetchIssueFormData` | |
 | `create-workspace` | `createWorkspace` | |
+| `workspaces_pane_fill_create_form` | | excluded: answered by the plugin's /workspaces pane, which holds the form (SW-1568) |
 | `workspace-form-schema` | `getFormSchema`, `fetchIssueFormData` | |
 | `issue-form-data` | `fetchIssueFormData` | |
 | `refine-prompt` | `refinePrompt`, `buildRefinePrompt` | |

@@ -18,7 +18,6 @@ test("render the pane for the demo workspaces", async ($, on) => {
   on("ui.log", () => ({ value: undefined }));
   on("ui.toast", () => ({ value: undefined }));
   on("command.register", (_$, e) => ({ value: { command: e.name } }));
-  on("tool.register", (_$, e) => ({ value: { tool: `mcp__werkmeister__${e.name}` } }));
   // Every core op is a node child's: a press's one-shot, or the polled ops' long-lived one over its socket (SW-1283).
   // The one bash child is the install check.
   const demo = (req: string | undefined) => {
