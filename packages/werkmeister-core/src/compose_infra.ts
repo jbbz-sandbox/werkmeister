@@ -20,7 +20,7 @@ import type Dockerode from "dockerode";
 import { baselineOverridePath } from "./baseline.js";
 import { infraRoot, isFixture, loadConfig, stateInfraRoot } from "./config.js";
 import { docker } from "./docker.js";
-import { insideContainer, secretsPath } from "./global_config.js";
+import { insideContainer, loadIngress, secretsPath } from "./global_config.js";
 import { generateK8sForwards, overrideFilePath } from "./k8s_forwards.js";
 import { warn } from "./reporter.js";
 import { loadSecrets } from "./secrets.js";
@@ -65,7 +65,12 @@ export function composeInvocation(): { argv: string[]; env: NodeJS.ProcessEnv; c
   const baseline = baselineOverridePath();
   const secrets = loadSecrets(secretsPath());
   // As env_file did: only secrets.env sets these, never the shell running compose.
-  const env: NodeJS.ProcessEnv = { ...process.env, WERKMEISTER_STATE_DIR: stateInfraRoot() };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    WERKMEISTER_STATE_DIR: stateInfraRoot(),
+    // The Caddyfile names the certificate read from here, so mount the same folder (SW-1643).
+    WERKMEISTER_CERTS_DIR: loadIngress().certs_dir,
+  };
   for (const k of FORWARDER_SECRETS) {
     if (secrets[k]) env[k] = secrets[k];
     else delete env[k];

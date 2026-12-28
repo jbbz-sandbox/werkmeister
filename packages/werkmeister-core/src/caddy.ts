@@ -319,10 +319,12 @@ function _runCaddyCompose(
 /**
  * Reload the Caddy configuration inside the running container.
  *
- * Runs the cp -> lint(advisory) -> adapt+count -> compare -> reload pipeline.
+ * Runs the cp -> lint(advisory) -> adapt+count -> compare -> validate -> reload pipeline.
+ * *force* reloads an unchanged config too, which picks up a new certificate but cuts every
+ * workspace's open WebSockets, so only a reload the person asked for sets it (SW-1643).
  * Returns True on success.
  */
-export async function reloadCaddy(): Promise<boolean> {
+export async function reloadCaddy({ force = false } = {}): Promise<boolean> {
   // dockerode skips any PATH docker shim, so a fixture run would reload the real w9r-caddy (SW-164).
   const skip = sharedProxySkipReason();
   if (skip) {
@@ -370,11 +372,28 @@ export async function reloadCaddy(): Promise<boolean> {
 
   let result;
   try {
+    // adapt never opens the certificate files. A config that can't load must stop here: the
+    // restart below would start Caddy on it and take every route down (SW-1643).
+    const valid = await execCapture(CADDY_CONTAINER, [
+      "caddy",
+      "validate",
+      "--config",
+      CADDY_CONTAINER_PATH,
+    ]);
+    if (valid.exitCode !== 0) {
+      error(
+        `caddy validate failed -- not reloading: ${valid.stderr.trim()}\n` +
+          "       The old routes keep working, new ones aren't live, and Caddy won't start again on this config.\n" +
+          "       If it names a file under /etc/caddy/certs, run `werkmeister infra up` to mount the certificate folder again, or `werkmeister infra restart` if you deleted and remade that folder.",
+      );
+      return false;
+    }
     result = await execCapture(CADDY_CONTAINER, [
       "caddy",
       "reload",
       "--config",
       CADDY_CONTAINER_PATH,
+      ...(force ? ["--force"] : []),
     ]);
   } catch (e) {
     error(`Caddy reload failed: ${(e as Error).message}`);
