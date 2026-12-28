@@ -44,6 +44,7 @@ import {
 import { CARD_COMMANDS, findNode, renderCards } from "./cards.js";
 import { applyEvent, fromPoll, fromSnapshot, type LiveCards, treeInputs } from "./live_cards.js";
 import { followWhileVisible, pollWhileVisible } from "./poll.js";
+import { LivePrs } from "./pr_live.js";
 import { VIEW_CSS } from "./view-css.js";
 import { type EventFollower, followEvents } from "./watch_events.js";
 
@@ -86,6 +87,9 @@ vscode.postMessage({ cmd: "ready" });
 const HIDE_MERGED = "sandbox.mergedHidden";
 /** The `when` context key that shows the Jira board icon only when there is a board. */
 const HAS_BOARD = "sandbox.hasBoard";
+/** The `when` context key that shows ↻ Refresh PRs only while PR events are off (SW-1031). */
+const PR_FALLBACK = "sandbox.prFallback";
+const PR_FALLBACK_MS = 120_000;
 
 export class WorkspacesView implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
@@ -119,6 +123,7 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
     this.hideMerged = memento.get(HIDE_MERGED, false);
     this.followers.push(this.liveCards);
     void vscode.commands.executeCommand("setContext", HIDE_MERGED, this.hideMerged);
+    this.followers.push(this.prEvents);
   }
 
   setHideMerged(on: boolean): void {
@@ -139,23 +144,57 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
   }
 
   /**
-   * One `gh pr list` per repo worktree, so this runs on first load, on ↻ Refresh PRs and when a
-   * PR file changes (SW-818), never on every 5s poll.
+   * One `gh pr list` per repo worktree, so this runs on first load, on a (re)connect, when a PR
+   * file changes (SW-818) and every 2 minutes while no PR events arrive or a PR is still unread; events do the rest (SW-1031).
    */
   async refreshPrs(): Promise<void> {
     this.prsRequested = true;
-    try {
-      const all = await getWorkspacePRs();
-      this.prs = new Map(all.map((w) => [w.name, w.repos]));
-      this.prNeeds = new Map(
-        all.map((w) => [w.name, { prNeeds: w.needs, phaseDetail: w.phaseDetail }]),
-      );
-    } catch {
-      this.prs = null;
-      // No stale PR needs beside "PRs unavailable".
-      this.prNeeds = new Map();
-    }
+    await this.livePrs.read(getWorkspacePRs);
+    this.takePrs();
+  }
+
+  private takePrs(): void {
+    const all = this.livePrs.all;
+    this.prs = all && new Map([...all].map(([name, w]) => [name, w.repos]));
+    // No stale PR needs beside "PRs unavailable".
+    this.prNeeds = new Map(
+      [...(all ?? [])].map(([name, w]) => [name, { prNeeds: w.needs, phaseDetail: w.phaseDetail }]),
+    );
+    // Hidden: skipped, as showing the view again reads them anyway.
+    this.livePrs.retry(() => this.view?.visible && this.readPrs(), PR_FALLBACK_MS);
     this.refresh();
+  }
+
+  /** SW-1031: PRs follow GitHub's events, and are read again and again only while none arrive. */
+  private readonly livePrs = new LivePrs();
+  private readonly prEvents: EventFollower = {
+    snapshot: (events) => {
+      this.livePrs.connect(events);
+      this.readPrs();
+    },
+    action: (e) => {
+      if (this.livePrs.apply(e)) this.takePrs();
+      else if (e.type === "github/receiving") this.showPrFallback(!this.livePrs.receiving);
+    },
+    state: (up) => this.showPrFallback(!up || !this.livePrs.receiving),
+    fallback: {
+      poll: () => this.readPrs(),
+      everyMs: PR_FALLBACK_MS,
+      alsoWhile: () => !this.livePrs.receiving,
+    },
+  };
+
+  /** Not on top of a read already under way: it costs the same `gh` calls again. */
+  private readPrs(): void {
+    if (!this.livePrs.reading) void this.refreshPrs();
+  }
+
+  /** Says that PRs are polled, and brings ↻ Refresh PRs back for as long. */
+  private showPrFallback(on: boolean): void {
+    if (on) this.notices.set("prs", "PR events are off: checking every 2 min");
+    else this.notices.delete("prs");
+    void vscode.commands.executeCommand("setContext", PR_FALLBACK, on);
+    this.post();
   }
 
   /**

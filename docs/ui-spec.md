@@ -87,7 +87,7 @@ Every row reads werkmeister-core; no surface computes its own. The shapes and th
 | Continue a session | `↗ Continue in Terminal` · `↗ Continue in Desktop`; Pane: `⇆ Open beside` for a Desktop session, `↗ Continue in Terminal` · `↗ Continue in VS Code` otherwise | ✓ | ✓ | ✓ | Terminal |
 | New session | `＋ New session` | ✓ | ✓ | ✓ | ✓ |
 | Start the run | `▶ Start work` | ✗ | ✗ | ✓ | ✗ |
-| Refresh PRs | `↻ Refresh PRs` | ✓ | ✓ | ✓ | ✓ |
+| Refresh PRs | `↻ Refresh PRs`; VS Code: only while PR events are off | ✓ | ✓ | ✓ | ✓ |
 | Open the feature | `Open feature ↗` | ✓ | ✓ | ✓ | ✓ |
 | Open the issue | `Open issue ↗` | ✓ | ✓ | ✓ | ✓ |
 | Logs | `Logs` | ✓ | ✓ | ✓ | ✓ |

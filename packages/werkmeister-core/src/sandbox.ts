@@ -121,7 +121,7 @@ import {
 } from "./issue_tracker.js";
 import { checkForwardHealth, forwarderNeeded } from "./k8s.js";
 import { loadProjects } from "./projects.js";
-import { registryOwners } from "./repo_origin.js";
+import { originSlug, registryOwners } from "./repo_origin.js";
 import { type CrashLoop, type ProjectHealth, projectHealth, type Started } from "./resources.js";
 import { labelOf } from "./slots.js";
 import { type InterceptRow, type InterceptsSnapshot, interceptsSnapshot } from "./status.js";
@@ -2335,6 +2335,8 @@ export interface RepoPr {
   ci: CiStatus["ci"];
   /** Failing checks in that rollup (0 when none / no PR). */
   failingChecks: number;
+  /** True when `gh` is missing or failed on a GitHub repo: the null `url` and `state` don't mean there is no PR. */
+  unread?: boolean;
   /** True for a draft PR; absent when there is no PR. */
   draft?: boolean;
   // SW-487.
@@ -2370,6 +2372,26 @@ export interface WorkspacePrs {
   needs: NeedItem[];
   /** A short phase note such as `"waiting on review"` or `"behind main"`; null when there is nothing to say. */
   phaseDetail: string | null;
+}
+
+/** The entries under *root*; with *repo*, only the folders with a worktree whose `origin` is it (SW-1031). */
+async function foldersWithRepo(root: string, repo?: string) {
+  const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
+  if (!repo) return entries;
+  const isRepo = async ({ dir }: { dir: string }) => {
+    const r = await runCapture("git", ["-C", dir, "remote", "get-url", "origin"]).catch(() => null);
+    return originSlug(r?.stdout ?? "")?.toLowerCase() === repo.toLowerCase();
+  };
+  const has = await Promise.all(
+    entries.map(
+      async (e) =>
+        e.isDirectory() &&
+        (
+          await Promise.all((await listRepoWorktrees(path.join(root, e.name))).map(isRepo))
+        ).includes(true),
+    ),
+  );
+  return entries.filter((_, i) => has[i]);
 }
 
 /**
@@ -2409,7 +2431,11 @@ async function ghPrForWorktree(repoDir: string): Promise<Omit<RepoPr, "repo">> {
     ],
     repoDir,
   ).catch(() => null);
-  if (res?.code !== 0) return none;
+  if (res?.code !== 0) {
+    // SW-1031: on a repo that isn't on GitHub gh always fails, and there is no PR to miss.
+    const notGithub = /known GitHub host|no git remotes/.test(res?.stderr ?? "");
+    return notGithub ? none : { ...none, unread: true };
+  }
   try {
     const arr = JSON.parse(stripAnsi(res.stdout).trim() || "[]") as Array<{
       url?: string;
@@ -2478,6 +2504,7 @@ export function prFacts(v: {
  * (no PR, branch not pushed, `gh` missing) gives a worktree with a null `url`
  * and `state` rather than an error.
  *
+ * @param opts - `repo`: an `owner/name`; only workspaces with a worktree of it, in any case.
  * @returns One entry per workspace, sorted by name: `name`, `repos` (each with
  * `repo`, `branch`, `url`, `state`, `title`, `labels` and CI facts), `needs`
  * (what the PRs need from a person) and `phaseDetail` (e.g. "behind main", or null).
@@ -2493,9 +2520,9 @@ export function prFacts(v: {
  * }
  * ```
  */
-export async function getWorkspacePRs(): Promise<WorkspacePrs[]> {
+export async function getWorkspacePRs(opts: { repo?: string } = {}): Promise<WorkspacePrs[]> {
   const root = workspacesRoot();
-  const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
+  const entries = await foldersWithRepo(root, opts.repo);
   const names = entries
     .filter((e) => e.isDirectory() && !e.name.startsWith("."))
     .map((e) => e.name)

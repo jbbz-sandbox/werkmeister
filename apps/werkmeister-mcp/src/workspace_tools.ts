@@ -648,6 +648,7 @@ export function registerWorkspaceTools(server: McpServer): void {
                 labels: z.array(z.string()),
                 ci: z.enum(["pass", "running", "fail"]).nullable(),
                 failingChecks: z.number(),
+                unread: z.boolean().optional(),
                 draft: z.boolean().optional(),
                 mergeable: z.enum(["MERGEABLE", "CONFLICTING", "UNKNOWN"]).nullable().optional(),
                 review: z

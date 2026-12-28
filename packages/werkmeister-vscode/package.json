@@ -296,7 +296,7 @@
         },
         {
           "command": "sandbox.refreshPrs",
-          "when": "view == sandboxWorkspaces",
+          "when": "view == sandboxWorkspaces && sandbox.prFallback",
           "group": "0_view@1"
         },
         {

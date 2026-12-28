@@ -288,6 +288,11 @@ test("the title bar shows new, Foreman, Dashboard and a board icon only with a b
     "sandbox.detect",
     "sandbox.registrySync",
   ]);
+  // SW-1031: PRs refresh by themselves, so the button is there only while they can't.
+  assert.match(
+    title.find((m) => m.command === "sandbox.refreshPrs").when,
+    /&& sandbox\.prFallback$/,
+  );
   const foreman = manifest.contributes.commands.find((c) => c.command === "sandbox.masterControl");
   assert.equal(foreman.title, "Foreman");
 });

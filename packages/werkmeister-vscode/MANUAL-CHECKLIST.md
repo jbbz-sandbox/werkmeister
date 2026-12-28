@@ -72,9 +72,10 @@ real containers or Telepresence still need F5 by a person.
    this exercises `onDidChangeConfiguration` → `applySettingsToEnv()` →
    `provider.refresh()`.
 
-5. **↻ Refresh PRs.** Click `⟳` in the view's title bar (or right-click a
-   workspace → `↻ Refresh PRs`). It re-runs the `gh` lookups; a PR opened since
-   the last fetch appears as a child row. Click a PR row, or right-click a
+5. **PRs.** With `github_ingest` set up (`docs/github-ingest.md`), comment on a
+   workspace's PR or merge it: its card follows within seconds, and the title's
+   `…` menu has no `↻ Refresh PRs`. Without it, `PR events are off: checking
+   every 2 min` shows under the strip and the menu has the button. Click a PR row, or right-click a
    workspace → `Open PR ↗`, and the PR opens in the browser (a quick pick when
    the workspace has several).
 

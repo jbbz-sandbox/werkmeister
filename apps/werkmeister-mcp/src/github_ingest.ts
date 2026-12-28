@@ -23,14 +23,91 @@ export interface IngestDeps {
   track: <T>(work: () => Promise<T>) => Promise<T>;
   log: (msg: string) => void;
   sleep?: (ms: number) => Promise<void>;
+  /** SW-1031: a repo's PRs changed; told as soon as the event is received, before any pass. */
+  changed?: (repo: string) => void;
+  /** Told each time `receiving()` changes. */
+  onReceiving?: (on: boolean) => void;
 }
 
 const SEEN_MAX = 1000;
 const BACKOFF_MIN_MS = 5_000;
 const BACKOFF_MAX_MS = 300_000;
 
+/** Events of one repo that one pass will answer. */
+interface Waiting {
+  msgs: SourceMessage[];
+  ids: Set<string>;
+  label: string;
+}
+
 /**
- * SW-583: pull GitHub events off `source` and run one `pr watch` pass per repo a batch names.
+ * The passes behind the receive loop, one at a time (SW-1031): one can last a whole agent turn, and
+ * the events behind it still have cards to move. A message held that long is redelivered, and after
+ * 5 receives SQS dead-letters its copy; the one in hand is still handled.
+ */
+function passQueue(deps: IngestDeps, stopped: () => boolean) {
+  const seen = new Map<string, true>();
+  const remember = (id: string) => {
+    seen.set(id, true);
+    if (seen.size > SEEN_MAX) seen.delete(seen.keys().next().value as string);
+  };
+  const waiting = new Map<string, Waiting>();
+  /** The delivery ids the running pass answers; null when none runs. */
+  let inPass: Set<string> | null = null;
+
+  const pass = async (repo: string, g: Waiting) => {
+    try {
+      const r = await deps.track(() => deps.watch({ desktop: false, repo }));
+      // Every line: SW-272's "desktop pass owed" is never the first (SW-1245).
+      for (const line of r.lines.length ? r.lines : ["pass ran"])
+        deps.log(`github ingest: ${g.label}: ${line}`);
+      for (const id of g.ids) remember(id);
+      // A copy whose ack fails comes back, is seen and acked then.
+      for (const m of g.msgs) await m.ack().catch(() => {});
+    } catch (e) {
+      deps.log(
+        `github ingest: ${g.label}: pass failed, left for redelivery: ${(e as Error).message}`,
+      );
+    }
+  };
+  const run = async () => {
+    if (inPass) return;
+    for (const [repo, g] of waiting) {
+      if (stopped()) break;
+      waiting.delete(repo);
+      inPass = g.ids;
+      await pass(repo, g);
+    }
+    inPass = null;
+  };
+
+  /** Files one message under its repo; returns that repo when the event is a new one. */
+  const file = async (m: SourceMessage): Promise<string | null> => {
+    const msg = parseIngestMessage(m.body);
+    if (!msg) deps.log(`github ingest: dropped a malformed message: ${m.body.slice(0, 200)}`);
+    if (!msg || seen.has(msg.delivery)) {
+      await m.ack().catch(() => {});
+      return null;
+    }
+    // Its pass is running and acks the first copy; if that fails, this one comes back and is seen.
+    if (inPass?.has(msg.delivery)) return null;
+    const repo = msg.repo.toLowerCase();
+    const group: Waiting = waiting.get(repo) ?? {
+      msgs: [],
+      ids: new Set(),
+      label: `${msg.event}/${msg.action ?? "-"} on ${msg.repo} (${msg.delivery})`,
+    };
+    const known = group.ids.has(msg.delivery);
+    group.msgs.push(m);
+    group.ids.add(msg.delivery);
+    waiting.set(repo, group);
+    return known ? null : repo;
+  };
+  return { file, run };
+}
+
+/**
+ * SW-583: pull GitHub events off `source` and run one `pr watch` pass per repo they name.
  * A message is acked only after its pass returns, so a throw leaves it for redelivery;
  * delivery ids are remembered so a redelivery runs no second pass.
  */
@@ -43,17 +120,15 @@ export function startGithubIngest(
   receiving(): boolean;
 } {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref()));
-  const seen = new Map<string, true>();
-  const remember = (id: string) => {
-    seen.set(id, true);
-    if (seen.size > SEEN_MAX) seen.delete(seen.keys().next().value as string);
-  };
-  const ackAll = async (msgs: SourceMessage[]) => {
-    for (const m of msgs) await m.ack();
-  };
   let stopped = false;
   let backoff = 0;
   let receiving = false;
+  const setReceiving = (on: boolean) => {
+    if (on === receiving) return;
+    receiving = on;
+    deps.onReceiving?.(on);
+  };
+  const passes = passQueue(deps, () => stopped);
 
   void (async () => {
     while (!stopped) {
@@ -61,9 +136,9 @@ export function startGithubIngest(
       try {
         batch = await source.receive();
         backoff = 0;
-        receiving = true;
+        setReceiving(true);
       } catch (e) {
-        receiving = false;
+        setReceiving(false);
         // Retrying can't fix a sign-in GitHub refused; the 10-minute pr watch schedule carries on.
         if ((e as Error).name === "IngestSignInExpired") {
           deps.log("github ingest: sign-in expired; run werkmeister machine ingest-login");
@@ -76,42 +151,13 @@ export function startGithubIngest(
         await sleep(backoff);
         continue;
       }
-      const byRepo = new Map<string, { msgs: SourceMessage[]; ids: string[]; label: string }>();
+      const repos = new Set<string>();
       for (const m of batch) {
-        const msg = parseIngestMessage(m.body);
-        if (!msg) {
-          deps.log(`github ingest: dropped a malformed message: ${m.body.slice(0, 200)}`);
-          await m.ack().catch(() => {});
-          continue;
-        }
-        if (seen.has(msg.delivery)) {
-          await m.ack().catch(() => {});
-          continue;
-        }
-        const key = msg.repo.toLowerCase();
-        const group = byRepo.get(key) ?? {
-          msgs: [],
-          ids: [],
-          label: `${msg.event}/${msg.action ?? "-"} on ${msg.repo} (${msg.delivery})`,
-        };
-        group.msgs.push(m);
-        group.ids.push(msg.delivery);
-        byRepo.set(key, group);
+        const repo = await passes.file(m);
+        if (repo) repos.add(repo);
       }
-      for (const [repo, g] of byRepo) {
-        try {
-          const r = await deps.track(() => deps.watch({ desktop: false, repo }));
-          // Every line: SW-272's "desktop pass owed" is never the first (SW-1245).
-          for (const line of r.lines.length ? r.lines : ["pass ran"])
-            deps.log(`github ingest: ${g.label}: ${line}`);
-          await ackAll(g.msgs);
-          for (const id of g.ids) remember(id);
-        } catch (e) {
-          deps.log(
-            `github ingest: ${g.label}: pass failed, left for redelivery: ${(e as Error).message}`,
-          );
-        }
-      }
+      for (const repo of repos) deps.changed?.(repo);
+      void passes.run();
     }
   })();
 
