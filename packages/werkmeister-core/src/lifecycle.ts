@@ -554,7 +554,7 @@ async function prepareSlot(
  * service started alone after a pull gets a fresh dist/.
  *
  * Throws `INSIDE_OWN_CONTAINER`, `NO_COMPOSE`, `MISSING_SECRETS`, `SLOT_ALLOC`,
- * `NO_CAPACITY`, `NEVER_FITS`, `HOST_LOAD` or `COMPOSE_UP_FAILED`.
+ * `NO_CAPACITY`, `NEVER_FITS`, `OWN_SET_FULL`, `HOST_LOAD` or `COMPOSE_UP_FAILED`.
  */
 export async function startService(
   feature: string,
@@ -566,7 +566,14 @@ export async function startService(
     park = false,
     grant = true,
     waitMs,
-  }: { skipCurrentSetups?: boolean; park?: boolean; grant?: boolean; waitMs?: number } = {},
+    noWait = false,
+  }: {
+    skipCurrentSetups?: boolean;
+    park?: boolean;
+    grant?: boolean;
+    waitMs?: number;
+    noWait?: boolean;
+  } = {},
 ): Promise<void> {
   refuseInsideOwnContainer(feature, "pr gate");
   migrateWorkspaceCompose(workspace);
@@ -591,6 +598,7 @@ export async function startService(
     noDeps,
     park,
     grant,
+    noWait,
     ...(waitMs !== undefined && { waitMs }),
   });
   let started: boolean;
@@ -692,7 +700,8 @@ export const GATE_CAPACITY_WAIT_MS = 30 * 60_000;
  * only ones, so skipping admission here let a wave of 8 onto 12 cores. A fixed
  * poll, not a backoff: the queue is FIFO, so a sleeping head would idle freed room.
  *
- * Throws `NO_CAPACITY` when the wait is spent, `NEVER_FITS` at once when the start costs more than the whole budget.
+ * Throws `NO_CAPACITY` when the wait is spent, `NEVER_FITS` at once when the start costs more than the whole budget,
+ * and `OWN_SET_FULL` at once when it can't fit beside the feature's own containers (SW-1640).
  */
 export async function admitServiceStart(
   feature: string,
@@ -701,12 +710,15 @@ export async function admitServiceStart(
   {
     sleep = delay,
     waitMs = SERVICE_WAIT_MS,
+    noWait = false,
     noDeps = false,
     park = false,
     grant = true,
   }: {
     sleep?: (ms: number) => Promise<unknown>;
     waitMs?: number;
+    /** `NO_CAPACITY` at the first poll without room, its own set left up (SW-1640). */
+    noWait?: boolean;
     noDeps?: boolean;
     /** On timeout keep the queue place for a grant to start it (SW-701); never after a release. */
     park?: boolean;
@@ -740,14 +752,17 @@ export async function admitServiceStart(
     for (let waited = 0; ; waited += SERVICE_POLL_MS) {
       // Never byPerson: an agent's gate in a person's workspace must not stop another run's containers.
       let position = await admitOrQueue(feature, workspace, false, starting);
+      if (position !== null) await refuseBesideOwnSet(feature, workspace, starting);
       // SW-1147: before the release, which would stop its own set for room no wait can free.
       const blocked = position === null ? [] : await personBlocked(feature, workspace, starting);
       // Not in a person's workspace: their running app must not go down because they asked for one more service.
       // Nor in the grant pass (SW-873): with no wait it would stop its own set and drop it, never parked.
+      // Nor for a gate's look for room, which waits for nothing and keeps the set for its rows (SW-1640).
       if (
         position !== null &&
         !blocked.length &&
         grant &&
+        !noWait &&
         ownRunning.length &&
         !released.length &&
         readAutonomous(workspace) &&
@@ -805,7 +820,7 @@ export async function admitServiceStart(
         if (released.length) claimLastStop(workspace);
         return;
       }
-      if (waited >= waitMs || blocked.length) {
+      if (noWait || waited >= waitMs || blocked.length) {
         // A released set can't park: the grant would bring back *service*, not what it stopped.
         const waiting = park && !released.length ? readWaiting(workspace) : null;
         if (waiting) {
@@ -986,6 +1001,45 @@ export const RANK_WORD: Record<Rank, string> = {
 /** A running lease for a person to read: `name (3 CPUs, 0.8 GiB, idle, run in flight)`. */
 export function describeLease(l: Lease): string {
   return `${l.feature} (${cpus(l.cost.cpus)}, ${gib(l.cost.memory)}, ${RANK_WORD[l.rank]}${l.busy ? ", run in flight" : ""})`;
+}
+
+/**
+ * Throws `OWN_SET_FULL` when *starting* can't fit beside what *feature* itself and the shared infra hold,
+ * whoever else stops: a gate waited 26 min for room its own containers held (SW-1640).
+ */
+async function refuseBesideOwnSet(
+  feature: string,
+  workspace: string,
+  starting: Starting,
+): Promise<void> {
+  const running = runningLeases() ?? [];
+  // With nothing of its own up, a start over the budget is NEVER_FITS, and one held up by infra alone is a wait.
+  if (!running.some((l) => l.feature === feature)) return;
+  const held = running
+    .filter((l) => l.feature === feature || l.feature === "infra")
+    .reduce((a, l) => ({ cpus: a.cpus + l.cost.cpus, memory: a.memory + l.cost.memory }), {
+      cpus: 0,
+      memory: 0,
+    });
+  const need = featureCost(workspace, starting.services);
+  const budget = await loadBudget();
+  if (held.cpus + need.cpus <= budget.cpus && held.memory + need.memory <= budget.memory) return;
+  // Its own install still runs: its room comes back when it exits.
+  if ((await runningSetups(feature)).length) return;
+  // Only what the budget caps, as capacityWait has it.
+  const size = (c: Cost) =>
+    [
+      ...(Number.isFinite(budget.cpus) ? [cpus(c.cpus)] : []),
+      ...(Number.isFinite(budget.memory) ? [gib(c.memory)] : []),
+    ].join(", ");
+  throw new SandboxError(
+    `${starting.services.join(", ")} can't fit beside what '${feature}' already runs: it needs ${size(need)}, ` +
+      `its own containers and the shared infra already hold ${size(held)}, and that is over the budget of ${size(budget)}. ` +
+      "No wait can end that. Ways out: give the Docker VM more memory (or raise `budget:` in ~/.werkmeister/config.yaml); " +
+      "for `pr gate` and `pr open`, name a service in the PR file's `skip_tests` with the reason; " +
+      `or stop what runs now (\`werkmeister feature stop ${feature}\`).`,
+    "OWN_SET_FULL",
+  );
 }
 
 /** The holders only a person can free when nothing else could make room for *starting* (SW-1147). */

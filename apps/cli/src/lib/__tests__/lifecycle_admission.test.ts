@@ -1010,6 +1010,27 @@ describe("admitServiceStart", () => {
     expect(readWaiting(mine)?.since).toBe(first?.since);
   });
 
+  it("a noWait start gives up at the first poll and leaves an autonomous workspace's set up (SW-1640)", async () => {
+    fs.writeFileSync(path.join(tmp, "config.yaml"), "budget:\n  memory: 8G\n  cpus: 6\n");
+    const other = workspace("other", { autonomous: true });
+    session(other);
+    const mine = workspace("mine", { autonomous: true });
+    fs.writeFileSync(path.join(mine, "compose.yml"), CORE_AND_API);
+    writeLeases({ other: { slot: 1, workspace: other }, mine: { slot: 2, workspace: mine } });
+    both(other, mine, 3, () => 3);
+    vi.mocked(getContainerStatus).mockResolvedValueOnce([
+      { name: "mine-core", status: "running", service: "core" } as never,
+    ]);
+    const sleep = vi.fn(async () => {});
+    vi.mocked(composeStop).mockClear();
+    await expect(
+      admitServiceStart("mine", mine, "api", { sleep, noWait: true }),
+    ).rejects.toMatchObject({ code: "NO_CAPACITY" });
+    expect(sleep).not.toHaveBeenCalled();
+    expect(vi.mocked(composeStop).mock.calls.filter(([f]) => f === "mine")).toEqual([]);
+    expect(readQueue()).toEqual([]);
+  });
+
   it("a start that released its containers does not park: the grant could not bring them back", async () => {
     fs.writeFileSync(path.join(tmp, "config.yaml"), "budget:\n  memory: 8G\n  cpus: 6\n");
     const other = workspace("other", { autonomous: true });
