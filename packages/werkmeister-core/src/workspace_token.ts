@@ -14,10 +14,17 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { sandboxHome } from "./config.js";
-import { dotDir } from "./dot_dir.js";
+import { DOT_DIR } from "./dot_dir.js";
 import { WorkspaceError } from "./errors.js";
 
-export const WORKSPACE_TOKEN_FILE = "token";
+/**
+ * Every file init writes the token to, relative to the workspace, or to a code worktree in it. A writer takes its
+ * path from here: with-fixture-workspace refuses to read these, since a pre-approved run can print what it reads (SW-1635).
+ */
+export const WORKSPACE_TOKEN_FILES = {
+  workspace: `${DOT_DIR}/token`,
+  cursor: ".cursor/mcp.json",
+} as const;
 
 export function tokensDir(): string {
   return path.join(sandboxHome(), "tokens");
@@ -25,7 +32,7 @@ export function tokensDir(): string {
 
 /** The token a container in this workspace sends, git-ignored (worktrees.ts). */
 export function workspaceTokenFile(workspaceRoot: string): string {
-  return path.join(dotDir(workspaceRoot), WORKSPACE_TOKEN_FILE);
+  return path.join(workspaceRoot, WORKSPACE_TOKEN_FILES.workspace);
 }
 
 /** Reuse the workspace's token if it has one, else mint it; write both copies at 0600. */
