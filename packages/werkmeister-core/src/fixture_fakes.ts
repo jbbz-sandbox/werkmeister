@@ -66,7 +66,7 @@ export interface Fakes {
 // `pr list` prints nothing: pr open's --jq leaves no URL when no PR is open.
 // Only the gate's `ps --format {{.Names}}\t{{.State}}` sees running containers; every other `ps`
 // (-q/-aq by label) finds none, so no teardown of a pre-rename project runs on a fake hit. Only the
-// scheduler's exact feature-label `ps -q` and its NanoCpus `inspect` see `containers` (SW-685).
+// scheduler's exact feature-label `ps -q` and its NanoCPUs `inspect` see `containers` (SW-685).
 // POSIX sh, not node: a fixture flow makes dozens of gh/docker calls and a node start was ~100 ms
 // each. The world is plain files next to the script (writeFakes), so there is no JSON to parse.
 const FAKE_SH = `get() { v=$2; [ -f "$dir/$1" ] && IFS= read -r v < "$dir/$1"; printf '%s' "$v"; }
@@ -134,7 +134,7 @@ else
         "ps -q --filter label=com.werkmeister.feature") i=0; while IFS= read -r c; do printf 'c%s\\n' "$i"; i=$((i + 1)); done < "$dir/containers" ;;
       esac ;;
     inspect)
-      if [ "$2" = --format ] && case "$3" in *NanoCpus*) true ;; *) false ;; esac; then cat "$dir/containers"; else out false; fi ;;
+      if [ "$2" = --format ] && case "$3" in *NanoCPUs*) true ;; *) false ;; esac; then cat "$dir/containers"; else out false; fi ;;
     exec)
       if [ -f "$dir/execCwd" ]; then cd -P "$(cat "$dir/execCwd")" 2>/dev/null || exit 1
         # The gate's tail after --clean-home (a test row's \`timeout\` too), else the last argument (SW-1338).

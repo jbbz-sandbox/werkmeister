@@ -23,7 +23,7 @@ beforeEach(() => {
     cli,
     `import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-const out = execFileSync(process.env.WERKMEISTER_DOCKER_BIN, ["inspect", "--format", "{{.HostConfig.NanoCpus}}"], { encoding: "utf8" });
+const out = execFileSync(process.env.WERKMEISTER_DOCKER_BIN, ["inspect", "--format", "{{.HostConfig.NanoCPUs}}"], { encoding: "utf8" });
 fs.appendFileSync(${JSON.stringify(seen)}, out.split("\\n").filter(Boolean).map((l) => l.split("\\t")[0]).join(",") + "\\n");
 `,
   );

@@ -1246,7 +1246,7 @@ export interface RunningFeature {
   startedAt: number[];
   /** Σ `HostConfig.MemoryReservation`, bytes. */
   memory: number;
-  /** Σ `HostConfig.NanoCpus`, cores. */
+  /** Σ `HostConfig.NanoCPUs`, cores. */
   cpus: number;
   /** `docker exec`s running in its containers now (`.ExecIDs`: Docker drops an exec when it exits). */
   execs: number;
@@ -1359,9 +1359,15 @@ export function runningFeatures(
     if (!list.size) return [];
     const feature = `or (index .Config.Labels "${LABEL_FEATURE}") (index .Config.Labels "${LEGACY_LABEL_FEATURE}")`;
     // `.ExecIDs` is nil with no exec in flight, and `len` of it fails the whole inspect (SW-972).
-    const fmt = `{{${feature}}}\t{{index .Config.Labels "${LABEL_WORKDIR}"}}\t{{.State.StartedAt}}\t{{.HostConfig.MemoryReservation}}\t{{.HostConfig.NanoCpus}}\t{{if .ExecIDs}}{{len .ExecIDs}}{{else}}0{{end}}\t{{index .Config.Labels "com.docker.compose.service"}}`;
+    // `NanoCPUs`, the CLI's own name: the API's `NanoCpus` makes it read the raw reply, where a field the engine
+    // leaves out (kiri: MemoryReservation) fails the whole inspect too (SW-1617).
+    const fmt = `{{${feature}}}\t{{index .Config.Labels "${LABEL_WORKDIR}"}}\t{{.State.StartedAt}}\t{{.HostConfig.MemoryReservation}}\t{{.HostConfig.NanoCPUs}}\t{{if .ExecIDs}}{{len .ExecIDs}}{{else}}0{{end}}\t{{index .Config.Labels "com.docker.compose.service"}}`;
     const inspect = runCmd(["docker", "inspect", "--format", fmt, ...list]);
-    if (inspect.status !== 0) return null;
+    if (inspect.status !== 0) {
+      // A container removed since the `ps` fails the inspect, which still prints the others (SW-1617).
+      const errors = inspect.stderr.split("\n").filter((l) => l.trim());
+      if (!errors.length || !errors.every((l) => /^error: no such object: /i.test(l))) return null;
+    }
     const byFeature = new Map<string, RunningFeature>();
     for (const line of inspect.stdout.split("\n").filter(Boolean)) {
       const [feature, workspace, started, memory, nanoCpus, execs, service] = line.split("\t");
