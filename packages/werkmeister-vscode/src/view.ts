@@ -70,7 +70,12 @@ function shell(): string {
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
 const root = document.getElementById("root");
-addEventListener("message", (e) => { root.innerHTML = e.data.html; });
+addEventListener("message", (e) => {
+  // A redraw replaces every element: keep the keyboard where it was (SW-865).
+  const { cmd, id, arg } = document.activeElement?.dataset ?? {};
+  root.innerHTML = e.data.html;
+  if (cmd) [...root.querySelectorAll("[data-cmd]")].find(({ dataset: d }) => d.cmd === cmd && d.id === id && d.arg === arg)?.focus({ preventScroll: true });
+});
 root.addEventListener("click", (e) => {
   const el = e.target.closest("[data-cmd]");
   if (!el) return;
@@ -113,12 +118,13 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
   /** The last poll's {@link prFilesKey}: a change refetches PRs (SW-818). */
   private prFiles: string | undefined;
   private legend = false;
+  /** The one-line cards a click opened (SW-865); kept here, since every redraw replaces the page. */
+  private readonly opened = new Set<string>();
   /** Undefined until the first sweep lands; null when it failed. */
   private resources: WorkspaceResources | null | undefined;
   private sweeping = false;
   /** SW-1003; kept in the extension, since the webview redraws on every change and would reset a control in it. */
   private hideMerged: boolean;
-
   constructor(private readonly memento: vscode.Memento) {
     this.hideMerged = memento.get(HIDE_MERGED, false);
     this.followers.push(this.liveCards);
@@ -298,6 +304,11 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
       this.post();
       return;
     }
+    if (m.cmd === "toggle" && typeof m.id === "string") {
+      if (!this.opened.delete(m.id)) this.opened.add(m.id);
+      this.post();
+      return;
+    }
     if (typeof m.cmd !== "string" || !CARD_COMMANDS.includes(m.cmd)) return;
     // The node comes from our own tree by id; of the rest, only an index (SW-1508) is passed on.
     const node = typeof m.id === "string" && m.id ? findNode(this.roots, m.id) : undefined;
@@ -318,6 +329,7 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
       notices: this.notices.values(),
       hideMerged: this.hideMerged,
       live: this.live,
+      opened: this.opened,
     });
     void this.view?.webview.postMessage({ html });
     // The board icon's `when` clause; a config edit shows or hides it on the next post.

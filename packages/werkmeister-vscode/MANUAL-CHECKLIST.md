@@ -232,7 +232,8 @@ see the table at the top.
 
 The view is a webview of wrapping cards since the tree was replaced, so the steps above that say
 "hover a workspace" or "inline icon" now mean the card's right-click menu, and "expand" means nothing:
-a card always shows its services and PRs.
+a card shows its services and PRs. With seven or more workspaces a closed card shows only its name,
+status and progress bar: click it to see the rest.
 
 - **Wrapping.** Drag the side bar to its narrowest: every line wraps, nothing ends in `…`.
 - **Theme.** Switch between a dark, a light and a high-contrast theme: the cards follow at once.

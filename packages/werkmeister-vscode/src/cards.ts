@@ -144,7 +144,21 @@ const SESSION_BUTTON = {
   resume: ["sandbox.resume", "▶ Resume"],
 } as const;
 
-function workspaceCard(n: WsNode, active: boolean, o: RenderOptions = {}): string {
+/** From this many workspace cards on, those that ask nothing draw as one line and a progress bar (SW-865). */
+const COLLAPSE_AT = 7;
+/** The page's own click: view.ts flips the card between one line and whole. No VS Code command. */
+const TOGGLE = "toggle";
+
+/** `⌄ my-workspace  ◌ Working` over its progress bar, in one button: a click opens the card. */
+function slimCard(n: WsNode): string {
+  return `<button type="button" class="card slim" id="ws-${esc(n.id)}" data-cmd="${TOGGLE}" data-id="${esc(n.id)}" aria-expanded="false"${context(n)}><span class="chevron" aria-hidden="true"></span><span class="name">${esc(n.label)}</span><span class="${colorClass(n.icon.color)}">${esc(n.card?.state ?? "")}</span>${stagesBar(n.card?.pips ?? [])}</button>`;
+}
+
+/** The up arrow before an opened card's name, which a click closes again. */
+const collapse = (n: WsNode) =>
+  `<button type="button" data-cmd="${TOGGLE}" data-id="${esc(n.id)}" class="toggle" aria-expanded="true" aria-label="Collapse ${esc(n.label)}" title="Collapse"><span class="chevron up" aria-hidden="true"></span></button>`;
+
+function workspaceCard(n: WsNode, active: boolean, o: RenderOptions = {}, clicked = false): string {
   const card = n.card;
   if (!card) return "";
   const activity = n.workspace ? o.live?.get(n.workspace.name) : undefined;
@@ -178,7 +192,7 @@ function workspaceCard(n: WsNode, active: boolean, o: RenderOptions = {}): strin
         : action("button", "sandbox.openTerminal", n.id, "Open terminal");
   return [
     `<article class="card${active ? " in-terminal" : ""}" id="ws-${esc(n.id)}"${context(n)}>`,
-    `<div class="row">${name}<span class="${colorClass(n.icon.color)}">${esc(card.state)}</span>${active ? CHIP : ""}</div>`,
+    `<div class="row">${clicked ? collapse(n) : ""}${name}<span class="${colorClass(n.icon.color)}">${esc(card.state)}</span>${active ? CHIP : ""}</div>`,
     line("dim", card.meta),
     stagesBar(card.pips),
     outputsRow(n),
@@ -199,6 +213,13 @@ function workspaceCard(n: WsNode, active: boolean, o: RenderOptions = {}): strin
     `<div class="row">${open}${card.action ? action("button", SESSION_BUTTON[card.action][0], n.id, SESSION_BUTTON[card.action][1]) : ""}</div>`,
     "</article>",
   ].join("");
+}
+
+/** One line when there are many, unless it is the active terminal's, needs you, or a click opened it. */
+function drawWorkspace(n: WsNode, many: boolean, active: boolean, o: RenderOptions): string {
+  const slim = many && !active && !n.card?.needsYou;
+  const clicked = slim && o.opened?.has(n.id) === true;
+  return slim && !clicked ? slimCard(n) : workspaceCard(n, active, o, clicked);
 }
 
 /** Host, legend and error rows: a label, its description, and the click the node carries. */
@@ -230,6 +251,8 @@ export interface RenderOptions {
   notices?: Iterable<string>;
   /** The title-bar toggle (SW-1003): leave out the cards {@link hiddenByToggle} picks. */
   hideMerged?: boolean;
+  /** Node ids of the one-line cards a click opened (SW-865). */
+  opened?: ReadonlySet<string>;
   /** ACP relay (spike): the latest activity the daemon pushed, by workspace name. */
   live?: ReadonlyMap<string, AcpActivity>;
   /** The clock {@link liveLine} ages lines against; tests pin it. */
@@ -272,13 +295,14 @@ function strip(s: StatusStrip | undefined, hidden: number): string {
 export function renderCards(nodes: WsNode[], o: RenderOptions = {}): string {
   const t = o.inTerminal;
   const shown = o.hideMerged ? nodes.filter((n) => !hiddenByToggle(n)) : nodes;
+  const many = shown.filter((n) => n.kind === "workspace").length >= COLLAPSE_AT;
   // The counts still read every workspace, hidden or not.
   return [
     strip(o.strip, nodes.length - shown.length),
     ...[...(o.notices ?? [])].map((n) => line("notice dim", n)),
     ...shown.map((n) =>
       n.kind === "workspace"
-        ? workspaceCard(n, t?.kind === "workspace" && t.name === n.workspace?.name, o)
+        ? drawWorkspace(n, many, t?.kind === "workspace" && t.name === n.workspace?.name, o)
         : plainCard(n),
     ),
   ].join("");
