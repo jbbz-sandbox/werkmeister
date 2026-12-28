@@ -41,6 +41,7 @@ import {
 } from "werkmeister-core/projects_write";
 import { Colors, info, success, warn } from "../lib/config.js";
 import { prompt, promptOne } from "../lib/wizard.js";
+import { remember, withBack } from "../lib/wizard_back.js";
 import { configProblems } from "./config.js";
 
 const READY_LABEL = "Board column that means ready to start";
@@ -63,7 +64,7 @@ async function pickBoard(
 ): Promise<BoardFields> {
   let boards: JiraBoard[];
   try {
-    boards = await jiraBoardsAs(creds, key);
+    boards = await remember("boards", () => jiraBoardsAs(creds, key));
   } catch (e) {
     warn(`Could not list the boards on ${site} (${(e as Error).message}); type the id instead.`);
     return typedBoard();
@@ -87,7 +88,7 @@ async function pickBoard(
   if (!boardId || boardId === NO_BOARD) return {};
   let columns: string[] = [];
   try {
-    columns = await jiraBoardColumnsAs(creds, boardId);
+    columns = await remember("board columns", () => jiraBoardColumnsAs(creds, boardId));
   } catch (e) {
     warn(`Could not read board ${boardId}'s columns (${(e as Error).message}); type it instead.`);
   }
@@ -123,7 +124,7 @@ async function checkToken(name: string, site: string, email: string, token: stri
       `no token given, nothing saved; create one at https://id.atlassian.com/manage-profile/security/api-tokens and run: werkmeister project add ${name}`,
     );
   try {
-    await jiraMyselfAs({ baseUrl: site, email, token });
+    await remember("sign-in", () => jiraMyselfAs({ baseUrl: site, email, token }));
   } catch (e) {
     throw new ProjectError(
       `Jira refused ${email} on ${site} (${(e as Error).message}), nothing saved; check the token and run: werkmeister project add ${name}`,
@@ -308,7 +309,7 @@ export async function run(a: Record<string, unknown>): Promise<void> {
       return;
     }
     case "add":
-      await add(a);
+      await withBack(() => add(a));
       return;
     case "remove": {
       // An incomplete project (the main migration leaves) is removable too, as the add message says.

@@ -55,6 +55,7 @@ import {
 } from "werkmeister-core/workspace_prompts";
 import { error, getMonorepoRoot, getSandboxRoot, info, warn } from "../lib/config.js";
 import { askField, fieldsOf, runFormWizard } from "../lib/wizard.js";
+import { remember, withBack } from "../lib/wizard_back.js";
 // init-workspace owns the piped-stdin reader; the prompt definitions and the
 // form schema built from them live in core, where the dashboard reaches them
 // without spawning this CLI (note 087).
@@ -102,7 +103,7 @@ export async function resolveWorkspaceInputs(
     );
     resolved = await runFormWizard(bundle, resolved, {
       intro:
-        "Interactive wizard — press Ctrl-C to abort. Defaults shown in [brackets]; leave a field blank to skip it.",
+        "Interactive wizard. Esc goes back, Ctrl-C aborts. Defaults shown in [brackets]; leave a field blank to skip it.",
       // Typed in the wizard: read the issue now so later prompts default to it.
       afterField: async (key, r): Promise<Record<string, string>> => {
         if (key === "services" || key === "repos") return repoProjectAnswer(r);
@@ -117,7 +118,7 @@ export async function resolveWorkspaceInputs(
           );
         r.issue_id = ref;
         try {
-          issue = await fetchIssueSnapshot(ref, undefined, tracker);
+          issue = await remember("issue", () => fetchIssueSnapshot(ref, undefined, tracker));
         } catch {
           throw new WorkspaceError(
             `couldn't read ${ref} from ${tracker.label}; run \`werkmeister infra connect\` to check the issue tracker.`,
@@ -127,7 +128,8 @@ export async function resolveWorkspaceInputs(
         const project = projectFor({ text: ref })?.name;
         const picked: Record<string, string> = project ? { project } : {};
         if (args.no_distill) return { task: issue.title, ...picked };
-        const { fields, warning } = await distillIssue(issue);
+        const read = issue;
+        const { fields, warning } = await remember("issue fields", () => distillIssue(read));
         if (warning) info(`Issue read; fields not pre-filled: ${warning}`);
         return { task: issue.title, ...fields, ...picked };
       },
@@ -246,7 +248,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   // 1. Resolve inputs (CLI > ./.werkmeister/workspace.yml > interactive), then hand
   //    the whole creation to core.
   try {
-    const { resolved, issue } = await resolveWorkspaceInputs(args);
+    const { resolved, issue } = await withBack(() => resolveWorkspaceInputs(args));
     await createWorkspace(resolved, {
       live: true,
       open: Boolean(args.open_vscode),

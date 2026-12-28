@@ -29,6 +29,7 @@ import { buildFormSchema } from "werkmeister-core/form_schema";
 import type { PromptSpec } from "werkmeister-core/global_config";
 import { promptEntry } from "werkmeister-core/workspace_prompts";
 import { info, warn } from "./config.js";
+import { ask, checkpoint, remember, withBack } from "./wizard_back.js";
 
 // Re-exported so the commands and `browser.ts` that drive a wizard keep naming
 // one module for the runner and the shape it runs.
@@ -98,17 +99,26 @@ export async function prompt(
     // Inquirer hands back the raw line, so every path trims: a stray trailing
     // space fails the anchored pattern check, or lands in config.yaml verbatim
     // on the fields that have no pattern.
-    if (secret) {
-      return (await password({ message: label, mask: true })).trim() || defaultValue;
-    }
-    if (multiline && (process.env.VISUAL || process.env.EDITOR)) {
-      // .md so the editor highlights prose; the text lands in Markdown anyway.
-      const written = await editor({ message: label, default: defaultValue, postfix: ".md" });
-      return written.trim() || defaultValue;
-    }
-    return (
-      (await input({ message: label, default: defaultValue || undefined })).trim() || defaultValue
-    );
+    return await ask<string>(label, async ({ previous, look, cancel }) => {
+      if (secret) {
+        // The earlier secret is never shown; Enter keeps it.
+        const typed = await password({ message: label, mask: true, ...look }, cancel);
+        return typed.trim() || previous || defaultValue;
+      }
+      if (multiline && (process.env.VISUAL || process.env.EDITOR)) {
+        // .md so the editor highlights prose; the text lands in Markdown anyway.
+        const written = await editor(
+          { message: label, default: previous ?? defaultValue, postfix: ".md", ...look },
+          cancel,
+        );
+        return written.trim() || defaultValue;
+      }
+      const typed = await input(
+        { message: label, default: (previous ?? defaultValue) || undefined, ...look },
+        cancel,
+      );
+      return typed.trim() || defaultValue;
+    });
   } catch (e) {
     abortIfCancelled(e);
   }
@@ -130,7 +140,9 @@ export async function confirm(
     return /^y/i.test((await readLine(`${label} [y/n]`, fallback ? "y" : "n")).trim());
   }
   try {
-    return await inquirerConfirm({ message: label, default: fallback });
+    return await ask<boolean>(label, ({ previous, look, cancel }) =>
+      inquirerConfirm({ message: label, default: previous ?? fallback, ...look }, cancel),
+    );
   } catch (e) {
     abortIfCancelled(e);
   }
@@ -267,36 +279,46 @@ async function pickFromChoices(
   if (!process.stdin.isTTY) {
     return null;
   }
-  // Multi-value defaults arrive in the same comma-separated form they're stored
-  // in, so a re-run pre-checks whatever the last run selected.
-  const preselected = new Set(
-    defaultValue
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean),
-  );
   try {
-    if (field.multi) {
-      const picked = await checkbox({
-        message: field.label,
-        choices: withGroupHeadings(
-          choices.map((c) => ({
-            name: field.labels?.[c] ?? c,
-            value: c,
-            checked: preselected.has(c),
-          })),
-          field.groups,
-        ),
-      });
-      return picked.join(",");
-    }
-    const picked = await select<string | symbol>({
-      message: field.label,
-      choices: [
-        ...choices.map((c) => ({ name: field.labels?.[c] ?? c, value: c })),
-        { name: "Other (type it)", value: OTHER },
-      ],
-      default: choices.includes(defaultValue) ? defaultValue : undefined,
+    const picked = await ask<string | symbol>(field.label, async ({ previous, look, cancel }) => {
+      if (field.multi) {
+        // Multi-value defaults arrive in the same comma-separated form they're stored
+        // in, so a re-run pre-checks whatever the last run selected.
+        const preselected = new Set(
+          String(previous ?? defaultValue)
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+        );
+        const ticked = await checkbox(
+          {
+            message: field.label,
+            choices: withGroupHeadings(
+              choices.map((c) => ({
+                name: field.labels?.[c] ?? c,
+                value: c,
+                checked: preselected.has(c),
+              })),
+              field.groups,
+            ),
+            ...look,
+          },
+          cancel,
+        );
+        return ticked.join(",");
+      }
+      return select<string | symbol>(
+        {
+          message: field.label,
+          choices: [
+            ...choices.map((c) => ({ name: field.labels?.[c] ?? c, value: c })),
+            { name: "Other (type it)", value: OTHER },
+          ],
+          default: previous ?? (choices.includes(defaultValue) ? defaultValue : undefined),
+          ...look,
+        },
+        cancel,
+      );
     });
     return typeof picked === "string" ? picked : null;
   } catch (e) {
@@ -316,6 +338,7 @@ export async function promptOne(
   choices: string[] | null = field.choices ?? null,
 ): Promise<string> {
   while (true) {
+    const forget = checkpoint();
     let value = choices?.length ? await pickFromChoices(field, defaultValue, choices) : null;
     value ??= await prompt(field.label, defaultValue, { multiline: field.multiline });
     if (field.multi && value) {
@@ -324,6 +347,7 @@ export async function promptOne(
     // Patterns are start-anchored only; a trailing `$` is the author's to add.
     if (value && field.pattern && !new RegExp(`^(?:${field.pattern})`).test(value)) {
       warn(`'${value}' doesn't match the expected format ${field.pattern} — try again.`);
+      forget();
       continue;
     }
     return value;
@@ -356,7 +380,9 @@ export async function offerRefine(
   let refined: string;
   try {
     const { refinePrompt } = await import("werkmeister-core");
-    refined = (await refinePrompt(value, field.refineInstruction ?? "", context)).trim();
+    refined = (
+      await remember("refine", () => refinePrompt(value, field.refineInstruction ?? "", context))
+    ).trim();
   } catch (e) {
     warn(`Refine failed (${(e as Error).message}) — keeping what you typed.`);
     return value;
@@ -411,21 +437,37 @@ export async function runFormWizard(
     afterField?: (key: string, resolved: Record<string, string>) => Promise<Record<string, string>>;
   } = {},
 ): Promise<Record<string, string>> {
-  if (intro) {
-    info(intro);
-  }
-  const defaults: Record<string, string> = {};
-  for (const field of fieldsOf(bundle)) {
-    if (!(field.key in resolved)) {
-      await askField(
-        defaults[field.key] ? { ...field, default: defaults[field.key] } : field,
-        resolved,
-      );
+  return withBackOver(resolved, async () => {
+    if (intro) {
+      info(intro);
     }
-    if (afterField && field.key in resolved) {
-      Object.assign(defaults, await afterField(field.key, resolved));
+    const defaults: Record<string, string> = {};
+    for (const field of fieldsOf(bundle)) {
+      if (!(field.key in resolved)) {
+        await askField(
+          defaults[field.key] ? { ...field, default: defaults[field.key] } : field,
+          resolved,
+        );
+      }
+      if (afterField && field.key in resolved) {
+        Object.assign(defaults, await afterField(field.key, resolved));
+      }
     }
-  }
+  });
+}
+
+/** Run *fn* with back; each rerun starts from the answers *resolved* came with, so flags stay skipped. */
+async function withBackOver(
+  resolved: Record<string, string>,
+  fn: () => Promise<void>,
+): Promise<Record<string, string>> {
+  const given = { ...resolved };
+  await withBack(async () => {
+    // In place: a caller's `resolveDefault` reads this same object.
+    for (const key of Object.keys(resolved)) delete resolved[key];
+    Object.assign(resolved, given);
+    await fn();
+  });
   return resolved;
 }
 
@@ -443,20 +485,21 @@ export async function runWizard(
   resolveDefault: (spec: PromptSpec) => string,
   { intro = null }: { intro?: string | null } = {},
 ): Promise<Record<string, string>> {
-  if (intro) {
-    info(intro);
-  }
-  for (const spec of prompts) {
-    if (spec.key in resolved) {
-      continue;
+  return withBackOver(resolved, async () => {
+    if (intro) {
+      info(intro);
     }
-    const entry = {
-      ...promptEntry(spec, "", resolved, { defaults: false }),
-      default: resolveDefault(spec),
-    };
-    for (const field of fieldsOf(buildFormSchema({ prompts: [entry] }))) {
-      await askField(field, resolved);
+    for (const spec of prompts) {
+      if (spec.key in resolved) {
+        continue;
+      }
+      const entry = {
+        ...promptEntry(spec, "", resolved, { defaults: false }),
+        default: resolveDefault(spec),
+      };
+      for (const field of fieldsOf(buildFormSchema({ prompts: [entry] }))) {
+        await askField(field, resolved);
+      }
     }
-  }
-  return resolved;
+  });
 }

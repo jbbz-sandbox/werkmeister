@@ -9,6 +9,7 @@ import {
   type Runner,
   workspaceRepoChoices,
 } from "werkmeister-core/machine_setup";
+import { commit, remember } from "./wizard_back.js";
 
 export async function pickWorkspaceRepo(opts: {
   current: string;
@@ -18,7 +19,9 @@ export async function pickWorkspaceRepo(opts: {
   confirm: (q: string, def: boolean) => Promise<boolean>;
   say: (line: string) => void;
 }): Promise<string> {
-  const found = workspaceRepoChoices(opts.current, opts.runner);
+  const found = await remember("workspace repos", () =>
+    workspaceRepoChoices(opts.current, opts.runner),
+  );
   const spec: PromptSpec = found.choices.length
     ? {
         ...gc._WORKSPACE_REPO_PROMPT,
@@ -36,8 +39,13 @@ export async function pickWorkspaceRepo(opts: {
       ))
     )
       continue;
-    const made = createWorkspaceRepo(answer, opts.runner);
-    if (made.ok) return answer;
-    opts.say(`  Could not create ${answer}: ${made.detail}`);
+    let failure = "";
+    const made = await commit(`creating ${answer}`, async () => {
+      const step = await remember("create", () => createWorkspaceRepo(answer, opts.runner));
+      failure = step.detail;
+      return step.ok || null;
+    });
+    if (made) return answer;
+    opts.say(`  Could not create ${answer}: ${failure}`);
   }
 }
