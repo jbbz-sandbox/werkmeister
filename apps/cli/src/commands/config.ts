@@ -169,7 +169,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   if (missing.length) {
     if (process.stdin.isTTY) {
       await runWizard(gc._CONFIG_PROMPTS, resolved, defaultFor, {
-        intro: "Global werkmeister config — press Ctrl-C to abort. Defaults in [brackets].",
+        intro: "Global werkmeister config. Esc goes back, Ctrl-C aborts. Defaults in [brackets].",
       });
     } else {
       // Non-interactive with gaps: fall back to YAML/env/default silently.

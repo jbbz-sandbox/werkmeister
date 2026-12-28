@@ -9,7 +9,7 @@ A workspace is a folder with its own git worktrees on a new branch and the issue
 werkmeister workspace new my-feature --issue-id <issue> --services backend,frontend
 ```
 
-With no flags it runs an interactive wizard. `--browser-form` collects the inputs in the browser form instead. Every flag is in [`werkmeister workspace new`](../cli-reference.md#werkmeister-workspace-new).
+With no flags it runs an interactive wizard: Esc goes back one question, Ctrl-C aborts. `--browser-form` collects the inputs in the browser form instead. Every flag is in [`werkmeister workspace new`](../cli-reference.md#werkmeister-workspace-new).
 
 By hand, without `workspace new`:
 

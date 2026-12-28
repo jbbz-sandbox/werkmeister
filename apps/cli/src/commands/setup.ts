@@ -83,6 +83,7 @@ import { getKubeContext } from "werkmeister-core/sdk";
 import { installMethod } from "werkmeister-core/telepresence";
 import { Colors, getSandboxRoot, info, success, warn } from "../lib/config.js";
 import { confirm, prompt, promptOne, runWizard } from "../lib/wizard.js";
+import { commit, remember, withBack } from "../lib/wizard_back.js";
 import { pickWorkspaceRepo } from "../lib/workspace_repo_pick.js";
 import { interactiveAdd } from "./project.js";
 
@@ -156,7 +157,7 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
   const resolvedGh: Record<string, string> = {};
   const currentRepo = gc.loadWorkspaceRepo(cfg);
   if (interactive) {
-    if (!githubUser()) {
+    if (!(await remember("github user", () => githubUser()))) {
       warn(
         "  `gh` could not name your GitHub account, so your workspace repos are not listed — " +
           "run `gh auth login` and re-run to pick from them, or type it by hand.",
@@ -327,7 +328,7 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
   let added = false;
   while (interactive && (await confirm("  Add a project?", projectCount === 0, interactive))) {
     try {
-      if (!(await interactiveAdd())) break;
+      if (!(await commit("adding a project", interactiveAdd))) break;
       added = true;
     } catch (e) {
       if (!(e instanceof ProjectError)) throw e;
@@ -385,7 +386,7 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
       interactive,
     );
   }
-  const ext = vscodeExtensionState();
+  const ext = await remember("vscode extension", () => vscodeExtensionState());
   let installVscodeExtension = false;
   if (ext.cli && ext.bundled && ext.installed !== ext.bundled.version) {
     info(
@@ -647,12 +648,12 @@ export async function run(args: Record<string, unknown>): Promise<void> {
 
   const interactive = Boolean(process.stdin.isTTY) && !assumeYes;
   if (interactive) {
-    info("Werkmeister setup — press Ctrl-C at any prompt to abort without writing.");
+    info("Werkmeister setup. Esc goes back, Ctrl-C aborts without writing.");
   } else if (!process.stdin.isTTY && !assumeYes) {
     warn("Not a TTY — running non-interactively with defaults (same as --yes).");
   }
 
-  const answers = await configureMachine(interactive);
+  const answers = await withBack(() => configureMachine(interactive));
 
   const steps = await runSetup({
     checkOnly: false,
