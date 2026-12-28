@@ -263,10 +263,10 @@ a card always shows its services and PRs.
   terminal icon in the view title: that terminal takes focus. Close it and click again: a `Foreman` terminal
   opens there with the circuit-board icon. A `Master control` terminal left open from before is focused too.
 - **Jira board (title bar).** With no `board:` under the default project in `~/.werkmeister/config.yaml`,
-  there is no board icon. Add `board: { id: 1, ready: … }` and wait 5 s: the icon shows, and clicking it opens
+  there is no board icon. Add `board: { id: 1, ready: … }` and wait 30 s: the icon shows, and clicking it opens
   the SW board. Refresh PRs, Connect infra, Legend, Detect and Sync registry are under the title's `…` menu.
 - **In-terminal cue (SW-864).** Open two workspaces' terminals. Click each terminal tab in turn: the card
-  for that tab gets the blue border and the `In terminal` pill at once, with no 5 s wait, and no other card
+  for that tab gets the blue border and the `In terminal` pill at once, and no other card
   has it; the Foreman terminal cues no card. Open a plain shell outside the workspaces
   (Terminal → New Terminal from `~`) or click a `werkmeister …` command terminal: no tile has the cue.
   Close the active terminal: the cue follows whichever terminal VS Code shows next. Repeat in a light and
@@ -275,5 +275,5 @@ a card always shows its services and PRs.
   stopped: a notice offers ⚡ Connect infra.
 - **Hide waiting on release (SW-1003).** With a merged workspace whose PR no release has yet, click the eye in
   the view title: its card goes, the eye flips, and the strip reads `1 hidden · waiting on release`.
-  Wait 10 s: it stays hidden across the 5 s redraws. Reload the window (Developer: Reload Window): the eye is
+  Wait 35 s: it stays hidden across a redraw. Reload the window (Developer: Reload Window): the eye is
   still crossed and the card still hidden. Click `1 hidden · waiting on release` or the eye: the card is back.

@@ -2,8 +2,8 @@
 // Run on the host (it needs `code`; Node built-ins only, as the host checkout has no node_modules), after
 // the extension is built (`dist/extension.cjs`): `node packages/werkmeister-vscode/scripts/manual-dev-host.mjs [quiet|busy]`.
 // It opens an Extension Development Host whose cards come from the SW-1019 snapshot fixture:
-// - WERKMEISTER_HOST is a fake daemon on 127.0.0.1 that answers status, resources and intercepts from the
-//   fixture and 501s every other tool. Without it a temp HOME still reaches the real daemon's 127.0.0.1:3002.
+// - WERKMEISTER_HOST is a fake daemon on 127.0.0.1 that answers status, resources, intercepts and the
+//   event stream from the fixture and 501s every other tool. Without it a temp HOME still reaches the real daemon's 127.0.0.1:3002.
 // - WERKMEISTER_BIN (and `werkmeister`, `w9r`, `claude`, `codex`, `opencode` on PATH) are stubs that log
 //   their argv and exit 0, so Up, Stop, Restart, Close out and session terminals reach nothing real.
 // - HOME, WERKMEISTER_WORKSPACES_ROOT (one folder per fixture row, holding its stage outputs; the path
@@ -47,6 +47,23 @@ export function startFixtureDaemon(kind) {
     calls.push(`${req.method} ${req.url}${body ? ` ${body}` : ""}`);
     const reply = (status, json) =>
       res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(json));
+    // SW-1612: the cards come from this stream; a snapshot is all a fixture that never changes has to say.
+    if (req.url === "/api/events/stream") {
+      const events = [
+        ...s.statuses.map((status) => ({
+          channel: `workspace:/${status.name}`,
+          type: "workspace/status",
+          value: {
+            status,
+            lifecycle: { state: "working", prs: [] },
+            outputs: s.outputs?.[status.name] ?? [],
+          },
+        })),
+        { channel: "daemon:/", type: "infra/status", value: s.infra },
+      ];
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      return res.write(`event: snapshot\ndata: ${JSON.stringify(events)}\n\n`);
+    }
     if (req.url === "/api/status") return reply(200, { pid: process.pid, loaded: "fixture" });
     if (req.method === "POST" && req.url === "/api/tool") {
       const { name } = JSON.parse(body || "{}");
@@ -63,7 +80,12 @@ export function startFixtureDaemon(kind) {
       ok({
         url: `http://127.0.0.1:${server.address().port}`,
         calls,
-        close: () => new Promise((done) => server.close(done)),
+        close: () =>
+          new Promise((done) => {
+            server.close(done);
+            // An open event stream would hold close() for good.
+            server.closeAllConnections();
+          }),
       }),
     ),
   );
@@ -131,7 +153,7 @@ async function main(kind = "busy") {
       code.on("exit", done).on("error", (e) => done(e.message)),
     );
     console.log(`code exited: ${status}`);
-    // One count per distinct call: the 5 s polls would bury a button's call.
+    // One count per distinct call: the polls would bury a button's call.
     const counts = new Map();
     for (const c of daemon.calls) counts.set(c, (counts.get(c) ?? 0) + 1);
     const lines = [...counts].map(([c, n]) => `${n}× ${c}`);

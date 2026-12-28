@@ -18,7 +18,9 @@ is plain Node, so there is no HTTP or stdio hop.
 | State, slot, ports, per-service health | `getWorkspaceStatuses()` — one `docker ps -a` sweep |
 | Per-service intercept state | `getIntercepts()` — in process, what `werkmeister feature status --intercepts --json` prints |
 
-Polled every 5s **only while the view is visible**.
+The state comes from the daemon's event stream (`GET /api/events/stream`): a snapshot, then only the
+workspace that changed, within 2 s. While the stream is down the view polls every 15 s instead and
+says so under the strip. Both run **only while the view is visible**.
 
 **Writes** — every mutating command runs the CLI in a `vscode.Terminal` with
 `cwd` set to the workspace directory. One terminal per directory, named
