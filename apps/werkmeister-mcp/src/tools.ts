@@ -596,7 +596,9 @@ function registerAuthoringTools(server: McpServer): void {
       description:
         "Run every structural validator over the configured standards tree. Errors come back as " +
         "data — an empty `errors` with a non-zero `moduleCount` is a clean tree. `warnings` lists " +
-        "problems that do not fail the check (an archetype no service uses naming a missing module; changes in the tree's checkout that are not on origin).",
+        "problems that do not fail the check (a missing module named by an archetype no service " +
+        "uses, or by werkmeister's own defaults for a built-in archetype; changes in the tree's " +
+        "checkout that are not on origin).",
       inputSchema: {},
     },
     async (): Promise<CallToolResult> => adapt(async () => ({ ...checkStandards() })),

@@ -38,6 +38,7 @@ import {
 import { loadManifest } from "./gate.js";
 import { standardsDirPath, standardsDirProblem } from "./global_config.js";
 import { capture, run } from "./proc.js";
+import { REGISTRY_DEFAULTS } from "./scaffold.js";
 import { repoDirs } from "./workspace_layout.js";
 import type { PhaseGate } from "./workspace_prompts.js";
 
@@ -375,26 +376,41 @@ export function parseFrontmatter(filePath: string): StandardModule {
 }
 
 /**
- * Return error strings for standards keys that resolve to no module.
+ * What JIT workspace init prints: one string per standards key that a service or
+ * the archetype it uses names and no module has.
  *
  * An unknown key means services.yaml and docs/standards/ have drifted —
  * surface it clearly at workspace time rather than silently dropping the
  * row. Also reports archetype drift (unknown `archetype:` reference,
  * both-forms conflict) via lib/archetypes. An archetype no service uses is
- * not an error: see {@link serviceStandardsProblems} for its warning.
+ * left out: see {@link serviceStandardsProblems} for its warning.
  */
 export function validateServiceStandards(
   servicesConfig: ServicesConfig,
   modules: StandardModules,
   archetypes?: ArchetypeRegistry | null,
 ): string[] {
-  return serviceStandardsProblems(servicesConfig, modules, archetypes).errors;
+  const used = usedArchetypes(servicesConfig);
+  const inUse = Object.fromEntries(
+    Object.entries(archetypes ?? loadArchetypes()).filter(([name]) => used.has(name)),
+  );
+  const { errors, warnings } = serviceStandardsProblems(servicesConfig, modules, inUse);
+  return [...errors, ...warnings];
+}
+
+function usedArchetypes(servicesConfig: ServicesConfig): Set<string> {
+  return new Set(
+    Object.values(servicesConfig).flatMap((d) =>
+      isDict(d) && d["archetype"] ? [String(d["archetype"])] : [],
+    ),
+  );
 }
 
 /**
- * {@link validateServiceStandards}' errors, plus a warning for each missing
- * module of an archetype no service uses: a new registry default must not fail
- * every checkout whose standards tree lacks its module yet (SW-1446).
+ * Every standards key that resolves to no module, split by whether it fails
+ * `werkmeister standards check`. A name from {@link REGISTRY_DEFAULTS} only
+ * warns, and so does an archetype no service uses: a new default must not fail
+ * every checkout whose standards tree lacks its module yet (SW-1446, SW-1631).
  */
 export function serviceStandardsProblems(
   servicesConfig: ServicesConfig,
@@ -404,15 +420,12 @@ export function serviceStandardsProblems(
   if (archetypes === undefined || archetypes === null) archetypes = loadArchetypes();
   const errors = validateServiceArchetypes(servicesConfig, archetypes);
   const warnings: string[] = [];
-  const used = new Set(
-    Object.values(servicesConfig).flatMap((d) =>
-      isDict(d) && d["archetype"] ? [d["archetype"]] : [],
-    ),
-  );
+  const used = usedArchetypes(servicesConfig);
 
   for (const name of Object.keys(archetypes).sort()) {
     const arch = archetypes[name];
     if (!isDict(arch)) continue;
+    const defaults: string[] = REGISTRY_DEFAULTS.archetypes[name]?.standards ?? [];
     for (const key of arch["standards"] ?? []) {
       // No universal-key exemption: a universal is a module like any other, so
       // `key in modules` already covers it.
@@ -420,8 +433,13 @@ export function serviceStandardsProblems(
         const msg =
           `services.yaml: archetype '${name}' lists unknown standard ` +
           `'${key}' — no docs/standards/${key}.md with \`domain: ${key}\``;
-        if (used.has(name)) errors.push(msg);
-        else warnings.push(`${msg} (no service uses it, so this is a warning)`);
+        if (!used.has(name)) warnings.push(`${msg} (no service uses it, so this is a warning)`);
+        else if (defaults.includes(key))
+          warnings.push(
+            `${msg} (a werkmeister default, so this is a warning: update your standards ` +
+              `checkout, or ignore it if your tree leaves this one out)`,
+          );
+        else errors.push(msg);
       }
     }
   }
@@ -578,8 +596,9 @@ export interface StandardsCheck {
   /** One message per problem found; empty means every module is well-formed. */
   errors: string[];
   /**
-   * Problems that do not fail the check: an archetype no service uses that names a missing module, and uncommitted
-   * changes or commits not on origin in the global folder's git checkout. Empty when there are none.
+   * Problems that do not fail the check: a missing module named by an archetype no service uses, or by werkmeister's
+   * own defaults for a built-in archetype; and uncommitted changes or commits not on origin in the global folder's
+   * git checkout. Empty when there are none.
    */
   warnings: string[];
 }

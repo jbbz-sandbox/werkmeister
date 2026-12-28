@@ -14,7 +14,7 @@ import { run } from "../standards.js";
 let tmp: string;
 let exit: MockInstance<typeof process.exit>;
 
-function setup(service: string): void {
+function setup(service: string, archetype = "newbie:\n    standards: [missing]"): void {
   const tree = path.join(tmp, "standards");
   const repos = path.join(tmp, "repos");
   fs.mkdirSync(tree);
@@ -30,7 +30,7 @@ function setup(service: string): void {
   );
   fs.writeFileSync(
     path.join(tmp, "services.yaml"),
-    `archetypes:\n  newbie:\n    standards: [missing]\nservices:\n  web:\n${service}`,
+    `archetypes:\n  ${archetype}\nservices:\n  web:\n${service}`,
   );
 }
 
@@ -67,6 +67,14 @@ it("warns about an unused archetype's missing module and exits 0", async () => {
 it("fails when a service uses the archetype", async () => {
   setup("    archetype: newbie\n");
   await expect(check()).rejects.toThrow("exit 1");
+});
+
+it("warns and exits 0 when a used built-in archetype's default is missing (SW-1631)", async () => {
+  setup("    archetype: node-tool\n", "node-tool:\n    standards: [demo, security]");
+  const events = await check();
+  expect(exit).not.toHaveBeenCalled();
+  const warns = events.filter((e) => e.level === "warn").map((e) => ("msg" in e ? e.msg : ""));
+  expect(warns).toEqual([expect.stringContaining("update your standards checkout")]);
 });
 
 /** `standards match` with a universal module, a service-like one and the stdout it prints. */
