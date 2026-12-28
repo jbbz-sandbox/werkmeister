@@ -30,6 +30,11 @@ Do not rebuild the CLI or run `werkmeister registry sync` at close-out, even aft
      never search the code worktrees, whose own `review.md` files are not this
      run's). List
      each with its file. They are not problems: step 4 triages them.
+   - **Context:** run `werkmeister workspace context` with a 5 min timeout (close-out
+     writes `context.md` only after `postmortem.md` exists). Propose a problem row
+     for each session with a compaction or a peak over 80% of its window, naming
+     the session, its peak % and what filled it. A peak % of `—` was not read:
+     say so, never count it as under 80%.
    - **Gate failures and the person's corrections:** this session's transcript,
      and the workspace's other sessions through the werkmeister
      `claude-transcript` MCP tool when it is available.

@@ -94,6 +94,7 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `workspace list` | `listWorkspaces` | |
 | `workspace code` | `openWorkspace` | |
 | `workspace serve` | | excluded: a foreground server for an agent's browser check, a static folder (SW-963) or the seeded dashboard (SW-1092) |
+| `workspace context` | | excluded: the post-mortem's read of what close-out writes to `context.json` (SW-1090) |
 | `workflow export` | | excluded: writes a workflow folder from a workspace's rendered stages, a one-off for a person (SW-1079) |
 | `workspace init` | `initWorkspace` | |
 | `workspace close` | `closeOut` | |

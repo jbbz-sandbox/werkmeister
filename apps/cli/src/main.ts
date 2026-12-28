@@ -93,6 +93,7 @@ import upHelp from "./commands/up.help.md";
 import waitLoadHelp from "./commands/wait-load.help.md";
 import workflowExportHelp from "./commands/workflow-export.help.md";
 import workspaceHelp from "./commands/workspace.help.md";
+import workspaceContextHelp from "./commands/workspace-context.help.md";
 import { BUILD_STAMP, staleBuildWarning } from "./lib/build_freshness.js";
 import { installDefaultInterrupt } from "./lib/interrupt.js";
 
@@ -1120,6 +1121,20 @@ const SPECS: CommandSpec[] = [
         );
     },
     namespace: ([dir], o) => ({ dir, dashboard: o.dashboard }),
+  },
+  {
+    name: "workspace context",
+    group: "Workspaces:",
+    help: workspaceContextHelp,
+    load: () => import("./commands/workspace_context.js"),
+    configure: (cmd) => {
+      cmd
+        .description(
+          "Print this workspace's context usage so far: each session's peak % of its window and its compactions",
+        )
+        .option("--json", "Print JSON");
+    },
+    namespace: (_, o) => ({ json: o.json }),
   },
   {
     name: "machine setup",

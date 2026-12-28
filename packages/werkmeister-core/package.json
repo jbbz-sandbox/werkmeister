@@ -47,6 +47,7 @@
     "./compose_file": "./dist/compose_file.js",
     "./compose_infra": "./dist/compose_infra.js",
     "./config": "./dist/config.js",
+    "./context_snapshot": "./dist/context_snapshot.js",
     "./daemon_client": "./dist/daemon_client.js",
     "./docker": "./dist/docker.js",
     "./dot_dir": "./dist/dot_dir.js",

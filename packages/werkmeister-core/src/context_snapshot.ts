@@ -11,6 +11,7 @@ import { reduceSession } from "./harness/claude/usage.js";
 import { issueIdOf } from "./issue_tracker.js";
 import { runCapture } from "./tool_bins.js";
 import { formatTokens, type StageTiming, stageTimings } from "./usage_snapshot.js";
+import { readWorkspaceField } from "./workspace_fields.js";
 
 export interface ContextBaseline {
   model: string | null;
@@ -54,7 +55,8 @@ export interface ContextSnapshot {
   schema: 1;
   workspace: string;
   ticket: string | null;
-  outcome: "shipped" | "abandoned";
+  /** `open`: read before close-out (`workspace context`, SW-1090), never written to a file. */
+  outcome: "shipped" | "abandoned" | "open";
   closedAt: string;
   summary: {
     sessions: number;
@@ -362,6 +364,17 @@ export async function buildContextSnapshot(
   };
 }
 
+/** The run so far, for the post-mortem: close-out writes the files only after `postmortem.md` exists. Writes nothing. */
+export function currentContext(ws: string): Promise<ContextSnapshot> {
+  const cfg = Object.fromEntries(
+    ["context_strategy", "issue_id", "jira_id", "github_issue"].map((k) => [
+      k,
+      readWorkspaceField(ws, k),
+    ]),
+  );
+  return buildContextSnapshot(ws, path.basename(ws), cfg, "open");
+}
+
 export function contextSummary(s: ContextSnapshot): string {
   if (!s.summary.sessions) return "Context: no transcripts found";
   const top = [...s.sessions].sort((a, b) => b.peak.tokens - a.peak.tokens)[0];
@@ -439,7 +452,10 @@ export function renderContextMd(s: ContextSnapshot): string {
       ),
     );
   for (const [model, b] of Object.entries(s.baselines)) {
-    out.push(`## Baseline breakdown: ${model} (from /context at close-out)`, "");
+    out.push(
+      `## Baseline breakdown: ${model} (from /context ${s.outcome === "open" ? "now" : "at close-out"})`,
+      "",
+    );
     if (!b) {
       out.push("Not read.", "");
       continue;
