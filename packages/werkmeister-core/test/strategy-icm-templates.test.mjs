@@ -509,7 +509,7 @@ test("each template renders with no undefined and a route per stage", async () =
         if (d.endsWith("_reproduce"))
           assert.match(
             c,
-            /^4\. .* Find them, and any user-facing or generated text that restates the rule being changed \(help, docs, man pages, snapshots, expected-text tests\), with one `git grep` across the whole repo \(`apps\/`, `packages\/`, tests\), not one package, and record the command\./m,
+            /^4\. .* Find them, and any user-facing or generated text that restates the rule being changed \(help, docs, man pages, snapshots, expected-text tests\), with one `git grep` across the whole repo \(`apps\/`, `packages\/`, tests, .*\), not one package, and record the command\./m,
             `${wt}/${d}`,
           );
         // SW-885: a shared root/path resolver change lists its callers outside the workspace.

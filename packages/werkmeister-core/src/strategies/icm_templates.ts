@@ -349,8 +349,9 @@ const INSERTION_NEIGHBOURS =
   "For every insertion point, also grep tests and fixtures for the existing sentence before it and the sentence after it, not only the changed text: a test can pin the two as one string.";
 
 // SW-908: sw-903 and sw-890 grepped one package for the old wording and missed restatements in apps/ and docs.
+// SW-1413: sw-1403 and sw-1488 took the list literally and missed the rule's copy in `.werkmeister/services.yaml`.
 const WHOLE_REPO_GREP =
-  " Find them, and any user-facing or generated text that restates the rule being changed (help, docs, man pages, snapshots, expected-text tests), with one `git grep` across the whole repo (`apps/`, `packages/`, tests), not one package, and record the command. " +
+  " Find them, and any user-facing or generated text that restates the rule being changed (help, docs, man pages, snapshots, expected-text tests), with one `git grep` across the whole repo (`apps/`, `packages/`, tests, and the repo's own `.werkmeister/` fragment: `.werkmeister/services.yaml`, its `validate:` text included), not one package, and record the command. " +
   INSERTION_NEIGHBOURS;
 
 // SW-1360: sw-1306 moved SCRIPT out of register.tsx; a core test read it there by path and failed only at the gate.
