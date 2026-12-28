@@ -53,7 +53,7 @@ jobs:
         timeout-minutes: 15
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_code_oauth_token: ${{ secrets.SW_1486_NO_SUCH_SECRET }}
           # With the job's own token the action needs neither the Claude App nor `id-token: write`.
           github_token: ${{ github.token }}
           classify_inline_comments: "false"
