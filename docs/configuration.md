@@ -185,9 +185,10 @@ the pieces that are not obvious from the demo services:
      Hand-adding `werkmeister` to a workspace's `.mcp.json` does **not** stick: the projection
      prunes any registry-known server the present archetypes don't want, so the next
      `init-workspace` deletes it.
-  4. `WERKMEISTER_MCP_TOKEN` in `~/.werkmeister/secrets.env` (copy `~/.werkmeister/mcp-token`) *and*
-     `secrets: [WERKMEISTER_MCP_TOKEN]` on the service entry, which routes it through the
-     service's own `.env.<service>`. Never put `${WERKMEISTER_MCP_TOKEN}` in the service's `environment:`:
+  4. `secrets: [WERKMEISTER_MCP_TOKEN]` on the service entry, which routes the token through the
+     service's own `.env.<service>`. The value comes from `~/.werkmeister/mcp-token`, which the
+     daemon writes on its first start; a non-empty one in the workspace's `env_vars:` or in
+     `~/.werkmeister/secrets.env` wins. Never put `${WERKMEISTER_MCP_TOKEN}` in the service's `environment:`:
      compose expands it from whichever shell ran it (for the `up` tool, the MCP
      server's own env, where it is unset), and `environment:` beats `env_file:`, so it
      would shadow the real value with an empty string.

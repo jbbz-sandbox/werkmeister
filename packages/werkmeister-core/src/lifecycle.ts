@@ -147,7 +147,7 @@ import {
   waiters,
   waitForSetupLoad,
 } from "./scheduler_state.js";
-import { getSecretsPath, loadSecrets, resolveSecrets } from "./secrets.js";
+import { getSecretsPath, loadSecrets, MCP_TOKEN_KEY, resolveSecrets } from "./secrets.js";
 import {
   getAllSlots,
   getPortRange,
@@ -1141,12 +1141,24 @@ function requireSecrets(
     loadWorkspaceEnvVars(workspace),
   );
   if (missing.length) {
+    const others = missing.filter((m) => !m.endsWith(` / ${MCP_TOKEN_KEY}`));
+    const fixes: string[] = [];
+    if (others.length < missing.length)
+      fixes.push(
+        "Run `werkmeister infra connect`: it starts the werkmeister daemon, which writes the token to " +
+          `${path.join(path.dirname(secretsPath), "mcp-token")}, where ${MCP_TOKEN_KEY} is read from. Then retry.`,
+      );
+    if (others.length)
+      fixes.push(
+        `Run \`werkmeister machine setup\` to write a template to ${secretsPath}, ` +
+          `then fill in ${fixes.length ? others.join(", ") : "the missing values"} (or pin them under ` +
+          "`env_vars:` in .werkmeister/workspace.yml).",
+      );
+    // The first line alone is what the PR gate quotes (pr_lifecycle.ts).
     throw new SandboxError(
-      `Missing required secret(s) in ${secretsPath}: ` +
-        `${missing.join(", ")}\n` +
-        `       Run \`werkmeister machine setup\` to write a template to ${secretsPath}, ` +
-        "then fill in the missing values (or pin them under `env_vars:` in " +
-        ".werkmeister/workspace.yml).",
+      [`Missing required secret(s) in ${secretsPath}: ${missing.join(", ")}`, ...fixes].join(
+        "\n       ",
+      ),
       "MISSING_SECRETS",
     );
   }

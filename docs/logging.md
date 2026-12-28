@@ -41,7 +41,7 @@ The daemon runs under launchd or systemd, whose plist or unit sets no `WERKMEIST
 Before a line is written, werkmeister replaces these with `[redacted]`:
 
 - the fields `token`, `password`, `secret`, `apiKey`, `authorization`, `env`, at the top level or one level down, `apiToken` and `Authorization` one level down, `headers.cookie`, `headers.authorization` and `<field>.headers.authorization`
-- every value in `~/.werkmeister/secrets.env`
+- every value in `~/.werkmeister/secrets.env`, and the daemon's token in `~/.werkmeister/mcp-token`
 - the value of every environment variable whose name ends in `_TOKEN`, `_KEY`, `_SECRET` or `PASSWORD` and is 8 characters or longer
 - GitHub tokens (`ghp_`, `gho_`, `github_pat_`), Slack tokens (`xoxa-`, `xoxb-`, `xoxp-`), AWS access key IDs (`AKIA…`), and `Bearer` and `Basic` credentials
 

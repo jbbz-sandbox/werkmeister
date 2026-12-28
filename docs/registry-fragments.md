@@ -60,7 +60,8 @@ Rules:
   `extra_volumes:` and `environment:`.
 - A `secrets:` key resolves from the workspace's `.werkmeister/workspace.yml` `env_vars:` first,
   then `~/.werkmeister/secrets.env` as `<SERVICE>__KEY` (service name uppercased, `-` → `_`,
-  e.g. `MY_API__MY_API_KEY`), then plain `KEY`. A value from `secrets.env` reaches only
+  e.g. `MY_API__MY_API_KEY`), then plain `KEY`. `WERKMEISTER_MCP_TOKEN` alone falls back to
+  `~/.werkmeister/mcp-token`. A value from either file reaches only
   that service, as plain `KEY`, through the git-ignored `<workspace>/.env.<service>`; the
   shared workspace `.env` holds no secrets. An `env_vars:` value also sits in that shared
   `.env`, so every service sees it, and `env_vars:` keys are never namespaced. Namespaced
