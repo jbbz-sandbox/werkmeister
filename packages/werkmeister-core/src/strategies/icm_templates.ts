@@ -399,6 +399,10 @@ const CPU_PROFILE =
 const TIMING_CLAIM =
   "A CPU or wall-time number that a decision or acceptance criterion rests on comes from paired, alternating A/B runs (A1 B1 A2 B2 A3 B3, at least 3 each) through `.werkmeister/bin/with-temp-home` with its load wait on, in a Linux container (on macOS the wrapper waits on the Docker VM's load, not the run's own container), never from a single run or `--no-wait`; record every run's numbers and the host load beside them.";
 
+// SW-967: sw-888's person decided a 10 s cap; over 7 reads and a 90 s wait it passed the agent's 2 min Bash timeout.
+const TIME_LIMIT_BOUNDS =
+  "A recommended timeout, poll interval or wait cap is checked against every bound it races (the caller's own timeout, such as an agent's 2 min Bash default, a wrapper's wait, a retry count times the cap). Write the worst-case sum beside the recommendation in `decisions.md`; a sum past a bound means a different number.";
+
 // SW-810: sw-800's spec promised a byte-for-byte skill copy; the docs checks failed it only at the gate.
 const COPIED_MARKDOWN =
   "When the change adds or moves markdown into a repo (a copied skill, doc or reference), copy it into the worktree, run the repo's lint command on it (the `<lint> &&` head of its test command in `werkmeister-context.md`, in the service's container, where the repo's docs checks run) and record each failure in `inventory.md`; then remove the copy. `decisions.md` names the edits the text needs, or that the copy passed unchanged.";
@@ -585,7 +589,7 @@ const feature: Stage[] = [
           COPIED_MARKDOWN,
         "Write `output/inventory.md`: steps 1–3.",
         NAME_HISTORY_STEP,
-        `Write \`output/decisions.md\`: every open question in \`BRIEF.md\`, each as a heading with \`status: proposed\`, your recommended answer, and the evidence from steps 1–3 and 5. Leave the answer blank when only a person can give it (a ticket key, a preference). ${CRITERION_REACH} ${TOOL_FACT_CHECK}${v.group.length ? WIDE_RENAME : ""}`,
+        `Write \`output/decisions.md\`: every open question in \`BRIEF.md\`, each as a heading with \`status: proposed\`, your recommended answer, and the evidence from steps 1–3 and 5. Leave the answer blank when only a person can give it (a ticket key, a preference). ${CRITERION_REACH} ${TIME_LIMIT_BOUNDS} ${TOOL_FACT_CHECK}${v.group.length ? WIDE_RENAME : ""}`,
       ],
       outputs: ["`output/inventory.md`", "`output/decisions.md`"],
       humanCheck: `Open \`output/decisions.md\`. Edit each answer as needed and change its \`status: proposed\` to \`status: decided\`. The next stage must not start while any question is still \`proposed\`. When every question reads \`decided\`, that is the approval — the next session starts the next stage without asking for confirmation. ${CHAT_APPROVAL}`,
