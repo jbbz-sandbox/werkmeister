@@ -9,7 +9,8 @@ import * as path from "node:path";
 
 import { liveWaiting, readSessions, sessionGone } from "./agent_state.js";
 import { getReposRoot, sandboxHome } from "./config.js";
-import { WORKSPACE_ROOT_REPO } from "./machine_setup.js";
+import { loadWorkspaceRepo } from "./global_config.js";
+import { recordCheckout } from "./machine_setup.js";
 import {
   branchFiles,
   type GateRowKind,
@@ -1042,7 +1043,7 @@ export function readMetricsEvents(): Record<string, unknown>[] {
 
 /** `usage.json` from every record branch of the local workspace repo; never fetches. */
 function recordBranchUsages(): UsageRow[] {
-  const repo = path.join(getReposRoot(), WORKSPACE_ROOT_REPO);
+  const repo = recordCheckout(getReposRoot(), loadWorkspaceRepo());
   if (!fs.existsSync(repo)) return [];
   const refs = spawnSync(
     "git",

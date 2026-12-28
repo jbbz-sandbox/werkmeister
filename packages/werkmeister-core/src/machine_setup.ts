@@ -17,11 +17,11 @@
  *   * the **optional plugins** (user scope: superpowers) — each
  *     installed only when the wizard asks and the answer is yes, then kept
  *     current. A decline is reported ok rather than as drift;
- *   * the **companion sandbox-workspace checkout** under the repos root —
+ *   * the **companion workspace-record checkout** under the repos root —
  *     `werkmeister workspace new` creates each workspace root as a worktree of it
  *     (plain-directory fallback with a warning when it is missing). Which repo
  *     that is comes from `overrides.workspace_repo`, defaulting to the
- *     authenticated GitHub user's own `<user>/sandbox-workspace`;
+ *     authenticated GitHub user's own `<user>/werkmeister-workspace`;
  *   * each **project's sign-in** (`projects:` in ~/.werkmeister/config.yaml) —
  *     checked with its tracker's `checkAuth`, as `werkmeister infra connect` does;
  *     a failed sign-in or an incomplete project warns, naming the fix;
@@ -313,10 +313,43 @@ export const OPTIONAL_PLUGINS: readonly PluginSpec[] = [
 // clones/updates it.
 // WHICH repo that is, is machine config (`overrides.workspace_repo`): a solo
 // developer uses their own, a team points every machine at one shared
-// <org>/sandbox-workspace. Only the local directory name is fixed — the
-// checkout always lands at repos_root/sandbox-workspace, whatever it is named
-// on GitHub, so the consumers below can keep looking in one place.
-export const WORKSPACE_ROOT_REPO = "sandbox-workspace";
+// repo. The checkout is named after it; `recordCheckout` is where every
+// consumer looks.
+
+/** The checkout's fixed name before SW-1555, whatever the repo's own. Machines that have it keep it. */
+export const OLD_RECORD_CLONE = "sandbox-workspace"; // name-check: ignore
+
+/** The names the record checkout of *slug* can have under the repos root, the current one first. */
+export function recordCloneNames(slug: string): string[] {
+  return [slug.split("/")[1] || NEW_WORKSPACE_REPO, OLD_RECORD_CLONE];
+}
+
+/**
+ * The record checkout of *slug* under *reposRoot*, or where to clone it. An old clone stays in use:
+ * open workspaces are worktrees of it. With both folders there, the one whose origin is *slug* wins.
+ */
+export function recordCheckout(
+  reposRoot: string,
+  slug: string,
+  runner: Runner = defaultRunner,
+): string {
+  const [named, old] = recordCloneNames(slug).map((name) => path.join(reposRoot, name));
+  if (!fs.existsSync(old)) return named;
+  if (!fs.existsSync(named)) return old;
+  const isRecord = (dir: string) => originMismatch(dir, workspaceRepoUrl(slug), runner) === null;
+  return !isRecord(named) && isRecord(old) ? old : named;
+}
+
+/** The record repo: the configured one, else the one an old clone came from, else the login's own. */
+export function recordRepoSlug(reposRoot: string, runner: Runner = defaultRunner): string {
+  const configured = loadWorkspaceRepo();
+  if (configured) return configured;
+  const old = path.join(reposRoot, OLD_RECORD_CLONE);
+  const [rc, out] = fs.existsSync(old)
+    ? runner(["git", "-C", old, "remote", "get-url", "origin"])
+    : [1, ""];
+  return (rc === 0 && originSlug(out)) || defaultWorkspaceRepo(runner);
+}
 
 export function workspaceRepoUrl(slug: string): string {
   return `https://github.com/${slug}.git`;
@@ -356,7 +389,7 @@ export function githubUser(runner: Runner = defaultRunner): string {
  * Every owner this user can push under: their own login first, then their orgs.
  *
  * The wizard offers these as choices, which is the whole point of asking gh —
- * an org's `sandbox-workspace` is a name you have to know, and mistyping it
+ * an org's workspace repo is a name you have to know, and mistyping it
  * produces a clone failure three steps later. Empty when gh can't answer, and
  * callers must stay usable then: nothing here is a hard prerequisite.
  */
@@ -521,10 +554,10 @@ export function createWorkspaceRepo(
   }
 }
 
-/** `<github user>/sandbox-workspace`, or "" when the login can't be resolved. */
+/** `<github user>/werkmeister-workspace`, or "" when the login can't be resolved. */
 export function defaultWorkspaceRepo(runner: Runner = defaultRunner): string {
   const user = githubUser(runner);
-  return user ? `${user}/${WORKSPACE_ROOT_REPO}` : "";
+  return user ? `${user}/${NEW_WORKSPACE_REPO}` : "";
 }
 
 /**
@@ -545,7 +578,7 @@ export function workspaceRepoVisibility(
 
 /**
  * What stops `werkmeister workspace new` from creating a record worktree: *slug* not visible to gh,
- * no `<reposRoot>/sandbox-workspace` clone, or a clone whose origin is another repo. One line each,
+ * no clone of it (`recordCheckout`), or a clone whose origin is another repo. One line each,
  * with the command that fixes it. Shared by `machine config --check` and `machine setup`.
  */
 export function workspaceRepoProblems(
@@ -555,17 +588,26 @@ export function workspaceRepoProblems(
 ): string[] {
   const hidden = workspaceRepoVisibility(slug, runner);
   if (hidden) return [hidden];
-  const dest = path.join(reposRoot, WORKSPACE_ROOT_REPO);
+  const dest = recordCheckout(reposRoot, slug, runner);
   const url = workspaceRepoUrl(slug);
   if (!fs.existsSync(path.join(dest, ".git"))) {
-    return [`no ${WORKSPACE_ROOT_REPO} clone at ${dest} — git clone ${url} ${dest}`];
+    return [`no workspace repo clone at ${dest} — git clone ${url} ${dest}`];
   }
   const origin = originMismatch(dest, url, runner);
   if (origin === null) return [];
-  const fix = origin
-    ? `git -C ${dest} remote set-url origin ${url}`
-    : `git -C ${dest} remote add origin ${url}`;
-  return [`${dest} origin is ${origin || "unset"}, not ${slug} — ${fix}`];
+  return [`${dest} origin is ${origin || "unset"}, not ${slug} — ${originFix(dest, origin, url)}`];
+}
+
+/**
+ * How to fix a record clone whose *origin* is not *url*. Any folder but the old clone may be
+ * somebody's own project, or the clone open workspaces are worktrees of, which a move breaks.
+ */
+export function originFix(dest: string, origin: string, url: string): string {
+  const repoint = `git -C ${dest} remote ${origin ? "set-url" : "add"} origin ${url}`;
+  return path.basename(dest) === OLD_RECORD_CLONE
+    ? repoint
+    : `if it holds workspace records (\`git -C ${dest} worktree list\` shows them), run \`${repoint}\`; ` +
+        "if it is another project, move that folder aside and run `werkmeister machine setup`";
 }
 
 // The demo registry's two apps (backend, frontend) live here, checked out
@@ -583,12 +625,6 @@ interface RepoSpec {
   /** Appended to the unreachable-clone message: what breaks without it. */
   missingConsequence: string;
 }
-
-const workspaceRootSpec = (slug: string): RepoSpec => ({
-  name: WORKSPACE_ROOT_REPO,
-  url: workspaceRepoUrl(slug),
-  missingConsequence: "Workspaces will fall back to plain directories.",
-});
 
 const DEMO_SERVICES_SPEC: RepoSpec = {
   name: DEMO_SERVICES_REPO,
@@ -880,12 +916,16 @@ export function syncRepo(
       const how = clash
         ? `remote '${keep}' already points at ${keptUrl.trim()}; rename it, then ` +
           fix.map((c) => c.join(" ")).join(" && ")
-        : `${fix.map((c) => c.join(" ")).join(" && ")} — or rerun \`werkmeister machine setup\` and accept`;
+        : `${fix.map((c) => c.join(" ")).join(" && ")} — or ` +
+          // Setup asks only about the old clone: any other folder may be somebody's own project.
+          (spec.name === OLD_RECORD_CLONE
+            ? "rerun `werkmeister machine setup` and accept"
+            : "if it is another project, move that folder aside and rerun `werkmeister machine setup`");
       return [
         {
           label,
           ok: false,
-          detail: `origin is ${origin}, but the configured repo is ${spec.url}; not fetched. Fix: ${how}`,
+          detail: `${dest}'s origin is ${origin}, but the configured repo is ${spec.url}; not fetched. Fix: ${how}`,
         },
       ];
     }
@@ -2835,25 +2875,40 @@ export async function runSetup(options: RunSetupOptions = {}): Promise<Step[]> {
   // Fall back to the gh-derived default so a machine configured before this
   // setting existed still converges; only a machine with neither config nor a
   // usable `gh` has no repo to clone, and that is a warning, not a failure.
-  const workspaceRepo =
-    options.workspaceRepo ?? (loadWorkspaceRepo() || defaultWorkspaceRepo(runner));
+  const workspaceRepo = options.workspaceRepo ?? recordRepoSlug(reposRoot, runner);
+  const recordName = path.basename(recordCheckout(reposRoot, workspaceRepo, runner));
   if (workspaceRepo) {
     const hidden = workspaceRepoVisibility(workspaceRepo, runner);
     // A repo gh cannot see is the one finding: cloning or fetching it would only fail the same way.
     steps.push(
       ...(hidden
-        ? [{ label: `repo ${WORKSPACE_ROOT_REPO}`, ok: false, detail: hidden }]
+        ? [{ label: `repo ${recordName}`, ok: false, detail: hidden }]
         : syncRepo(
             reposRoot,
-            workspaceRootSpec(workspaceRepo),
+            {
+              name: recordName,
+              url: workspaceRepoUrl(workspaceRepo),
+              missingConsequence: "Workspaces will fall back to plain directories.",
+            },
             runner,
             checkOnly,
             options.repointWorkspaceOrigin,
           )),
     );
+    const [named] = recordCloneNames(workspaceRepo);
+    if (recordName !== named && fs.existsSync(path.join(reposRoot, named))) {
+      steps.push({
+        label: `repo ${named}`,
+        ok: false,
+        optional: true,
+        detail:
+          `${path.join(reposRoot, named)} is not a clone of ${workspaceRepo}, so ${recordName} ` +
+          "stays the workspace repo's clone. Move that folder aside to free the name.",
+      });
+    }
   } else {
     steps.push({
-      label: `repo ${WORKSPACE_ROOT_REPO}`,
+      label: `repo ${recordName}`,
       ok: false,
       optional: true,
       detail:

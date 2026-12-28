@@ -54,8 +54,8 @@ describe("no sandbox name", () => {
   });
 
   it("werkmeister --help never says sandbox", async () => {
-    // Kept on purpose: the sandbox-workspace record repo, and `migrate` naming what it moves.
-    const kept = /sandbox-workspace|Move ~\/\.sandbox to/g;
+    // Kept on purpose: `migrate` naming what it moves.
+    const kept = /Move ~\/\.sandbox to/g;
     expect((await help("werkmeister")).stdout.replace(kept, "")).not.toMatch(/sandbox/i);
   });
 });

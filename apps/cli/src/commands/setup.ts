@@ -25,7 +25,7 @@
  * converges the machine (werkmeister-core/machine_setup):
  * seeding the `~/.werkmeister` registry files (or migrating them up from a legacy
  * `infra/config/` checkout), the werkmeister plugin, the
- * companion sandbox-workspace checkout, the TLS certificate covering every
+ * companion workspace repo checkout, the TLS certificate covering every
  * routed hostname, and the four optional prerequisites above.
  *
  * Every step is idempotent, so re-running after adding a service or changing a
@@ -57,17 +57,18 @@ import {
   checkPrerequisites,
   claudeStandardsDirState,
   claudeUserSettingsPath,
-  defaultWorkspaceRepo,
   editorSchemaState,
   githubUser,
+  OLD_RECORD_CLONE,
   OPTIONAL_PLUGINS,
   originMismatch,
   prWatchScheduleState,
+  recordCheckout,
+  recordRepoSlug,
   runSetup,
   type Step,
   vscodeExtensionState,
   vscodeSettingsPath,
-  WORKSPACE_ROOT_REPO,
   workspaceRepoUrl,
 } from "werkmeister-core/machine_setup";
 import { PROJECTS_UP_TO_DATE, projectsStep } from "werkmeister-core/migrate";
@@ -178,21 +179,27 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
       say: warn,
     });
   } else {
-    resolvedGh.workspace_repo = currentRepo || defaultWorkspaceRepo();
+    resolvedGh.workspace_repo = recordRepoSlug(expandUser(resolvedPaths.repos_root));
     info(`  workspace_repo: ${resolvedGh.workspace_repo || "(unset — `gh` named no user)"}`);
   }
 
   // SW-205: an existing clone keeps its old origin when workspace_repo changes.
   // Non-interactive runs leave it alone; the repo step then fails with the commands.
-  const recordCheckout = path.join(expandUser(resolvedPaths.repos_root), WORKSPACE_ROOT_REPO);
+  // Only the old clone is offered: any other folder may be somebody's own project.
+  const checkout = recordCheckout(
+    expandUser(resolvedPaths.repos_root),
+    resolvedGh.workspace_repo ?? "",
+  );
   const staleOrigin =
-    resolvedGh.workspace_repo && fs.existsSync(path.join(recordCheckout, ".git"))
-      ? originMismatch(recordCheckout, workspaceRepoUrl(resolvedGh.workspace_repo))
+    resolvedGh.workspace_repo &&
+    path.basename(checkout) === OLD_RECORD_CLONE &&
+    fs.existsSync(path.join(checkout, ".git"))
+      ? originMismatch(checkout, workspaceRepoUrl(resolvedGh.workspace_repo))
       : null;
   const repointWorkspaceOrigin =
     interactive && staleOrigin
       ? await confirm(
-          `  ${recordCheckout}'s origin is ${staleOrigin}. Repoint it to ` +
+          `  ${checkout}'s origin is ${staleOrigin}. Repoint it to ` +
             `${workspaceRepoUrl(resolvedGh.workspace_repo)} (keeping the old URL as a remote)?`,
           true,
         )

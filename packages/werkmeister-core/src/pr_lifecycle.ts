@@ -1570,7 +1570,7 @@ function recordRepoCheck(ws: string): GateCheck | null {
     : {
         name: "record",
         ok: false,
-        detail: `${ws} is not a git repository, so the run's record has no branch: it was made with no sandbox-workspace clone. Copy its stage outputs somewhere safe; a new workspace (after \`werkmeister machine setup\`) gets a record branch`,
+        detail: `${ws} is not a git repository, so the run's record has no branch: it was made with no workspace repo clone. Copy its stage outputs somewhere safe; a new workspace (after \`werkmeister machine setup\`) gets a record branch`,
       };
 }
 

@@ -11,7 +11,7 @@
  * Two entry points, in the order the CLI runs them:
  *
  *   {@link provisionWorkspace} — create the workspace ROOT (a worktree of the
- *   `sandbox-workspace` repo on `<user>/<workspace>`), write
+ *   workspace repo on `<user>/<workspace>`), write
  *   `.werkmeister/workspace.yml`, hand off to `initWorkspace`, and commit.
  *
  *   {@link initWorkspace} — reconcile the nested per-repo worktrees against
@@ -77,9 +77,12 @@ import {
 } from "./issue_tracker.js";
 import { liveSessions } from "./lifecycle.js";
 import {
-  defaultWorkspaceRepo,
+  OLD_RECORD_CLONE,
+  originFix,
   originMismatch,
-  WORKSPACE_ROOT_REPO,
+  recordCheckout,
+  recordCloneNames,
+  recordRepoSlug,
   workspaceRepoUrl,
 } from "./machine_setup.js";
 import {
@@ -417,13 +420,13 @@ function resolveWorkspacesRoot(): string {
 
 function createWorkspaceRoot(workspaceDir: string, branch: string, force: boolean): void {
   const reposRoot = resolveReposRoot();
-  const rootRepoSrc = path.join(reposRoot, WORKSPACE_ROOT_REPO);
+  const want = recordRepoSlug(reposRoot);
+  const rootRepoSrc = recordCheckout(reposRoot, want);
 
   // SW-1309: a plain folder has no record branch: pr open can't commit, close-out deleted its outputs.
   if (!fs.existsSync(path.join(rootRepoSrc, ".git"))) {
-    const want = loadWorkspaceRepo() || defaultWorkspaceRepo();
     fail(
-      `No '${WORKSPACE_ROOT_REPO}' clone at ${rootRepoSrc}: a workspace root is a worktree of it, ` +
+      `No workspace repo clone at ${rootRepoSrc}: a workspace root is a worktree of it, ` +
         "holding the run's record branch. Run `werkmeister machine setup` (it clones the configured workspace repo)" +
         (want ? `, or \`git clone ${workspaceRepoUrl(want)} ${rootRepoSrc}\`` : "") +
         ", then rerun.",
@@ -435,13 +438,16 @@ function createWorkspaceRoot(workspaceDir: string, branch: string, force: boolea
 
   // SW-205: the record branch pushes to this checkout's origin, so it must be
   // the configured repo — the same default `werkmeister machine setup` clones from.
-  const want = loadWorkspaceRepo() || defaultWorkspaceRepo();
   const origin = want ? originMismatch(rootRepoSrc, workspaceRepoUrl(want)) : null;
   if (origin !== null) {
+    // Setup offers to repoint only the old clone.
+    const fix =
+      path.basename(rootRepoSrc) === OLD_RECORD_CLONE
+        ? "Run `werkmeister machine setup` to repoint it"
+        : `To fix it: ${originFix(rootRepoSrc, origin, workspaceRepoUrl(want))}`;
     fail(
       `${rootRepoSrc}'s origin is ${origin || "unset"}, but the configured workspace repo is ` +
-        `${want} — this workspace's record would push to the wrong repo. ` +
-        "Run `werkmeister machine setup` to repoint it, then rerun.",
+        `${want} — this workspace's record would push to the wrong repo. ${fix}, then rerun.`,
     );
   }
   try {
@@ -451,7 +457,7 @@ function createWorkspaceRoot(workspaceDir: string, branch: string, force: boolea
   }
   // A new workspace's repos live here; its presence is what picks the layout (workspace_layout.ts).
   fs.mkdirSync(path.join(workspaceDir, REPOS_DIR), { recursive: true });
-  success(`Created workspace root (worktree of ${WORKSPACE_ROOT_REPO}) at ${workspaceDir}`);
+  success(`Created workspace root (worktree of ${path.basename(rootRepoSrc)}) at ${workspaceDir}`);
 }
 
 function commitWorkspaceState(workspaceDir: string, workspaceName: string): void {
@@ -631,7 +637,8 @@ async function reconcileWorktrees(
   sourcesFetched = false,
 ): Promise<void> {
   const reposRoot = getReposRoot();
-  const desired = desiredRepos.filter((r) => r !== WORKSPACE_ROOT_REPO);
+  const records = recordCloneNames(loadWorkspaceRepo());
+  const desired = desiredRepos.filter((r) => !records.includes(r));
   const desiredSet = new Set(desired);
   const present = new Set(discoverRepos(workspaceRoot).map(([name]) => name));
 
@@ -1251,7 +1258,7 @@ export async function provisionWorkspace(
   const branch = buildBranchName(os.userInfo().username, workspaceName);
   const workspaceDir = path.join(resolveWorkspacesRoot(), workspaceName);
 
-  // 2. Create the workspace ROOT (a sandbox-workspace worktree) and record the
+  // 2. Create the workspace ROOT (a workspace repo worktree) and record the
   //    resolved inputs — including the repo set — in .werkmeister/workspace.yml.
   const fresh = !fs.existsSync(workspaceDir);
   if (!fresh) {
@@ -1262,7 +1269,8 @@ export async function provisionWorkspace(
     refreshRegistry();
     const repos = await selectRepos(resolved.repos, resolved.services);
     resolved.repos = repos.join(",");
-    const codeRepos = repos.filter((r) => r !== WORKSPACE_ROOT_REPO);
+    const records = recordCloneNames(loadWorkspaceRepo());
+    const codeRepos = repos.filter((r) => !records.includes(r));
     // SW-925: no issue ref or --project decided, so the repos' mapped project does; with none, nothing is recorded, as before.
     if (!resolved.issue_id && !resolved.project) {
       try {

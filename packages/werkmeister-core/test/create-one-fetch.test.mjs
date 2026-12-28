@@ -33,8 +33,8 @@ test("a create fetches each repo once", async () => {
       .readFileSync(trace, "utf8")
       .split("\n")
       .filter((l) => /trace: built-in: git fetch\b/.test(l));
-    // One per repo the create fetches: app, and the sandbox-workspace clone when the fixture has one.
-    const repos = 1 + Number(fs.existsSync(path.join(fx.root, "repos", "sandbox-workspace")));
+    // One per repo the create fetches: app, and the workspace repo's clone when the fixture has one.
+    const repos = 1 + Number(fs.existsSync(path.join(fx.root, "repos", "ws")));
     assert.equal(fetches.length, repos, fetches.join("\n"));
     // The clones are shared: no fetch prunes the refs other workspaces read.
     for (const f of fetches) assert.doesNotMatch(f, /--prune/, f);
