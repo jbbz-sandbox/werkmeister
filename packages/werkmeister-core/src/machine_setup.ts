@@ -1554,7 +1554,7 @@ function isLegacyInstallCheckHook(hook: unknown): boolean {
 /**
  * The install-check hooks as they were before SW-377: command hooks in the user settings
  * pointing into an untracked `~/.claude/skills/werkmeister-install-check/`. The plugin ships
- * them now, so a copy left behind runs the check twice and refuses a prompt twice.
+ * them now and only reports, so a copy left behind runs the check twice and still repairs unasked.
  */
 export function legacyInstallCheckState(
   settingsPath = claudeUserSettingsPath(),

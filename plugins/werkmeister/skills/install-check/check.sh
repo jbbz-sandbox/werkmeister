@@ -81,7 +81,7 @@ if [ ! -f "$CLI/dist/main.js" ] || [ -n "$newer" ] || [ $moved = 1 ]; then
   bad "dist is stale (${newer:-$([ $moved = 1 ] && echo "main moved" || echo "dist/main.js missing")})"
   if [ $FIX = 1 ]; then
     # A pull can add deps, and the CLI bundles core's dist: install, then let turbo build core first (SW-319).
-    # FIX only after success: a FIX line asks for a restart, which can't help a failed build.
+    # FIX only after success: a restart, which follows a fix, can't help a failed build.
     if out="$(cd "$REPO" && corepack pnpm install --frozen-lockfile 2>&1 && $build 2>&1)"; then
       echo "FIX   corepack pnpm install --frozen-lockfile && $build"
     else
@@ -128,7 +128,7 @@ else ok "no marketplace werkmeister plugin installed"; fi
 cmd="$(node -e 'console.log(require(process.argv[1]).mcpServers.werkmeister.command)' "$PLUGIN/.mcp.json" 2>/dev/null)"
 [ "$cmd" = werkmeister ] && ok "plugin MCP runs '$cmd mcp' from PATH" || bad "plugin MCP command is '$cmd' (expected werkmeister)"
 
-# 6. VS Code extension is not older than its source. --fix only reports (the session-start hook runs it);
+# 6. VS Code extension is not older than its source. --fix only reports;
 # --pull, the person's own rebuild, reinstalls it.
 ext="$(ls -td "$HOME"/.vscode/extensions/jbbz.werkmeister-vscode-* 2>/dev/null | head -1)"
 if [ -n "$ext" ]; then

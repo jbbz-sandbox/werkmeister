@@ -102,6 +102,48 @@ test("--fix on a stale dist installs first, then builds core and the CLI", () =>
   assert.match(r.stdout, /^FIX /m);
 });
 
+// SW-1544: the session-start hook runs the plain check, so it must change nothing on the machine.
+const settings = () => path.join(home, ".claude/settings.json");
+const DRIFTS = {
+  "a stale dist": [() => checkout(repo), /^DRIFT dist is stale /m],
+  "a wrong link": [
+    () => {
+      fs.rmSync(path.join(bin, "werkmeister"));
+      write(path.join(bin, "werkmeister"), "#!/bin/sh\n", 0o755);
+    },
+    /^DRIFT werkmeister -> .*\/bin\/werkmeister \(want /m,
+  ],
+  "a missing settings entry": [
+    () => write(settings(), '{"model":"x"}'),
+    /^DRIFT CLAUDE_CODE_PLUGIN_DIRS=<unset> /m,
+  ],
+};
+for (const [name, [arrange, drift]] of Object.entries(DRIFTS))
+  test(`the plain check reports ${name} and changes nothing`, () => {
+    checkout(repo, { fresh: true });
+    arrange();
+    for (const tool of ["npm", "pnpm", "corepack"]) fake(tool);
+    const before = fs.readFileSync(settings(), "utf8");
+    const r = run();
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, drift);
+    assert.equal(r.stdout.match(/^DRIFT /gm).length, 1, r.stdout);
+    assert.doesNotMatch(r.stdout, /^FIX /m);
+    assert.deepEqual(r.calls, []);
+    assert.equal(fs.readFileSync(settings(), "utf8"), before);
+  });
+
+test("--fix adds a missing settings entry, only under the temp HOME, and keeps the other settings", () => {
+  checkout(repo, { fresh: true });
+  write(settings(), '{"model":"x"}');
+  const r = run("--fix");
+  const written = /^FIX {3}add .* to CLAUDE_CODE_PLUGIN_DIRS in (.*)$/m.exec(r.stdout)?.[1];
+  assert.ok(written?.startsWith(`${home}${path.sep}`), r.stdout);
+  const s = JSON.parse(fs.readFileSync(written, "utf8"));
+  assert.equal(s.env.CLAUDE_CODE_PLUGIN_DIRS, path.join(repo, "plugins/werkmeister"));
+  assert.equal(s.model, "x");
+});
+
 test("a failed rebuild reports ERROR and no FIX line, so nothing asks for a restart", () => {
   fake("pnpm", true);
   fake("corepack", true);
@@ -280,7 +322,7 @@ test("--pull off main pulls and builds nothing", () => {
   assert.ok(!fs.existsSync(path.join(repo, "apps/werkmeister-mcp/src/x.ts")));
 });
 
-// SW-974: the plain check (and SessionStart's --fix) says when the dev link is off main, so a
+// SW-974: the plain check, which session start runs, says when the dev link is off main, so a
 // feature-branch CLI never goes unnoticed. Squash-merged work counts as merged when the tree matches.
 test("off main, the plain check is drift: it names the branch and its unmerged commits", () => {
   behindOrigin("jayboyer/feature");

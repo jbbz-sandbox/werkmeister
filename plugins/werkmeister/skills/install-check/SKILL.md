@@ -17,7 +17,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/skills/install-check/check.sh" --pull  # fast-forwar
 
 `--pull` rebuilds the CLI and syncs the registry, which changes contracts under running workspaces: run it only at the start of the next wave, from the root session. Inside a feature workspace (a `.werkmeister/workspace.yml` above the cwd) it refuses and exits 2; the read-only check and `--fix` still run there.
 
-Run the check first and show the person its output. If it finds drift, run `--fix`, then run the check again, and report the final `RESULT` line.
+Run the check first and show the person its output. If it finds drift, ask before running `--fix`, then run the check again, and report the final `RESULT` line. A stale dist while a wave runs waits for the next wave's `--pull`: `--fix` would rebuild the CLI under the running workspaces.
 
 ## What it checks and fixes
 
@@ -68,4 +68,4 @@ It waits for the PR's checks (a bot-pushed branch lists none at first; that isn'
 
 ## Session start hook
 
-The plugin's hooks module (`hooks/register.tsx`, `runInstallCheck`) runs `check.sh --fix` when an interactive session starts in the workspaces root (`paths.workspaces_root`); in any other folder it does nothing. Clean, or no checkout: silent. Drift: the output goes to the transcript as a dim line. MCP servers and plugin skills load before the hook runs, so a repair cannot reach the session it ran in: when a `FIX` was applied the hook shows a restart toast and refuses the person's next typed prompt, once, with the same message (restart Claude Code, or run `/mcp` and `/reload-plugins`). A message from another session, a background notification or a slash command is never refused: a refused relay is dropped for good and its sender never learns (SW-348). A headless session (`claude -p`) is never refused either, since nobody can restart it.
+The plugin's hooks module (`hooks/register.tsx`, `runInstallCheck`) runs `check.sh` with no flag when an interactive session starts in the workspaces root (`paths.workspaces_root`); in any other folder, and in a headless session (`claude -p`), it does nothing. It only reports: it never links, installs, builds or edits settings, and never refuses a prompt (SW-1544). Clean, or no checkout: silent. Drift: a toast names this skill, and the output goes to the transcript as a dim line. To fix it, run this skill, or `--pull` at the start of the next wave.

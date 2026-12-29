@@ -77,7 +77,7 @@ function must<T>(value: T | null | undefined): T {
 type McpStub = Record<string, (args: Record<string, unknown>) => McpAnswer | Promise<McpAnswer>>;
 
 /** Stubs every noun the module calls. `calls` records each mcp.call as `server/tool`. */
-/** What `check.sh --fix` answers at session start; clean unless a test says otherwise. */
+/** What `check.sh` answers at session start; clean unless a test says otherwise. */
 type CheckAnswer = { exitCode: number; stdout: string };
 const CLEAN: CheckAnswer = { exitCode: 0, stdout: "RESULT clean\n" };
 
@@ -3355,15 +3355,15 @@ test("SW-1010: the pane shows the shared strip's chips and host line, as the VS 
   expect((await ui.find({ key: "host" }))?.text).toBe("host 32% · features 0.5 of 10 cores");
   await ui.unmount();
 });
-// --- install check at session start and the one-time prompt gate (SW-377) ---
+// --- install check at session start: report only (SW-377, SW-1544) ---
 
-const REPAIRED: CheckAnswer = {
+const drifted = (line: string): CheckAnswer => ({
   exitCode: 1,
-  stdout:
-    "DRIFT werkmeister -> /usr/local/bin/werkmeister (want /r/apps/cli/werkmeister)\n" +
-    "FIX   npm rm -g werkmeister && npm link (/r/apps/cli)\n" +
-    "RESULT drift found, fixes applied: rerun to confirm\n",
-};
+  stdout: `DRIFT ${line}\nRESULT drift found\n`,
+});
+const WRONG_LINK = drifted(
+  "werkmeister -> /usr/local/bin/werkmeister (want /r/apps/cli/werkmeister)",
+);
 const START = { cwd: "/home/me/features", surface: "terminal" as const, isInteractive: true };
 const CONFIG = "version: 1\npaths:\n  repos_root: ~/repos\n  workspaces_root: ~/features\n";
 
@@ -3404,14 +3404,21 @@ function typed(text: string) {
   return { text, wait: false, origin: { kind: "composer" as const } };
 }
 
+/** check.sh ran once and with no flag: --fix or --pull would change the machine. */
+function expectReportOnlyRun(calls: { key: string; args: Record<string, unknown> }[]) {
+  const runs = calls.filter((c) => c.key === "install-check").map((c) => c.args.argv as string[]);
+  expect(runs).toHaveLength(1);
+  const [argv = []] = runs;
+  expect(argv).toHaveLength(2);
+  expect(argv[0]).toBe("bash");
+  expect(argv[1]).toMatch(/\/skills\/install-check\/check\.sh$/);
+}
+
 test("a clean install is checked once at session start and refuses nothing", async ($, on) => {
   const w = world(on, stubs());
   plainSession(on);
   await $.session.start(START);
-  const argv = w.calls.find((c) => c.key === "install-check")?.args.argv as string[];
-  expect(argv[0]).toBe("bash");
-  expect(argv[1]).toMatch(/\/skills\/install-check\/check\.sh$/);
-  expect(argv[2]).toBe("--fix");
+  expectReportOnlyRun(w.calls);
   expect(w.toasts).toEqual([]);
   expect(w.logs).toEqual([]);
   const r = await $.prompt.submit(typed("hi"));
@@ -3419,62 +3426,36 @@ test("a clean install is checked once at session start and refuses nothing", asy
   expect(r.text).toBe("hi");
 });
 
-test("a repaired install refuses the next typed prompt once, never a peer's", async ($, on) => {
-  const w = world(on, stubs(), REPAIRED);
-  plainSession(on);
-  await $.session.start(START);
-  expect(w.toasts).toHaveLength(1);
-  expect(w.toasts[0]).toMatch(/Restart Claude Code/);
-  expect(w.logs[0]).toMatch(/FIX {3}npm rm -g werkmeister/);
-  // SW-348: a relayed message passes and the gate stays armed for the person.
-  const peer = await $.prompt.submit({
-    text: "<cross-session-message>…",
-    wait: false,
-    origin: { kind: "peer" },
+const DRIFTS: [string, CheckAnswer][] = [
+  ["a stale dist", drifted("dist is stale (/r/apps/cli/src/main.ts)")],
+  ["a wrong link", WRONG_LINK],
+  [
+    "a missing settings entry",
+    drifted("CLAUDE_CODE_PLUGIN_DIRS=<unset> (want it to include /r/plugins/werkmeister)"),
+  ],
+];
+for (const [name, check] of DRIFTS)
+  test(`SW-1544: ${name} is reported, never repaired, and the first prompt is kept`, async ($, on) => {
+    const w = world(on, stubs(), check);
+    plainSession(on);
+    await $.session.start(START);
+    expectReportOnlyRun(w.calls);
+    expect(w.toasts).toEqual([
+      "werkmeister install drift found; nothing was changed. Run /werkmeister:install-check to see it and fix it.",
+    ]);
+    expect(w.logs).toHaveLength(1);
+    expect(w.logs[0]).toContain(check.stdout.trim());
+    const r = await $.prompt.submit(typed("do the thing"));
+    expect(r.drop).toBeUndefined();
+    expect(r.text).toBe("do the thing");
   });
-  expect(peer.drop).toBeUndefined();
-  const sent = await $.prompt.submit({
-    text: "sent",
-    wait: false,
-    origin: { kind: "peer-send-message" },
-  });
-  expect(sent.drop).toBeUndefined();
-  const notice = await $.prompt.submit({
-    text: "done",
-    wait: false,
-    origin: { kind: "task-notification" },
-  });
-  expect(notice.drop).toBeUndefined();
-  const first = await $.prompt.submit(typed("do the thing"));
-  expect(first.drop).toMatch(/re-linked at session start.*Restart Claude Code/);
-  const second = await $.prompt.submit(typed("do the thing"));
-  expect(second.drop).toBeUndefined();
-  expect(second.text).toBe("do the thing");
-});
 
-test("a typed slash command is never refused: it may be the remedy", async ($, on) => {
-  world(on, stubs(), REPAIRED);
-  plainSession(on);
-  await $.session.start(START);
-  const r = await $.prompt.submit({
-    ...typed("/reload-plugins"),
-    command: { name: "reload-plugins", args: "" },
-  });
-  expect(r.drop).toBeUndefined();
-  const next = await $.prompt.submit(typed("now work"));
-  expect(next.drop).toMatch(/re-linked/);
-});
-
-test("report-only drift is logged and arms nothing", async ($, on) => {
-  const w = world(on, stubs(), {
-    exitCode: 1,
-    stdout: "DRIFT env.sh WERKMEISTER_ROOT=<unset> (want /r/apps/cli)\nRESULT drift found\n",
-  });
+test("a check that could not run is logged, with no drift toast", async ($, on) => {
+  const w = world(on, stubs(), { exitCode: 1, stdout: "" });
   plainSession(on);
   await $.session.start(START);
   expect(w.toasts).toEqual([]);
   expect(w.logs).toHaveLength(1);
-  expect(w.logs[0]).toMatch(/DRIFT env\.sh/);
   expect((await $.prompt.submit(typed("hi"))).drop).toBeUndefined();
 });
 
@@ -3487,8 +3468,8 @@ test("no checkout, and a headless session, are silent", async ($, on) => {
   expect((await $.prompt.submit(typed("hi"))).drop).toBeUndefined();
 });
 
-test("a headless session never runs the check: nobody there can restart it", async ($, on) => {
-  const w = world(on, stubs(), REPAIRED);
+test("a headless session never runs the check: nobody there sees the toast", async ($, on) => {
+  const w = world(on, stubs(), WRONG_LINK);
   plainSession(on);
   await $.session.start({ ...START, surface: null, isInteractive: false });
   expect(w.calls.filter((c) => c.key === "install-check")).toHaveLength(0);
@@ -3496,8 +3477,8 @@ test("a headless session never runs the check: nobody there can restart it", asy
   expect((await $.prompt.submit(typed("hi"))).drop).toBeUndefined();
 });
 
-test("a session inside a feature workspace never runs the check: --fix would rebuild the host CLI mid-wave", async ($, on) => {
-  const w = world(on, stubs(), REPAIRED);
+test("a session inside a feature workspace never runs the check", async ($, on) => {
+  const w = world(on, stubs(), WRONG_LINK);
   plainSession(on);
   for (const cwd of ["/home/me/features/abc", "/home/me/features/abc/code/werkmeister"])
     await $.session.start({ ...START, cwd });
@@ -3506,8 +3487,8 @@ test("a session inside a feature workspace never runs the check: --fix would reb
   expect((await $.prompt.submit(typed("hi"))).drop).toBeUndefined();
 });
 
-test("SW-1543: a session in any other folder never runs the check, so its first prompt is kept", async ($, on) => {
-  const w = world(on, stubs(), REPAIRED);
+test("SW-1543: a session in any other folder never runs the check", async ($, on) => {
+  const w = world(on, stubs(), WRONG_LINK);
   plainSession(on);
   for (const cwd of ["/elsewhere", "/home/me", "/home/me/features/plain"])
     await $.session.start({ ...START, cwd });
