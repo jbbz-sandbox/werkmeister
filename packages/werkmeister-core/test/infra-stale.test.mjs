@@ -25,6 +25,39 @@ const ui = path.join(dir, "checkout", "apps/cli/infra/proxy/ui");
 fs.mkdirSync(ui, { recursive: true });
 const labels = (file) => ({ "com.docker.compose.project.config_files": `${file},/x/override.yml` });
 
+let pickerExit;
+const server = http.createServer((req, res) => {
+  const p = new URL(req.url, "http://engine").pathname.replace(/^\/v[\d.]+/, "");
+  req.resume();
+  const json = (status, body) =>
+    res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+  if (p === "/containers/json")
+    return json(200, [
+      {
+        Id: "caddy0001",
+        Names: ["/w9r-caddy"],
+        State: "running",
+        Status: "Up 1 hour",
+        Labels: {
+          "com.docker.compose.project": "w9r-infra",
+          "com.docker.compose.service": "caddy",
+          "com.docker.compose.oneoff": "False",
+        },
+        Ports: [],
+      },
+    ]);
+  if (p === "/containers/w9r-caddy/exec") return json(201, { Id: "exec1" });
+  if (p === "/exec/exec1/start")
+    return res.writeHead(200, { "content-type": "application/vnd.docker.raw-stream" }).end();
+  if (p === "/exec/exec1/json") return json(200, { ExitCode: pickerExit });
+  json(404, { message: `fake engine: unhandled ${req.method} ${p}` });
+});
+await new Promise((r) => server.listen(sock, r));
+after(() => {
+  server.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("same compose file and live binds: not stale", () => {
   const c = { Labels: labels(shipped), Mounts: [{ Type: "bind", Source: ui }] };
   assert.equal(staleInfraReason(c, shipped), null);
@@ -72,39 +105,6 @@ test("recreatePlan recreates only services this run starts; the rest are leftove
     ["w9r-redis"],
   );
   assert.deepEqual(recreatePlan([], ["caddy"]), { recreate: [], leftover: [] });
-});
-
-let pickerExit;
-const server = http.createServer((req, res) => {
-  const p = new URL(req.url, "http://engine").pathname.replace(/^\/v[\d.]+/, "");
-  req.resume();
-  const json = (status, body) =>
-    res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
-  if (p === "/containers/json")
-    return json(200, [
-      {
-        Id: "caddy0001",
-        Names: ["/w9r-caddy"],
-        State: "running",
-        Status: "Up 1 hour",
-        Labels: {
-          "com.docker.compose.project": "w9r-infra",
-          "com.docker.compose.service": "caddy",
-          "com.docker.compose.oneoff": "False",
-        },
-        Ports: [],
-      },
-    ]);
-  if (p === "/containers/w9r-caddy/exec") return json(201, { Id: "exec1" });
-  if (p === "/exec/exec1/start")
-    return res.writeHead(200, { "content-type": "application/vnd.docker.raw-stream" }).end();
-  if (p === "/exec/exec1/json") return json(200, { ExitCode: pickerExit });
-  json(404, { message: `fake engine: unhandled ${req.method} ${p}` });
-});
-await new Promise((r) => server.listen(sock, r));
-after(() => {
-  server.close();
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("caddy running with its picker page: healthy", async () => {

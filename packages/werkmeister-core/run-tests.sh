@@ -35,10 +35,11 @@ rc=0
 # More workers don't help: the suite is CPU-bound, and on a 3-CPU container 8 workers took 62 s against 47 s at 4,
 # CPU-heavy files 5x slower while sleep-bound ones didn't grow, so nothing shared but CPU is contended (SW-882).
 # Guarded: `node --test` with no file runs its own default glob.
+# --test-force-exit: a failed test that leaves a server or socket open would keep the run alive for good (SW-1663).
 # shellcheck disable=SC2086 # test file names have no spaces
-[ -z "$isolated" ] || node --test --test-concurrency="$(node -p 'Math.min(os.availableParallelism(), 4)')" ${shard:+--test-shard="$shard"} $isolated || rc=$?
+[ -z "$isolated" ] || node --test --test-force-exit --test-concurrency="$(node -p 'Math.min(os.availableParallelism(), 4)')" ${shard:+--test-shard="$shard"} $isolated || rc=$?
 # shellcheck disable=SC2086
-[ -z "$shared" ] || node --test --experimental-test-isolation=none ${shard:+--test-shard="$shard"} $shared || rc=$?
+[ -z "$shared" ] || node --test --test-force-exit --experimental-test-isolation=none ${shard:+--test-shard="$shard"} $shared || rc=$?
 [ "$rc" = 0 ] || exit "$rc"
 if [ -z "$shard" ] || [ "${shard%/*}" = "${shard#*/}" ]; then
   for f in $smokes; do node "$f"; done

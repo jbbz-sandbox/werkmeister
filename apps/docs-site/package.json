@@ -10,8 +10,8 @@
     "dev": "vitepress dev .",
     "preview": "vitepress preview .",
     "site:audit": "node site-audit.mjs",
-    "test": "node --test",
-    "test:coverage": "node ../../scripts/coverage-run.mjs -- node --test"
+    "test": "node --test --test-force-exit",
+    "test:coverage": "node ../../scripts/coverage-run.mjs -- node --test --test-force-exit"
   },
   "devDependencies": {
     "typedoc": "0.28.20",
