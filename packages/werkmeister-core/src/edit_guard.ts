@@ -129,6 +129,18 @@ function copyTarget(args: string[]): string | null {
   return files.length > 1 ? files[files.length - 1] : null;
 }
 
+function copyDeny(name: string, args: string[], cwd: string | null): string | null {
+  const target = copyTarget(args);
+  if (!target) return null;
+  // A file xargs fills in counts as one in the cwd, as for `sed -i`.
+  const to = target.startsWith(XARGS_FILES) ? `./${target}` : target;
+  const dest = resolveWord(to, cwd);
+  // The destination may be a folder, the worktree's own included: check a file inside it.
+  if (!dest || !inCodeWorktree(path.join(dest, "file"))) return null;
+  const reason = to.startsWith(`./${XARGS_FILES}`) ? unresolvedReason : editReason;
+  return reason(`\`${name}\` to`, target);
+}
+
 /**
  * The files under *paths* whose unstaged edits a restore would overwrite. Not staged content, which the contracts'
  * recipes restore over on purpose; not deleted files; not conflicted ones, where a WIP commit would keep the markers.
@@ -218,14 +230,7 @@ function commandDeny(
           fill,
         );
   }
-  if (name === "cp" || name === "mv") {
-    const to = copyTarget(args);
-    const dest = to && resolveWord(to, cwd);
-    // The destination may be a folder, the worktree's own included: check a file inside it.
-    return dest && inCodeWorktree(path.join(dest, "file"))
-      ? editReason(`\`${name}\` to`, to)
-      : null;
-  }
+  if (name === "cp" || name === "mv") return copyDeny(name, args, cwd);
   const inPlace =
     ((name === "sed" || name === "gsed") && args.some((a) => SED_IN_PLACE.test(a))) ||
     (name === "perl" && args.some((a) => PERL_IN_PLACE.test(a)));
