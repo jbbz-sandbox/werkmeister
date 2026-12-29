@@ -31,8 +31,9 @@ import { readAutonomous } from "werkmeister-core/workspace_prompts";
 import { error, info, success, warn } from "../lib/config.js";
 import { flagBases, inside, resolveFlag } from "../lib/fixture_paths.js";
 
-/** Why `check` may not read *tree* in a fixture run, or null: with-fixture-workspace is pre-approved, so what it checks stays in the workspace. */
+/** Why a fixture run may not read *tree*, or null: with-fixture-workspace is pre-approved, so what it prints stays in the workspace. */
 function fixtureRefusal(tree: string): string | null {
+  if (!isFixture()) return null;
   if (!resolveFlag([process.cwd(), ...flagBases()], tree).file)
     return `${tree} is not a folder below the workspace or the fixture`;
   if (!fs.statSync(tree, { throwIfNoEntry: false })?.isDirectory()) return null;
@@ -95,7 +96,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     process.exit(1);
   }
   const tree = args["tree"] as string | undefined;
-  const refused = tree !== undefined && isFixture() ? fixtureRefusal(path.resolve(tree)) : null;
+  const refused = tree !== undefined ? fixtureRefusal(path.resolve(tree)) : null;
   if (refused) {
     error(`--tree: ${refused}`);
     process.exit(1);
@@ -126,12 +127,20 @@ export async function run(args: Record<string, unknown>): Promise<void> {
 
 function match(args: Record<string, unknown>): void {
   const tree = args["tree"] ? path.resolve(String(args["tree"])) : standardsDirPath();
+  const repo = args["repo"] ? path.resolve(String(args["repo"])) : null;
+  const badTree = args["tree"] ? fixtureRefusal(tree) : null;
+  // Of a repo only its standards folder is read. Refused outside even when missing, so the answer tells nothing of it.
+  const repoTree = repo ? repoStandardsDir(repo) : null;
+  const badRepo = repoTree ? fixtureRefusal(repoTree) : null;
+  if (badTree || badRepo) {
+    error(badTree ? `--tree: ${badTree}` : `--repo: ${badRepo}`);
+    process.exit(1);
+  }
   // The loader reads a missing tree as "no standards"; here that would report every file uncovered.
   if (!fs.statSync(tree, { throwIfNoEntry: false })?.isDirectory()) {
     error(args["tree"] ? `${tree} is not a standards tree` : standardsDirProblem());
     process.exit(1);
   }
-  const repo = args["repo"] ? path.resolve(String(args["repo"])) : null;
   const modules = loadStandardsModules(tree, repo ? [repo] : []);
   const universal = universalStandards(modules);
   const domains = Object.keys(modules)
@@ -157,7 +166,6 @@ function match(args: Record<string, unknown>): void {
       (modules[d].applies_to ?? []).some((g) => fnmatch(`repo/${file}`, String(g))),
     );
   }
-  const repoTree = repo ? repoStandardsDir(repo) : null;
   console.log(
     JSON.stringify(
       {
