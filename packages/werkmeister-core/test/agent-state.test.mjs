@@ -1280,19 +1280,27 @@ test("readSessions: agent-state.json sessions{} no longer count", () => {
   assert.deepEqual(readSessions(dir), {});
 });
 
-/** A process named `claude` (a copy of sleep) running in *cwd*, standing in for a live session's harness. */
-function fakeClaude(cwd) {
-  const bin = fs.mkdtempSync(path.join(home, "bin-"));
-  fs.copyFileSync("/bin/sleep", path.join(bin, "claude"));
-  fs.chmodSync(path.join(bin, "claude"), 0o755);
-  const p = spawn(path.join(bin, "claude"), ["300"], { cwd, stdio: "ignore" });
+/**
+ * A process named `claude` running in *cwd*, standing in for a live session's harness. Not a copy of /bin/sleep: Ubuntu
+ * 26.04's multi-call coreutils picks the tool by name, so one called claude exits at once (SW-1656).
+ */
+async function fakeClaude(cwd) {
+  const p = spawn(
+    process.execPath,
+    ["-e", 'process.title = "claude"; console.log("named"); setTimeout(() => {}, 300_000)'],
+    { argv0: "claude", cwd, stdio: ["ignore", "pipe", "inherit"] },
+  );
+  await new Promise((resolve, reject) => {
+    p.stdout.once("data", resolve);
+    p.once("exit", (code) => reject(new Error(`the stand-in claude exited (${code})`)));
+  });
   return p;
 }
 
 // SW-1369: a second session in a workspace with a live one is told so at start and can't edit.
 test("one session: a second session is warned at start, naming the holder and its question, and can't edit", async () => {
   const dir = workspace("m-two", null);
-  const holder = fakeClaude(dir);
+  const holder = await fakeClaude(dir);
   try {
     const at = new Date().toISOString();
     const ask = { kind: "question", what: "Approve the root cause?", at, source: "session" };
@@ -1301,6 +1309,9 @@ test("one session: a second session is warned at start, naming the holder and it
       JSON.stringify({ status: "idle", at, last: at, pid: holder.pid, ask }),
     );
     const start = hook({ hook_event_name: "SessionStart", cwd: dir, session_id: "second" });
+    // A holder that exited stays a zombie here until this test yields, and its pid still answers.
+    const stat = spawnSync("ps", ["-o", "stat=", "-p", String(holder.pid)], { encoding: "utf8" });
+    assert.match(stat.stdout, /^\s*[RSDI]/, "the holder was alive while the hook ran");
     const ctx = start?.hookSpecificOutput?.additionalContext ?? "";
     assert.match(ctx, /first/, "names the holder session");
     assert.match(ctx, /Approve the root cause\?/, "says the holder waits on the person");
