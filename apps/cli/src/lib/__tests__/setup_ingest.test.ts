@@ -133,7 +133,7 @@ beforeEach(() => {
   printed = [];
   requests = [];
   written = [];
-  answers = {};
+  answers = { "Sign in to GitHub": true };
   fakeFetch();
   vi.spyOn(console, "log").mockImplementation((m: string) => {
     printed.push(m);
@@ -202,11 +202,12 @@ it("says nothing when already signed in, or when no repo names a broker", async 
   expect(requests).toEqual([]);
 });
 
-it("declined, or refused by the broker: setup still succeeds and nothing is saved", async () => {
-  answers = { "Sign in to GitHub": false };
+it("Enter, or refused by the broker: setup still succeeds and nothing is saved", async () => {
+  // Enter takes the default, which must be no: any cloned repo can name the broker.
+  answers = {};
   await run({});
   expect(requests).toEqual([]);
-  answers = {};
+  answers = { "Sign in to GitHub": true };
   fakeFetch(403);
   await run({});
   expect(requests).toContain("https://b.example/session");
@@ -278,7 +279,11 @@ it("a daemon restart that fails, returned or thrown: names the command, setup st
 });
 
 it("a declined daemon is not started: it names the restart command instead", async () => {
-  answers = { "Install the launchd agent": false, "Install the systemd user unit": false };
+  answers = {
+    ...answers,
+    "Install the launchd agent": false,
+    "Install the systemd user unit": false,
+  };
   await run({});
   expect(read(".werkmeister/secrets.env")).toContain("GITHUB_INGEST_REFRESH_TOKEN=ghr_1");
   expect(restarted).toEqual([]);

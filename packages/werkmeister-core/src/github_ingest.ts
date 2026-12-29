@@ -91,9 +91,10 @@ export function registryBrokers(): { repo: string; brokerUrl: string; clientId: 
   for (const [repo, entry] of Object.entries(loadReposConfig())) {
     const brokerUrl = String(entry?.github_ingest?.broker_url ?? "").trim();
     const clientId = String(entry?.github_ingest?.client_id ?? "").trim();
-    const key = `${brokerUrl} ${clientId}`;
-    if (isHttpsUrl(brokerUrl) && clientId && !out.has(key))
-      out.set(key, { repo, brokerUrl, clientId });
+    if (!isHttpsUrl(brokerUrl) || !clientId) continue;
+    // With or without the trailing slash is one broker, as in brokerSession.
+    const key = `${new URL(brokerUrl.replace(/\/*$/, "/")).href} ${clientId}`;
+    if (!out.has(key)) out.set(key, { repo, brokerUrl, clientId });
   }
   return [...out.values()];
 }
