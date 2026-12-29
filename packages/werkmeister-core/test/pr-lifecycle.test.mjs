@@ -2772,7 +2772,7 @@ test("openPrs: hold: opens a draft whose body starts with the hold line; without
         assert.ok(body.startsWith(`Don't merge until: ${hold}\n\n${PASS_BODY}`), body);
         assert.ok(
           r.lines.includes(
-            `  hold: opened as a draft — run gh pr ready https://github.com/o/app/pull/9 once: ${hold}`,
+            `  hold: opened as a draft — run gh pr ready https://github.com/o/app/pull/9 and empty \`hold:\` in the PR file once: ${hold}`,
           ),
           r.lines.join("\n"),
         );
@@ -4998,6 +4998,83 @@ test("adoptPr over an approved, never-opened PR file fills it in and keeps its b
     assert.equal(f.fm.merge_sha, "abc");
     assert.equal(f.fm.status, "merged");
     assert.ok(fs.readFileSync(f.path, "utf8").endsWith(body), "the body is kept");
+  } finally {
+    clean(ws);
+  }
+});
+
+const DRAFT_LINE =
+  /^ {2}hold: it is a draft on GitHub — once it can merge, run gh pr ready \S+\/pull\/\d+ and empty `hold:` in the PR file$/;
+
+test("openPrs over a PR already open as a GitHub draft writes a hold: (SW-1651)", async () => {
+  for (const [isDraft, hold] of [
+    [true, ""],
+    [true, "the migration ran"],
+    [false, ""],
+  ]) {
+    const extra = hold && `hold: ${hold}\n`;
+    const ws = icmWorkspace({ files: { app: prFile({ extra }) } });
+    try {
+      const listed = `https://github.com/o/app/pull/9\n${isDraft}\n`;
+      const r = await open(ws, deps([DIFF_API, [/^gh pr list .*\bisDraft\b/, { stdout: listed }]]));
+      const [f] = readPrFiles(ws);
+      assert.equal(f.fm.url, "https://github.com/o/app/pull/9");
+      assert.equal(f.fm.hold ?? "", hold || (isDraft ? "it is a draft on GitHub" : ""));
+      assert.equal(r.lines.filter((l) => DRAFT_LINE.test(l)).length, isDraft ? 1 : 0);
+      assert.ok(!r.lines.some((l) => l.includes("not applied")), r.lines.join("\n"));
+    } finally {
+      clean(ws);
+    }
+  }
+});
+
+test("adoptPr of a GitHub draft writes a hold:, so next-wave keeps its slot (SW-1651)", async () => {
+  for (const isDraft of [true, false]) {
+    const ws = icmWorkspace({ files: {} });
+    fs.mkdirSync(path.join(ws, "app", ".git"), { recursive: true });
+    try {
+      const view = {
+        url: "https://github.com/o/app/pull/7",
+        headRefName: "me/demo",
+        baseRefName: "main",
+        title: "fix: the thing",
+        state: "OPEN",
+        isDraft,
+      };
+      const d = deps([
+        [/^gh pr view 7 .*\bisDraft\b/, { stdout: JSON.stringify(view) }],
+        [/^gh pr view https/, { stdout: JSON.stringify({ state: "OPEN" }) }],
+      ]);
+      const r = await adoptPr(ws, { pr: "7" }, d);
+      assert.equal(r.lines.filter((l) => DRAFT_LINE.test(l)).length, isDraft ? 1 : 0);
+      const [f] = readPrFiles(ws);
+      assert.equal(f.fm.status, "open");
+      assert.equal(Boolean(f.fm.hold), isDraft);
+    } finally {
+      clean(ws);
+    }
+  }
+});
+
+test("adoptPr of a GitHub draft keeps the hold: reason a never-opened PR file has (SW-1651)", async () => {
+  const ws = icmWorkspace({ files: { app: prFile({ extra: 'hold: "the migration ran"\n' }) } });
+  try {
+    const view = {
+      url: "https://github.com/o/app/pull/7",
+      headRefName: "me/ws",
+      baseRefName: "main",
+      title: "feat: the title",
+      state: "OPEN",
+      isDraft: true,
+    };
+    const d = deps([
+      [/^gh pr view 7 /, { stdout: JSON.stringify(view) }],
+      [/^gh pr view https/, { stdout: JSON.stringify({ state: "OPEN" }) }],
+    ]);
+    await adoptPr(ws, { pr: "7" }, d);
+    const [f] = readPrFiles(ws);
+    assert.equal(f.fm.status, "open");
+    assert.equal(f.fm.hold, "the migration ran");
   } finally {
     clean(ws);
   }
@@ -7263,10 +7340,9 @@ function pushWorkspace(codeDir = false) {
   const own = `${os.userInfo().username}/${path.basename(ws)}`;
   // A worktree of the registered repo `app`, as init makes it: a .git file, not icmWorkspace's folder.
   fs.rmSync(path.join(wt, ".git"), { recursive: true });
-  fs.writeFileSync(
-    path.join(wt, ".git"),
-    `gitdir: ${path.join(getReposRoot(), "app", ".git", "worktrees", "app")}\n`,
-  );
+  const gitdir = path.join(getReposRoot(), "app", ".git", "worktrees", "app");
+  fs.mkdirSync(gitdir, { recursive: true });
+  fs.writeFileSync(path.join(wt, ".git"), `gitdir: ${gitdir}\n`);
   const f = path.join(ws, "stages", "03_propose", "output", "pr-app.md");
   fs.writeFileSync(
     f,

@@ -109,6 +109,7 @@ import {
   abandonWorkspace,
   commitsAhead,
   execRun,
+  isCommitName,
   type Lifecycle,
   lifecycleOf,
   listPrFiles,
@@ -3521,6 +3522,11 @@ export async function gateRevertOnly(
   return { ok, lines };
 }
 
+/** SW-1651: a `hold:` is how the PR file records a draft, which keeps its launcher slot; for one the file didn't ask for. */
+const DRAFT_HOLD = "it is a draft on GitHub";
+const draftLine = (url: string) =>
+  `  hold: ${DRAFT_HOLD} — once it can merge, run gh pr ready ${url} and empty \`hold:\` in the PR file`;
+
 /** A merged PR whose worktree has since moved on to a follow-up PR file. */
 function superseded(f: PrFile, all: PrFile[]): boolean {
   return (
@@ -3659,13 +3665,16 @@ export async function openPrs(
         "--state",
         "open",
         "--json",
-        "url",
+        "url,isDraft",
         "--jq",
-        ".[0].url // empty",
+        ".[0] // empty | .url, .isDraft",
       ],
       dir,
     );
-    let url = existing.code === 0 ? existing.stdout.trim() : "";
+    const [foundUrl = "", foundDraft] =
+      existing.code === 0 ? existing.stdout.trim().split("\n") : [];
+    let url = foundUrl;
+    const reusedDraft = foundDraft === "true";
     // A fresh PR has no review threads yet; one already open may be held at the queue by them (SW-1458).
     const reusedPr = !!url;
     // A draft can't be merged, so a step outside the code can't be skipped by an early merge (SW-461).
@@ -3718,6 +3727,7 @@ export async function openPrs(
         status: "open",
         url,
         ...(g.release && { release: g.release }),
+        ...(reusedDraft && !hold && { hold: DRAFT_HOLD }),
         ...session,
         // Marks where review news starts, so a review before the first pr watch pass still wakes.
         notified_review: new Date().toISOString(),
@@ -3742,7 +3752,11 @@ export async function openPrs(
     opened.push(path.relative(ws, f.path));
     lines.push(`${f.stem}: open ${url}`);
     if (reusedPr) lines.push(...(await threadLines(f, deps)).map((l) => `  ${l}`));
-    if (held) lines.push(`  hold: opened as a draft — run gh pr ready ${url} once: ${hold}`);
+    if (held)
+      lines.push(
+        `  hold: opened as a draft — run gh pr ready ${url} and empty \`hold:\` in the PR file once: ${hold}`,
+      );
+    else if (reusedDraft) lines.push(draftLine(url));
     else if (hold)
       lines.push(
         `  hold: not applied, the PR was already open — run gh pr ready --undo ${url} to make it a draft`,
@@ -4217,14 +4231,15 @@ async function notShippedWhy(dir: string, f: PrFile, pattern: string, deps: Deps
  * SW-943: commits on the worktree's branch that the PR head lacks, counted only while the worktree
  * is on the PR's branch (a `pr new` follow-up branch carries them instead). 0 when unknown.
  */
-async function aheadOfPr(
+export async function aheadOfPr(
   dir: string,
   f: PrFile,
   head: string | undefined,
   deps: Deps,
 ): Promise<number> {
   const branch = String(f.fm["branch"] ?? "");
-  if (!head || !branch) return 0;
+  // The PR file names *head*, and git would read `--…` as an option.
+  if (!head || !isCommitName(head) || !branch) return 0;
   const on = await deps.run("git", ["-C", dir, "symbolic-ref", "--short", "HEAD"]);
   if (on.code !== 0 || on.stdout.trim() !== branch) return 0;
   // Not the base's own commits: a `git pull origin main` after merge is no unpushed fixup.
@@ -5756,7 +5771,7 @@ export async function adoptPr(
         "view",
         opts.pr,
         "--json",
-        "url,headRefName,baseRefName,title,state,mergeCommit,files",
+        "url,headRefName,baseRefName,title,state,isDraft,mergeCommit,files",
       ],
       repoDir(ws, repo),
     );
@@ -5767,6 +5782,7 @@ export async function adoptPr(
       baseRefName: string;
       title: string;
       state: string;
+      isDraft?: boolean;
     };
     if (pr.state !== "MERGED" && pr.state !== "OPEN")
       throw new WorkspaceError(
@@ -5792,6 +5808,9 @@ export async function adoptPr(
       url: pr.url,
       ...(merged ? { merge_sha: pr.mergeCommit?.oid ?? "" } : {}),
       ...(merged && touchesFragment(pr) ? { registry_sync: "pending" } : {}),
+      ...(!merged && pr.isDraft
+        ? { hold: String(unopened?.fm["hold"] ?? "").trim() || DRAFT_HOLD }
+        : {}),
       adopted: true,
     };
     title = pr.title;
@@ -5804,6 +5823,7 @@ export async function adoptPr(
       `---\n${YAML.stringify(fm)}---\n# ${title}\n\nAdopted with \`werkmeister pr adopt\`: the work landed outside this workspace.\n`,
     );
   const lines = [`${path.basename(file, ".md").replace(/^pr-/, "")}: adopted as ${fm["status"]}`];
+  if (fm["hold"]) lines.push(draftLine(String(fm["url"])));
   if (fm["status"] !== "closed") lines.push(...(await refreshPrStatus(ws, deps)).lines);
   // No-op when refreshPrStatus already committed it.
   lines.push((await deps.commitRecord(ws, "chore: adopt PR", [path.relative(ws, file)])).message);

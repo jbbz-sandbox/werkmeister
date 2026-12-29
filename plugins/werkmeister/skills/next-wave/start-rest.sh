@@ -2,7 +2,7 @@
 # Start a wave's workspaces in rank order as the budget fits (SW-1220). next-wave step 5 starts every
 # workspace through it (SW-1313): the first two with --no-fits, then the rest once, in the background.
 # One workspace at a time, each only while fewer than --cap of these workspaces have a session running
-# (merged ones not counted) and `werkmeister budget fits --wait` has said yes (skipped with --no-fits).
+# (those with every PR open or merged not counted) and `werkmeister budget fits --wait` has said yes (skipped with --no-fits).
 # Usage: start-rest.sh [--cap N] [--no-fits] [<started dir>... --] <workspace dir>...
 #   Dirs before `--` (the wave's starts so far) only count toward the cap; the rest start, in rank order.
 set -uo pipefail
@@ -44,14 +44,19 @@ attach() { echo "tmux attach -t '=${1//[.:]/_}'"; }
 werkmeister internal session-live "$S" >/dev/null 2>&1
 case $? in 0|3) ;; *) echo "stopped: \`werkmeister internal session-live\` is missing or failing; update the global werkmeister"; exit 2 ;; esac
 
-# Sets RUNNING, the live sessions that use a slot, and MERGED, those that don't: a merged workspace's session
-# stays open until the release, which waits for the queued ones too (SW-1623).
+# Sets RUNNING, the live sessions that use a slot, and OPEN and MERGED, those that don't: with its PRs open a session
+# only waits for review (SW-1651), and a merged one stays open until the release, which waits for the queued ones too
+# (SW-1623).
 count() {
   local d s
-  RUNNING=0 MERGED=0
+  RUNNING=0 OPEN=0 MERGED=0
   for d in "${ALL[@]}"; do
     s=$(werkmeister internal session-live "$d" 2>/dev/null) || continue
-    case $s in *$'\n'"wave-ended "*) MERGED=$((MERGED + 1)) ;; *) RUNNING=$((RUNNING + 1)) ;; esac
+    case $s in
+      *$'\n'prs-open) OPEN=$((OPEN + 1)) ;;
+      *$'\n'"wave-ended "*) MERGED=$((MERGED + 1)) ;;
+      *) RUNNING=$((RUNNING + 1)) ;;
+    esac
   done
 }
 
@@ -88,7 +93,10 @@ for D in "${START[@]}"; do
   said=
   live "$D" && { echo "skipped $W: it already has a live session"; continue; }
   while count; [ "$RUNNING" -ge "$CAP" ]; do
-    [ "$MERGED" = 0 ] && left= || left=", $MERGED merged not counted"
+    left=
+    [ "$OPEN" = 0 ] || left="$OPEN with open PRs"
+    [ "$MERGED" = 0 ] || left="${left:+$left and }$MERGED merged"
+    left=${left:+, $left not counted}
     [ -n "$said" ] || { echo "waiting: $RUNNING wave sessions running (cap $CAP$left), next is $W"; said=1; }
     sleep "$POLL"
   done

@@ -8,7 +8,7 @@ import path from "node:path";
 
 import { queuePositions } from "./merge_queue.js";
 import { type Deps, defaultDeps, shipMerged } from "./pr_lifecycle.js";
-import { type Lifecycle, lifecycleOf, listPrFiles } from "./pr_state.js";
+import { type Lifecycle, lifecycleOf, listPrFiles, type PrFile, statusOf } from "./pr_state.js";
 import {
   type CiStatus,
   ciOf,
@@ -19,8 +19,10 @@ import {
   type WorkspaceEntry,
   type WorkspaceStatus,
 } from "./sandbox.js";
+import { standardsEditBlocker } from "./standards_pr.js";
 import { runCapture } from "./tool_bins.js";
 import type { NeedItem, WorkspaceState } from "./workspace_state.js";
+import { listRepoWorktrees } from "./worktrees.js";
 
 // What a check-in courier can carry to the person and back; PR and lifecycle items need the person themselves.
 const COURIER_KINDS = new Set<NeedItem["kind"]>([
@@ -170,10 +172,36 @@ export async function waveRunning(): Promise<boolean> {
   return workspaces.some((w) => w.labels.includes("focus") && !WAVE_ENDED.has(w.lifecycle));
 }
 
-/** *ws*'s state when its part of the wave is over, else null: its open session then uses no launcher slot (SW-1623). */
-export function waveEnded(ws: string): Lifecycle | null {
+/** NaN for a PR file with no PR yet, so no comparison with it holds. */
+const prNumber = (f: PrFile) => Number(/\/pull\/(\d+)/.exec(String(f.fm["url"] ?? ""))?.[1]);
+
+/**
+ * *ws*'s state when its run is finished, so its open session uses no launcher slot, else null: it was abandoned or
+ * closed out, or every PR it needs is merged (SW-1623) or open and not a draft (SW-1651).
+ */
+export async function slotFreedBy(ws: string): Promise<Lifecycle | null> {
   const { state } = lifecycleOf(ws);
-  return WAVE_ENDED.has(state) ? state : null;
+  if (state === "abandoned" || state === "closed-out") return state;
+  if (state !== "pr-open" && !WAVE_ENDED.has(state)) return null;
+  const files = listPrFiles(ws);
+  // A higher-numbered PR for the same worktree carries the work on from *f*; its own file is checked below too.
+  const replaced = (f: PrFile) => files.some((g) => g.dir === f.dir && prNumber(g) > prNumber(f));
+  const done = files.every((f) => {
+    const status = statusOf(f);
+    // `pr adopt --no-pr` writes `closed` with no url: that repo needs no PR. Any other closed one was not merged.
+    if (status === "closed") return (Boolean(f.fm["adopted"]) && !f.fm["url"]) || replaced(f);
+    // `pr open` opens a PR with any `hold:` value, quoted or not, as a GitHub draft (SW-461).
+    if (status === "open") return !String(f.fm["hold"] ?? "").trim();
+    return ["merged", "shipped", "abandoned"].includes(status);
+  });
+  // An unpublished standards edit is a PR still to open, with no PR file. Once published, draft or not, it isn't tracked.
+  if (!done || standardsEditBlocker(ws)) return null;
+  // A repo with no PR file may still have a PR to open. Don't ask git: the launcher runs this on the host, and the
+  // workspace can write git config that runs commands. `pr adopt --no-pr` says a repo needs no PR.
+  const hasFile = (repo: string) => files.some((f) => f.dir === repo);
+  if (state === "pr-open" && !(await listRepoWorktrees(ws)).every((w) => hasFile(w.repo)))
+    return null;
+  return state;
 }
 
 /** {@link CheckInTriage.release} for the kept rows and their workspace *dirs*. */

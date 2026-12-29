@@ -234,17 +234,38 @@ export function notOwnWorktree(ws: string, name: string, ofRepo = false): string
   // The parent is `<ws>` or `<ws>/code`, resolved from the real workspace, so a symlinked `code/` is out too.
   const parent = path.join(fs.realpathSync(ws), path.relative(ws, path.dirname(dir)));
   if (path.dirname(fs.realpathSync(dir)) !== parent) return "it leads out of the workspace";
-  if (!ofRepo) return null;
-  let gitdir: string;
+  const git = ofRepo ? worktreeGitdir(dir) : null;
+  return git && "why" in git ? git.why : null;
+}
+
+/** The real git folder of *dir*, a worktree of a repo under the repos root, or why it isn't one. Plain fs, as above. */
+function worktreeGitdir(dir: string): { gitdir: string } | { why: string } {
+  let text: string;
   try {
-    gitdir = /^gitdir: (.+)$/m.exec(fs.readFileSync(path.join(dir, ".git"), "utf8"))?.[1] ?? "";
+    text = fs.readFileSync(path.join(dir, ".git"), "utf8");
   } catch {
-    return "a clone, not a worktree"; // a `.git` folder
+    return { why: "a clone, not a worktree" }; // a `.git` folder
   }
-  const rel = path.relative(getReposRoot(), path.resolve(dir, gitdir.trim()));
+  // Read as git does: the whole file is one path, and a symlink in it is followed before the `..` after it (SW-1651).
+  const link = /^gitdir: ([^\r\n]+)[\r\n]*$/.exec(text)?.[1] ?? "";
+  // Node reads every byte that isn't UTF-8 as this character; git would follow the byte itself.
+  if (link.includes("\uFFFD")) return { why: "its .git is not UTF-8" };
+  let gitdir: string;
+  let rel: string;
+  let real: string;
+  try {
+    gitdir = fs.realpathSync.native(path.isAbsolute(link) ? link : `${dir}/${link}`);
+    rel = path.relative(fs.realpathSync.native(getReposRoot()), gitdir);
+    real = fs.realpathSync.native(dir);
+  } catch {
+    return { why: "its .git leads nowhere" };
+  }
+  // By default workspaces and repos share a root, so the workspace itself could pose as the source repo.
+  if (real.startsWith(path.resolve(gitdir, "../../..") + path.sep))
+    return { why: "a worktree of a repo that holds it" };
   return /^[^/\\]+[/\\]\.git[/\\]worktrees[/\\][^/\\]+$/.test(rel)
-    ? null
-    : "not a worktree of a repo under the repos root";
+    ? { gitdir }
+    : { why: "not a worktree of a repo under the repos root" };
 }
 
 /** An `undefined` field is removed from the frontmatter. */
@@ -253,6 +274,8 @@ export function writePrFields(file: PrFile, fields: Record<string, string | unde
   Object.assign(file.fm, fields);
 }
 
+/** No dash or dot, so git can't read it as an option or a range. */
+export const isCommitName = (v: string): boolean => /^\w+$/.test(v);
 export const statusOf = (f: PrFile): string => String(f.fm["status"] ?? "draft").trim();
 export const reason = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
@@ -375,7 +398,9 @@ export async function removalBlockers(
 /** Origin's default branch as a remote ref: `origin/HEAD`, else `origin/main`. */
 export async function originBase(dir: string, run: Run = execRun): Promise<string> {
   const head = await run("git", ["-C", dir, "rev-parse", "--abbrev-ref", "origin/HEAD"]);
-  return head.code === 0 && head.stdout.trim() ? head.stdout.trim() : "origin/main";
+  const base = head.stdout.trim();
+  // A worktree can point origin/HEAD at a branch named `--…`, which git would read as an option.
+  return head.code === 0 && base && !base.startsWith("-") ? base : "origin/main";
 }
 
 /** Commits on *dir*'s HEAD that *base* (default: origin's default branch) lacks; null when git can't tell. */
