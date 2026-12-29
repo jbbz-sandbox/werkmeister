@@ -1,5 +1,17 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.141.0
+
+### Minor Changes
+
+- 4ef770e: SW-1557: a Jira project in `config.yaml` can name a second one for known issues, `known_issues: KI`, so a problem seen once on each of two machines is recognised as a repeat. `werkmeister issue search` then also searches that project, closed issues included, and `issue create --project KI` files there without a component, rank or group. The post-mortem and triage skills use it in place of new rows in `KNOWN-ISSUES.md`; rows already in that file are still searched and triaged. Without the setting the skills use the file as before.
+
+  An autonomous workspace may file in its own project's known-issues project too, and its `issue create` is now refused when the issue would land on another Jira site than its own project's.
+
+### Patch Changes
+
+- 7e8a4b4: The shell edit guard now refuses a `cp` or `mv` whose destination `xargs` fills in (`ls src/*.ts | xargs -I{} cp x.ts {}`) when it runs in a code worktree.
+
 ## 0.140.0
 
 ### Minor Changes
