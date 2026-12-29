@@ -120,11 +120,8 @@ class Scan {
     if (c === "\\") {
       if (s[i + 1] !== "\n") this.add(s[i + 1] ?? "");
       this.i += 2;
-    } else if (c === "'") {
-      const end = s.indexOf("'", i + 1) < 0 ? s.length : s.indexOf("'", i + 1);
-      this.add(s.slice(i + 1, end));
-      this.i = end + 1;
-    } else if (c === '"') this.doubleQuoted();
+    } else if (this.singleQuoted()) return;
+    else if (c === '"') this.doubleQuoted();
     else if (this.substitution()) return;
     else if (c === "#" && this.word === null) this.i = this.lineEnd();
     else if (s.startsWith("<<", i) && !s.startsWith("<<<", i)) this.heredoc();
@@ -208,6 +205,15 @@ class Scan {
     if (dollar && this.arithmetic(1)) return true;
     if (dollar) this.nested(2, ")");
     else this.nested(1, "`");
+    return true;
+  }
+
+  /** Reads a `'…'` or `$'…'` here, if there is one. Only in the second does `\'` not end it. */
+  private singleQuoted(): boolean {
+    const m = /^(?:'([^']*)|\$'((?:[^'\\]|\\[\s\S])*))'?/.exec(this.s.slice(this.i));
+    if (!m) return false;
+    this.add(m[1] ?? m[2].replace(/\\([\s\S])/g, (_, e) => (e === "n" ? "\n" : e)));
+    this.i += m[0].length;
     return true;
   }
 

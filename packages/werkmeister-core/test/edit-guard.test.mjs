@@ -124,6 +124,195 @@ test("lets reads and writes outside the code worktrees through", () =>
     assert.equal(run("echo x > y", tmp), null, "outside a workspace");
   }));
 
+test("SW-1655: resolves a variable set to a literal path earlier in the command", () =>
+  withWorkspace(({ tmp, ws, app, run }) => {
+    const scratch = path.join(tmp, "scratch");
+    for (const cmd of [
+      `C=${app}; cat > $C/src/x.test.mjs <<'EOF'\nx\nEOF`,
+      `C=${app} && echo x > "\${C}/src/a.ts"`,
+      `export C=${app}; echo x > $C/src/a.ts`,
+      `W=${ws}; C=$W/code/app; echo x > $C/src/a.ts`,
+      `C=${app}; (echo x > $C/src/a.ts)`,
+      `C=${app}; cd $C && echo x > src/a.ts`,
+      `C=${app}; sed -i '' s/a/b/ $C/src/a.ts`,
+    ])
+      assert.match(run(cmd, ws) ?? "allowed", /in a code worktree.*Edit or Write tool/, cmd);
+    for (const cmd of [
+      `S=${scratch}; echo x > $S/x`,
+      `S=${scratch}; sed -i '' 's/a/b/' $S/opts.test.mjs`,
+      `S=${scratch}; perl -pi -e 's/a/b/' $S/opts.test.mjs`,
+      `S=${ws}; sed -i '' s/a/b/ $S/stages/01_x/output/x.md`,
+      "echo x > $UNKNOWN/src/a.ts",
+      `C=${app}; C=$(mktemp -d); echo x > $C/a.ts`,
+      `(C=${app}); echo x > $C/a.ts`,
+    ])
+      assert.equal(run(cmd), null, cmd);
+  }));
+
+test("SW-1655: a variable reaches the script of `bash -c` and `eval`", () =>
+  withWorkspace(({ tmp, ws, app, run }) => {
+    for (const cmd of [
+      `C=${app}; bash -c "echo x > $C/src/a.ts"`,
+      `C=${app}; bash -c "cp x $C/src/a.ts"`,
+      `C=${app}; eval "echo x > $C/src/a.ts"`,
+    ])
+      assert.match(run(cmd, ws) ?? "allowed", /in a code worktree/, cmd);
+    for (const cmd of [
+      `S=${tmp}/scratch; bash -c "sed -i s/a/b/ $S/x"`,
+      `S=${tmp}/scratch; eval "sed -i s/a/b/ $S/x"`,
+      `C=${app}; bash -c 'C=${tmp}/scratch; echo x > $C/x'`,
+    ])
+      assert.equal(run(cmd), null, cmd);
+  }));
+
+test("SW-1655: a variable without one certain value stays unknown", () =>
+  withWorkspace(({ tmp, app, run, file }) => {
+    const out = `${tmp}/scratch/x.ts`;
+    for (const cmd of [
+      `f=${out}; for f in src/*.ts; do sed -i s/a/b/ $f; done`,
+      "f=; for f in src/*.ts; do sed -i s/a/b/ $f; done",
+      `f=${out}; while read -r f; do sed -i s/a/b/ "$f"; done`,
+      `if [ -z "$Q" ]; then F=src/a.ts; else F=${out}; fi; sed -i s/a/b/ $F`,
+      `F=src/a.ts; F=src/b.ts; F=${out}; sed -i s/a/b/ $F`,
+      `F=${out}; F+=" src/a.ts"; sed -i s/a/b/ $F`,
+      "F=(src/a.ts src/b.ts); sed -i s/a/b/ $F",
+      `F="${out} src/a.ts"; sed -i s/a/b/ $F`,
+      `F=${out}; printf -v F src/a.ts; sed -i s/a/b/ $F`,
+      `for r in app; do F=${path.dirname(app)}/$r/src/a.ts; sed -i s/a/b/ "$F"; done`,
+      `F=${path.dirname(app)}/$(basename "$PWD")/src/a.ts; sed -i s/a/b/ "$F"`,
+      "F=`pwd`/src/a.ts; sed -i s/a/b/ $F",
+    ])
+      assert.match(run(cmd) ?? "allowed", /refused/, cmd);
+    fs.writeFileSync(file, "a fix\n");
+    for (const cmd of [
+      'F="src/a.ts src/b.ts"; git checkout -- $F',
+      'F="src/a.ts\nsrc/b.ts"; git restore $F',
+      "F='src/{a,b}.ts'; git restore $F",
+      `F=${out}; for F in src/*.ts; do git restore "$F"; done`,
+    ])
+      assert.match(run(cmd) ?? "allowed", /WIP commit/, cmd);
+    const prev = process.env.HOME;
+    process.env.HOME = path.dirname(app);
+    try {
+      const cmd = "W=~/app; git checkout -- $W/src/a.ts";
+      assert.match(run(cmd) ?? "allowed", /WIP commit/, cmd);
+    } finally {
+      process.env.HOME = prev;
+    }
+  }));
+
+test("SW-1655: git -C through a variable is checked too", () =>
+  withWorkspace(({ ws, app, run, file }) => {
+    fs.writeFileSync(file, "a fix\n");
+    const cmd = `C=${app}; git -C $C checkout -- src/a.ts`;
+    assert.match(run(cmd, ws) ?? "allowed", /WIP commit/, cmd);
+  }));
+
+test("SW-1655: an in-place edit of a path it can't resolve says so", () =>
+  withWorkspace(({ run }) => {
+    for (const cmd of [
+      "sed -i '' 's/a/b/' $UNKNOWN/opts.test.mjs",
+      "perl -pi -e 's/a/b/' $UNKNOWN/opts.test.mjs",
+      'for f in src/*.ts; do sed -i "" s/a/b/ "$f"; done',
+    ]) {
+      const reason = run(cmd) ?? "allowed";
+      assert.match(reason, /refused.*can't be resolved.*Edit or Write tool/, cmd);
+      assert.doesNotMatch(reason, /it edits a file in a code worktree/, cmd);
+    }
+  }));
+
+test("SW-1655: refuses cp and mv into a code worktree, not out of it or elsewhere", () =>
+  withWorkspace(({ tmp, ws, app, run }) => {
+    const scratch = path.join(tmp, "scratch");
+    for (const cmd of [
+      `cp ${scratch}/a.ts src/a.ts`,
+      `cp ${scratch}/a.ts src/`,
+      `cp ${scratch}/a.ts .`,
+      `cp -t src ${scratch}/a.ts`,
+      `cp -rtsrc ${scratch}/a`,
+      `find ${scratch} -name '*.ts' -exec cp {} src/{} \\;`,
+      "find . -name '*.ts' -exec cp {} {}.bak \\;",
+      `cp --target-directory=src ${scratch}/a.ts`,
+      `mv -f ${scratch}/a.ts ${app}/src/new.ts`,
+      `S=${scratch}; F=${app}/src/a.ts; cp $S/a.ts $F`,
+    ])
+      assert.match(run(cmd) ?? "allowed", /in a code worktree.*Edit or Write tool/, cmd);
+    for (const cmd of [
+      `cp src/a.ts ${scratch}/a.ts`,
+      `S=${scratch}; cp src/a.ts $S/`,
+      `mv ${scratch}/a ${scratch}/b`,
+      "cp src/a.ts $UNKNOWN",
+      `cp -t${scratch} src/a.ts src/b.ts`,
+      `cp src/a.ts ${scratch}/ --suffix .bak`,
+      `find ${scratch} -name '*.ts' -exec cp {} {}.bak \\;`,
+      `find ${scratch} -name '*.ts' -exec sh -c 'mv {} {}.bak' \\;`,
+      "cp --help",
+    ])
+      assert.equal(run(cmd), null, cmd);
+    assert.equal(run("cp code/app/src/a.ts stages/01_x/output/", ws), null);
+  }));
+
+test("SW-1655: xargs with a placeholder adds no file at the end", () =>
+  withWorkspace(({ tmp, run }) => {
+    const scratch = path.join(tmp, "scratch");
+    for (const cmd of [
+      `ls ${scratch} | xargs -I{} cp {} src/`,
+      `ls ${scratch} | xargs -I {} mv ${scratch}/{} src/{}`,
+      `ls ${scratch} | xargs -0 -n 1 -I % cp % src/`,
+      `ls ${scratch} | xargs -i cp {} src/`,
+      `ls ${scratch} | xargs --replace=F cp F src/`,
+      `ls ${scratch} | xargs -I{} sh -c 'cp {} src/'`,
+      "git ls-files | xargs -I{} sh -c 'sed s/a/b/ {} > {}.tmp && mv {}.tmp {}'",
+      "ls src/*.ts | xargs -I{} sh -c 'echo x >> {}'",
+      "ls src/*.ts | xargs -I{} sh -c '>{}'",
+      "ls src/*.ts | xargs -I{} sh -c 'cp {} {}.bak'",
+      `ls ${scratch} | xargs cp -t src`,
+      "ls src | xargs -I{} sed -i s/a/b/ {}",
+    ])
+      assert.match(run(cmd) ?? "allowed", /refused.*Edit or Write tool/, cmd);
+    for (const cmd of [
+      `ls src | xargs -I{} cp src/{} ${scratch}/`,
+      `ls src | xargs -I{} cp src/{} ${scratch}/{}.bak`,
+      `ls src | xargs cp -t ${scratch}`,
+    ])
+      assert.equal(run(cmd), null, cmd);
+  }));
+
+test("SW-1655: follows pushd like cd", () =>
+  withWorkspace(({ tmp, ws, run }) => {
+    assert.equal(run(`pushd ${tmp}/scratch && echo x > y`), null);
+    const there = `pushd ${tmp}/scratch >/dev/null; ./gen; popd >/dev/null`;
+    for (const cmd of [
+      `${there}; echo x > src/a.ts`,
+      `${there}; sed -i s/a/b/ src/a.ts`,
+      `pushd ${tmp}; pushd scratch; popd; popd; echo x > src/a.ts`,
+      `pushd ${tmp}; (popd; echo x > src/a.ts)`,
+      `pushd ${tmp}; cd scratch; popd; echo x > src/a.ts`,
+      `pushd ${tmp}; pushd; echo x > src/a.ts`,
+      // Bash stays, or the guard can't tell: both count as staying.
+      "popd 2>/dev/null || true; echo x > src/a.ts",
+      'pushd "$(git rev-parse --show-toplevel)"; echo x > src/a.ts',
+      "pushd +1; echo x > src/a.ts",
+      `pushd -n ${tmp}; echo x > src/a.ts`,
+    ])
+      assert.match(run(cmd) ?? "allowed", /in a code worktree/, cmd);
+    for (const cmd of [
+      `pushd ${tmp}; pushd scratch; popd; echo x > y`,
+      `pushd ${tmp}; (popd); echo x > y`,
+      `cd ${tmp}; pushd scratch; popd; echo x > y`,
+      `pushd ${tmp}; pushd ${tmp}/scratch; pushd; echo x > y`,
+    ])
+      assert.equal(run(cmd), null, cmd);
+    assert.match(run("pushd code/app && echo x > y", ws) ?? "allowed", /shell redirect into `y`/);
+  }));
+
+test("SW-1655: reads $'…' with an escaped apostrophe as one word", () =>
+  withWorkspace(({ run }) => {
+    const msg = "fix: don\\'t\\n\\nCo-Authored-By: A <a@b.c>\\nClaude-Session: x";
+    assert.equal(run(`git commit -m $'${msg}'`), null);
+    assert.match(run(`echo $'it\\'s' > src/a.ts`) ?? "allowed", /shell redirect into `src\/a\.ts`/);
+  }));
+
 const RESTORES = [
   "git checkout -- src/a.ts",
   "git checkout src/a.ts",
@@ -139,6 +328,7 @@ const RESTORES = [
   'for f in src/a.ts; do git checkout -- "$f"; done',
   "git diff --name-only | xargs git checkout --",
   "git diff --name-only | xargs git restore",
+  "git diff --name-only | xargs -I{} git checkout -- {}",
 ];
 
 test("refuses git checkout/restore of a path with unstaged edits, suggesting a WIP commit", () =>

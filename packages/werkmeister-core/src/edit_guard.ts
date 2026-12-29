@@ -1,9 +1,11 @@
 /**
- * The shell-edit half of `werkmeister internal pr-guard` (SW-1357): refuses `sed -i`, `perl -pi` and
+ * The shell-edit half of `werkmeister internal pr-guard` (SW-1357): refuses `sed -i`, `perl -pi`, `cp`, `mv` and
  * redirects into a code worktree, and `git checkout -- <path>` / `git restore <path>` over unstaged edits.
  * The contracts said so in words, and agents did it anyway: one lost an uncommitted fix (sw-1272).
  *
- * A steer, not a boundary: `tee`, `cp` or a script still write. A form it can't read passes.
+ * A steer, not a boundary: `tee` or a script still write. A form it can't read passes.
+ * Left open on purpose (SW-1655): a `node` heredoc and `node -e`. The path is built inside JavaScript, so a check
+ * would guess from text such as `writeFileSync`, miss computed paths and refuse scripts that write elsewhere.
  */
 
 import { spawnSync } from "node:child_process";
@@ -45,6 +47,87 @@ const editReason = (what: string, file: string) =>
   `${what} \`${file}\` is refused: it edits a file in a code worktree through the shell. ` +
   "Use the Edit or Write tool. Send command output to the scratchpad or to the workspace folder " +
   "outside the code worktrees.";
+
+const unresolvedReason = (what: string, file: string) =>
+  `${what} \`${file}\` is refused: its path can't be resolved from the command, so it may be a file in this code ` +
+  "worktree. Use the Edit or Write tool, or write the path out in full.";
+
+/** The variables that a command's assignments set, kept per scope: a subshell's end with it. */
+class Vars {
+  private readonly scopes = new Map<Scope, Map<string, string>>();
+
+  /** *outer* looks a variable up in the command that runs this one through `bash -c` or `eval`. */
+  constructor(private readonly outer: (word: string) => string) {}
+
+  /** *word* with the variable it starts with filled in, when the command set it. */
+  expand(word: string, scope: Scope): string {
+    return word.replace(
+      /^\$(?:(\w+)|\{(\w+)\})/,
+      (ref, bare, braced) => this.lookup(bare ?? braced, scope) ?? this.outer(ref),
+    );
+  }
+
+  private lookup(name: string, scope: Scope): string | undefined {
+    for (let s: Scope | undefined = scope; s; s = s.parent) {
+      const value = this.scopes.get(s)?.get(name);
+      if (value !== undefined) return value;
+    }
+    return undefined;
+  }
+
+  /** Records what *words* assign, when the command is only that: `C=x cmd` sets it for `cmd` alone. */
+  assign(words: string[], scope: Scope): void {
+    const k = programAt(words);
+    const program = words[k] ?? "";
+    const args = words.slice(k + 1);
+    if (/^(for|select)$/.test(program)) this.set(args[0] ?? "", null, scope);
+    else if (/^(read|mapfile|readarray|printf)$/.test(program))
+      for (const name of args) this.set(name, null, scope);
+    else if (k < 0 || /^((export|declare|local|readonly|typeset)$|\w+\+=)/.test(program))
+      for (const word of words) {
+        const [, name, append, value] = /^(\w+)(\+?)=([\s\S]*)$/.exec(word) ?? [];
+        if (name !== undefined) this.set(name, append ? null : value, scope);
+      }
+  }
+
+  /**
+   * Keeps *value* only when it is certain: one plain path, for a name not set before. Any other name stays `$name`,
+   * unknown: a loop, a branch or a list of files would make the filled-in path wrong and hide a worktree edit.
+   */
+  private set(name: string, value: string | null, scope: Scope): void {
+    if (!/^[A-Za-z_]\w*$/.test(name)) return;
+    const file = value && this.expand(value, scope).replace(/^~(?=\/|$)/, () => os.homedir());
+    const certain =
+      file && this.lookup(name, scope) === undefined && /^\$?[^\s{}*?[\\$`]+$/.test(file);
+    const own = this.scopes.get(scope) ?? new Map<string, string>();
+    this.scopes.set(scope, own.set(name, certain ? file : `$${name}`));
+  }
+}
+
+/** *args* with the files xargs adds, when *prefix* runs it: at the end, or in place of `-I`'s placeholder. */
+function xargsFilled(prefix: string[], args: string[]): string[] {
+  if (!prefix.includes("xargs")) return args;
+  const option = /^(?:-[0prtx]*[Ii]|--replace=?)(.*)$/;
+  const n = prefix.findIndex((w) => option.test(w));
+  if (n < 0) return [...args, XARGS_FILES];
+  const mark = option.exec(prefix[n])?.[1] || (prefix[n].endsWith("I") && prefix[n + 1]) || "{}";
+  // In a script (`sh -c 'echo x > {}'`) it counts as a file in the cwd: an unknown redirect target would pass.
+  return args.map((a) => a.split(mark).join(/[\s>]/.test(a) ? `./${XARGS_FILES}` : XARGS_FILES));
+}
+
+/** Where `cp` or `mv` writes, or null when *args* name no destination. */
+function copyTarget(args: string[]): string | null {
+  const long = args.find((a) => a.startsWith("--target-directory="));
+  if (long) return long.slice(long.indexOf("=") + 1);
+  const t = args.findIndex((a) => /^(-[A-Za-z]*t|--target-directory)$/.test(a));
+  if (t >= 0) return args[t + 1] ?? null;
+  const attached = args.find((a) => /^-[abdfHiLlnPpRrsTuvx]*t./.test(a));
+  if (attached) return attached.slice(attached.indexOf("t") + 1);
+  const files = args.filter(
+    (a, n) => !a.startsWith("-") && !/^(-[A-Za-z]*S|--suffix)$/.test(args[n - 1] ?? ""),
+  );
+  return files.length > 1 ? files[files.length - 1] : null;
+}
 
 /**
  * The files under *paths* whose unstaged edits a restore would overwrite. Not staged content, which the contracts'
@@ -108,16 +191,20 @@ function gitDeny(args: string[], cwd: string | null): string | null {
   );
 }
 
-function commandDeny(words: string[], cwd: string | null, depth: number): string | null {
+function commandDeny(
+  words: string[],
+  cwd: string | null,
+  depth: number,
+  fill: (word: string) => string,
+): string | null {
   const k = programAt(words);
   if (k < 0 || depth > 4) return null;
   const name = path.posix.basename(words[k]);
-  const args = words.slice(k + 1);
-  if (words.slice(0, k).includes("xargs")) args.push(XARGS_FILES);
+  const args = xargsFilled(words.slice(0, k), words.slice(k + 1));
   if (name === "git") return gitDeny(args, cwd);
-  if (name === "eval") return editDeny(args.join(" "), cwd, depth + 1);
+  if (name === "eval") return editDeny(args.join(" "), cwd, depth + 1, fill);
   const script = shellScript(name, args);
-  if (script !== null) return editDeny(script, cwd, depth + 1);
+  if (script !== null) return editDeny(script, cwd, depth + 1, fill);
   if (name === "find") {
     const x = args.findIndex((a) => EXEC_OPTIONS.get("find")?.test(a));
     const end = args.findIndex((a, n) => n > x && /^[;+]$/.test(a));
@@ -125,10 +212,19 @@ function commandDeny(words: string[], cwd: string | null, depth: number): string
     return x < 0
       ? null
       : commandDeny(
-          found.map((a) => (a === "{}" ? path.join(args[0], "{}") : a)),
+          found.map((a) => a.split("{}").join(path.join(args[0], "{}"))),
           cwd,
           depth + 1,
+          fill,
         );
+  }
+  if (name === "cp" || name === "mv") {
+    const to = copyTarget(args);
+    const dest = to && resolveWord(to, cwd);
+    // The destination may be a folder, the worktree's own included: check a file inside it.
+    return dest && inCodeWorktree(path.join(dest, "file"))
+      ? editReason(`\`${name}\` to`, to)
+      : null;
   }
   const inPlace =
     ((name === "sed" || name === "gsed") && args.some((a) => SED_IN_PLACE.test(a))) ||
@@ -141,27 +237,58 @@ function commandDeny(words: string[], cwd: string | null, depth: number): string
     const p = resolveWord(a, cwd) ?? (cwd && path.join(cwd, a));
     return (n === args.length - 1 || (p && fs.existsSync(p))) && inCodeWorktree(p);
   });
-  return file === undefined
-    ? null
-    : editReason(name === "perl" ? "`perl -i` on" : "`sed -i` on", file);
+  if (file === undefined) return null;
+  const reason = resolveWord(file, cwd) === null ? unresolvedReason : editReason;
+  return reason(name === "perl" ? "`perl -i` on" : "`sed -i` on", file);
+}
+
+/** A shell's folder, null when unknown, and the ones `pushd` left for `popd`. */
+interface Dirs {
+  cwd: string | null;
+  stack: (string | null)[];
+}
+
+/** Where `cd`, `pushd` or `popd` with *args* goes. A `pushd` or `popd` it can't follow counts as staying. */
+function changeDir(name: string, args: string[], { cwd, stack }: Dirs): Dirs {
+  if (name === "cd") {
+    const to = args.find((a) => !/^-./.test(a)) ?? "~";
+    return { cwd: to === "-" ? null : resolveWord(to, cwd), stack };
+  }
+  if (!args.length) {
+    // `popd` goes back to the last folder; `pushd` alone swaps with it.
+    if (!stack.length) return { cwd, stack };
+    const rest = stack.slice(0, -1);
+    return { cwd: stack[stack.length - 1], stack: name === "popd" ? rest : [...rest, cwd] };
+  }
+  const to = /^[-+]/.test(args[0]) || args[0].includes("$") ? null : resolveWord(args[0], cwd);
+  return name === "popd" || to === null ? { cwd, stack } : { cwd: to, stack: [...stack, cwd] };
 }
 
 /** Why the shell line *command*, run in *start*, is refused, or null to allow it. */
-export function editDeny(command: string, start: string | null, depth = 0): string | null {
-  const cwds = new Map<Scope, string | null>();
-  const cwdOf = (s: Scope): string | null =>
-    cwds.has(s) ? (cwds.get(s) ?? null) : s.parent ? cwdOf(s.parent) : start;
-  for (const { words, writes, scope } of simpleCommands(command)) {
-    const cwd = cwdOf(scope);
-    const target = writes.find((w) => inCodeWorktree(resolveWord(w, cwd)));
+export function editDeny(
+  command: string,
+  start: string | null,
+  depth = 0,
+  outer = (word: string) => word,
+): string | null {
+  const dirs = new Map<Scope, Dirs>();
+  const dirsOf = (s: Scope): Dirs =>
+    dirs.get(s) ?? (s.parent ? dirsOf(s.parent) : { cwd: start, stack: [] });
+  const vars = new Vars(outer);
+  for (const { words: raw, writes, scope } of simpleCommands(command)) {
+    const { cwd } = dirsOf(scope);
+    const words = raw.map((w) => vars.expand(w, scope));
+    const target = writes
+      .map((w) => vars.expand(w, scope))
+      .find((w) => inCodeWorktree(resolveWord(w, cwd)));
     if (target !== undefined) return editReason("A shell redirect into", target);
+    vars.assign(words, scope);
     const k = programAt(words);
-    if (words[k] === "cd") {
-      const to = words.slice(k + 1).find((a) => !/^-./.test(a)) ?? "~";
-      cwds.set(scope, to === "-" ? null : resolveWord(to, cwd));
+    if (/^(cd|pushd|popd)$/.test(words[k] ?? "")) {
+      dirs.set(scope, changeDir(words[k], words.slice(k + 1), dirsOf(scope)));
       continue;
     }
-    const reason = commandDeny(words, cwd, depth);
+    const reason = commandDeny(words, cwd, depth, (w) => vars.expand(w, scope));
     if (reason) return reason;
   }
   return null;
