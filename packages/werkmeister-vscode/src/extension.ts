@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { disposeOutputChannel, registerCommands } from "./commands.js";
 import { registerClaudeUriHandler } from "./harness/claude/terminals.js";
 import { disposeLogTerminals } from "./logs.js";
+import { ReviewView } from "./review_view.js";
 import { disposeTerminals, onTaskEnd } from "./terminal.js";
 import { WorkspacesView } from "./view.js";
 
@@ -46,10 +47,12 @@ export function applySettingsToEnv(): void {
   }
 }
 
-export function activate(context: vscode.ExtensionContext): void {
+/** Returns the review for the integration tests, which cannot see a tick any other way. */
+export function activate(context: vscode.ExtensionContext): { review: ReviewView } {
   applySettingsToEnv();
 
   const provider = new WorkspacesView(context.globalState);
+  const review = new ReviewView(context.globalState);
 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("sandboxWorkspaces", provider),
@@ -59,9 +62,11 @@ export function activate(context: vscode.ExtensionContext): void {
       provider.refresh();
     }),
     ...registerCommands(provider),
+    review,
     registerClaudeUriHandler(),
     onTaskEnd(() => provider.refresh()),
   );
+  return { review };
 }
 
 export function deactivate(): void {

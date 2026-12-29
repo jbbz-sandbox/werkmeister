@@ -251,8 +251,29 @@ test("the node-only commands are hidden from the palette", () => {
     "sandbox.openIssue",
     "sandbox.openPr",
     "sandbox.openStageOutput",
+    "sandbox.reviewOpenFile",
     "sandbox.toggleIntercept",
   ]);
+});
+
+test("SW-1642: the review's buttons show only during a review, on its own view and diffs", () => {
+  const { menus } = manifest.contributes;
+  assert.deepEqual(
+    menus["editor/title"].map((m) => m.command),
+    ["sandbox.reviewPrevFile", "sandbox.reviewNextFile", "sandbox.reviewTickNext"],
+  );
+  for (const { when } of menus["editor/title"])
+    assert.equal(when, "sandbox.reviewing && resourceScheme == werkmeister-review");
+  assert.deepEqual(
+    menus.commandPalette.filter((m) => m.when === "sandbox.reviewing").map((m) => m.command),
+    [
+      "sandbox.reviewRefresh",
+      "sandbox.reviewClose",
+      "sandbox.reviewPrevFile",
+      "sandbox.reviewNextFile",
+      "sandbox.reviewTickNext",
+    ],
+  );
 });
 
 test("every command a menu references is declared", () => {
@@ -266,7 +287,9 @@ test("every command a menu references is declared", () => {
 
 // SW-1009: the old Master control card's buttons are title-bar icons; the rest sit in the … menu.
 test("the title bar shows new, Foreman, Dashboard and a board icon only with a board", () => {
-  const title = manifest.contributes.menus["view/title"];
+  const title = manifest.contributes.menus["view/title"].filter((m) =>
+    m.when.startsWith("view == sandboxWorkspaces"),
+  );
   const icons = title.filter((m) => m.group.startsWith("navigation"));
   assert.deepEqual(
     icons.map((m) => m.command),

@@ -22,6 +22,10 @@ The state comes from the daemon's event stream (`GET /api/events/stream`): a sna
 workspace that changed, within 2 s. While the stream is down the view polls every 15 s instead and
 says so under the strip. Both run **only while the view is visible**.
 
+**Review commits** (SW-1642) reads the workspace's code worktrees with local `git log` and
+`git cat-file`, only when a review is opened, refreshed or a diff is shown. Its diffs use a read-only
+`werkmeister-review:` file scheme; the checkboxes are kept in VS Code's global state.
+
 **Writes** — every mutating command runs the CLI in a `vscode.Terminal` with
 `cwd` set to the workspace directory. One terminal per directory, named
 `werkmeister <workspace>` and reused once its previous command has ended. The extension never spawns

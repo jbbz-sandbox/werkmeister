@@ -2,9 +2,9 @@
  * The checks that need a running extension host. Everything that can be decided
  * from the manifest or from pure data lives in the `node --test` files instead.
  *
- * Nothing here opens the Workspaces view, so the 5s poll never starts and no
- * `docker ps` sweep runs: the commands are invoked directly with a hand-built
- * node, which is all `pickWorkspace()` needs.
+ * The commands are invoked directly with a hand-built node, which is all
+ * `pickWorkspace()` needs. The cards, which the review suite brings on screen,
+ * find no daemon: .vscode-test.mjs points them at a dead address.
  */
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -130,6 +130,143 @@ suite("Sandbox Workspaces", () => {
     assert.equal(opened?.label, "Settings");
 
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+});
+
+// SW-1642: the review needs a real editor for its diffs, tabs and list; no folder is open here.
+suite("Review commits", () => {
+  let root;
+  let shas;
+  let ws;
+  let review;
+  const run = (id, ...args) => vscode.commands.executeCommand(`sandbox.${id}`, ...args);
+  const tab = () => vscode.window.tabGroups.activeTabGroup.activeTab;
+  const opened = async (label) => {
+    assert.ok(await waitFor(() => tab()?.label === label), `${label}, not ${tab()?.label}`);
+    return tab().input;
+  };
+  const text = async (uri) => (await vscode.workspace.openTextDocument(uri)).getText();
+
+  suiteSetup(async () => {
+    const { seedRepo } = await import("../../scripts/review-fixture.mjs");
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "review-")));
+    ws = path.join(root, "ws");
+    shas = seedRepo(path.join(ws, "code", "api"));
+    process.env.WERKMEISTER_CONFIG_FILE = "/nonexistent/config.yaml";
+    process.env.WERKMEISTER_WORKSPACES_ROOT = root;
+    const extension = vscode.extensions.all.find((e) => e.packageJSON.name === manifest.name);
+    ({ review } = await extension.activate());
+  });
+
+  // A diff still in front is where the next review would carry on from.
+  setup(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await run("reviewCommits", wsNode(ws));
+  });
+
+  suiteTeardown(async () => {
+    await run("reviewClose");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  test("steps through every file of every commit, each diff showing that commit's change", async () => {
+    // With the list hidden: drawing it costs CI seconds a step, and the ✓ test has it on screen.
+    await vscode.commands.executeCommand("workbench.view.explorer");
+    await run("reviewNextFile");
+    const first = await opened("session.py (SW-1)");
+    assert.match(await text(first.original), /return {'user': user}$/m);
+    assert.match(await text(first.modified), /now\(\) \+ 3600/);
+
+    await run("reviewNextFile");
+    const added = await opened("expiry.md (SW-2)");
+    assert.equal(await text(added.original), "");
+    await run("reviewNextFile");
+    // An image's tab names no file, so the next step rests on the last one opened.
+    await opened("icon.png (SW-2)");
+    await run("reviewNextFile");
+    const renamed = await opened("sessions #é.md (SW-2)");
+    assert.equal(renamed.original.path, "/docs/old name.md");
+    assert.equal(await text(renamed.original), await text(renamed.modified));
+    await run("reviewNextFile");
+    const deleted = await opened("legacy.txt (SW-2)");
+    assert.equal(await text(deleted.modified), "");
+
+    await run("reviewNextFile");
+    const last = await opened(`session.py (${shas[2].slice(0, 8)})`);
+    assert.match(await text(last.modified), /^HOUR = 3600/);
+    // The end: nothing opens past it, and back works.
+    await run("reviewNextFile");
+    await opened(`session.py (${shas[2].slice(0, 8)})`);
+    await run("reviewPrevFile");
+    await opened("legacy.txt (SW-2)");
+    assert.equal(vscode.window.tabGroups.all.flatMap((g) => g.tabs).length, 1);
+  });
+
+  test("✓ and the checkboxes tick, ✓ opens the next file, and nothing can be written", async () => {
+    const { Checked, Unchecked } = vscode.TreeItemCheckboxState;
+    await run("reviewNextFile");
+    const { modified } = await opened("session.py (SW-1)");
+    assert.equal(review.tree.description, "ws · 0 of 3");
+    await run("reviewTickNext");
+    await opened("expiry.md (SW-2)");
+    assert.equal(review.tree.description, "ws · 1 of 3");
+
+    const [first, second] = review.getChildren();
+    await review.onCheckbox([[second, Checked]]);
+    assert.equal(review.tree.description, "ws · 2 of 3");
+    assert.equal(review.getTreeItem(second.files[0]).checkboxState, Checked);
+    await review.onCheckbox([
+      [second.files[0], Unchecked],
+      [first, Unchecked],
+    ]);
+    assert.equal(review.tree.description, "ws · 0 of 3");
+    assert.equal(review.getTreeItem(second).description, "3/4");
+    await assert.rejects(vscode.workspace.fs.writeFile(modified, Buffer.from("x")));
+  });
+
+  test("✓ and › do nothing on a diff that is not in the list", async () => {
+    await run("reviewNextFile");
+    await opened("session.py (SW-1)");
+    await vscode.commands.executeCommand("workbench.action.keepEditor");
+    const { seedRepo } = await import("../../scripts/review-fixture.mjs");
+    const other = path.join(root, "other");
+    seedRepo(path.join(other, "code", "api"));
+    await run("reviewCommits", wsNode(other));
+    await run("reviewOpenFile", review.getChildren()[0].files[0]);
+    assert.ok(await waitFor(() => vscode.window.tabGroups.activeTabGroup.tabs.length === 2));
+    await vscode.commands.executeCommand("workbench.action.previousEditor");
+    const old = () => tab()?.input?.modified?.query.includes(ws + "/");
+    assert.ok(await waitFor(old));
+    await run("reviewTickNext");
+    await run("reviewNextFile");
+    assert.ok(old());
+    assert.equal(review.tree.description, "other · 0 of 3");
+  });
+
+  test("✓ and › do nothing on an image tab that is not the last file opened", async () => {
+    const [expiry, icon] = review.getChildren()[1].files;
+    await run("reviewOpenFile", icon);
+    await opened("icon.png (SW-2)");
+    await vscode.commands.executeCommand("workbench.action.keepEditor");
+    await run("reviewOpenFile", expiry);
+    await opened("expiry.md (SW-2)");
+    await vscode.commands.executeCommand("workbench.action.previousEditor");
+    await opened("icon.png (SW-2)");
+    await run("reviewTickNext");
+    await run("reviewNextFile");
+    await opened("icon.png (SW-2)");
+    assert.equal(review.getTreeItem(expiry).checkboxState, vscode.TreeItemCheckboxState.Unchecked);
+  });
+
+  test("an address outside the workspaces root is not read", async () => {
+    await run("reviewNextFile");
+    const { modified } = await opened("session.py (SW-1)");
+    const query = JSON.stringify({ ...JSON.parse(modified.query), dir: path.dirname(root) });
+    await assert.rejects(vscode.workspace.fs.readFile(modified.with({ query })), {
+      code: "FileNotFound",
+    });
+    assert.ok((await vscode.workspace.fs.readFile(modified)).length > 0);
   });
 });
 

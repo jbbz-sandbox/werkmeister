@@ -25,7 +25,7 @@ export { ALL_ARGV, ARGV } from "./argv.js";
  * The workspace a command should act on: the tree node it was invoked from, or —
  * when invoked from the palette with no node — whichever the user picks.
  */
-async function pickWorkspace(node?: WsNode): Promise<{ name: string; path: string } | null> {
+export async function pickWorkspace(node?: WsNode): Promise<{ name: string; path: string } | null> {
   if (node?.workspace) return { name: node.workspace.name, path: node.workspace.path };
   let listed: Awaited<ReturnType<typeof listWorkspaces>>;
   try {

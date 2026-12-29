@@ -1,12 +1,13 @@
 // SW-1020: the fixture dev host's daemon serves only the fixture, and its CLI is a stub that logs.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { prepare, startFixtureDaemon } from "../scripts/manual-dev-host.mjs";
-import { snapshot } from "../scripts/snapshot-fixture.mjs";
+import { prepare, startFixtureDaemon, windowOpen } from "../scripts/manual-dev-host.mjs";
+import { REVIEWS, snapshot } from "../scripts/snapshot-fixture.mjs";
 
 const tool = (url, name) =>
   fetch(`${url}/api/tool`, {
@@ -76,6 +77,32 @@ test("prepare: temp HOME, workspaces root and VS Code dirs, a folder per row, an
   );
   execFileSync(run.env.WERKMEISTER_BIN, ["feature", "down", "sw-101-login"]);
   assert.equal(readFileSync(run.log, "utf8"), "werkmeister feature down sw-101-login\n");
+});
+
+test("the fixture outlives a reload: its window counts as open until the renderer is gone", async (t) => {
+  const root = join(tmpdir(), `w9r-window-${process.pid}`);
+  assert.equal(windowOpen(root), false);
+  const renderer = spawn(process.execPath, [
+    "-e",
+    "console.log(1); setInterval(() => {}, 1000)",
+    "--",
+    "type=renderer",
+    `--user-data-dir=${root}/user-data`,
+  ]);
+  t.after(() => renderer.kill());
+  await once(renderer.stdout, "data");
+  assert.equal(windowOpen(root), true);
+  renderer.kill();
+  await once(renderer, "exit");
+  assert.equal(windowOpen(root), false);
+});
+
+test("prepare: a row with a branch to review has its repos on disk", (t) => {
+  const run = prepare("busy", "http://127.0.0.1:1");
+  t.after(() => rmSync(run.root, { recursive: true, force: true }));
+  for (const name of ["sw-201-checkout-flow-rewrite", "sw-203-billing"])
+    for (const repo of REVIEWS[name])
+      assert.ok(existsSync(join(run.dirs.workspaces, name, "code", repo, ".git")), repo);
 });
 
 // SW-1522: the view reads stage outputs from the workspace folder, not from the daemon.

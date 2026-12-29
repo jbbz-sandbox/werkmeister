@@ -28,6 +28,7 @@ export const CARD_COMMANDS = [
   "sandbox.configure",
   "sandbox.showMerged",
   "sandbox.openStageOutput",
+  "sandbox.reviewCommits",
 ];
 
 function esc(s: string): string {
@@ -190,6 +191,10 @@ function workspaceCard(n: WsNode, active: boolean, o: RenderOptions = {}, clicke
       : card.needsYou
         ? action("button", "sandbox.openTerminal", n.id, "Answer in terminal", ` class="primary"`)
         : action("button", "sandbox.openTerminal", n.id, "Open terminal");
+  const review =
+    card.action === "start"
+      ? ""
+      : action("button", "sandbox.reviewCommits", n.id, "Review commits");
   return [
     `<article class="card${active ? " in-terminal" : ""}" id="ws-${esc(n.id)}"${context(n)}>`,
     `<div class="row">${clicked ? collapse(n) : ""}${name}<span class="${colorClass(n.icon.color)}">${esc(card.state)}</span>${active ? CHIP : ""}</div>`,
@@ -210,7 +215,7 @@ function workspaceCard(n: WsNode, active: boolean, o: RenderOptions = {}, clicke
           )
           .join("")}</div>`
       : "",
-    `<div class="row">${open}${card.action ? action("button", SESSION_BUTTON[card.action][0], n.id, SESSION_BUTTON[card.action][1]) : ""}</div>`,
+    `<div class="row">${open}${card.action ? action("button", SESSION_BUTTON[card.action][0], n.id, SESSION_BUTTON[card.action][1]) : ""}${review}</div>`,
     "</article>",
   ].join("");
 }
