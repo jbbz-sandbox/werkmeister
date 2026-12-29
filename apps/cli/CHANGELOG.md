@@ -1,5 +1,15 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.142.0
+
+### Minor Changes
+
+- 1e5afea: The dashboard's live chat now follows OpenCode sessions, and a turn that ends in one workspace no longer marks another workspace's card as done when they share OpenCode's background service. Existing OpenCode workspaces get it at their next `werkmeister workspace init` or `werkmeister feature up`.
+
+### Patch Changes
+
+- a3b275f: The Claude Code plugin's session-start install check only reports. It no longer re-links the CLI, installs, builds or edits `~/.claude/settings.json`, and it no longer refuses your first prompt. Drift shows a toast that points to `/werkmeister:install-check`, which now asks before it repairs (SW-1544).
+
 ## 0.141.0
 
 ### Minor Changes

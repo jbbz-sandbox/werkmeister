@@ -1,5 +1,11 @@
 # werkmeister-ui
 
+## 0.7.172
+
+### Patch Changes
+
+- werkmeister-core@0.142.0
+
 ## 0.7.171
 
 ### Patch Changes
