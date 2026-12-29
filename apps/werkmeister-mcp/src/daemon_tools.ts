@@ -291,6 +291,7 @@ const TREND_SLICE = z.object({
       tests: z.number().nullable(),
     }),
   ),
+  escapedDefects: z.number(),
 });
 const TRENDS_OUTPUT = {
   range: z.enum(METRICS_RANGES as [MetricsRange, ...MetricsRange[]]),

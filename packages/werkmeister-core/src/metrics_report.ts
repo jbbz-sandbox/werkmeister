@@ -1701,6 +1701,8 @@ export interface TrendSlice {
   postmortems: PostmortemTrend;
   /** Main-branch coverage per package; a name two repos report is keyed `<owner>/<repo>/<package>`. */
   coverage: Record<string, CoverageTrend>;
+  /** Bugs linked in the bucket to a ticket that had shipped (`SW-1348`), as `metrics rebuild` last found them. */
+  escapedDefects: number;
 }
 /**
  * One bucket of {@link MetricsTrends}.
@@ -1770,6 +1772,7 @@ type TrendItem = { at: string; version: string } & (
   | { kind: "firstGate"; passed: boolean }
   | { kind: "ciResult"; greenGate: boolean; failed: boolean }
   | { kind: "prPushes"; pushes: number }
+  | { kind: "escapedDefect" }
   /** *key*: the package name, or `<repo>/<package>` when two repos report that name (SW-1470). */
   | ({ kind: "coverage"; key: string } & CoverageTrend)
 );
@@ -1937,6 +1940,7 @@ function trendSlice(items: TrendItem[], flow: FlowCounts): TrendSlice {
       unknown: closed.filter((u) => typeof u.postmortemProblems !== "number").length,
     },
     coverage: latestCoverage(items),
+    escapedDefects: items.filter((i) => i.kind === "escapedDefect").length,
   };
 }
 
@@ -2205,6 +2209,14 @@ export function trendSeries(
         pushes: Math.max(0, heads.commits.size - 1),
       });
   }
+  // SW-1348: once per bug, though two machines' rebuilds can each have logged it.
+  const bugs = new Set<unknown>();
+  for (const e of events)
+    if (e["event"] === "defect.escaped" && !bugs.has(e["bug"])) {
+      bugs.add(e["bug"]);
+      const version = versionOf(String(e["workspace"]));
+      items.push({ at: String(e["at"]), version, kind: "escapedDefect" });
+    }
   // Main-branch coverage is the repo's, not a run's: read past the work-type filter.
   const mainCoverage = all.events.filter(
     (e) => e["event"] === "coverage" && e["source"] === "ci-main",

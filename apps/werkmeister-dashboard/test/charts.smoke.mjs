@@ -226,6 +226,7 @@ const slice = (o = {}) => ({
   rework: { prs: 0, totalPushes: 0, p50Pushes: null, p90Pushes: null },
   postmortems: { runs: 0, problems: 0, withProblems: 0, unknown: 0 },
   coverage: {},
+  escapedDefects: 0,
   ...o,
 });
 const gate = (passed, workspaces) => ({ ...slice().gate, passed, workspaces });
@@ -827,6 +828,7 @@ console.log("✓ gateKindBars, testTrend, slowestSuites, firstPassLine, testRegr
     ciEscapeLine,
     reworkLine,
     postmortemLine,
+    escapedLine,
     coverageLines,
     leastCovered,
     isEmpty,
@@ -867,6 +869,10 @@ console.log("✓ gateKindBars, testTrend, slowestSuites, firstPassLine, testRegr
   assert.deepEqual(ciEscapeLine(q).series[0].counts, [2, 0, 2]);
   assert.deepEqual(reworkLine(q, "p90").series[0].values, [2, null, 1]);
   assert.deepEqual(postmortemLine(q).series[0].values, [1.5, null, null]);
+  // SW-1348: none in range is "no data", not a line at zero.
+  assert.deepEqual(escapedLine(q).series[0].values, [null, null, null]);
+  const withBug = [...q, { bucket: "w4", slice: slice({ escapedDefects: 1 }) }];
+  assert.deepEqual(escapedLine(withBug).series[0].values, [0, 0, 0, 1]);
   const c = coverageLines(q);
   assert.deepEqual(
     c.series.map((s) => [s.key, s.values]),

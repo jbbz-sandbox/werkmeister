@@ -384,6 +384,37 @@ export function jiraTracker(scope: TrackerScope, projectName: string): IssueTrac
       return (issues ?? fail()).map((r) => fromRest(r, scope));
     },
 
+    async listBugLinks() {
+      if (!key) throw new Error(noKey());
+      const bugs = await searchIssuesRest(
+        scope,
+        `project = ${key} AND (issuetype = Bug OR labels = bug)`,
+        "created,issuelinks",
+        true,
+        "changelog",
+      );
+      return (bugs ?? fail()).flatMap((b) => {
+        // Oldest first, so a link removed and added again keeps its first time.
+        const linked = (b.changelog?.histories ?? [])
+          .flatMap((h) =>
+            (h.items ?? []).flatMap((i) =>
+              i.field === "Link" && i.to && h.created ? [{ to: i.to, at: h.created }] : [],
+            ),
+          )
+          .sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
+        return (b.fields.issuelinks ?? []).flatMap((l) => {
+          // Jira words a link from the issue it is read on: with an inwardIssue, by the inward name.
+          const [says, to] = l.inwardIssue
+            ? [l.type?.inward, l.inwardIssue.key]
+            : [l.type?.outward, l.outwardIssue?.key];
+          if (!to || !["relates to", "is caused by"].includes(says?.toLowerCase() ?? "")) return [];
+          // A link made with the bug, or past the changelog the search returns, has no item of its own.
+          const at = linked.find((c) => c.to === to)?.at ?? b.fields.created;
+          return at ? [{ bug: b.key, to, at }] : [];
+        });
+      });
+    },
+
     async updateIssue(ref, update) {
       const rest = update.comment ? { ...update, comment: markdownToWiki(update.comment) } : update;
       if ((await updateIssueRest(scope, ref, rest)) === null) fail();

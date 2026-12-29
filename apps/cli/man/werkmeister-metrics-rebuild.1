@@ -18,6 +18,8 @@ Writes \fBask\fR / \fBanswer\fR pairs (AskUserQuestion, ExitPlanMode) from the w
 Writes \fBcoverage\fR rows from the CI \fBcoverage\-summary\fR artifacts of each GitHub repo those PRs are in (through \fBgh\fR), one per package per run: \fBci\-pr\fR for a pull request run, \fBci\-main\fR for a merge\-queue run
 .IP 6. 3
 Appends each new line to \fB~/.werkmeister/metrics/events\-YYYY\-MM.jsonl\fR, the month of the event's own time
+.IP 7. 3
+Reads the project's bugs from the tracker (Jira only, one search per project). A bug linked "relates to" or "is caused by" to a ticket after a workspace shipped it gets a \fBdefect.escaped\fR, at the time of the link. A tracker it can't read warns and adds nothing
 .PP
 Re\-running adds nothing: a stage, a PR event, a transcript session, a slice line or a CI run already in the log is skipped. A stage or PR line an earlier rebuild logged without its run's \fBrun_id\fR gets the \fBrun_id\fR in place.
 .PP

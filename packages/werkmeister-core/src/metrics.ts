@@ -118,6 +118,8 @@ type EventBody =
       failures?: number;
     }
   | { event: "call.slow"; workspace: string; cmd: SlowCall; duration_ms: number; result: Result }
+  /** SW-1348: *bug* was linked to *ticket* after *workspace* shipped it; logged once per bug, by `metrics rebuild` alone. */
+  | { event: "defect.escaped"; workspace: string; ticket: string; bug: string }
   /** SW-1172: `feature up` found every container of the set healthy, *duration_ms* after the up began. */
   | { event: "containers.healthy"; workspace: string; duration_ms: number }
   /** SW-1172: a PR's checks on head *commit* all finished; *duration_ms* from the first check's start to the last one's end, when GitHub gives both. */

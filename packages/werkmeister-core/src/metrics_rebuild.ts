@@ -32,6 +32,7 @@ import { execRun } from "./pr_state.js";
 import { type PrTimeline, prTimeline, releaseQueuedAt } from "./pr_timeline.js";
 import { warn } from "./reporter.js";
 import { runCapture } from "./tool_bins.js";
+import { type ClosedRun, escapedDefects } from "./tracker_defects.js";
 
 export type TimedEvent = { e: MetricsEvent; at: string };
 export interface RebuildResult {
@@ -355,6 +356,7 @@ export async function rebuildMetrics(): Promise<RebuildResult> {
   /** Month file → untagged line → the run_id its rebuilt copy carries, or null to drop it beside a tagged copy. */
   const retags = new Map<string, Map<string, string | null>>();
   const usages: string[] = [];
+  const closed: ClosedRun[] = [];
   const url = originUrl();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "werkmeister-records-"));
   const repo = path.join(tmp, "repo");
@@ -433,8 +435,11 @@ export async function rebuildMetrics(): Promise<RebuildResult> {
           ? keptProblems.get(`${usage["workspace"]}|${usage["closedAt"]}`)
           : postmortemProblems(postmortems?.get(branch));
         usages.push(JSON.stringify({ ...usage, by, work_type, postmortemProblems: problems }));
+        const shipped = usage["outcome"] === "shipped";
+        closed.push({ workspace: String(usage["workspace"]), yml: ymls?.get(branch), shipped });
       }
     }
+    for (const t of await escapedDefects(closed)) log(t);
     for (const [file, runIds] of retags) retag(file, runIds);
     if (usageFiles) {
       fs.mkdirSync(path.dirname(usageCachePath()), { recursive: true });

@@ -137,6 +137,16 @@ export interface JiraRestIssue {
     attachment?: Array<{ id?: string; filename?: string; size?: number; mimeType?: string }>;
     priority?: { name?: string } | null;
     components?: Array<{ name?: string }>;
+    created?: string;
+    issuelinks?: Array<{
+      type?: { inward?: string; outward?: string };
+      inwardIssue?: { key?: string };
+      outwardIssue?: { key?: string };
+    }>;
+  };
+  /** With `expand=changelog`; a `Link` item's `to` is the linked key. */
+  changelog?: {
+    histories?: Array<{ created?: string; items?: Array<{ field?: string; to?: string | null }> }>;
   };
 }
 
@@ -234,6 +244,7 @@ export async function searchIssuesRest(
   jql: string,
   fields: string,
   allPages = false,
+  expand = "",
 ): Promise<JiraRestIssue[] | null> {
   const creds = jiraCredsFor(scope);
   if (!creds) return null;
@@ -242,7 +253,7 @@ export async function searchIssuesRest(
   do {
     const data = await jiraGet<{ issues?: JiraRestIssue[]; nextPageToken?: string }>(
       creds,
-      `/rest/api/2/search/jql?jql=${encodeURIComponent(jql)}&fields=${fields}&maxResults=100${next}`,
+      `/rest/api/2/search/jql?jql=${encodeURIComponent(jql)}&fields=${fields}${expand && `&expand=${expand}`}&maxResults=100${next}`,
     );
     issues.push(...(data.issues ?? []));
     next = data.nextPageToken ? `&nextPageToken=${encodeURIComponent(data.nextPageToken)}` : "";

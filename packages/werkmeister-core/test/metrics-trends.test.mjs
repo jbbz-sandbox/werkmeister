@@ -456,6 +456,7 @@ test("every row has the same fields, test minutes per package (SW-1101) among th
       "costUnknown",
       "costliest",
       "coverage",
+      "escapedDefects",
       "estUsd",
       "flow",
       "gate",
