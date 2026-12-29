@@ -751,7 +751,12 @@ ${standardsDir ? `  standards_dir: ${JSON.stringify(standardsDir)}\n` : ""}${YAM
     write(path.join(path.dirname(configFile), "scheduler", "leases.json"), JSON.stringify(leases));
   if (opts.queue)
     write(path.join(path.dirname(configFile), "scheduler", "queue.json"), JSON.stringify(queue));
+  // Each of `demo`'s own rows is one of its services, so a service start and a stop reach that container (SW-1652).
+  const ownServices = [...(opts.workspaceServices ?? ["lib"])];
+  const running = new Set(opts.running);
   const containers = (opts.containers ?? []).map((c) => {
+    const service = c.feature === FIXTURE_FEATURE ? ownServices.shift() : undefined;
+    if (service) running.add(containerOf(FIXTURE_FEATURE, service));
     const ws = path.join(root, "ws", c.workspace);
     fs.mkdirSync(ws, { recursive: true });
     if (c.asking) {
@@ -762,7 +767,8 @@ ${standardsDir ? `  standards_dir: ${JSON.stringify(standardsDir)}\n` : ""}${YAM
         JSON.stringify({ status: "busy", at, last: at, ask }),
       );
     }
-    return [c.feature, ws, c.startedAt, c.memory, c.nanoCpus, c.execs ?? 0].join("\t");
+    const row = [c.feature, ws, c.startedAt, c.memory, c.nanoCpus, c.execs ?? 0];
+    return [...row, ...(service ? [service] : [])].join("\t");
   });
 
   fs.mkdirSync(home, { recursive: true });
@@ -779,7 +785,7 @@ ${standardsDir ? `  standards_dir: ${JSON.stringify(standardsDir)}\n` : ""}${YAM
   }
   const fakes = writeFakes(path.join(root, "bin"), {
     prUrl,
-    running: opts.running ?? [],
+    running: [...running],
     containers,
     prState: opts.merged ? "MERGED" : undefined,
     prCreate: opts.createFails ? 1 : undefined,

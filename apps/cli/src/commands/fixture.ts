@@ -117,8 +117,18 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
   let daemon: FakeDaemon | null = null;
   let jira: FakeDaemon | null = null;
   let engine: FakeDaemon | null = null;
-  // Its own short folder: a socket under macOS's long TMPDIR passes the 104-byte limit (EINVAL).
-  const sockDir = opts.engine ? fs.mkdtempSync("/tmp/wfe-") : null;
+  // What `demo` has up at the start.
+  const own = opts.engine
+    ? (seed.workspaceServices ?? ["lib"]).map((s) => `${FIXTURE_FEATURE}-${s}`)
+    : (seed.running ?? []);
+  const ownRow = seed.containers?.some((c) => c.feature === FIXTURE_FEATURE);
+  // The slot init gives `demo`: seedFixture leases the ones before it to the queued features that wait.
+  const slot = 1 + (seed.queue ?? []).filter((q) => q.includes(":")).length;
+  // A gate and a `demo` in --running need the Engine too: a service start asks it what is up (SW-1652). Not with
+  // --slots-full, where `demo` holds no slot. In its own short folder: a socket under macOS's long TMPDIR passes the
+  // 104-byte limit (EINVAL).
+  const sockDir =
+    opts.engine || ((own.length || ownRow) && !opts.slotsFull) ? fs.mkdtempSync("/tmp/wfe-") : null;
   try {
     // Inside the try, so a fake that fails to start still closes the others and removes root.
     daemon = opts.daemon ? await startFakeDaemon() : null;
@@ -127,11 +137,13 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
       ? await startFakeEngine(
           path.join(sockDir, "e.sock"),
           FIXTURE_FEATURE,
-          seed.workspaceServices ?? ["lib"],
+          path.join(root, "bin"),
+          String(slot),
         )
       : null;
     const fx = seedFixture(root, {
       ...seed,
+      running: own,
       daemon: daemon?.url,
       jira: jira?.url,
       engine: engine?.url,
@@ -187,7 +199,7 @@ export async function run(argv: string[], base?: string | string[] | null): Prom
       process.stdout.write(
         `--- jira calls\n${jira.calls.map((c) => `${c}\n`).join("") || "(none)\n"}`,
       );
-    if (engine)
+    if (engine && opts.engine)
       process.stdout.write(
         `--- engine calls\n${engine.calls.map((c) => `${c}\n`).join("") || "(none)\n"}`,
       );
