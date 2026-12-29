@@ -60,7 +60,7 @@ Scripts sit next to this file: `S="${CLAUDE_PLUGIN_ROOT}/skills/triage"`.
    - Groups and tickets that change the same files go to the same machine: `/next-wave` can't see another machine's workspaces (SW-1106), so it can't sequence them.
    - Keep a label that still fits (the report's `Machine` column). Propose only the changes.
 
-   Then the **wave plan**, also only with `next_wave.machines`: what each machine starts in the next wave, in order, and what waits. It is one plan for all machines, because no machine's `/next-wave` sees another's workspaces (SW-1106). Pick it by the `werkmeister:next-wave` skill's steps 2 and 3, run over every machine's candidates together: two tickets that overlap never start together, on one machine or on two. Show it in the plan file's form:
+   Then the **wave plan**, also only with `next_wave.machines`: what each machine starts in the next wave, in order, and what waits. It is one plan for all machines, because no machine's `/next-wave` sees another's workspaces (SW-1106). Pick it by the `werkmeister:next-wave` skill's step 2, and step 3's **Groups first**, overlap and **Impact overlap** rules, run over every machine's candidates together: two tickets that overlap never start together, on one machine or on two. Assign nothing and create nothing: each machine's `/next-wave` does that. Compare the candidates with every In Progress and In Review ticket in the report too, whichever machine holds it, by its `Touches:` comment or the files and functions it names: a candidate that overlaps one goes under `Waits`. Show it in the plan file's form:
 
    ```markdown
    # Wave plan YYYY-MM-DD

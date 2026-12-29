@@ -66,4 +66,18 @@ test("triage writes one wave plan for all machines, and next-wave reads the same
   assert.match(read, /read `next-wave-plan\.md` in the workspaces root/);
   assert.match(read, /never start a ticket `issue ready` left out/);
   assert.match(read, /plan from the tracker as below/);
+  assert.match(read, /A ticket in neither table was filed later: defer it and name it/);
+});
+
+test("building the wave plan assigns nothing, and compares work in flight on every machine", () => {
+  const plan = between(skill("triage"), "Then the **wave plan**", "Then the **known-issues pass**");
+  assert.match(plan, /Assign nothing and create nothing/);
+  assert.doesNotMatch(plan, /steps 2 and 3/);
+  assert.match(plan, /every In Progress and In Review ticket in the report too, whichever machine/);
+});
+
+test("a used-up wave plan falls back to the tracker, and its Waits rows still hold", () => {
+  const read = between(skill("next-wave"), "- Wave plan:", "- Links:");
+  assert.match(read, /closed, already in a workspace, or left out by `issue ready`/);
+  assert.match(read, /While the file exists its `Waits` rows hold there too/);
 });
