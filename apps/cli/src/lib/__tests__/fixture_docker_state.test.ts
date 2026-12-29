@@ -89,3 +89,21 @@ it("the workspace's own --running container is not started again", async () => {
   expect(r.docker.filter((c) => c.startsWith("stop"))).toEqual([]);
   expect(r.docker).toContain("exec demo-lib echo lib");
 });
+
+/** What `feature stop demo` says; with no init before it, it knows `demo`'s slot only from the fake Engine's label. */
+const stopDemo = (...options: string[]) =>
+  promisify(execFile)(wrapper, [
+    ...["--no-wait", "--running", `${OUT}/demo.tsv`, ...options],
+    ...["feature", "stop", "demo"],
+  ]).then(
+    (r) => r.stdout + r.stderr,
+    (e: Run) => e.stdout + e.stderr,
+  );
+
+it("a --running row of demo has the first slot no --queue waiter leases", async () => {
+  expect(await stopDemo("--queue", "head:5")).toContain("Stopping containers for 'demo' (slot 2)");
+});
+
+it("under --slots-full demo has no slot, so nothing of it is up", async () => {
+  expect(await stopDemo("--slots-full")).toContain("'demo' is not running (no slot allocated)");
+});

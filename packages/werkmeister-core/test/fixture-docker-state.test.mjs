@@ -136,6 +136,12 @@ test("a stopped container is no longer running, for the gate and the scheduler; 
   assert.deepEqual(w.priced(), []);
 });
 
+test("down removes a container seeded by name alone, and no other feature's", (t) => {
+  const w = world(t, { running: ["demo-lib", "holder-lib"] });
+  w.compose("down");
+  assert.deepEqual(w.names(), ["holder-lib"]);
+});
+
 test("another feature's container stays when this one's stops", (t) => {
   const holder = "holder\t/ws/holder\t2026-11-13T00:00:00Z\t0\t6000000000\t0";
   const w = world(t, { containers: [holder] });
