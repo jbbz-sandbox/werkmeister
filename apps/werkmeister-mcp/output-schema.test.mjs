@@ -169,6 +169,22 @@ test("project-add, project-default and project-remove match their schemas; a Jir
   );
 });
 
+test("project-list shows a project's known-issues key (SW-1557)", async () => {
+  await withSandboxHome(
+    async () => {
+      const client = await connect();
+      await client.listTools(); // the SDK validates a result only after tools/list
+      const r = await client.callTool({ name: "project-list", arguments: {} });
+      assert.ok(!r.isError, JSON.stringify(r.content));
+      assert.equal(r.structuredContent.projects[0].knownIssues, "KI");
+    },
+    {
+      config:
+        "projects:\n  sw: { tracker: { id: jira, site: acme.atlassian.net, email: a@acme.com, project: SW }, known_issues: KI }\n",
+    },
+  );
+});
+
 test("project-add of a shared project needs its name and email, and stores only the email (SW-1597)", async () => {
   await withSandboxHome(async (home) => {
     const org = path.join(home, "standards", ".werkmeister");

@@ -7,7 +7,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
 
-import { writeFakes } from "../dist/fixture_fakes.js";
+import { startFakeJira, writeFakes } from "../dist/fixture_fakes.js";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fixture-fakes-"));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -71,6 +71,36 @@ test("docker exec: with execCwd runs the gate's whole tail after --clean-home, i
   assert.equal(pass.status, 0);
   assert.equal(pass.stdout, "ok\n");
   assert.equal(tail("timeout", "-k", "1", "1", "sh", "-c", "sleep 30").status, 124);
+});
+
+test("jira: a filed issue is found by its text, closed by a transition, and kept off another project's board (SW-1557)", async () => {
+  const jira = await startFakeJira();
+  after(() => jira.close());
+  const at = (p) => `${jira.url}/rest/${p}`;
+  const post = (p, body) => fetch(at(p), { method: "POST", body: JSON.stringify(body) });
+  const search = async (jql) => {
+    const r = await fetch(at(`api/2/search/jql?jql=${encodeURIComponent(jql)}`));
+    return (await r.json()).issues.map((i) => i.key);
+  };
+  const filed = await post("api/2/issue", {
+    fields: {
+      project: { key: "KI" },
+      summary: "proxy stalls",
+      description: "seen in ws-a",
+      issuetype: { name: "Task" },
+    },
+  });
+  const { key } = await filed.json();
+  const open =
+    'project = KI AND statusCategory != Done AND text ~ "nothing OR stalls proxy" ORDER BY updated DESC';
+  assert.deepEqual(await search(open), [key]);
+  assert.ok(jira.calls.includes(`GET /rest/api/2/search/jql ${open}`));
+  assert.deepEqual(await search('project = KI AND text ~ "absent" ORDER BY updated DESC'), []);
+  const board = await (await fetch(at("agile/1.0/board/7/issue"))).json();
+  assert.ok(board.issues.length && board.issues.every((i) => i.key.startsWith("SW-")));
+  await post(`api/2/issue/${key}/transitions`, { transition: { id: "4" } });
+  assert.deepEqual(await search(open), []);
+  assert.deepEqual(await search('project = KI AND text ~ "stalls" ORDER BY updated DESC'), [key]);
 });
 
 test("gh pr view: OPEN by default, MERGED with a merge commit on request (SW-482)", () => {

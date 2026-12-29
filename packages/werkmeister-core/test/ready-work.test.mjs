@@ -87,6 +87,19 @@ test("Jira, no board: next-wave's JQL over the project", () =>
     );
   }));
 
+test("Jira search: open issues only, or closed ones too for known issues (SW-1557)", () =>
+  withJiraToken(async () => {
+    const calls = stubJira();
+    const tracker = jiraTracker(SCOPE, "sw");
+    await tracker.searchOpen("a OR b");
+    await tracker.searchOpen("a OR b", { closed: true });
+    const jql = calls.map((c) => c.replace(/^.*\?jql=|&.*$/g, ""));
+    assert.deepEqual(jql, [
+      'project = SW AND statusCategory != Done AND text ~ "a OR b" ORDER BY updated DESC',
+      'project = SW AND text ~ "a OR b" ORDER BY updated DESC',
+    ]);
+  }));
+
 // SW-1577: SW's board held 119 To Do issues, so a lead labelled for a machine sat past the first 100.
 test("Jira: ready work past the first page is listed, with a board and without; search stays at one page", () =>
   withJiraToken(async () => {

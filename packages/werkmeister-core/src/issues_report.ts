@@ -62,7 +62,7 @@ Type an issue by what happened, not by what its fix proposes (SW-1399).
 
 ## When to file
 
-File only when the problem cost real time (one extra gate run or more, a fixup, or a person's time), could lose data, or is a security gap, or has happened before. Before filing, the search in How, step 1 checks whether it has happened before: when it finds an open issue, comment on that issue instead of filing a new one (an autonomous run, whose run limits allow no comment, notes the match in its stage output for the post-mortem). Anything else is one-off friction: note it in your stage output or notes for the post-mortem, which keeps it in \`KNOWN-ISSUES.md\`; a second occurrence is filed then, linking the first (SW-1399).
+File only when the problem cost real time (one extra gate run or more, a fixup, or a person's time), could lose data, or is a security gap, or has happened before. Before filing, the search in How, step 1 checks whether it has happened before: when it finds an open issue, comment on that issue instead of filing a new one (an autonomous run, whose run limits allow no comment, notes the match in its stage output for the post-mortem). Anything else is one-off friction: note it in your stage output or notes for the post-mortem, which keeps it in the project's known-issues Jira project, else in \`KNOWN-ISSUES.md\`; a second occurrence is filed then, linking the first (SW-1399).
 
 ## Bugs: new or existing?
 

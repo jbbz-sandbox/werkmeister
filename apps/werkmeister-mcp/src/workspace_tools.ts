@@ -1382,6 +1382,7 @@ export function registerWorkspaceTools(server: McpServer): void {
     org: z.string().optional(),
     repos: z.array(z.string()).optional(),
     board: z.object({ id: z.string(), ready: z.string() }).optional(),
+    knownIssues: z.string().optional(),
     default: z.boolean(),
   });
   const projectsResult = (text: string): CallToolResult => {

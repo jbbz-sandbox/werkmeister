@@ -25,7 +25,7 @@
  * - `GET /rest/agile/1.0/board?projectKeyOrId=<KEY>`, `GET …/board/<id>/configuration`:
  *   `project add`'s board and ready-column pick (SW-924), `issue ready`'s column, and
  *   `machine config --check`'s board.ready check (SW-926)
- * - `GET /rest/api/2/project/<KEY>/statuses`: `machine config --check`'s issue_statuses check (SW-926)
+ * - `GET /rest/api/2/project/<KEY>/statuses`: `machine config --check`'s issue_statuses and known_issues checks (SW-926, SW-1557)
  */
 import type { TrackerScope } from "./issue_trackers/types.js";
 import { type JiraCreds, jiraCredsFor } from "./jira_auth.js";
@@ -34,7 +34,18 @@ import { noteSlow } from "./metrics.js";
 
 export { isJiraPlaceholder, JIRA_PLACEHOLDERS, type JiraCreds } from "./jira_auth.js";
 
-/** A Jira REST call (path already query-encoded). Throws on HTTP/network failure. */
+/** Jira answered with an HTTP error. */
+export class JiraRestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "JiraRestError";
+  }
+}
+
+/** A Jira REST call (path already query-encoded). Throws {@link JiraRestError} on an HTTP error, fetch's own on a network failure. */
 async function jiraFetch(
   creds: JiraCreds,
   restPath: string,
@@ -59,7 +70,10 @@ async function jiraFetch(
     if (!res.ok) {
       // Jira's errorMessages/errors say what it refused (an unknown issue type, a missing field).
       const why = (await res.text().catch(() => "")).trim().slice(0, 500);
-      throw new Error(`Jira REST ${restPath} → HTTP ${res.status}${why ? `: ${why}` : ""}`);
+      throw new JiraRestError(
+        `Jira REST ${restPath} → HTTP ${res.status}${why ? `: ${why}` : ""}`,
+        res.status,
+      );
     }
     return res;
   } catch (err) {

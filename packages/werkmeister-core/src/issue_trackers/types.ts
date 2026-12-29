@@ -375,9 +375,10 @@ export interface IssueTrackerStrategy {
   /**
    * Open issues in scope whose text matches *terms* (Jira `text ~`, GitHub search), with their
    * descriptions, so a post-mortem or a release finds a ticket for the same change.
+   * `closed` adds the closed ones, for a known-issues project (Jira only).
    * Rejects with the tracker's reason.
    */
-  searchOpen(terms: string): Promise<Issue[]>;
+  searchOpen(terms: string, opts?: { closed?: boolean }): Promise<Issue[]>;
   /**
    * Every bug in the project that "relates to" or "is caused by" another issue, one entry per link.
    * Absent on GitHub. Rejects with the tracker's reason.

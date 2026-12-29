@@ -374,7 +374,7 @@ export async function startFakeJira(
   statuses: string[] = JIRA_STATUSES,
 ): Promise<FakeDaemon & { board: FakeCard[] }> {
   const calls: string[] = [];
-  const { board: cards, handle } = fakeBoard();
+  const { board: cards, handle, search } = fakeBoard();
   const status = new Map<string, string>();
   const statusOf = (key: string) => status.get(key) ?? "To Do";
   // SW-633: SW-595 is a story under epic SW-585, whose description holds the review link.
@@ -437,13 +437,18 @@ export async function startFakeJira(
     let body = "";
     for await (const chunk of req) body += chunk;
     const url = new URL(req.url ?? "/", "http://fake");
-    calls.push(`${req.method} ${url.pathname}${body ? ` ${body}` : ""}`);
+    const jql = url.pathname === "/rest/api/2/search/jql" ? url.searchParams.get("jql") : null;
+    const searched = jql ? search(jql) : undefined;
+    calls.push(
+      `${req.method} ${url.pathname}${searched ? ` ${jql}` : ""}${body ? ` ${body}` : ""}`,
+    );
     const reply = (code: number, json?: unknown) =>
       res
         .writeHead(code, { "content-type": "application/json" })
         .end(json === undefined ? "" : JSON.stringify(json));
     const onBoard = handle(req.method ?? "", url.pathname, body);
     if (onBoard) return reply(...onBoard);
+    if (searched) return reply(...searched);
     if (req.method === "GET" && url.pathname === "/rest/api/3/myself")
       return reply(200, { ...ME, emailAddress: "me@fixture.invalid" });
     const put = /^\/rest\/api\/3\/issue\/([A-Z][A-Z0-9]*-\d+)\/assignee$/.exec(url.pathname)?.[1];
@@ -469,6 +474,8 @@ export async function startFakeJira(
       const to = statuses[id - 1];
       if (!to) return reply(400, { errorMessages: [`fake jira: no transition ${id}`] });
       status.set(key, to);
+      const card = cards.find((c) => c.key === key);
+      if (card) card.status = to;
       return reply(204);
     }
     if (m?.[2] === "/comment" && req.method === "POST") return reply(201, {});

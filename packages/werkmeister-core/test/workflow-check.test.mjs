@@ -93,6 +93,34 @@ test("no project key: statuses skipped with a note", async () => {
   ]);
 });
 
+test("known_issues: a project Jira doesn't show, or one with no Done, is a problem; a failed read is a note (SW-1557)", async (t) => {
+  const p = ps({ issueStatuses: { in_review: null }, knownIssues: "KI" });
+  assert.deepEqual(await workflowProblems(p), { problems: [], notes: [] });
+  assert.ok(jira.calls.includes("GET /rest/api/2/project/KI/statuses"));
+
+  const real = globalThis.fetch;
+  let answer;
+  t.mock.method(globalThis, "fetch", (url, init) =>
+    String(url).includes("/project/KI/") ? answer() : real(url, init),
+  );
+  answer = () => Response.json({ errorMessages: ["not found"] }, { status: 404 });
+  assert.deepEqual(await workflowProblems(p), {
+    problems: [`projects.ps: known_issues "KI" is not a Jira project you can see on ${site}`],
+    notes: [],
+  });
+  answer = () => Response.json([{ statuses: [{ name: "Open" }, { name: "Closed" }] }]);
+  assert.deepEqual((await workflowProblems(p)).problems, [
+    'projects.ps: known_issues "KI" has no Done status (it has: Open, Closed) — add one to its workflow',
+  ]);
+  answer = () => Response.json({}, { status: 500 });
+  const failed = await workflowProblems(p);
+  assert.deepEqual(failed.problems, []);
+  assert.match(
+    failed.notes.join(),
+    /^projects\.ps: known_issues not checked: Jira REST .* HTTP 500/,
+  );
+});
+
 test("a GitHub project is not checked", async () => {
   const r = await workflowProblems({ ...ps(), tracker: "github", scope: { org: "acme" } });
   assert.deepEqual(r, { problems: [], notes: [] });

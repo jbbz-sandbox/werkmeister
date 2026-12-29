@@ -32,7 +32,8 @@
  *         else its issue's Jira key (SW-1374), else the default one, else the only one. search picks
  *         its project the same way; a Jira project with no key has no backlog to read.
  * search: the project's open issues matching the words (Jira `text ~`, GitHub search), so a
- *         post-mortem comments on or relates one instead of filing a parallel ticket (SW-1312).
+ *         post-mortem comments on or relates one instead of filing a parallel ticket (SW-1312), then its
+ *         `known_issues` project's, closed ones included (SW-1557).
  * assign: give each issue to the person signed in (`--to me`, the only value), reading the
  *         assignee back to verify; one held by someone else is reported, not reassigned (SW-1304).
  *
@@ -75,6 +76,7 @@ import { checkCliCurrent, readWaveCommit } from "../lib/cli_currency.js";
 
 import { error, info, success, warn } from "../lib/config.js";
 import { fail, fileIssue } from "./issue_create.js";
+import { searchIssues } from "./issue_search.js";
 
 /** The update to send, or the reason the arguments are unusable. */
 export function updateFromArgs(
@@ -130,16 +132,29 @@ const inside = (p: string, root: string) => {
   return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
 
+/** {@link projectNamed}, or undefined when several projects hold *key*. */
+function projectOfKey(key: string): Project | undefined {
+  try {
+    return projectNamed(key);
+  } catch (e) {
+    if (e instanceof ProjectError) return undefined;
+    throw e;
+  }
+}
+
 /**
  * SW-815: an autonomous workspace's `issue create` is pre-approved, so it files only in its own issue's
  * project and posts only a file inside the workspace: no stdin, no path out of it (a symlink is resolved).
  * SW-1443: with no issue, in its workspace's project (projectFor).
  * SW-1460: no file under a dot-path (`.env.<service>` holds secrets, `.werkmeister/`, `.git/`).
+ * SW-1557: that project's `known_issues` key is accepted too. *site* is the Jira site the issue would be
+ * filed on: a key can exist on two sites, so it must be the project's own.
  * Null when the call may go ahead; a person's workspace is not limited.
  */
 export function unattendedCreateRefusal(
   args: Record<string, unknown>,
   workspace: string | null,
+  site?: string,
 ): string | null {
   if (!workspace || !readAutonomous(workspace)) return null;
   const cfg = loadConfigFile(workspace, null);
@@ -159,15 +174,22 @@ export function unattendedCreateRefusal(
     : mine
       ? `workspace.yml project: '${name}' has no Jira key in projects:`
       : `workspace.yml project: '${name}' is not in projects:`;
-  if (!own || project !== own)
-    return `An autonomous workspace files only in ${whose} (${own || unset}), not '${project}'.`;
+  // The lookup `--project <own>` gets; it drops knownIssues from a project that is only the key's fallback.
+  const home = projectOfKey(own);
+  const ki = home?.knownIssues;
+  const keys = [own, ...(ki ? [ki] : [])];
+  const allowed = ki ? `${own}, or its known issues in ${ki}` : own;
+  if (!own || !keys.includes(project))
+    return `An autonomous workspace files only in ${whose} (${allowed || unset}), not '${project}'.`;
+  if (site && site !== home?.scope.site)
+    return `An autonomous workspace files only on its own project's Jira site (${home?.scope.site ?? `more than one project holds ${own}`}), not ${site}.`;
   // SW-1460: a link writes on the linked issue too, so only to issues in the same project.
   const linked = ["relates", "blocks", "blockedBy"].flatMap(
     (k) => (args[k] as string[] | undefined) ?? [],
   );
-  const foreign = linked.find((k) => String(k).trim().toUpperCase().split("-")[0] !== own);
+  const foreign = linked.find((k) => !keys.includes(String(k).trim().toUpperCase().split("-")[0]));
   if (foreign !== undefined)
-    return `An autonomous workspace links only to issues in ${whose} (${own}), not '${foreign}'.`;
+    return `An autonomous workspace links only to issues in ${whose} (${allowed}), not '${foreign}'.`;
   const bodyFile = String(args.bodyFile ?? "");
   const outside = `An autonomous workspace's --body-file must be a file inside the workspace, not '${bodyFile}'.`;
   // SW-1036: refused on purpose (SW-815): the pre-approved `issue create --relates` rule would let stdin carry any host file.
@@ -272,7 +294,7 @@ const JIRA_KEY = /^[A-Z][A-Z0-9]+$/;
 
 /**
  * SW-1375: a `projects:` name, else the Jira project that holds key *name*: the workspace's own project when it
- * names the key, or is a catch-all and no project names it; else the one resolveProject picks for `<KEY>-1` (a specific scope, else a catch-all, else the default),
+ * names the key (as its own or its `known_issues`), or is a catch-all and no project names it; else the one resolveProject picks for `<KEY>-1`,
  * with its scope narrowed to the key. Undefined when no Jira project fits; two scopes holding it throw
  * ProjectError asking for --project <name>. Search, ready and create share this lookup.
  */
@@ -290,7 +312,7 @@ function projectNamed(name: string): Project | undefined {
     (p) =>
       p.name === own &&
       p.tracker === "jira" &&
-      (p.scope.project === key || (!p.scope.project && !specific)),
+      (p.scope.project === key || p.knownIssues === key || (!p.scope.project && !specific)),
   );
   if (!host) {
     try {
@@ -300,7 +322,18 @@ function projectNamed(name: string): Project | undefined {
     }
   }
   if (host?.tracker !== "jira") return undefined;
-  return host.scope.project === key ? host : { ...host, scope: { ...host.scope, project: key } };
+  if (host.scope.project === key) return host;
+  const narrowed = { ...host, scope: { ...host.scope, project: key } };
+  // A catch-all's settings cover every key but its known-issues one.
+  if (!host.scope.project && host.knownIssues !== key) return narrowed;
+  // Another key's issues don't belong on the host's board, in its groups or its components (SW-1557).
+  return {
+    ...narrowed,
+    board: undefined,
+    groupCap: undefined,
+    knownIssues: undefined,
+    repos: [],
+  };
 }
 
 /** --project (a projects: name or a Jira key), else the workspace's project, else the default or only one; fails naming the choices. */
@@ -329,20 +362,10 @@ function projectFrom(args: Record<string, unknown>) {
   return project;
 }
 
-/** SW-1312: open issues matching the words, so a post-mortem comments on or relates one instead of filing anew. */
 async function search(args: Record<string, unknown>): Promise<void> {
   const terms = String(args.ref ?? "").trim();
   if (!terms) fail("give the words to search for: werkmeister issue search <terms...>");
-  const project = projectFrom(args);
-  let issues: Issue[];
-  try {
-    issues = await projectTracker(project).searchOpen(terms);
-  } catch (e) {
-    fail(`Could not search ${project.name}: ${(e as Error).message}`);
-  }
-  if (args.json) console.log(JSON.stringify(issues, null, 2));
-  else if (!issues.length) success(`No open issue in ${project.name} matches "${terms}".`);
-  else for (const i of issues) console.log(`${i.ref}  ${i.status ?? ""}  ${i.title ?? ""}`);
+  return searchIssues(projectFrom(args), terms, !!args.json);
 }
 
 /**
@@ -404,7 +427,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
       );
     const workspace = findWorkspaceRoot(process.cwd(), candidateWorkspaceRoots());
     const bodyFile = bodyFilePath((args.bodyFile as string | null) ?? "", workspace);
-    const refusal = unattendedCreateRefusal({ ...args, bodyFile }, workspace);
+    const refusal = unattendedCreateRefusal({ ...args, bodyFile }, workspace, named?.scope.site);
     if (refusal) fail(refusal);
     const issue = newIssueFromArgs({ ...args, bodyFile });
     if (typeof issue === "string") fail(issue);
