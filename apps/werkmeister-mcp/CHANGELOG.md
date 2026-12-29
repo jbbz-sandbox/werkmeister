@@ -1,5 +1,29 @@
 # sandbox-mcp
 
+## 0.13.0
+
+### Minor Changes
+
+- 6d7e0a7: SW-1597: a team can share its projects in one file, `.werkmeister/projects.yaml` in the repo `overrides.standards_dir` points at: tracker, site, key, org, repos, board, `issue_statuses` and `group_cap`. Your own `config.yaml` then needs only your email, and any field you set there wins. `werkmeister project add` offers the shared projects and asks only for what is missing. The shared file is refused, with the key named, when it holds an email, `default` or a secret-looking key. With no `projects.yaml`, nothing changes.
+
+### Patch Changes
+
+- Updated dependencies [492e60c]
+- Updated dependencies [961c5ac]
+- Updated dependencies [313423b]
+- Updated dependencies [54dd6a2]
+- Updated dependencies [4a1582a]
+- Updated dependencies [66d4116]
+- Updated dependencies [cd4e945]
+- Updated dependencies [a8b1afe]
+- Updated dependencies [6d7e0a7]
+- Updated dependencies [ab9fc88]
+- Updated dependencies [8df0d56]
+- Updated dependencies [ef4e4f2]
+- Updated dependencies [1044f94]
+  - werkmeister-core@0.139.0
+  - werkmeister-ui@0.7.169
+
 ## 0.12.52
 
 ### Patch Changes

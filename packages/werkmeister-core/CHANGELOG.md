@@ -1,5 +1,26 @@
 # sandbox-core
 
+## 0.139.0
+
+### Minor Changes
+
+- 492e60c: New command `werkmeister workspace context` prints how full each session's context window got and when it compacted, before close-out and without writing a file; `--json` prints JSON. The `postmortem` skill reads it and proposes a problem row for each session that compacted or passed 80% of its window (SW-1090).
+- 4a1582a: `werkmeister standards check` now warns when the configured standards folder's git checkout has uncommitted changes, or commits that are not on origin, since changes to the standards go by PR (SW-1515). The check still passes, compares with what was last fetched, and fetches nothing. `checkStandards()` returns the same messages in `warnings`.
+- 66d4116: Changes to the standards now go by PR (SW-1516). `werkmeister standards edit` opens a worktree of the standards repo inside the workspace and prints the folder to edit; `werkmeister standards pr --title "<title>"` commits it, opens the PR and removes the worktree. `werkmeister notes graduate`, the graduation prompt in `werkmeister feature down` and the `notes` MCP tool open a draft PR instead of writing into the standards checkout, and the PR becomes ready once its `TODO(graduate)` placeholders are filled in. The note counts as graduated once that PR is merged. A standards folder with no git `origin` is still written in place. An autonomous workspace pre-approves only `standards check` and `standards match`, so `edit` and `pr` ask; there, `--tree` and `--repo` must name a folder inside the workspace. Closing out or removing a workspace refuses while its standards edit is not published. The SDK gains `graduateNoteByPr`; `graduateNote` is unchanged.
+- 6d7e0a7: SW-1597: a team can share its projects in one file, `.werkmeister/projects.yaml` in the repo `overrides.standards_dir` points at: tracker, site, key, org, repos, board, `issue_statuses` and `group_cap`. Your own `config.yaml` then needs only your email, and any field you set there wins. `werkmeister project add` offers the shared projects and asks only for what is missing. The shared file is refused, with the key named, when it holds an email, `default` or a secret-looking key. With no `projects.yaml`, nothing changes.
+- ab9fc88: SW-1631 The built-in archetypes ask for more coding standards: `security`, `typescript` and `migrations` on `node-service`; `security`, `typescript` and `cli` on `node-tool`; `security` and `typescript` on `mcp-client`; `typescript` on `node-web` and `react-19`. To get them, update your standards checkout and run `werkmeister registry sync`; an existing workspace changes at its next `werkmeister workspace init`. A repo opts out by name with `standards_remove` in its fragment. When your standards tree lacks a standard that werkmeister's own defaults name, `werkmeister standards check` now warns instead of failing. A name in `standards_remove` still fails the check on a machine whose tree lacks that standard.
+
+### Patch Changes
+
+- 961c5ac: The bugfix workflow's `repro.md` now carries an `## Acceptance evidence` list: for each acceptance criterion, the test kind, command and file it asks for. The fix stage, which doesn't read `BRIEF.md`, produces each item, and the exercise stage reads the list (SW-1243).
+- 313423b: The bugfix workflow's reproduce stage now names the repo's own `.werkmeister/services.yaml`, its `validate:` text included, among the places to search for text that restates the changed rule (SW-1413).
+- 54dd6a2: The bugfix workflow's reproduce stage now has a fix that unsets, drops or overrides an env var or flag list every place that reads it and what each one guards, and say how the change reaches each guard before the fix is decided (SW-1414).
+- cd4e945: Every generated stage contract now says that `git -c …` is denied (in an interactive workspace it asks) and that plain `git -C <worktree> …` is the way to run git (SW-1567).
+- a8b1afe: The bugfix workflow's reproduce stage now says to run the command an issue names and record its failure, with a unit test in addition to it, never instead of it (SW-1583). When the command can't run, `repro.md` says why.
+- 8df0d56: The feature workflow's spec stage now runs every code sample in user-facing text before the spec is approved, once with every optional value given and once with each left out, and names the command and its result in `spec.md` (SW-1634).
+- ef4e4f2: When a change rewords text a program prints or a value it exports, the stage contracts now say to search the tests for the old text and for readers of that value before the gate run (SW-1650). The rule it sharpens was only in the bugfix workflow's fix stage; the feature and refactor implement stages and the w9r-extension build stage now carry it too.
+- 1044f94: The feature workflow's research stage now checks a recommended timeout, poll interval or wait cap against every bound it races, and writes the worst-case sum beside the recommendation in `decisions.md` (SW-967).
+
 ## 0.138.0
 
 ### Minor Changes
