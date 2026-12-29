@@ -141,7 +141,7 @@ export async function offerSignIn(interactive: boolean, restartDaemon: boolean):
   const [{ brokerUrl, clientId, repo }] = brokers;
   // Names where the GitHub token goes, and who says so: any cloned repo can name a broker.
   const question = `Sign in to GitHub push events? (broker ${new URL(brokerUrl).host}, from ${repo})`;
-  if (!(await confirm(question, true))) return warn(later);
+  if (!(await confirm(question, false))) return warn(later);
   try {
     // Exactly the broker the question named, whatever a half-filled config.yaml says.
     const queue = await signIn({ broker_url: brokerUrl, client_id: clientId });

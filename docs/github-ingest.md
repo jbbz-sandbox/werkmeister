@@ -89,7 +89,7 @@ Accept the GitHub invite first, and have the repo cloned under your repos root. 
 werkmeister machine setup
 ```
 
-When a repo names a broker and the machine has no sign-in, setup's last question is `Sign in to GitHub push events?`, with the broker's host and the repo that named it. Say yes, enter the code it prints at https://github.com/login/device, and it restarts the daemon for you. With `--yes` or without a terminal it asks nothing and prints the command below.
+When a repo names a broker and the machine has no sign-in, setup's last question is `Sign in to GitHub push events?`, with the broker's host and the repo that named it. Check that the host is your stack's, type `y` (Enter alone means no), enter the code it prints at https://github.com/login/device, and it restarts the daemon for you. With `--yes` or without a terminal it asks nothing and prints the command below.
 
 To sign in without setup, or again:
 

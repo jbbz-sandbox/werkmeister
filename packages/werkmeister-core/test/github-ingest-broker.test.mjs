@@ -95,6 +95,7 @@ test("registryBrokers: each distinct valid broker once, with the first repo nami
     app: { services: [] },
     one: entry(" https://b.example/ ", "Iv1.x"),
     same: entry("https://b.example/", "Iv1.x"),
+    noslash: entry("https://B.example", "Iv1.x"),
     http: entry("http://b.example/", "Iv1.x"),
     noid: entry("https://b.example/", ""),
   };
