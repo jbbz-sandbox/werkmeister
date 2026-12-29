@@ -24,13 +24,13 @@ async function opencodeJson(args: string[], cwd: string): Promise<any> {
   return JSON.parse(stdout);
 }
 
-const listing = new Map<string, Promise<ListedSession[]>>();
+const listing = new Map<string, Promise<ListedSession[] | null>>();
 
 /**
- * Sessions OpenCode started in *dir*, newest first; empty when OpenCode is missing or fails.
+ * Sessions OpenCode started in *dir*, newest first; null when OpenCode is missing or fails.
  * Calls that overlap share one CLI run: the live tailer asks again on every new row.
  */
-function sessionsIn(dir: string): Promise<ListedSession[]> {
+function sessionsIn(dir: string): Promise<ListedSession[] | null> {
   let running = listing.get(dir);
   if (!running) {
     running = listSessions(dir).finally(() => listing.delete(dir));
@@ -39,15 +39,15 @@ function sessionsIn(dir: string): Promise<ListedSession[]> {
   return running;
 }
 
-async function listSessions(dir: string): Promise<ListedSession[]> {
+async function listSessions(dir: string): Promise<ListedSession[] | null> {
   const real = await fs.realpath(dir).catch(() => dir);
   let listed: any[];
   try {
     listed = await opencodeJson(["session", "list", "--format", "json"], dir);
   } catch {
-    return [];
+    return null;
   }
-  if (!Array.isArray(listed)) return [];
+  if (!Array.isArray(listed)) return null;
   const inDir = await Promise.all(
     listed.map(async (s) => {
       const d = typeof s?.directory === "string" ? s.directory : "";
@@ -65,7 +65,7 @@ async function listSessions(dir: string): Promise<ListedSession[]> {
 }
 
 export async function listSessionsIn(dir: string) {
-  return (await sessionsIn(dir)).map((s, i) => ({ ...s, isNewest: i === 0 }));
+  return ((await sessionsIn(dir)) ?? []).map((s, i) => ({ ...s, isNewest: i === 0 }));
 }
 
 const liveDir = (dir: string) => path.join(dotDir(dir), "opencode-live");
@@ -88,8 +88,9 @@ async function liveSessionsIn(dir: string) {
 
 export async function sessionSourceIn(dir: string, sessionId?: string): Promise<SessionSource> {
   const [listed, live] = await Promise.all([sessionsIn(dir), liveSessionsIn(dir)]);
-  // The CLI leaves subagents' sessions out, so its list wins; without it the live files still show the chat.
-  const sessions = listed.length ? listed : live;
+  // The CLI's list wins, an empty one too: it leaves subagents' sessions out, and a send resumes the
+  // id picked here. Only when the CLI fails do the live files stand in, so the chat still shows.
+  const sessions = listed ?? live;
   const pick = sessionId ? sessions.find((s) => s.sessionId === sessionId) : sessions[0];
   const id = pick?.sessionId ?? sessionId ?? null;
   return {
@@ -182,7 +183,7 @@ const ZERO = { input: 0, output: 0, cacheCreation: 0, cacheRead: 0 };
 
 // shortcut: no token totals for OpenCode sessions (one `session export` per session would be N CLI calls per sweep); read them from one stats call when the dashboard needs them.
 export async function usageForDir(name: string, dir: string): Promise<WorkspaceUsage> {
-  const sessions = (await sessionsIn(dir)).map((s) => ({
+  const sessions = ((await sessionsIn(dir)) ?? []).map((s) => ({
     ...s,
     firstTurn: null,
     lastTurn: null,

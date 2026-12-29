@@ -254,6 +254,10 @@ test("sessionSource: the newest or pinned session's live file, and the live file
     await source();
     assert.equal(fs.readFileSync(ran, "utf8"), "x\nx\n");
 
+    // An empty list is an answer: a send with no id must start a session, not resume a leftover's.
+    process.env.OPENCODE_BIN = script(path.join(bin, "opencode"), "echo '[]'");
+    assert.deepEqual(await source(), [null, null]);
+
     process.env.OPENCODE_BIN = script(path.join(bin, "opencode"), "exit 1");
     assert.deepEqual(await source(), ["ses_child", liveFile(root, "ses_child")]);
     assert.deepEqual(await source("ses_old"), ["ses_old", liveFile(root, "ses_old")]);
