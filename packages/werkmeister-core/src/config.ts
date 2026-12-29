@@ -523,11 +523,16 @@ export const IDLE_SERVICE_TYPES = ["cli", "library", "extension"];
  * it is a cluster workload (`k8s_deployment`), its environment names a forward
  * alias (`k8s-<name>`, `k8s-forwards`) or a `{svc}` ref to a non-local service,
  * or it `depends_on` a non-local service. Generated `<SVC>_URL`s don't count:
- * every container gets those whether it uses them or not.
+ * every container gets those whether it uses them or not. *starting* asks it of only
+ * those of them.
  */
-export function needsCluster(localServices: string[], services: ServicesConfig): boolean {
+export function needsCluster(
+  localServices: string[],
+  services: ServicesConfig,
+  starting: string[] = localServices,
+): boolean {
   const remote = (name: string): boolean => !localServices.includes(name);
-  return localServices.some((name) => {
+  return starting.some((name) => {
     const def = services[name];
     if (!isDict(def)) {
       return false;
