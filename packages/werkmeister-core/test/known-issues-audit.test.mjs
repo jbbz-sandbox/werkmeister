@@ -70,7 +70,7 @@ test("triage audits the workspaces root's known-issues file, approved before it 
   assert.match(pass, /\*\*keep:\*\* the rest/);
   assert.match(
     t,
-    /4\. \*\*Wait for approval\.\*\* It's a bulk edit: the order, the groups, the machines and the known-issues pass are approved together/,
+    /4\. \*\*Wait for approval\.\*\* It's a bulk edit: the order, the groups, the machines, the wave plan and the known-issues pass are approved together/,
   );
   const apply = flat(triage.slice(triage.indexOf("The known-issues pass, on either tracker")));
   assert.match(
