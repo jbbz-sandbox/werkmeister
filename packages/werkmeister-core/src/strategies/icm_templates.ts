@@ -173,7 +173,7 @@ const IDLE_STOP =
 // SW-430: the gate runs once, on reviewed code; a Must fix found after it forced a rerun (SW-344).
 // SW-1203: sw-1099 started six gates in implement; one ran beside a review whose fix then changed the code.
 const GATE_STEP =
-  "Run `werkmeister pr gate --tests` once, after the last review round has no open finding the person wants fixed (from the workspace, as a background job with its log, as rule 3 of `_shared/pr-rules.md` shows), and never while a review runs: a fix the review then finds wastes the run. Fix what it fails; record its exit code. A fix here reruns the host test step first. " +
+  "Run `werkmeister pr gate --tests` once, after the last review round has no open finding the person wants fixed (from the workspace, as a background job with its log, as rule 3 of `_shared/pr-rules.md` shows), and never while a review runs: a fix the review then finds wastes the run. Before it, fetch the base and rebase a branch that is behind it and not pushed yet (commit any uncommitted changes first, then `git -C <worktree> rebase --no-update-refs origin/<base>`), then rerun the host test step: `pr open` would rebase it and run the whole gate again. Fix what it fails; record its exit code. A fix here reruns the host test step first. " +
   `Then: ${GATE_CONTAINERS}${GATE_LOGS}`;
 
 // SW-534: sw-385's exercise on the real harness fixed ~40 lines after the review; they shipped unreviewed.
