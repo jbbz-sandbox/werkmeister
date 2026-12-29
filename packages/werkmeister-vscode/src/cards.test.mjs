@@ -222,6 +222,14 @@ test("SW-1052: a never-started workspace shows only Start work; a stopped one st
   assert.match(card({ stage: { index: 3, total: 4, name: "verify" } }), terminal);
 });
 
+test("SW-1642: Review commits is on every card but a never-started one", () => {
+  const card = (over) => renderCards(buildTree([ws("a")], [st("a", over)], null, []));
+  const review = /data-cmd="sandbox\.reviewCommits" data-id="a">Review commits</;
+  assert.doesNotMatch(card({}), review);
+  assert.match(card({ lastActivity: "2026-10-22T10:00:00Z" }), review);
+  assert.match(card(ag("working", "2026-10-22T10:00:00Z")), review);
+});
+
 test("each PR gets a line of its own, its status in its own colour; the issue is the name", () => {
   const pr = (over) => ({ url: PR, state: "OPEN", ci: null, failingChecks: 0, ...over });
   const card = (prs) =>
@@ -266,7 +274,7 @@ test("a right-click gets the node's contextValue and the fields the commands rea
 test("every click names an allowed command and a node the host can find", () => {
   const nodes = [...tree(), cliNotFoundNode("boom")];
   const clicks = [...renderCards(nodes).matchAll(/data-cmd="([^"]+)" data-id="([^"]*)"/g)];
-  assert.equal(clicks.length, 5);
+  assert.equal(clicks.length, 6);
   for (const [, cmd, id] of clicks) {
     assert.ok(CARD_COMMANDS.includes(cmd), cmd);
     if (id) assert.ok(findNode(nodes, id), id);

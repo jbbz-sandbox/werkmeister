@@ -17,8 +17,7 @@ export default defineConfig({
   // `engines.vscode` floor. Bump it by hand when a newer VS Code matters, and
   // bump the cache key in .github/workflows/ci.yml with it.
   version: "1.93.0",
-  // No folder open: the tree's 5s poll only runs while the view is visible, and
-  // nothing here opens it, so no `docker ps` sweep fires during the run.
+  // No folder open.
   launchArgs: ["--disable-extensions", "--disable-workspace-trust"],
   // Pin what the host inherits, so the config-tier test asserts against a fixed
   // tier 2 instead of the developer's own shell: WERKMEISTER_ROOT is the value a
@@ -27,6 +26,8 @@ export default defineConfig({
   env: {
     WERKMEISTER_ROOT: "/tmp/werkmeister-inherited-root",
     WERKMEISTER_BIN: undefined,
+    // Opening the Review list (SW-1642) shows the cards beside it, which would read the developer's daemon.
+    WERKMEISTER_HOST: "http://127.0.0.1:1",
   },
   mocha: {
     ui: "tdd",

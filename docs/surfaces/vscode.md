@@ -18,6 +18,20 @@ each run as the CLI in a terminal named after the workspace; open the feature,
 the PR or the issue in the browser; refresh PRs; close out or abandon a
 workspace; switch to it or open it in a new window.
 
+## Review a branch commit by commit
+
+You can review a workspace's branch before it has a PR, one commit and one file at a time. Nothing is fetched or pushed, and the workspace's folder does not have to be open.
+
+1. Press **Review commits** on the workspace's card. A **Review** list opens under the cards, with the branch's own commits, oldest first. Commits that are only on the base branch are left out, and so are merge commits.
+2. Open a commit and click a file. Its diff opens, read-only.
+3. In the diff's title bar, **‹** and **›** open the previous and next file, carrying on into the next commit. **✓** marks the file as reviewed and opens the next one.
+
+The checkboxes in the list do the same as **✓**; the one on a commit marks all its files. They are kept between sessions, on this machine. A checkbox clears by itself when that file's change is different after a fix or a rebase, so you only read what is new.
+
+A workspace with more than one code worktree shows a heading for each repo.
+
+The base branch is the `base:` in the workspace's PR file, else the repo's default branch, as last fetched. Changes that are not committed do not show. After a new commit, press **↻** in the Review title bar; **✕** closes the list.
+
 ## Live activity from an ACP chat panel (experimental)
 
 When you run Claude in an ACP chat panel instead of a terminal, a card can show what the agent is doing as it happens. ACP (the [Agent Client Protocol](https://agentclientprotocol.com)) is how editors such as Zed, and VS Code extensions such as Multicoder, talk to coding agents.

@@ -22,7 +22,8 @@
   "main": "./dist/extension.cjs",
   "activationEvents": [
     "onView:sandboxWorkspaces",
-    "onUri"
+    "onUri",
+    "onFileSystem:werkmeister-review"
   ],
   "contributes": {
     "taskDefinitions": [
@@ -60,6 +61,12 @@
           "name": "Workspaces",
           "icon": "$(zap)",
           "type": "webview"
+        },
+        {
+          "id": "sandboxReview",
+          "name": "Review",
+          "icon": "$(checklist)",
+          "when": "sandbox.reviewing"
         }
       ]
     },
@@ -260,6 +267,47 @@
         "title": "Show Waiting on Release",
         "category": "Werkmeister",
         "icon": "$(eye)"
+      },
+      {
+        "command": "sandbox.reviewCommits",
+        "title": "Review Commits",
+        "category": "Werkmeister",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "sandbox.reviewRefresh",
+        "title": "Refresh Review",
+        "category": "Werkmeister",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "sandbox.reviewClose",
+        "title": "Close Review",
+        "category": "Werkmeister",
+        "icon": "$(close)"
+      },
+      {
+        "command": "sandbox.reviewOpenFile",
+        "title": "Open Reviewed File",
+        "category": "Werkmeister"
+      },
+      {
+        "command": "sandbox.reviewPrevFile",
+        "title": "Previous File in Review",
+        "category": "Werkmeister",
+        "icon": "$(chevron-left)"
+      },
+      {
+        "command": "sandbox.reviewNextFile",
+        "title": "Next File in Review",
+        "category": "Werkmeister",
+        "icon": "$(chevron-right)"
+      },
+      {
+        "command": "sandbox.reviewTickNext",
+        "title": "Reviewed, Next File",
+        "category": "Werkmeister",
+        "icon": "$(check)"
       }
     ],
     "menus": {
@@ -318,6 +366,16 @@
           "command": "sandbox.registrySync",
           "when": "view == sandboxWorkspaces",
           "group": "1_registry@2"
+        },
+        {
+          "command": "sandbox.reviewRefresh",
+          "when": "view == sandboxReview",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sandbox.reviewClose",
+          "when": "view == sandboxReview",
+          "group": "navigation@2"
         }
       ],
       "webview/context": [
@@ -392,6 +450,47 @@
         {
           "command": "sandbox.openStageOutput",
           "when": "false"
+        },
+        {
+          "command": "sandbox.reviewOpenFile",
+          "when": "false"
+        },
+        {
+          "command": "sandbox.reviewRefresh",
+          "when": "sandbox.reviewing"
+        },
+        {
+          "command": "sandbox.reviewClose",
+          "when": "sandbox.reviewing"
+        },
+        {
+          "command": "sandbox.reviewPrevFile",
+          "when": "sandbox.reviewing"
+        },
+        {
+          "command": "sandbox.reviewNextFile",
+          "when": "sandbox.reviewing"
+        },
+        {
+          "command": "sandbox.reviewTickNext",
+          "when": "sandbox.reviewing"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "sandbox.reviewPrevFile",
+          "when": "sandbox.reviewing && resourceScheme == werkmeister-review",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sandbox.reviewNextFile",
+          "when": "sandbox.reviewing && resourceScheme == werkmeister-review",
+          "group": "navigation@2"
+        },
+        {
+          "command": "sandbox.reviewTickNext",
+          "when": "sandbox.reviewing && resourceScheme == werkmeister-review",
+          "group": "navigation@3"
         }
       ]
     },

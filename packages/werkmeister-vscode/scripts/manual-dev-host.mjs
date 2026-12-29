@@ -6,11 +6,11 @@
 //   event stream from the fixture and 501s every other tool. Without it a temp HOME still reaches the real daemon's 127.0.0.1:3002.
 // - WERKMEISTER_BIN (and `werkmeister`, `w9r`, `claude`, `codex`, `opencode` on PATH) are stubs that log
 //   their argv and exit 0, so Up, Stop, Restart, Close out and session terminals reach nothing real.
-// - HOME, WERKMEISTER_WORKSPACES_ROOT (one folder per fixture row, holding its stage outputs; the path
-//   is printed), --user-data-dir and --extensions-dir are temp; every inherited WERKMEISTER_* is dropped
-//   and WERKMEISTER_FIXTURE=1 is set.
+// - HOME, WERKMEISTER_WORKSPACES_ROOT (one folder per fixture row, holding its stage outputs and, on
+//   some, git repos with a branch to review; the path is printed), --user-data-dir and --extensions-dir are
+//   temp; every inherited WERKMEISTER_* is dropped and WERKMEISTER_FIXTURE=1 is set.
 // When the window closes it prints every daemon and CLI call, then deletes the temp folder.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   mkdirSync,
@@ -23,8 +23,10 @@ import {
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { snapshot } from "./snapshot-fixture.mjs";
+import { seedRepo } from "./review-fixture.mjs";
+import { REVIEWS, snapshot } from "./snapshot-fixture.mjs";
 
 /** A stand-in daemon serving one snapshot; `calls` logs every request. */
 export function startFixtureDaemon(kind) {
@@ -101,6 +103,7 @@ export function prepare(kind, daemonUrl, base = tmpdir()) {
   const { statuses, outputs = {} } = snapshot(kind);
   for (const { name } of statuses) {
     mkdirSync(join(dirs.workspaces, name));
+    for (const repo of REVIEWS[name] ?? []) seedRepo(join(dirs.workspaces, name, "code", repo));
     // SW-1522: the view reads stage outputs from the folder, not from the daemon.
     for (const { stage, file, proposed } of outputs[name] ?? []) {
       const dir = join(dirs.workspaces, name, "stages", stage, "output");
@@ -131,6 +134,10 @@ export function prepare(kind, daemonUrl, base = tmpdir()) {
   return { root, dirs, log, env };
 }
 
+/** Whether a VS Code window that keeps its data under *root* is open: each one has a renderer process. */
+export const windowOpen = (root) =>
+  spawnSync("pgrep", ["-f", `type=renderer.*${root}`]).status === 0;
+
 async function main(kind = "busy") {
   const ext = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const daemon = await startFixtureDaemon(kind);
@@ -152,6 +159,8 @@ async function main(kind = "busy") {
     const status = await new Promise((done) =>
       code.on("exit", done).on("error", (e) => done(e.message)),
     );
+    // A window reload ends `--wait` too, so the fixture stays until the window itself is gone.
+    while (windowOpen(run.root)) await sleep(1000);
     console.log(`code exited: ${status}`);
     // One count per distinct call: the polls would bury a button's call.
     const counts = new Map();

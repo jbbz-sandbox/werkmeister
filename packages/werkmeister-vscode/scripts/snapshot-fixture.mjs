@@ -141,6 +141,13 @@ const BUSY = {
   host: { load: [14.5, 12.1, 9.8], cores: 10, featureCpuPercent: 85 },
 };
 
+/** SW-1642: the rows with a branch to review, and their code repos. */
+export const REVIEWS = {
+  "sw-101-login": ["api"],
+  "sw-201-checkout-flow-rewrite": ["api"],
+  "sw-203-billing": ["api", "web"],
+};
+
 /** `quiet` or `busy`: the `status` reply (statuses, infra), PR inputs by workspace, the host and the clock. */
 export function snapshot(kind) {
   const s = { quiet: QUIET, busy: BUSY }[kind];
