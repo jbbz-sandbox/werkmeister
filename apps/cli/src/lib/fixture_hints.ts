@@ -7,6 +7,10 @@ export function outsideHint(flag: string, file: string, base: string): string {
 
 /** What a refused option takes; one not listed here is a file under the worktree or the workspace. */
 export const BAD_HINT: Record<string, string> = {
+  "--no-wait":
+    "--no-wait: skips the wait for host load and free memory; once, anywhere before the werkmeister args",
+  "--services, --fragment, --fragment-change, --change-base, --change-branch":
+    "--services, --fragment, --fragment-change, --change-base, --change-branch: a file under the worktree or the workspace, e.g. stages/<stage>/output/<file>",
   "--workflow":
     "--workflow: a folder under the worktree or the workspace holding workflow.yaml (and stages/*.md)",
   "--workflow-in": "--workflow-in: only repo (the default is the temp HOME)",
