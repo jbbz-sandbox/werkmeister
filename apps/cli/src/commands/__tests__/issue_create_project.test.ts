@@ -173,6 +173,15 @@ it("SW-1557: a known issue of a project with a board and no key of its own is no
   expect(s.placed).toEqual([]);
 });
 
+it("SW-1557: a key that is known_issues only on another site is still placed on its own board", async () => {
+  config(
+    `${jira("alpha", "a.atlassian.net", "AL")}    known_issues: KI\n${jira("ki", "b.atlassian.net", "KI")}${BOARD}`,
+  );
+  await create("KI");
+  expect(s.filed).toEqual([{ project: "ki", site: "https://b.atlassian.net", key: "KI" }]);
+  expect(s.placed).toContain("board");
+});
+
 it("SW-1557: view, update and assign reach the known issue that search and create do, on the workspace's own site", async () => {
   const ki = "    known_issues: KI\n";
   const two = jira("alpha", "a.atlassian.net", "AL") + ki + jira("beta", "b.atlassian.net", "BE");

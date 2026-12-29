@@ -62,6 +62,8 @@ test("a known-issues ref resolves to the project that names the key, not the def
   assert.equal(await resolved(main + sw + site("own", "c", "KI"), "KI-5"), "own");
   // Two projects on one site can share it.
   assert.equal(await resolved(sw + site("app", "b", "AP", KI), "KI-5"), "app");
+  const def = site("zed", "b", "ZD", `${KI}    default: true\n`);
+  assert.equal(await resolved(sw + site("app", "b", "AP", KI) + def, "KI-5"), "zed");
   await assert.rejects(
     async () => resolved(sw + site("app", "a", "AP", KI), "KI-5"),
     /KI is the known_issues of projects on more than one site \(app, sw\); run this in a workspace of one of them/,

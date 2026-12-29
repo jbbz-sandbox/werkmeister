@@ -181,8 +181,11 @@ export function unattendedCreateRefusal(
   const allowed = ki ? `${own}, or its known issues in ${ki}` : own;
   if (!own || !keys.includes(project))
     return `An autonomous workspace files only in ${whose} (${allowed || unset}), not '${project}'.`;
-  if (site && site !== home?.scope.site)
-    return `An autonomous workspace files only on its own project's Jira site (${home?.scope.site ?? `more than one project holds ${own}`}), not ${site}.`;
+  // Several projects can hold the key: on one site it is still the same Jira project.
+  const holders = home ? [home] : loadProjects().filter((p) => p.scope.project === own);
+  const sites = [...new Set(holders.map((p) => p.scope.site))];
+  if (site && (sites.length !== 1 || sites[0] !== site))
+    return `An autonomous workspace files only on its own project's Jira site (${sites.length === 1 ? sites[0] : `projects on more than one site hold ${own}`}), not ${site}.`;
   // SW-1460: a link writes on the linked issue too, so only to issues in the same project.
   const linked = ["relates", "blocks", "blockedBy"].flatMap(
     (k) => (args[k] as string[] | undefined) ?? [],

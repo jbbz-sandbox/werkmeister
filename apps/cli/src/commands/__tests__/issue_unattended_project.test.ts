@@ -77,14 +77,18 @@ it("SW-1557: files and links in its own project's known issues too, and in no ot
   );
 });
 
-it("SW-1557: refused on every site when projects on two sites hold its own issue's key", () => {
+it("SW-1557: projects sharing its own issue's key: refused when on two sites, not when on one", () => {
   const far = { ...jira("SW").tracker, site: "https://y.atlassian.net" };
-  gc.save({ projects: { werkmeister: jira("SW"), far: { tracker: far } } });
   const ws = workspace("issue_id: SW-8\n");
+  const at = (site: string) =>
+    unattendedCreateRefusal({ project: "SW", bodyFile: path.join(ws, "followup.md") }, ws, site);
+  gc.save({ projects: { werkmeister: jira("SW"), far: { tracker: far } } });
   for (const site of ["https://x.atlassian.net", "https://y.atlassian.net"])
-    expect(
-      unattendedCreateRefusal({ project: "SW", bodyFile: path.join(ws, "followup.md") }, ws, site),
-    ).toMatch(/own project's Jira site \(more than one project holds SW\)/);
+    expect(at(site)).toMatch(/own project's Jira site \(projects on more than one site hold SW\)/);
+
+  gc.save({ projects: { werkmeister: jira("SW"), second: jira("SW") } });
+  expect(at("https://x.atlassian.net")).toBeNull();
+  expect(at("https://y.atlassian.net")).toMatch(/Jira site \(https:\/\/x\.atlassian\.net\)/);
 });
 
 it("with no issue_id, files in the workspace's project, else the default project, and nowhere else", () => {
