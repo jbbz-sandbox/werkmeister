@@ -1,5 +1,12 @@
 # vscode-plugin
 
+## 0.142.0
+
+### Patch Changes
+
+- werkmeister-core@0.142.0
+- werkmeister-ui@0.7.172
+
 ## 0.141.0
 
 ### Patch Changes

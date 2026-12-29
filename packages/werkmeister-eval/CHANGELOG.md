@@ -1,5 +1,11 @@
 # werkmeister-eval
 
+## 0.0.19
+
+### Patch Changes
+
+- werkmeister-core@0.142.0
+
 ## 0.0.18
 
 ### Patch Changes
