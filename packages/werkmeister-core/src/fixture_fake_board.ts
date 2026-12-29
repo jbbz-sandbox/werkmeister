@@ -1,6 +1,7 @@
 /**
  * The fake Jira's board (SW-1588): the issues on board 7 in rank order, and the writes `issue create`
- * makes. Test scaffolding like fixture_fakes.ts, which calls it: neither is in the npm tarball.
+ * makes. An issue filed in another project than SW is kept here too, but board 7 doesn't list it (SW-1557).
+ * Test scaffolding like fixture_fakes.ts, which calls it: neither is in the npm tarball.
  * Only its own keys (SW-9001 up) answer here; `startFakeJira` serves every other issue.
  */
 
@@ -88,11 +89,38 @@ const restIssue = (c: FakeCard, rank: number) => ({
 // biome-ignore lint/suspicious/noExplicitAny: a request body, read field by field as Jira would.
 type Body = any;
 
+/** `project = X [AND statusCategory …] [AND text ~ "a OR b"]`, the searches jira.ts makes; undefined for any other JQL. */
+function search(board: FakeCard[], jql: string): Reply | undefined {
+  const m =
+    /^project = (\w+)(?: AND statusCategory (= "To Do"|!= Done))?(?: AND text ~ "(.*)")? ORDER BY /.exec(
+      jql,
+    );
+  if (!m) return undefined;
+  const [, project, category, text = ""] = m;
+  const phrases = text.toLowerCase().split(" or ");
+  const found = board.filter(
+    (c) =>
+      c.key.startsWith(`${project}-`) &&
+      (!category || (category === "!= Done" ? c.status !== "Done" : c.status === "To Do")) &&
+      // Like Jira's text ~: every word of a phrase, in any order.
+      phrases.some((p) =>
+        p
+          .split(/\s+/)
+          .every((w) =>
+            [c.summary, c.description, ...c.comments].join("\n").toLowerCase().includes(w),
+          ),
+      ),
+  );
+  return [200, { issues: found.map((c) => restIssue(c, board.indexOf(c))) }];
+}
+
 /** The calls with a fixed path. */
 const ROUTES: Record<string, (board: FakeCard[], body: Body) => Reply> = {
   "GET /rest/api/2/field": () => [200, [{ id: "customfield_rank", name: "Rank" }]],
   "GET /rest/agile/1.0/board/7/issue": (board) => {
-    const issues = board.map(restIssue).filter((_, i) => board[i]?.status !== "Done");
+    const issues = board
+      .map(restIssue)
+      .filter((r, i) => r.key.startsWith("SW-") && board[i]?.status !== "Done");
     return [200, { issues, total: issues.length }];
   },
   "POST /rest/api/2/issue": (board, { fields }) => {
@@ -163,5 +191,5 @@ export function fakeBoard() {
       ? [200, { issueTypes: ["Epic", "Task", "Story", "Bug"].map((name) => ({ name })) }]
       : undefined;
   };
-  return { board, handle };
+  return { board, handle, search: (jql: string) => search(board, jql) };
 }

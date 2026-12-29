@@ -100,7 +100,7 @@ const ADD = "werkmeister project add";
 
 /**
  * The project a lookup lands in: `project` by name; else the project whose scope holds the
- * ref in `text` (a specific scope beats a catch-all; among catch-alls only, the default);
+ * ref in `text` (a specific scope, then a `known_issues` key, then a catch-all; among catch-alls only, the default);
  * else the `default: true` project; else the only one. Throws {@link ProjectError} when
  * none fits, or when several specific scopes hold the ref. *cfg* is a config not yet saved (migration).
  */
@@ -127,7 +127,17 @@ export function resolveProject(at: TrackerAt = {}, cfg?: GlobalConfig): Project 
   // Two `default: true` is a config problem (projectProblems): then no project is the default, as in defaultProject.
   const defaults = projects.filter((p) => p.default);
   const def = defaults.length === 1 ? defaults[0] : undefined;
-  const specific = holding.filter((p) => !isCatchAll(p));
+  let specific = holding.filter((p) => !isCatchAll(p));
+  if (!specific.length) {
+    // SW-1557: a known-issues key that no project tracks is on the site of the project naming it, not the default's.
+    const naming = projects.filter(
+      (p) => p.knownIssues && projectTracker(p).parseRef(text)?.split("-")[0] === p.knownIssues,
+    );
+    // Projects on one site can share it: any of them reaches it.
+    if (naming.length && new Set(naming.map((p) => p.scope.site)).size === 1)
+      return naming.find((p) => p === def) ?? naming[0];
+    specific = naming;
+  }
   const pool = specific.length ? specific : holding;
   const pick = pool.length === 1 ? pool[0] : specific.length ? null : pool.find((p) => p === def);
   if (pick) return pick;

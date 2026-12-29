@@ -10,6 +10,8 @@ const s = vi.hoisted(() => ({
   ws: null as string | null,
   wsProject: "",
   filed: [] as Array<{ project: string; site?: string; key: string }>,
+  /** The links made, and each step that places an issue. */
+  placed: [] as string[],
   errors: [] as string[],
 }));
 vi.mock("../../lib/config.js", () => ({
@@ -33,6 +35,11 @@ vi.mock("werkmeister-core/issue_tracker", async (orig) => {
         s.filed.push({ project: p.name, site: p.scope.site, key: i.project });
         return { ref: `${i.project}-1`, type: "Task", url: "u" };
       },
+      linkIssue: async (from: string, to: string) => void s.placed.push(`link ${from} ${to}`),
+      updateIssue: async (ref: string) => void s.placed.push(`update ${ref}`),
+      fetchIssue: async (ref: string) => ({ ref, priority: "Medium", type: "Task" }),
+      listOpen: async () => (s.placed.push("board"), []),
+      rankIssue: async (ref: string) => void s.placed.push(`rank ${ref}`),
     }),
   };
 });
@@ -49,11 +56,11 @@ const SW_DEFAULT = jira("werkmeister", "a.atlassian.net", "SW", true);
 const CLIENT = jira("client", "b.atlassian.net");
 
 const { run } = await import("../issue.js");
-const create = (project: string) =>
-  run({ action: "create", project, type: "task", title: "t", bodyFile: body });
+const create = (project: string, more = {}) =>
+  run({ action: "create", project, type: "task", title: "t", bodyFile: body, ...more });
 
 beforeEach(() => {
-  Object.assign(s, { ws: null, wsProject: "", filed: [], errors: [] });
+  Object.assign(s, { ws: null, wsProject: "", filed: [], placed: [], errors: [] });
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(process, "exit").mockImplementation((code) => {
     throw new Error(`exit ${code}`);
@@ -90,6 +97,61 @@ it("the same key on two sites is an error asking for --project <name>; the name 
   expect(s.filed).toEqual([]);
   await create("beta");
   expect(s.filed).toEqual([{ project: "beta", site: "https://b.atlassian.net", key: "CL" }]);
+});
+
+const BOARD = "    board: { id: 7, ready: Ready }\n";
+
+it("SW-1557: a known issue is filed and linked on its project's site, with no component, rank or group", async () => {
+  config(
+    `${jira("main", "b.atlassian.net", "MA", true)}${jira("sw", "a.atlassian.net", "SW")}${BOARD}    known_issues: KI\n`,
+  );
+  await create("KI", { relates: ["SW-1"] });
+  expect(s.filed).toEqual([{ project: "sw", site: "https://a.atlassian.net", key: "KI" }]);
+  expect(s.placed).toEqual(["link KI-1 SW-1"]);
+  // The same stubs do place an issue of the project itself.
+  await create("SW");
+  expect(s.placed).toContain("board");
+  await expect(create("KI", { component: "gate" })).rejects.toThrow("exit 1");
+  expect(s.errors.join()).toMatch(/--component does not apply in KI/);
+  expect(s.filed).toHaveLength(2);
+});
+
+it("SW-1557: a key the default project only falls back for isn't ranked on its board", async () => {
+  config(SW_DEFAULT + BOARD);
+  await create("ZZ");
+  expect(s.filed).toHaveLength(1);
+  expect(s.placed).toEqual([]);
+});
+
+it("SW-1557: in a workspace, its own project's known issues win when two sites name the key", async () => {
+  const ki = "    known_issues: KI\n";
+  config(jira("alpha", "a.atlassian.net", "AL") + ki + jira("beta", "b.atlassian.net", "BE") + ki);
+  Object.assign(s, { ws: "/ws", wsProject: "beta" });
+  await create("KI");
+  expect(s.filed).toEqual([{ project: "beta", site: "https://b.atlassian.net", key: "KI" }]);
+});
+
+it("SW-1557: an autonomous workspace files on its own project's site only, whatever name or key is passed", async () => {
+  const ki = "    known_issues: KI\n";
+  fs.mkdirSync(path.join(dir, ".werkmeister"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".werkmeister", "workspace.yml"), "autonomous: true\n");
+  config(
+    `${jira("sw", "a.atlassian.net", "SW")}${ki}${jira("beta", "b.atlassian.net", "SW")}${jira("far", "b.atlassian.net", "KI")}`,
+  );
+  Object.assign(s, { ws: dir, wsProject: "sw" });
+  for (const name of ["beta", "far"]) {
+    await expect(create(name)).rejects.toThrow("exit 1");
+    expect(s.errors.pop()).toMatch(
+      /files only on its own project's Jira site \(https:\/\/a\.atlassian\.net\)/,
+    );
+  }
+  expect(s.filed).toEqual([]);
+  await create("SW");
+  await create("KI");
+  expect(s.filed.map((f) => [f.site, f.key])).toEqual([
+    ["https://a.atlassian.net", "SW"],
+    ["https://a.atlassian.net", "KI"],
+  ]);
 });
 
 it("a GitHub default and no Jira project: names the missing Jira project, not gh", async () => {

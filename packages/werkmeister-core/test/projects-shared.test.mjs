@@ -69,6 +69,18 @@ test("an email is all a shared Jira project needs", () =>
     ]);
   }));
 
+test("known_issues is read from the shared file, and a write to config.yaml doesn't copy it (SW-1557)", () =>
+  withShared(
+    `${SW}    known_issues: KI\n`,
+    "projects:\n  sw: { tracker: { email: a@b.c } }\n",
+    ({ home }) => {
+      assert.equal(loadProjects()[0].knownIssues, "KI");
+      setDefaultProject("sw");
+      assert.deepEqual(stored(home), { sw: { tracker: { email: "a@b.c" }, default: true } });
+      assert.equal(loadProjects()[0].knownIssues, "KI");
+    },
+  ));
+
 test("a field in config.yaml wins; the other shared fields stay; a list replaces, a null status counts as set", () =>
   withShared(
     SW,

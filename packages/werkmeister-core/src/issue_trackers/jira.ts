@@ -372,12 +372,12 @@ export function jiraTracker(scope: TrackerScope, projectName: string): IssueTrac
       return (issues ?? fail()).map((r) => fromRest(r, scope));
     },
 
-    async searchOpen(terms) {
+    async searchOpen(terms, opts) {
       if (!key) throw new Error(noKey());
       const quoted = terms.replace(/["\\]/g, "\\$&");
       const issues = await searchIssuesRest(
         scope,
-        `project = ${key} AND statusCategory != Done AND text ~ "${quoted}" ORDER BY updated DESC`,
+        `project = ${key} ${opts?.closed ? "" : "AND statusCategory != Done "}AND text ~ "${quoted}" ORDER BY updated DESC`,
         // SW-1312: description, to match the files a PR changed.
         "summary,status,description",
       );

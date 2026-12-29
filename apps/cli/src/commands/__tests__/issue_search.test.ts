@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { withReporter } from "werkmeister-core/reporter";
 
 // SW-1375: `issue search --project SW` failed with "no project" when no `projects:` entry had key SW,
 // while `issue create --project SW` filed there. A bare key lands on the default Jira project's site.
@@ -10,6 +11,7 @@ type Project = {
   board?: unknown;
   issueStatuses?: Record<string, unknown>;
   default?: boolean;
+  knownIssues?: string;
 };
 const MAIN: Project = {
   name: "main",
@@ -23,6 +25,9 @@ const s = vi.hoisted(() => ({
   default: null as Project | null,
   asked: [] as Array<{ project: string; tracker: string; scope: unknown; call: string }>,
   errors: [] as string[],
+  /** The Jira key whose search fails, and the one that matches nothing. */
+  fails: "",
+  empty: "",
 }));
 vi.mock("../../lib/config.js", () => ({
   error: (m: string) => s.errors.push(m),
@@ -55,7 +60,12 @@ vi.mock("werkmeister-core/issue_tracker", async (orig) => {
     return {
       label: "Jira",
       parseRef: (t: string) => t,
-      searchOpen: async () => (record("search"), [{ ref: "SW-9", status: "To Do", title: "x" }]),
+      searchOpen: async (_terms: string, opts?: { closed?: boolean }) => {
+        record(opts?.closed ? "search, closed too" : "search");
+        const key = p.scope.project ?? "SW";
+        if (key === s.fails) throw new Error("HTTP 500");
+        return key === s.empty ? [] : [{ ref: `${key}-9`, status: "To Do", title: "x" }];
+      },
       listReady: async () => (record("ready"), []),
       createIssue: async () => (record("create"), { ref: "SW-13", type: "Task", url: "u" }),
     };
@@ -74,7 +84,14 @@ vi.mock("werkmeister-core/issue_tracker", async (orig) => {
 const { run } = await import("../issue.js");
 
 beforeEach(() => {
-  Object.assign(s, { projects: [MAIN], default: MAIN, asked: [], errors: [] });
+  Object.assign(s, {
+    projects: [MAIN],
+    default: MAIN,
+    asked: [],
+    errors: [],
+    fails: "",
+    empty: "",
+  });
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(process, "exit").mockImplementation((code) => {
     throw new Error(`exit ${code}`);
@@ -131,6 +148,80 @@ it("search, ready and create land on the same project for one --project", async 
     { project: "main", ...sw },
     { project: "main", ...sw },
   ]);
+});
+
+/** Runs a search for "words"; its stdout lines and its stderr. */
+async function searched(args: Record<string, unknown> = {}) {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  let stderr = "";
+  await withReporter(
+    {
+      emit: (e) => {
+        if (e.level === "raw" && e.stream === "stderr") stderr += e.chunk;
+      },
+      passthrough: false,
+    },
+    () => run({ action: "search", ref: "words", ...args }),
+  );
+  return { stdout: log.mock.calls.map((c) => String(c[0])), stderr };
+}
+const WITH_KI: Project = { name: "sw", ...sw, issueStatuses: {}, knownIssues: "KI" };
+const useKi = (over = {}) =>
+  Object.assign(s, { projects: [WITH_KI], default: WITH_KI, asked: [], ...over });
+
+it("SW-1557: a project with known_issues: its open issues, then the known ones, closed ones too", async () => {
+  useKi();
+  expect(await searched()).toEqual({
+    stdout: ["SW-9  To Do  x", "KI-9  To Do  x"],
+    stderr: "Known issues (KI), closed ones included:\n",
+  });
+  expect(s.asked.map((a) => [a.scope, a.call])).toEqual([
+    [sw.scope, "search"],
+    [{ ...sw.scope, project: "KI" }, "search, closed too"],
+  ]);
+  const json = await searched({ json: true });
+  expect(json.stdout).toHaveLength(1);
+  expect(JSON.parse(json.stdout[0]).map((i: { ref: string }) => i.ref)).toEqual(["SW-9", "KI-9"]);
+});
+
+it("SW-1557: no known issue matching is said, and so is no known-issues project", async () => {
+  useKi({ empty: "KI" });
+  expect(await searched()).toEqual({
+    stdout: ["SW-9  To Do  x"],
+    stderr: 'No known issue in KI matches "words".\n',
+  });
+  useKi({ projects: [{ ...WITH_KI, knownIssues: undefined }], empty: "" });
+  s.default = s.projects[0];
+  expect(await searched()).toEqual({
+    stdout: ["SW-9  To Do  x"],
+    stderr: "No known-issues project is set for sw (known_issues in config.yaml).\n",
+  });
+});
+
+it("SW-1557: a failed known-issues search exits 1, never reads as no match", async () => {
+  useKi({ fails: "KI" });
+  await expect(searched()).rejects.toThrow("exit 1");
+  expect(s.errors).toEqual(["Could not search the known issues in KI: HTTP 500"]);
+});
+
+it("SW-1557: a key the project only falls back for says its known issues were not searched", async () => {
+  useKi();
+  expect(await searched({ project: "ZZ" })).toEqual({
+    stdout: ["ZZ-9  To Do  x"],
+    stderr: "Known issues not searched: ZZ is not the Jira project of sw.\n",
+  });
+});
+
+it("SW-1557: a GitHub project isn't pointed at a setting it can't have", async () => {
+  const acme = { name: "acme", tracker: "github", scope: {}, default: true };
+  useKi({ projects: [acme], default: acme });
+  expect((await searched()).stderr).toBe("No known-issues project is set for acme.\n");
+});
+
+it("SW-1557: --project <known-issues key> searches only that project", async () => {
+  useKi();
+  expect(await searched({ project: "KI" })).toEqual({ stdout: ["KI-9  To Do  x"], stderr: "" });
+  expect(s.asked.map((a) => a.call)).toEqual(["search"]);
 });
 
 it("no default Jira project: a bare key fails naming project add", async () => {

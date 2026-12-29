@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { loadProjects, projectProblems } = await import("../dist/projects.js");
+const { loadProjects, projectProblems, projectRow } = await import("../dist/projects.js");
 
 const yaml = (await import("yaml")).default;
 const cfg = (text) => yaml.parse(text);
@@ -46,6 +46,31 @@ projects:
 test("no projects: is no projects and no problems", () => {
   assert.deepEqual(loadProjects({}), []);
   assert.deepEqual(projectProblems({ overrides: { issue_tracker: "github" } }), []);
+});
+
+test("known_issues: a Jira key of another project, upper-cased; each other value is refused (SW-1557)", () => {
+  const jira = (known, key = ", project: SW") =>
+    cfg(
+      `projects:\n  p: { tracker: { id: jira, site: "https://x.atlassian.net", email: a@b.c${key} }, known_issues: ${known} }`,
+    );
+  assert.deepEqual(projectProblems(jira("ki")), []);
+  const [p] = loadProjects(jira("ki"));
+  assert.equal(p.knownIssues, "KI");
+  assert.equal(projectRow(p).knownIssues, "KI");
+  // A project with no key of its own can have one too.
+  assert.equal(loadProjects(jira("KI", ""))[0].knownIssues, "KI");
+  for (const [c, why] of [
+    [jira("sw"), "known_issues must be another project than tracker.project"],
+    [jira("KI-1"), "known_issues must be a Jira project key (e.g. KI)"],
+    [jira('""'), "known_issues must be a Jira project key (e.g. KI)"],
+    [
+      cfg("projects:\n  p: { tracker: { id: github, org: o }, known_issues: KI }"),
+      "known_issues works only on a Jira project",
+    ],
+  ]) {
+    assert.deepEqual(projectProblems(c), [`projects.p: ${why}`]);
+    assert.deepEqual(loadProjects(c), []);
+  }
 });
 
 test("each fault is named; only the valid project loads", () => {

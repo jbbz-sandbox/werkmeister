@@ -613,8 +613,8 @@ as a label.
 A project is where a workspace's tickets come from: a tracker with its scope, and optionally a
 board and its own status names, and optionally the repos whose work it tracks. It holds no
 services. Every workspace records its project, and a machine needs at least one. Add them with
-`werkmeister project add` or in `machine setup` section 5, not by hand; `repos:` is the one key you
-add in config.yaml yourself (see [A repo's project](#a-repos-project) below).
+`werkmeister project add` or in `machine setup` section 5, not by hand; you add `repos:`
+(see [A repo's project](#a-repos-project) below) and `known_issues:` in config.yaml yourself.
 
 ```yaml
 projects:
@@ -624,6 +624,7 @@ projects:
     issue_statuses: { in_review: In Review }         # optional: starts from the tracker's defaults
     repos: [werkmeister]                             # optional: checkouts whose new workspaces take this project, and whose components `issue create` uses
     group_cap: 15                                    # optional: the group size for /triage and `issue create`, shown in the root CLAUDE.md
+    known_issues: KI                                 # optional, Jira only: the Jira project for this project's known issues
     default: true                                    # optional: at most one project
   acme:
     tracker: { id: github, org: acme, repos: [acme/web, acme/api] }   # org and repos optional
@@ -631,6 +632,13 @@ projects:
 ```
 
 Names are lowercase letters, digits and single hyphens.
+
+**Known issues.** `known_issues` names a second Jira project on the same site for one-off problems that
+don't meet the bar for a ticket. The post-mortem records them there instead of in the workspaces root's
+`KNOWN-ISSUES.md`, so every machine sees the same list and a repeat becomes a ticket. `werkmeister issue
+search` looks there too, closed ones included. Create the Jira project first, with a `Done` status, then
+add the key and run `werkmeister machine config --check`. An existing `KNOWN-ISSUES.md` is still searched,
+and `/triage` empties it over time. Without the key, known issues stay in that file.
 
 <a id="shared-projects"></a>**Shared projects.** A team keeps the fields that are the same for everyone in one file,
 `.werkmeister/projects.yaml` in the repo `overrides.standards_dir` points at. It has the same shape as `projects:` above:

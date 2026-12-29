@@ -13,6 +13,7 @@
  *       issue_statuses: { in_review: In Review }
  *       repos: [werkmeister]
  *       group_cap: 15
+ *       known_issues: KI
  *       default: true
  *     acme:
  *       tracker: { id: github, org: acme, repos: [acme/web] }
@@ -50,6 +51,8 @@ export interface Project {
   repos: string[];
   /** `group_cap`: triage's group size for this project; unset → triage's default. */
   groupCap?: number;
+  /** `known_issues` (SW-1557): the Jira project, on the same site, that holds this project's known issues. */
+  knownIssues?: string;
 }
 
 /** Same as workspace.schema.json's `project`. */
@@ -121,6 +124,7 @@ export function projectRow(p: Project) {
     ...(org ? { org } : {}),
     ...(repos ? { repos } : {}),
     ...(p.board ? { board: p.board } : {}),
+    ...(p.knownIssues ? { knownIssues: p.knownIssues } : {}),
     default: p.default,
   };
 }
@@ -180,6 +184,14 @@ export function parse(name: string, raw: unknown): Project | string {
   const cap = raw.group_cap;
   if (cap !== undefined && !(Number.isInteger(cap) && (cap as number) > 0))
     return "group_cap must be a positive integer";
+  let knownIssues: string | undefined;
+  if (raw.known_issues !== undefined) {
+    if (id !== "jira") return "known_issues works only on a Jira project";
+    knownIssues = str(raw.known_issues).toUpperCase();
+    if (!JIRA_KEY_RE.test(knownIssues)) return "known_issues must be a Jira project key (e.g. KI)";
+    if (knownIssues === scope.project)
+      return "known_issues must be another project than tracker.project";
+  }
   return {
     name,
     tracker: id as TrackerId,
@@ -189,6 +201,7 @@ export function parse(name: string, raw: unknown): Project | string {
     default: raw.default === true,
     repos,
     ...(cap !== undefined ? { groupCap: cap as number } : {}),
+    ...(knownIssues ? { knownIssues } : {}),
   };
 }
 

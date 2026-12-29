@@ -155,6 +155,15 @@ test("the block holds every section, the routing rows and both wave rules", () =
   assert.ok(text.includes("Release at the end of every wave"));
 });
 
+test("the block says where known issues are kept (SW-1557)", () => {
+  assert.match(renderRootBlock(PROJECTS), /\n\| `KNOWN-ISSUES\.md` \| one-off problems/);
+  assert.doesNotMatch(renderRootBlock(PROJECTS), /Known issues: Jira project/);
+  assert.match(
+    renderRootBlock([ACME, { ...ZETA, knownIssues: "KI" }]),
+    /Triage groups of up to 6 tickets\. Known issues: Jira project `KI`\.\n/,
+  );
+});
+
 test("project text comes from config alone: default first, cap and board from projects", () => {
   const text = renderRootBlock(PROJECTS);
   for (const re of [/\bSW\b/, /SW-\d/, /jory-group/, /board 1\b/, /\bJay\b/, /\b15\b/])

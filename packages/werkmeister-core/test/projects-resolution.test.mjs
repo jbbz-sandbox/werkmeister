@@ -46,6 +46,28 @@ test("refs resolve to the project whose scope holds them; outside every scope, a
     { config: TWO },
   ));
 
+const site = (name, host, key, more = "") =>
+  `  ${name}:\n    tracker: { id: jira, site: "https://${host}.atlassian.net", email: a@b.c${key ? `, project: ${key}` : ""} }\n${more}`;
+const KI = "    known_issues: KI\n";
+const resolved = (config, text) =>
+  withSandboxHome(() => it.resolveProject({ text }).name, { config: `projects:\n${config}` });
+
+test("a known-issues ref resolves to the project that names the key, not the default or a catch-all (SW-1557)", async () => {
+  const main = site("main", "a", "MA", "    default: true\n");
+  const sw = site("sw", "b", "SW", KI);
+  assert.equal(await resolved(main + sw, "KI-5"), "sw");
+  assert.equal(await resolved(main + sw + site("wide", "c"), "KI-5"), "sw");
+  assert.equal(await resolved(main + sw, "KIX-5"), "main");
+  // A project that tracks the key itself wins.
+  assert.equal(await resolved(main + sw + site("own", "c", "KI"), "KI-5"), "own");
+  // Two projects on one site can share it.
+  assert.equal(await resolved(sw + site("app", "b", "AP", KI), "KI-5"), "app");
+  await assert.rejects(
+    async () => resolved(sw + site("app", "a", "AP", KI), "KI-5"),
+    /KI-5 is in the scope of more than one project \(app, sw\)/,
+  );
+});
+
 test("a project named but not configured is an error naming project add", () =>
   withSandboxHome(
     () => {

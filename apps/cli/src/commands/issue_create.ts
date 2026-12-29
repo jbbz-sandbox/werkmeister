@@ -20,6 +20,7 @@ import {
   type Project,
   projectOf,
 } from "werkmeister-core/issue_tracker";
+import { loadProjects } from "werkmeister-core/projects";
 import { loadConfigFile } from "werkmeister-core/workspace_prompts";
 import { error, success, warn } from "../lib/config.js";
 
@@ -112,7 +113,13 @@ export async function fileIssue(
   workspace: string | null,
 ): Promise<void> {
   const links = linksFrom(args, issue, tracker);
-  const component = componentFrom(args, issue.body, project, workspace);
+  // SW-1557: a known issue is off the board: no component, rank or group.
+  const isKnownIssue = loadProjects().some(
+    (p) => p.knownIssues === issue.project && p.scope.site === project?.scope.site,
+  );
+  if (isKnownIssue && args.component)
+    fail(`--component does not apply in ${issue.project}, a known-issues project.`);
+  const component = isKnownIssue ? null : componentFrom(args, issue.body, project, workspace);
   let created: Issue | undefined;
   try {
     created = await tracker.createIssue?.(issue);
@@ -136,6 +143,7 @@ export async function fileIssue(
     }
     success(`Linked ${from} ${kind === "relates" ? "relates to" : kind} ${to}.`);
   }
+  if (!component) return;
   const lines = await placeIssue(tracker, {
     ...links,
     ref,

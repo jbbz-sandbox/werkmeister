@@ -6,7 +6,7 @@
 
 import { resolveIssueStatuses } from "./issue_status.js";
 import { jiraCredsFor } from "./jira_auth.js";
-import { jiraBoardColumnsAs, jiraProjectStatusesRest } from "./jira-rest.js";
+import { JiraRestError, jiraBoardColumnsAs, jiraProjectStatusesRest } from "./jira-rest.js";
 import type { Project } from "./projects.js";
 
 /** `problems`: config naming something Jira lacks. `notes`: why a part was not checked. */
@@ -18,7 +18,23 @@ export interface WorkflowCheck {
 const has = (names: string[], want: string) =>
   names.some((n) => n.toLowerCase() === want.toLowerCase());
 
-/** Compare *p*'s `issue_statuses` and `board.ready` with its Jira workflow and board. Never throws; GitHub projects get an empty result. */
+/** *p*'s `known_issues` project, *key*: Jira shows it, and it has the Done status the skills close a known issue with. */
+async function checkKnownIssues(p: Project, key: string, out: WorkflowCheck): Promise<void> {
+  const at = `projects.${p.name}: known_issues`;
+  try {
+    const statuses = (await jiraProjectStatusesRest({ ...p.scope, project: key })) ?? [];
+    if (!has(statuses, "Done"))
+      out.problems.push(
+        `${at} "${key}" has no Done status (it has: ${statuses.join(", ")}) — add one to its workflow`,
+      );
+  } catch (e) {
+    if (e instanceof JiraRestError && e.status === 404)
+      out.problems.push(`${at} "${key}" is not a Jira project you can see on ${p.scope.site}`);
+    else out.notes.push(`${at} not checked: ${(e as Error).message}`);
+  }
+}
+
+/** Compare *p*'s `issue_statuses`, `known_issues` and `board.ready` with its Jira. Never throws; GitHub projects get an empty result. */
 export async function workflowProblems(p: Project): Promise<WorkflowCheck> {
   const out: WorkflowCheck = { problems: [], notes: [] };
   if (p.tracker !== "jira") return out;
@@ -47,6 +63,7 @@ export async function workflowProblems(p: Project): Promise<WorkflowCheck> {
       out.notes.push(`${at}: workflow not checked: ${(e as Error).message}`);
     }
   }
+  if (p.knownIssues) await checkKnownIssues(p, p.knownIssues, out);
   if (p.board) {
     try {
       const columns = await jiraBoardColumnsAs(creds, p.board.id);

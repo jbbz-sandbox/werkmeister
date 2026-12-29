@@ -38,6 +38,45 @@ function workspace(yml: string) {
 const create = (project: string, ws: string) =>
   unattendedCreateRefusal({ project, bodyFile: path.join(ws, "followup.md") }, ws);
 
+it("SW-1557: files and links in its own project's known issues too, and in no other project's", () => {
+  const ki = { known_issues: "KI" };
+  gc.save({
+    projects: {
+      werkmeister: jira("SW", ki),
+      other: jira("OT", { known_issues: "OK", default: true }),
+    },
+  });
+  for (const ws of [workspace("project: werkmeister\n"), workspace("issue_id: SW-8\n")]) {
+    expect(create("KI", ws)).toBeNull();
+    expect(create("SW", ws)).toBeNull();
+    for (const key of ["OK", "OT", "KIX"])
+      expect(create(key, ws)).toMatch(
+        new RegExp(`project \\(SW, or its known issues in KI\\), not '${key}'`),
+      );
+    const args = (more: Record<string, unknown>) =>
+      unattendedCreateRefusal(
+        { project: "KI", bodyFile: path.join(ws, "followup.md"), ...more },
+        ws,
+      );
+    expect(args({ relates: ["SW-8", "KI-2"], blocks: ["KI-3"], blockedBy: ["KI-4"] })).toBeNull();
+    for (const k of ["relates", "blocks", "blockedBy"])
+      expect(args({ [k]: ["KI-2", "OK-1"] })).toMatch(/links only to .*, not 'OK-1'/);
+    expect(args({ bodyFile: "-" })).toMatch(/Stdin is refused/);
+    expect(args({ bodyFile: "/etc/hostname" })).toMatch(/must be a file inside the workspace/);
+    expect(args({ bodyFile: path.join(ws, ".werkmeister", "workspace.yml") })).toMatch(/dot-path/);
+  }
+  // An issue no project holds falls back to the default, whose known issues are not this workspace's.
+  expect(create("OK", workspace("issue_id: ZZ-1\n"))).toMatch(/\(ZZ\), not 'OK'/);
+  // The right key on another site.
+  const ws = workspace("issue_id: SW-8\n");
+  const at = (site: string) =>
+    unattendedCreateRefusal({ project: "KI", bodyFile: path.join(ws, "followup.md") }, ws, site);
+  expect(at("https://x.atlassian.net")).toBeNull();
+  expect(at("https://y.atlassian.net")).toMatch(
+    /own project's Jira site \(https:\/\/x\.atlassian\.net\)/,
+  );
+});
+
 it("with no issue_id, files in the workspace's project, else the default project, and nowhere else", () => {
   const mapped = workspace("project: werkmeister\n");
   expect(create("SW", mapped)).toBeNull();

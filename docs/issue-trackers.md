@@ -129,6 +129,7 @@ For a proxy allow-list or token scopes. Werkmeister talks to Jira REST API v2, e
 - `GET /rest/api/3/myself`: the health check
 - `GET /rest/api/2/issue/<KEY>`: issue cards, briefings, form prefill
 - `GET /rest/api/2/search/jql`: batch status lookup
+- `GET /rest/api/2/project/<KEY>/statuses`: `machine config --check`'s `issue_statuses` and `known_issues` checks
 - `GET /rest/api/2/issue/createmeta/<PROJECT>/issuetypes` and `POST /rest/api/2/issue`: `issue create`
 - `GET` and `POST /rest/api/2/issue/<KEY>/transitions`, `POST /rest/api/2/issue/<KEY>/comment`: status moves and comments
 - `POST /rest/api/2/issueLink`: "relates to" and "blocks" links
