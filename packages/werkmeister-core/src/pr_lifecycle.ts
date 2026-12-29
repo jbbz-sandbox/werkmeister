@@ -4689,6 +4689,8 @@ const FAILED_STATUS = new Set(["FAILURE", "ERROR"]);
 const PENDING_STATUS = new Set(["PENDING", "EXPECTED"]);
 // The session's own replies post as the same GitHub account; this footer is how they differ.
 const OWN_FOOTER = "Generated with [Claude Code]";
+// A CI report posted as a comment (ci.yml's coverage-comment job) starts with this: a table, not feedback.
+const QUIET_MARKER = "<!-- werkmeister:quiet";
 
 /** The first error lines of `gh run view --job <id> --log-failed`: `<job>\t<step>\t<time> <text>` per line. */
 export function failureExcerpt(log: string): string {
@@ -5168,7 +5170,7 @@ async function wakeEvents(
       quote: quoteOf(c.user?.login, c.body ?? "", `${c.path}${c.line ? `:${c.line}` : ""}`),
     })),
   ]
-    .filter((i) => i.at && !i.body.includes(OWN_FOOTER))
+    .filter((i) => i.at && !i.body.includes(OWN_FOOTER) && !i.body.startsWith(QUIET_MARKER))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const newest = items.at(-1)?.at;
   const since = reason(f.fm["notified_review"]);

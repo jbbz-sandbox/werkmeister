@@ -5757,6 +5757,27 @@ test("claimCallbacks: a review wake lists the unresolved threads; a review_asks 
   }
 });
 
+test("claimCallbacks: a comment that starts with the quiet marker doesn't wake; one that quotes it does", async () => {
+  const comment = (body) => ({
+    author: { login: "github-actions" },
+    body,
+    createdAt: "2026-10-31T10:00:00Z",
+  });
+  const marker = "<!-- werkmeister:quiet coverage -->";
+  for (const [body, wakeCount] of [
+    [`${marker}\n\n## Coverage`, 0],
+    [`Why ${marker}?`, 1],
+  ]) {
+    const ws = icmWorkspace({ files: { app: openFile() } });
+    try {
+      const r = await claim(ws, deps([openView({ comments: [comment(body)] }), INLINE([])]));
+      assert.equal(wakes(r).length, wakeCount, body);
+    } finally {
+      clean(ws);
+    }
+  }
+});
+
 test("claimCallbacks: inline comments are quoted with path:line; the session's own replies don't wake", async () => {
   const ws = icmWorkspace({ files: { app: openFile() } });
   try {
