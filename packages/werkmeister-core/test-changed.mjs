@@ -42,6 +42,19 @@ function resolve(from, spec) {
   return p;
 }
 
+const SRC = "src/(?!.*__tests__/).*\\.ts$";
+/** Tests that read whole folders, so no import or file name ties them to a change, and the repo paths each reads (SW-1639). */
+const SCANS = {
+  "test/fixture-env.test.mjs": `^(packages/werkmeister-core|apps/cli)/${SRC}`,
+  "test/temp-home-path-overrides.test.mjs": `^(packages/werkmeister-core|apps/cli)/${SRC}`,
+  "test/sdk-examples.test.mjs": `^packages/werkmeister-core/${SRC}`,
+  "test/state-home.test.mjs":
+    "^(apps|packages)/[^/]+/src/(?!.*(__tests__|\\.test\\.)).*\\.(ts|tsx|mjs|js)$",
+  "test/create-entry-guard.test.mjs": "^(apps|plugins)/(?!.*\\.test\\.).*\\.(ts|tsx|mjs|js)$",
+  "test/force-exit.test.mjs":
+    "^((apps|packages|plugins)/[^/]+/)?package\\.json$|^(apps|packages|plugins|scripts)/.*\\.mjs$",
+};
+
 /** What to run for `changed` (repo-relative paths); `pkg` is core's repo-relative dir, `pkgDir` its absolute path. */
 export function selectTests({ changed, pkg, pkgDir, base = "the base" }) {
   if (changed.includes("pnpm-lock.yaml")) return { mode: "full", reason: "pnpm-lock.yaml changed" };
@@ -103,12 +116,17 @@ export function selectTests({ changed, pkg, pkgDir, base = "the base" }) {
     }
   }
   // A test the branch deletes still starts a walk; node --test can't run a file that's gone (SW-730).
-  const files = Object.keys(why)
-    .filter((f) => fs.existsSync(path.join(pkgDir, f)))
-    .sort();
+  const exists = (f) => fs.existsSync(path.join(pkgDir, f));
+  // Before the scans: a core file only a scan reads has no test of its own, so the whole suite still runs.
+  if (inPkg.length && !Object.keys(why).some(exists))
+    return { mode: "full", reason: `${inPkg[0]} reached no test` };
+  for (const [scan, reads] of Object.entries(SCANS)) {
+    const read = changed.find((f) => new RegExp(reads).test(f));
+    if (read && !(scan in why)) why[scan] = read;
+  }
+  const files = Object.keys(why).filter(exists).sort();
   if (files.length) return { mode: "some", files, why };
-  if (!inPkg.length) return { mode: "none", reason: `no werkmeister-core changes since ${base}` };
-  return { mode: "full", reason: `${inPkg[0]} reached no test` };
+  return { mode: "none", reason: `no werkmeister-core changes since ${base}` };
 }
 
 /** The command to run for a selection, or null when there is nothing to run. */
