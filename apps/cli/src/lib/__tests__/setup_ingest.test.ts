@@ -79,6 +79,7 @@ const BROKER =
   "repo:\n  github_ingest:\n    broker_url: https://b.example/\n    client_id: Iv1.x\n";
 const LATER = "Run werkmeister machine ingest-login in a terminal.";
 const tty = process.stdin.isTTY;
+const realPath = process.env.PATH;
 let home: string;
 let printed: string[];
 let requests: string[];
@@ -126,6 +127,8 @@ beforeEach(() => {
   write(".werkmeister/config.yaml", `version: 1\npaths:\n  repos_root: ${home}/repos\n`);
   write("repos/app/.werkmeister/services.yaml", BROKER);
   isolateHome(home);
+  // No real CLI: gh can still write its state under HOME after it exits, which fails the rmSync below.
+  process.env.PATH = path.join(home, "no-bin");
   process.env.WERKMEISTER_CONFIG_FILE = path.join(home, ".werkmeister", "config.yaml");
   process.stdin.isTTY = true;
   for (const list of [said, restarted, asked]) list.length = 0;
@@ -154,6 +157,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   syncBuiltinESMExports();
   vi.unstubAllGlobals();
+  process.env.PATH = realPath;
   restoreHome();
   delete process.env.WERKMEISTER_CONFIG_FILE;
   fs.rmSync(home, { recursive: true, force: true });

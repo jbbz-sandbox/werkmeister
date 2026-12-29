@@ -102,6 +102,7 @@ import { isolateHome, restoreHome } from "./helpers/sandbox_home.js";
 // Never the real home: setup runs the real projectsStep, which migrates (and stamps workspaces in)
 // whatever config, secrets and workspaces root it finds. A test may point at its own config on top.
 const realHome = nodeOs.homedir();
+const realPath = process.env.PATH;
 let tmpHome: string;
 beforeEach(() => {
   tmpHome = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "setup-home-"));
@@ -110,8 +111,11 @@ beforeEach(() => {
   nodeFs.writeFileSync(file, "version: 1\n");
   process.env.WERKMEISTER_CONFIG_FILE = file;
   isolateHome(tmpHome);
+  // No real CLI either: gh can still write its state under HOME after it exits, which fails the rmSync below.
+  process.env.PATH = nodePath.join(tmpHome, "no-bin");
 });
 afterEach(() => {
+  process.env.PATH = realPath;
   restoreHome();
   delete process.env.WERKMEISTER_CONFIG_FILE;
   nodeFs.rmSync(tmpHome, { recursive: true, force: true });
