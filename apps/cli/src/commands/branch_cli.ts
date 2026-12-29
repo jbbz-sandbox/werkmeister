@@ -8,6 +8,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { parseArgs } from "node:util";
 import { containerOf, sandboxRoot } from "werkmeister-core/config";
 import { readEnvFile } from "werkmeister-core/env_file";
 import { gitEnv } from "werkmeister-core/proc";
@@ -34,17 +35,36 @@ export async function run(argv: string[]): Promise<void> {
     return refuse(
       `runs only ${ALLOWED.map((v) => `\`${v}\``).join(", ")}; got \`${argv.join(" ")}\``,
     );
+  // `feature up infra` and `feature stop infra` act on the shared containers, not a workspace (SW-1654).
+  if (argv.slice(2).includes("infra"))
+    return refuse("not for `infra`, which every workspace shares: use the installed CLI");
   const ws = workspaceAbove(process.cwd());
   if (!ws) return refuse("not inside a workspace: no .werkmeister/workspace.yml above the cwd");
+  let feature = "";
+  try {
+    feature = readEnvFile(path.join(ws, ".env"))["FEATURE"] ?? "";
+  } catch {}
+  feature ||= "<feature>";
+  // Another feature is another workspace's containers (SW-1654). Only these options: one that
+  // commander knows and this parse doesn't, as `-w` or `--log-level`, can hide another feature's name.
+  const { positionals } = parseArgs({
+    args: argv,
+    strict: false,
+    options: { service: { type: "string" } },
+  });
+  if (
+    ["up", "stop"].includes(argv[1]) &&
+    argv[0] === "feature" &&
+    (argv.some((a) => a.startsWith("-") && !/^--(dev$|service(=|$))/.test(a)) ||
+      positionals.slice(2).some((name) => name !== feature))
+  )
+    return refuse(
+      `only for this workspace's feature, \`${feature}\`, with --dev or --service; got \`${argv.join(" ")}\``,
+    );
   const wt = repoDirs(ws).find((d) => fs.existsSync(path.join(d, "apps", "cli", "werkmeister")));
   if (!wt) return refuse(`no werkmeister worktree in ${ws}`);
   const main = path.join(wt, "apps", "cli", "dist", "main.js");
   if (!fs.existsSync(main)) {
-    let feature = "";
-    try {
-      feature = readEnvFile(path.join(ws, ".env"))["FEATURE"] ?? "";
-    } catch {}
-    feature ||= "<feature>";
     return refuse(
       `${main} is not built. Build it in the container: ` +
         `docker exec -w /app ${containerOf(feature, "werkmeister-core")} pnpm turbo run build --filter=werkmeister`,

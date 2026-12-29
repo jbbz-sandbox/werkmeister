@@ -24,6 +24,7 @@ const VARS = [
   "WERKMEISTER_TIMEOUT_SCALE",
   "WERKMEISTER_TEMP_HOME",
   "WERKMEISTER_FIXTURE",
+  "WERKMEISTER_BRANCH_CLI",
 ];
 const SAVED = Object.fromEntries(VARS.map((v) => [v, process.env[v]]));
 
@@ -107,6 +108,19 @@ test("starts nothing and exits early when no repo that is on declares a forward 
   const reporter = collectingReporter();
   assert.equal(await withReporter(reporter, async () => ensurePortForwardsHealthy()), "failed");
   assert.match(reporter.text(), /not started: no repo that is on declares a k8s forward/);
+  assert.throws(() => statSync(upLog), /ENOENT/, "compose up never ran");
+  assert.throws(() => statSync(path.join(home, "kubectl.log")), /ENOENT/, "kubectl never ran");
+});
+
+test("under branch-cli it writes and restarts nothing, and names the command that does (SW-1654)", async () => {
+  process.env.WERKMEISTER_BRANCH_CLI = "1";
+  // A cluster that answers, so only the branch-cli check stops the restart.
+  stub("kubectl", path.join(home, "bin"), `echo "$*" >> "${path.join(home, "kubectl.log")}"`);
+
+  const reporter = collectingReporter();
+  assert.equal(await withReporter(reporter, async () => ensurePortForwardsHealthy()), "failed");
+  assert.match(reporter.text(), /werkmeister infra connect --k8s/);
+  assert.ok(statSync(kubeconfig).isDirectory(), "kubeconfig left as it was");
   assert.throws(() => statSync(upLog), /ENOENT/, "compose up never ran");
   assert.throws(() => statSync(path.join(home, "kubectl.log")), /ENOENT/, "kubectl never ran");
 });
