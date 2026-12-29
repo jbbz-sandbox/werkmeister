@@ -77,6 +77,16 @@ it("SW-1557: files and links in its own project's known issues too, and in no ot
   );
 });
 
+it("SW-1557: refused on every site when projects on two sites hold its own issue's key", () => {
+  const far = { ...jira("SW").tracker, site: "https://y.atlassian.net" };
+  gc.save({ projects: { werkmeister: jira("SW"), far: { tracker: far } } });
+  const ws = workspace("issue_id: SW-8\n");
+  for (const site of ["https://x.atlassian.net", "https://y.atlassian.net"])
+    expect(
+      unattendedCreateRefusal({ project: "SW", bodyFile: path.join(ws, "followup.md") }, ws, site),
+    ).toMatch(/own project's Jira site \(more than one project holds SW\)/);
+});
+
 it("with no issue_id, files in the workspace's project, else the default project, and nowhere else", () => {
   const mapped = workspace("project: werkmeister\n");
   expect(create("SW", mapped)).toBeNull();
