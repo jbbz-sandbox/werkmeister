@@ -1,6 +1,6 @@
 # Guardrails
 
-What stops an agent in a workspace from doing X? Seven things do. This page says, for each, what it blocks, when it applies, which harnesses enforce it, where it leaks and how to get past it legitimately. The detail stays in the feature docs it links to.
+What stops an agent in a workspace from doing X? Eight things do. This page says, for each, what it blocks, when it applies, which harnesses enforce it, where it leaks and how to get past it legitimately. The detail stays in the feature docs it links to.
 
 **None of them is a security boundary.** They steer an agent that is trying to follow the rules. Most are prefix or pattern matches, and each hook fails open: if it errors, the action goes through. Do not rely on one to contain an agent you do not trust.
 
@@ -12,6 +12,7 @@ What stops an agent in a workspace from doing X? Seven things do. This page says
 | [Standards gate](#standards-gate) | the first edit before standards are loaded | yes | yes | yes | no hooks |
 | [Queued-session deny](#queued-session-deny) | container and CPU commands while queued or paused | yes | yes | yes | no hooks |
 | [Scheduler budget](#scheduler-budget-and-admission) | starting a feature that does not fit the machine | yes | yes | yes | yes |
+| [Home read guard](#home-read-guard) | reading the person's own `~/.werkmeister` | yes | yes | yes | no hooks |
 | [Stop guard](#stop-guard) | ending a turn with an unasked `status: proposed` item | yes | no | no | no |
 
 The Codex column follows [Harnesses](harnesses.md), which says Codex gets the same hooks; it has not been run against each guardrail here. A generic MCP harness (`harness: mcp`) has no hooks, so no guardrail that is a hook runs there.
@@ -75,6 +76,16 @@ Detail: [CLI reference, werkmeister feature up](cli-reference.md): "What a queue
 - **Get past it.** Wait, free a slot with `werkmeister feature down` on another feature, or raise the `budget` keys in the machine config.
 
 Detail: [CLI reference, werkmeister budget status](cli-reference.md), [Docker resource optimization](docker-resource-optimization.md).
+
+## Home read guard
+
+- **Blocks / lets through.** Denies a direct read of the person's `~/.werkmeister` (`config.yaml`, `services.yaml`, `secrets.env` and the rest): the Read, Grep, Glob and LS tools, a `<` redirect, and shell readers such as `cat`, `grep`, `sed`, `jq`, `ls` and `find`. It looks inside `sh -c` and `eval` too. The message names what to use instead: the repo's own `.werkmeister/services.yaml`, `werkmeister project list`, `werkmeister machine config`, or asking the person. Lets through every `werkmeister` command. That includes `werkmeister machine config --show`, which masks secrets and so is not such a read. Also lets through the standards folder (`~/.werkmeister/standards/` unless `overrides.standards_dir` moves it), which the stage contracts send a run to. The same goes for the generated files under `~/.werkmeister/infra/`, anything run through `with-temp-home`, and a command that only mentions the path, such as a grep pattern or a commit message. After `export HOME=…`, and inside `HOME=… sh -c '…'`, `~` is no longer the person's folder and passes; the absolute path is still refused.
+- **When it applies.** Every workspace, both strategies, interactive or autonomous. It is part of the agent-state hook, so an existing workspace gets it with the CLI upgrade.
+- **Harnesses.** Claude Code, Codex and OpenCode. Not MCP.
+- **Known gaps.** A script, `python3` or `node`, a command inside `docker exec`, a path held in a variable, and a program not on its list still read. So does a Grep over a folder above it, such as the home folder, and a brace list that steps out of the standards folder (`standards/{a,../secrets.env}`). The guard follows `HOME=…` in the order written, so an assignment the shell never keeps (`export HOME=/tmp/x | true`) still excuses `~`. The other way round, `HOME=/tmp/x sh -c "cat \$HOME/.werkmeister/…"` is refused although it reads the temp folder; single quotes pass. A relocated config guards the whole folder it lies in, so keep it in a folder of its own. The hook fails open.
+- **Get past it.** Use the named command, or read the file in your own terminal.
+
+Source: `packages/werkmeister-core/src/home_guard.ts` and its tests (`home-guard.test.mjs`).
 
 ## Stop guard
 
