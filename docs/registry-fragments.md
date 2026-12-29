@@ -19,6 +19,9 @@ an unexpected top-level key):
 repo:                             # optional; settings for the whole repo
   standards: [engineering]        # optional; replaces the default coding standards, [] for none. See "Choosing standards"
   standards_remove: [comments]    # optional; standards this repo never gets
+  github_ingest:                  # optional; the push events stack `machine setup` signs in to. See github-ingest.md
+    broker_url: https://<id>.lambda-url.<region>.on.aws/
+    client_id: Iv23...
 services:
   my-api:
     path: services/my-api         # within the repo; `.` for the whole repo; a `..` segment fails the merge

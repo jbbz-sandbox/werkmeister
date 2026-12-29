@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { loadConfig } from "./config.js";
+import { loadConfig, loadReposConfig } from "./config.js";
 import { INGEST_SECRET_KEYS, writeSecret } from "./global_config.js";
 import { getSecretsPath, loadSecrets } from "./secrets.js";
 
@@ -85,6 +85,19 @@ export function githubIngestBrokerConfig(): { brokerUrl: string; clientId: strin
   return isHttpsUrl(brokerUrl) && clientId ? { brokerUrl, clientId } : null;
 }
 
+/** Each distinct broker the registry names (`repo.github_ingest` in a repo's fragment), with the first repo naming it. */
+export function registryBrokers(): { repo: string; brokerUrl: string; clientId: string }[] {
+  const out = new Map<string, { repo: string; brokerUrl: string; clientId: string }>();
+  for (const [repo, entry] of Object.entries(loadReposConfig())) {
+    const brokerUrl = String(entry?.github_ingest?.broker_url ?? "").trim();
+    const clientId = String(entry?.github_ingest?.client_id ?? "").trim();
+    const key = `${brokerUrl} ${clientId}`;
+    if (isHttpsUrl(brokerUrl) && clientId && !out.has(key))
+      out.set(key, { repo, brokerUrl, clientId });
+  }
+  return [...out.values()];
+}
+
 export function isHttpsUrl(s: string): boolean {
   try {
     return new URL(s).protocol === "https:";
@@ -98,7 +111,7 @@ export class IngestSignInExpired extends Error {
   override name = "IngestSignInExpired";
 }
 
-/** A non-200 from the broker: 403 means the user isn't on the stack's AllowedUserIds. */
+/** A non-200 from the broker: 403 means the user can read no repo the stack serves. */
 export class BrokerError extends Error {
   override name = "BrokerError";
   constructor(

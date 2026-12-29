@@ -699,6 +699,8 @@ export interface RepoEntry {
   format?: string;
   /** Tracker component → what it covers, with the path prefixes that belong to it (SW-1209). */
   components?: Record<string, string | { description: string; paths: string[] }>;
+  /** The shared github-ingest stack a machine signs in to; read by github_ingest.ts `registryBrokers` (SW-1454). */
+  github_ingest?: { broker_url: string; client_id: string };
   [key: string]: unknown;
 }
 

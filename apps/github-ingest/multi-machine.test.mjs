@@ -68,7 +68,6 @@ function world() {
   };
   const client = { send };
   const broker = makeBroker({
-    allowed: new Set(["583", "5831"]),
     region: "us-east-1",
     now: () => clock.t,
     github: { user: async (t) => USERS[t], repos: async () => ["o/app"] },

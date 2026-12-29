@@ -39,12 +39,11 @@ export class IngestStack extends Stack {
       minLength: 20,
       description: "The GitHub App's webhook secret.",
     });
-    // Empty by default so an existing deploy updates without it; the broker refuses everyone then.
-    const allowed = new CfnParameter(this, "AllowedUserIds", {
+    // No default: a deploy that forgets it fails, instead of locking every signed-in user out.
+    const owners = new CfnParameter(this, "AllowedOwners", {
       type: "String",
-      default: "",
-      allowedPattern: "^([0-9]+(,[0-9]+)*)?$",
-      description: "Comma-separated GitHub numeric user ids allowed to sign in at the broker.",
+      allowedPattern: "^[A-Za-z0-9-]+(,[A-Za-z0-9-]+)*$",
+      description: "Comma-separated GitHub owners; access to one of their repos allows sign-in.",
     });
 
     const dlq = new sqs.Queue(this, "Dlq", { retentionPeriod: FOURTEEN_DAYS });
@@ -114,7 +113,7 @@ export class IngestStack extends Stack {
       }),
     );
 
-    // Public on purpose: the broker checks the caller's GitHub token and AllowedUserIds itself.
+    // Public on purpose: the broker checks the caller's GitHub token and repo access itself.
     // No reserved concurrency: new accounts often can't reserve any without a quota increase.
     const broker = new lambda.Function(this, "Broker", {
       runtime: lambda.Runtime.NODEJS_22_X,
@@ -123,7 +122,7 @@ export class IngestStack extends Stack {
       timeout: Duration.seconds(30),
       memorySize: 128,
       environment: {
-        ALLOWED_USER_IDS: allowed.valueAsString,
+        ALLOWED_OWNERS: owners.valueAsString,
         TABLE_NAME: table.tableName,
         DLQ_ARN: dlq.queueArn,
         QUEUE_PREFIX: USER_QUEUE_PREFIX,
