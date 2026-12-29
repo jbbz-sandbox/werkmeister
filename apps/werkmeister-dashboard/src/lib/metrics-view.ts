@@ -587,6 +587,14 @@ export function postmortemLine(rows: SlicedRow[]): TrendLines {
   };
 }
 
+/** Bugs linked to a shipped ticket, per bucket (SW-1348). */
+export function escapedLine(rows: SlicedRow[]): TrendLines {
+  const n = rows.map((r) => r.slice?.escapedDefects ?? 0);
+  // All zero is "no data": before a rebuild the log holds none, and a flat line would claim zero defects.
+  const values = n.some((v) => v > 0) ? n : n.map(() => null);
+  return { cols: rows.map((r) => r.bucket), series: [{ key: "bugs", values, counts: n }] };
+}
+
 export const COVERAGE_KINDS = ["lines", "branches", "functions"] as const;
 
 /** Mean coverage % over the packages in each bucket, one series per kind; its count is the packages. */

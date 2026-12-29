@@ -28,6 +28,7 @@ import {
   costliestTickets,
   coverageLines,
   emptyText,
+  escapedLine,
   FLOW_LAYERS,
   firstPassLine,
   flowPoints,
@@ -627,7 +628,7 @@ function LeastCovered({ rows }: { rows: SlicedRow[] }) {
   );
 }
 
-/** SW-403: CI failures after a green gate, rework, post-mortem problems and main-branch coverage. */
+/** SW-403: CI failures after a green gate, rework, post-mortem problems, escaped defects (SW-1348) and main-branch coverage. */
 function QualitySection({ rows }: { rows: SlicedRow[] }) {
   const [p, setP] = useState<Pct>("p50");
   return (
@@ -666,6 +667,15 @@ function QualitySection({ rows }: { rows: SlicedRow[] }) {
           fmt={(n) => n.toFixed(1)}
           label="Post-mortem problem rows per closed run, per bucket"
           empty="No post-mortem in this range."
+        />
+      </Chart>
+      <Chart title="Escaped defects">
+        <Lines
+          trend={escapedLine(rows)}
+          colors={["var(--sd-err)"]}
+          fmt={(n) => String(Math.round(n))}
+          label="Bugs linked to a ticket after it shipped, per bucket"
+          empty="No escaped defect in this range. werkmeister metrics rebuild reads them from the tracker."
         />
       </Chart>
       <Chart title="Coverage (main branch)">

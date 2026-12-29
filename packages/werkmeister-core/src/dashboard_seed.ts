@@ -367,6 +367,10 @@ export function seedDashboardHome(
   ev(4840, "pr.open", "seed-closed-fast", { pr: prUrl(901) });
   ev(4830, "ci.result", "seed-closed-fast", { pr: prUrl(901), commit: "c901a", result: "ok" });
   ev(4600, "pr.merged", "seed-closed-fast", { pr: prUrl(901) });
+  // SW-1348: bugs linked after the weekly runs shipped, on both versions.
+  ev(12000, "defect.escaped", "seed-closed-3", { ticket: "SW-913", bug: "SW-930" });
+  ev(9000, "defect.escaped", "seed-closed-1", { ticket: "SW-911", bug: "SW-931" });
+  ev(8900, "defect.escaped", "seed-closed-2", { ticket: "SW-912", bug: "SW-932" });
 
   workspace("seed-abandoned", "SW-906", "abandoned", 4000, 2, "refactor");
   ev(3900, "stage.done", "seed-abandoned", { stage: "01_research", commit: "d1" });

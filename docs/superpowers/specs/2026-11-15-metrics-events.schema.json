@@ -47,6 +47,7 @@
         "ci.job",
         "session.start",
         "session.stop",
+        "defect.escaped",
         "test.run"
       ]
     },
@@ -102,6 +103,10 @@
       "description": "workspace.create, workspace.init: the run's workspace.yml work_type after the step (SW-1212), a built-in (feature, bugfix, refactor, spike, incident) or a workflow type; absent when the yml has none"
     },
     "ticket": { "type": "string", "description": "Tracker key, e.g. SW-753" },
+    "bug": {
+      "type": "string",
+      "description": "defect.escaped: the bug linked to the shipped ticket; one line per bug (SW-1348)"
+    },
     "session": { "type": "string", "description": "Claude session id (ask, answer, session.*)" },
     "version": {
       "type": "string",
@@ -340,6 +345,10 @@
     {
       "if": { "properties": { "event": { "enum": ["session.start", "session.stop"] } } },
       "then": { "required": ["session"] }
+    },
+    {
+      "if": { "properties": { "event": { "const": "defect.escaped" } } },
+      "then": { "required": ["ticket", "bug"] }
     }
   ],
   "examples": [
@@ -559,6 +568,14 @@
       "event": "session.start",
       "workspace": "sw-1158-metrics-run-id",
       "session": "14fe29e8-38ab-4c39-a88b-ed375cdcefb4"
+    },
+    {
+      "v": 1,
+      "at": "2026-11-27T10:00:00.000Z",
+      "event": "defect.escaped",
+      "workspace": "sw-753-incremental-tsc",
+      "ticket": "SW-753",
+      "bug": "SW-1201"
     }
   ]
 }

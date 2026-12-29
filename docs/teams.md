@@ -79,7 +79,7 @@ Werkmeister writes a metrics event log on each machine, `~/.werkmeister/metrics/
 |---|---|---|
 | Deployment frequency | `release` events, each with its tag. Release tags of each repo that sets `ship: tag` and `release_tag` in its fragment | None. Each teammate's `release` events reach your report through `werkmeister metrics rebuild`, and the report counts distinct releases per week (`releases`) |
 | Lead time for changes | The workspace's first Claude turn → `pr.merged` (the PR file's `merge_sha`) → `release`. The `metrics` report measures lead time from the first turn and cycle time from `issue.start`. `werkmeister pr status` finds the first release tag that contains the merge | The first commit isn't in the log. Read it from git if you want DORA's commit-to-release definition |
-| Change failure rate | `gate.end` with a nonzero exit; Auto-fix commits on the PR; bugs filed from a workspace (their `Workspace:` field); abandoned workspaces (`closeout.md`); `postmortem.md` findings | No single "failed change" event. You count these by hand |
+| Change failure rate | `gate.end` with a nonzero exit; Auto-fix commits on the PR; bugs filed from a workspace (their `Workspace:` field); abandoned workspaces (`closeout.md`); `postmortem.md` findings; `defect.escaped`, a Jira bug linked to a ticket after it shipped, logged by `werkmeister metrics rebuild` and charted per week and version in the Metrics tab | No single "failed change" event. Escaped defects count bugs, not failed releases, and need Jira |
 | Time to restore | The bug ticket's creation date in the tracker → the `release` that ships its fix | The tracker side isn't in the event log. Join them by ticket key |
 
 Three more numbers matter once agents do the work:

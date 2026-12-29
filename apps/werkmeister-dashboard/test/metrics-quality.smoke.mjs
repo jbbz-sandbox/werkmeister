@@ -72,6 +72,7 @@ const slice = (o) => ({
   rework: { prs: 1, totalPushes: 2, p50Pushes: 2, p90Pushes: 2 },
   postmortems: { runs: 1, problems: 3, withProblems: 1, unknown: 0 },
   coverage: { "pkg-low": cov(40), "pkg-high": cov(90) },
+  escapedDefects: 2,
   ...o,
 });
 const row = (bucket, o = {}) => ({ bucket, ...slice(o), byVersion: { "1.0.0": slice(o) } });
@@ -120,6 +121,15 @@ assert.deepEqual(
 );
 assert.equal(covRows[0].className, "warn");
 assert.equal(covRows[0].querySelectorAll("td")[3].textContent, "+2.0 pts");
+
+// SW-1348: escaped defects, a dot per bucket.
+const escaped = [...document.querySelectorAll(".chart")].find((c) =>
+  c.querySelector("h3")?.textContent.startsWith("Escaped defects"),
+);
+assert.deepEqual(
+  [...escaped.querySelectorAll("title")].map((t) => t.textContent),
+  ["bugs, 2026-11-09: 2 (n 2)", "bugs, 2026-11-16: 2 (n 2)"],
+);
 
 await act(async () => root.unmount());
 await win.happyDOM.close();

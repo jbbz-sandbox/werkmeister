@@ -96,6 +96,7 @@ export { issueTracker, issueTrackerOrNull, type TrackerAt } from "./issue_tracke
 export type {
   AssignResult,
   Board,
+  BugLink,
   Issue,
   IssueAttachment,
   IssueComment,

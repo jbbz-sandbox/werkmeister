@@ -464,6 +464,8 @@ test("metrics and metrics-trends take a work_type filter; the report's per-type 
               functions: 90,
               statements: 80,
             },
+            // SW-1348
+            { event: "defect.escaped", workspace: "w", ticket: "SW-1", bug: "SW-2" },
           ]
             .map((e) => `${JSON.stringify({ v: 1, at, ...e })}\n`)
             .join(""),
@@ -496,6 +498,7 @@ test("metrics and metrics-trends take a work_type filter; the report's per-type 
         // The events sit an hour back: just after UTC midnight that is the previous bucket, not the last.
         const last = t.structuredContent.rows.findLast((row) => row.bucket <= at.slice(0, 10));
         assert.equal(last.ci.failedAfterGreenGate, 1);
+        assert.equal(last.escapedDefects, 1);
         assert.deepEqual(last.coverage.core, {
           lines: 80,
           branches: 70,

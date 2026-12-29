@@ -212,6 +212,26 @@ export interface AssignResult {
 export type IssueKind = "bug" | "feature" | "task";
 
 /**
+ * One link from a bug to the issue it relates to or is caused by.
+ *
+ * @example
+ * ```ts
+ * import { type BugLink, issueTracker } from "werkmeister-core/sdk";
+ *
+ * const links: BugLink[] = (await issueTracker().listBugLinks?.()) ?? [];
+ * for (const l of links) console.log(l.bug, l.to, l.at);
+ * ```
+ */
+export interface BugLink {
+  /** The bug's key. */
+  bug: string;
+  /** The issue it links to. */
+  to: string;
+  /** When the link was made, or when the bug was created if the tracker doesn't say. */
+  at: string;
+}
+
+/**
  * An issue to file: `type` is the issues guide's type, mapped to the tracker's own.
  *
  * @example
@@ -358,6 +378,11 @@ export interface IssueTrackerStrategy {
    * Rejects with the tracker's reason.
    */
   searchOpen(terms: string): Promise<Issue[]>;
+  /**
+   * Every bug in the project that "relates to" or "is caused by" another issue, one entry per link.
+   * Absent on GitHub. Rejects with the tracker's reason.
+   */
+  listBugLinks?(): Promise<BugLink[]>;
   /**
    * Assigns the issue to whoever is signed in, unless someone else holds it. Reads the issue's
    * `assignee` back to verify, never a search: the index lags a write. Rejects with the tracker's reason.

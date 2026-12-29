@@ -6,6 +6,7 @@ Werkmeister records each run's timings and errors, so you can see where the time
 
 - **Timings:** when an issue started, each stage ended, a gate or test ran, CI finished, and a pull request opened, got reviewed, entered the merge queue, merged and shipped.
 - **Waits:** how long an agent waited for your answer.
+- **Escaped defects:** bugs linked in Jira to a ticket after it shipped. `werkmeister metrics rebuild` reads them.
 - **Errors:** what Werkmeister's own commands got wrong, as JSON lines.
 
 Timings go to `~/.werkmeister/metrics/`, one file per month. Errors go to a log in the workspace and one for the machine: see [Logging](../logging.md).
