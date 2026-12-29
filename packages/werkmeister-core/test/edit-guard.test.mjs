@@ -268,8 +268,18 @@ test("SW-1655: xargs with a placeholder adds no file at the end", () =>
       "ls src/*.ts | xargs -I{} sh -c 'cp {} {}.bak'",
       `ls ${scratch} | xargs cp -t src`,
       "ls src | xargs -I{} sed -i s/a/b/ {}",
+      `ls src/*.ts | xargs -I{} cp ${scratch}/x.ts {}`,
+      `ls src/*.ts | xargs -I{} mv ${scratch}/x.ts {}`,
+      "ls src/*.ts | xargs -I{} cp {} {}.bak",
+      `ls src/*.ts | xargs cp ${scratch}/x.ts`,
     ])
       assert.match(run(cmd) ?? "allowed", /refused.*Edit or Write tool/, cmd);
+    // The file may be outside the worktree, so the message must not say it is inside.
+    for (const cmd of [
+      `ls ${scratch}/*.ts | xargs -I{} mv {} {}.old`,
+      `ls ${scratch}/*.ts | xargs -I{} sh -c 'mv {} {}.old'`,
+    ])
+      assert.match(run(cmd) ?? "allowed", /can't be resolved/, cmd);
     for (const cmd of [
       `ls src | xargs -I{} cp src/{} ${scratch}/`,
       `ls src | xargs -I{} cp src/{} ${scratch}/{}.bak`,
