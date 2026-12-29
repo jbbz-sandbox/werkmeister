@@ -55,6 +55,7 @@ import { run } from "../../commands/setup.js";
 import { isolateHome, restoreHome } from "./helpers/sandbox_home.js";
 
 const tty = process.stdin.isTTY;
+const realPath = process.env.PATH;
 let home: string;
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "setup-repos-"));
@@ -67,6 +68,8 @@ beforeEach(() => {
   write("repos/api/.werkmeister/services.yaml", "services:\n  api: {}\n");
   write("repos/web/.werkmeister/services.yaml", "services:\n  web: {}\n");
   isolateHome(home);
+  // No real CLI: gh can still write its state under HOME after it exits, which fails the rmSync below.
+  process.env.PATH = path.join(home, "no-bin");
   process.env.WERKMEISTER_CONFIG_FILE = path.join(home, ".werkmeister", "config.yaml");
   process.stdin.isTTY = true;
   ran.length = 0;
@@ -79,6 +82,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   process.stdin.isTTY = tty;
+  process.env.PATH = realPath;
   restoreHome();
   delete process.env.WERKMEISTER_CONFIG_FILE;
   vi.restoreAllMocks();
