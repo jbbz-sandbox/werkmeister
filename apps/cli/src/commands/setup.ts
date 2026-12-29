@@ -26,7 +26,8 @@
  * seeding the `~/.werkmeister` registry files (or migrating them up from a legacy
  * `infra/config/` checkout), the werkmeister plugin, the
  * companion workspace repo checkout, the TLS certificate covering every
- * routed hostname, and the four optional prerequisites above.
+ * routed hostname, and the four optional prerequisites above. Last, when a repo
+ * names a github-ingest broker and this machine has no sign-in, it offers one (SW-1454).
  *
  * Every step is idempotent, so re-running after adding a service or changing a
  * domain converges just what changed. Nothing else is written before the last
@@ -86,6 +87,7 @@ import { Colors, getSandboxRoot, info, success, warn } from "../lib/config.js";
 import { confirm, prompt, promptOne, runWizard } from "../lib/wizard.js";
 import { commit, remember, withBack } from "../lib/wizard_back.js";
 import { pickWorkspaceRepo } from "../lib/workspace_repo_pick.js";
+import { offerSignIn } from "./ingest_login.js";
 import { interactiveAdd } from "./project.js";
 
 function heading(text: string): void {
@@ -690,6 +692,9 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     );
     process.exit(1);
   }
+
+  // After runSetup: on a first run the registry that names the broker did not exist before it.
+  await offerSignIn(interactive, answers.installDaemon);
 
   // Exit stays 0 so `--yes` in CI keeps working; the summary just must not claim success.
   if (pending) {

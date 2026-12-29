@@ -85,11 +85,13 @@ test("Subscriptions: provisioned 1/1 (free tier), repo + user_id keys, TTL, byUs
   });
 });
 
-test("AllowedUserIds: optional, numeric ids only", () => {
-  template.hasParameter("AllowedUserIds", { Type: "String", Default: "" });
-  const pattern = new RegExp(template.toJSON().Parameters.AllowedUserIds.AllowedPattern);
-  for (const ok of ["", "1", "583231,9919"]) assert.ok(pattern.test(ok), ok);
-  for (const bad of ["octocat", "1,", ",1", "1, 2", "1;2"]) assert.ok(!pattern.test(bad), bad);
+test("AllowedOwners: required, so a deploy that forgets it fails; AllowedUserIds is gone (SW-1454)", () => {
+  template.hasParameter("AllowedOwners", { Type: "String", Default: Match.absent() });
+  const { AllowedOwners, AllowedUserIds } = template.toJSON().Parameters;
+  assert.equal(AllowedUserIds, undefined);
+  const pattern = new RegExp(AllowedOwners.AllowedPattern);
+  for (const ok of ["jbbz-sandbox", "a,b-c"]) assert.ok(pattern.test(ok), ok);
+  for (const bad of ["", "a,", ",a", "a, b", "a/b"]) assert.ok(!pattern.test(bad), bad);
 });
 
 test("user poller role: only the broker may assume it, only with the gh_user_id tag, for 1 h", () => {
@@ -120,7 +122,7 @@ test("user poller role: receive/delete on the tagged user's queues only, one per
     assert.ok(!reaches(other), other);
 });
 
-test("broker: public URL; allowlist, table, DLQ and role in env; no Scan, no reserved concurrency", () => {
+test("broker: public URL; owners, table, DLQ and role in env; no Scan, no reserved concurrency", () => {
   template.resourceCountIs("AWS::Lambda::Url", 2);
   template.hasResourceProperties("AWS::Lambda::Function", {
     Handler: "broker.handler",
@@ -128,7 +130,7 @@ test("broker: public URL; allowlist, table, DLQ and role in env; no Scan, no res
     ReservedConcurrentExecutions: Match.absent(),
     Environment: {
       Variables: {
-        ALLOWED_USER_IDS: { Ref: "AllowedUserIds" },
+        ALLOWED_OWNERS: { Ref: "AllowedOwners" },
         TABLE_NAME: Match.anyValue(),
         DLQ_ARN: { "Fn::GetAtt": [queueId(true), "Arn"] },
         QUEUE_PREFIX: "werkmeister-ingest-",

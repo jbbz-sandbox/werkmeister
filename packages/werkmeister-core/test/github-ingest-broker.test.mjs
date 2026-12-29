@@ -11,6 +11,7 @@ import {
   deviceLogin,
   githubIngestBrokerConfig,
   IngestSignInExpired,
+  registryBrokers,
 } from "../dist/github_ingest.js";
 import { removeSecret } from "../dist/global_config.js";
 
@@ -84,6 +85,29 @@ test("githubIngestBrokerConfig: both keys needed, https only, trimmed", () => {
     clientId: "Iv1.x",
   });
   fs.rmSync(file);
+});
+
+test("registryBrokers: each distinct valid broker once, with the first repo naming it (SW-1454)", () => {
+  const registry = path.join(dir, "services.yaml");
+  assert.deepEqual(registryBrokers(), [], "no registry yet");
+  const entry = (url, id) => ({ github_ingest: { broker_url: url, client_id: id } });
+  const repos = {
+    app: { services: [] },
+    one: entry(" https://b.example/ ", "Iv1.x"),
+    same: entry("https://b.example/", "Iv1.x"),
+    http: entry("http://b.example/", "Iv1.x"),
+    noid: entry("https://b.example/", ""),
+  };
+  const one = { repo: "one", brokerUrl: "https://b.example/", clientId: "Iv1.x" };
+  fs.writeFileSync(registry, JSON.stringify({ services: {}, repos }));
+  assert.deepEqual(registryBrokers(), [one]);
+  repos.two = entry("https://c.example/", "Iv1.y");
+  fs.writeFileSync(registry, JSON.stringify({ services: {}, repos }));
+  assert.deepEqual(registryBrokers(), [
+    one,
+    { repo: "two", brokerUrl: "https://c.example/", clientId: "Iv1.y" },
+  ]);
+  fs.rmSync(registry);
 });
 
 test("current(): refresh without a client secret, write the rotated token, POST /session with it", async () => {
@@ -174,10 +198,10 @@ test("bad_refresh_token or no stored token is IngestSignInExpired; the stored to
   assert.equal(none.calls.length, 0);
 });
 
-test("a 403 from the broker (not allowlisted) is not a sign-in expiry", async () => {
+test("a 403 from the broker (no readable repo) is not a sign-in expiry", async () => {
   const { f } = fake({
     [REFRESH]: [token(1)],
-    [SESSION]: [[403, { error: "not allowed", login: "octo" }]],
+    [SESSION]: [[403, { error: "no repos", login: "octo" }]],
   });
   const s = brokerSessions(
     { brokerUrl: BROKER, clientId: "x" },

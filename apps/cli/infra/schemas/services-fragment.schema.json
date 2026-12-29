@@ -96,6 +96,16 @@
             ]
           },
           "description": "This project's tracker components: name → what it covers, e.g. `gate: pr gate, test rows`, or `{ description, paths }` where `paths` are repo-relative prefixes (a directory or a file; the longest match wins, as in `path_mappings`) whose files belong to it. One per ticket, the subsystem its fix lands in; the triage skill sets them, maps a ticket's named files to one through `paths`, and groups tickets by them."
+        },
+        "github_ingest": {
+          "type": "object",
+          "properties": {
+            "broker_url": { "type": "string", "pattern": "^https://" },
+            "client_id": { "type": "string", "minLength": 1 }
+          },
+          "required": ["broker_url", "client_id"],
+          "additionalProperties": false,
+          "description": "The shared github-ingest stack `werkmeister machine setup` and `werkmeister machine ingest-login` sign in to when neither the flags nor config.yaml name one: the stack's `BrokerUrl` output and the GitHub App's client ID. Neither is a secret (docs/github-ingest.md)."
         }
       },
       "if": { "properties": { "ship": { "const": "tag" } }, "required": ["ship"] },

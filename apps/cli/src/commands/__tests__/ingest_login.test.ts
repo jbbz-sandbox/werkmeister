@@ -50,7 +50,7 @@ function fakeFetch(sessionStatus = 200) {
               expiration: "2026-12-01T01:00:00Z",
             },
           })
-        : json(sessionStatus, { error: "not allowed", login: "octo" });
+        : json(sessionStatus, { error: "no repos", login: "octo" });
     }
     throw new Error(`unexpected request ${u}`);
   });
@@ -126,7 +126,7 @@ it("refused or failed at the broker: exit 1, nothing saved, so the daemon stays 
     expect(text).toContain("GITHUB_INGEST_ACCESS_KEY_ID=AKIAOLD");
     expect(fs.readFileSync(config, "utf8")).not.toContain("broker_url");
   }
-  expect(lines.join("\n")).toContain("octo is not on the stack's allowlist");
+  expect(lines.join("\n")).toContain("octo can't read any repo this stack serves");
   expect(lines.join("\n")).toContain("broker check failed");
 });
 
@@ -135,6 +135,63 @@ it("a config.yaml that doesn't parse: exit 1 and the file is left as it was", as
   fs.writeFileSync(config, "paths: [unclosed\n");
   await expect(run(ARGS)).rejects.toThrow("exit 1");
   expect(fs.readFileSync(config, "utf8")).toBe("paths: [unclosed\n");
+  expect(requests).toEqual([]);
+});
+
+/** A generated registry in which each repo names the broker given for it. */
+function registry(brokers: Record<string, string>) {
+  const repos = Object.fromEntries(
+    Object.entries(brokers).map(([repo, url]) => [
+      repo,
+      { github_ingest: { broker_url: url, client_id: "Iv1.registry" } },
+    ]),
+  );
+  fs.writeFileSync(path.join(dir, "services.yaml"), JSON.stringify({ services: {}, repos }));
+}
+
+it("with no flags and none in config.yaml, the registry's broker is used and saved (SW-1454)", async () => {
+  fakeFetch();
+  registry({ app: "https://b.example/" });
+  await run({});
+  expect(requests).toContain("POST https://b.example/session");
+  // Any cloned repo can name a broker, so the person sees which one before the code.
+  const out = lines.join("\n");
+  expect(out).toContain("broker b.example, from app");
+  expect(out.indexOf("b.example")).toBeLessThan(out.indexOf("ABCD-1234"));
+  const yaml = fs.readFileSync(config, "utf8");
+  // The daemon reads only config.yaml.
+  expect(yaml).toContain("broker_url: https://b.example/");
+  expect(yaml).toContain("client_id: Iv1.registry");
+  expect(yaml).toContain("app_id:");
+});
+
+it("flags, then config.yaml, win over the registry, which never fills in one missing half", async () => {
+  registry({ app: "https://registry.example/" });
+  fakeFetch();
+  await run(ARGS);
+  expect(requests).toContain("POST https://b.example/session");
+
+  fs.writeFileSync(
+    config,
+    "github_ingest:\n  broker_url: https://b.example/\n  client_id: Iv1.x\n",
+  );
+  fakeFetch();
+  await run({});
+  expect(requests).toContain("POST https://b.example/session");
+
+  for (const half of [{ broker_url: ARGS.broker_url }, { client_id: ARGS.client_id }]) {
+    fs.writeFileSync(config, "version: 1\n");
+    fakeFetch();
+    await expect(run(half)).rejects.toThrow("exit 1");
+    expect(requests).toEqual([]);
+  }
+});
+
+it("two repos naming different brokers: exit 1 before any request, naming both", async () => {
+  fakeFetch();
+  registry({ app: "https://b.example/", other: "https://c.example/" });
+  await expect(run({})).rejects.toThrow("exit 1");
+  expect(lines.join("\n")).toContain("app and other name different brokers");
   expect(requests).toEqual([]);
 });
 

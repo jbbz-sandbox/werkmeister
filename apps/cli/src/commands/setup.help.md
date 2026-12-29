@@ -8,6 +8,8 @@ Setup lists the checked-out repos that have a registry fragment and asks which o
 
 It also writes the workspaces root's `CLAUDE.md`: a generated block between `<!-- >>> werkmeister root >>> -->` markers, refreshed on every run, with your own text below the end marker left alone. A hand-written `CLAUDE.md` with no block changes only if you say yes when setup asks (`--yes` and `--check` never change it). A hand copy in the root's `.claude/skills` of a skill the werkmeister plugin ships is reported, never removed.
 
+Last, when a checked-out repo names a GitHub push events broker (`repo.github_ingest`) and this machine has no sign-in, setup offers to sign in: it prints a code to enter at github.com/login/device, waits, then restarts the daemon. `--yes` prints `werkmeister machine ingest-login` to run later instead. See docs/github-ingest.md.
+
 ## Examples
 
 ```bash

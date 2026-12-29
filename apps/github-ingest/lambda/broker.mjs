@@ -12,7 +12,6 @@ const GH = "https://api.github.com";
 /**
  * @typedef {{ accessKeyId: string, secretAccessKey: string, sessionToken: string, expiration: Date }} Keys
  * @typedef {{
- *   allowed: Set<string>,
  *   region: string,
  *   github: { user(token: string): Promise<{ id: number, login: string } | null>, repos(token: string): Promise<string[]> },
  *   subs: {
@@ -53,10 +52,13 @@ export function makeBroker(deps) {
   async function subscribe(machine, marker, repos, nowS) {
     await deps.subs.put({ repo: marker, ...machine, last_seen: nowS });
     for (const repo of repos) await deps.subs.put({ repo, ...machine, expires_at: nowS + DAY_S });
-    const current = new Set([marker, ...repos]);
-    // Rows for repos the user can no longer read go now, not at their expires_at.
-    for (const repo of await deps.subs.list(machine.user_id))
-      if (!current.has(repo)) await deps.subs.del(repo, machine.user_id);
+    await prune(machine.user_id, [marker, ...repos]);
+  }
+
+  /** Rows for repos the user can no longer read go now, not at their expires_at. */
+  async function prune(member, keep) {
+    for (const repo of await deps.subs.list(member))
+      if (!keep.includes(repo)) await deps.subs.del(repo, member);
   }
 
   /** Delete the queues of the user's machines not seen for STALE_S; a failure waits for the next session. */
@@ -88,14 +90,19 @@ export function makeBroker(deps) {
       const user = await deps.github.user(token);
       if (!user) return json(401, { error: "github rejected the token" });
       const id = String(user.id);
-      if (!deps.allowed.has(id)) return json(403, { error: "not allowed", login: user.login });
-
-      const repos = await deps.github.repos(token);
       const member = machine ? `${id}#${machine}` : id;
-      const queueUrl = await deps.queues.ensure(machine ? `${id}-${machine}` : id);
-      const nowS = Math.floor(now() / 1000);
       // A repo name always has a "/", so this key can't be one.
       const marker = `@${id}`;
+
+      const repos = await deps.github.repos(token);
+      if (!repos.length) {
+        // The marker stays: the sweep finds the queue by it.
+        await prune(member, [marker]);
+        return json(403, { error: "no repos", login: user.login });
+      }
+
+      const queueUrl = await deps.queues.ensure(machine ? `${id}-${machine}` : id);
+      const nowS = Math.floor(now() / 1000);
       await subscribe({ user_id: member, queue_url: queueUrl }, marker, repos, nowS);
       await sweep(marker, nowS);
       const keys = await deps.sts.assume(id);
@@ -112,8 +119,11 @@ export function makeBroker(deps) {
   };
 }
 
-/** @param {typeof fetch} f */
-export function githubApi(f = fetch) {
+/**
+ * @param {Set<string>} owners lowercase GitHub owners whose repos grant access; empty grants nobody
+ * @param {typeof fetch} f
+ */
+export function githubApi(owners, f = fetch) {
   const get = (token, url) =>
     f(url, {
       headers: {
@@ -155,7 +165,8 @@ export function githubApi(f = fetch) {
           `${GH}/user/installations/${inst.id}/repositories?per_page=100`,
           "repositories",
         ))
-          if (r.permissions?.pull) out.add(r.full_name);
+          if (r.permissions?.pull && owners.has(r.full_name.split("/")[0].toLowerCase()))
+            out.add(r.full_name);
       return [...out];
     },
   };
@@ -282,9 +293,10 @@ export async function handler(event) {
     ]);
     const env = process.env;
     live = makeBroker({
-      allowed: new Set((env.ALLOWED_USER_IDS ?? "").split(",").filter(Boolean)),
       region: env.AWS_REGION ?? "",
-      github: githubApi(),
+      github: githubApi(
+        new Set((env.ALLOWED_OWNERS ?? "").toLowerCase().split(",").filter(Boolean)),
+      ),
       ...makeAws(
         { sqs: new sqs.SQSClient({}), sts: new sts.STSClient({}), ddb: new ddb.DynamoDBClient({}) },
         { ...sqs, ...sts, ...ddb },

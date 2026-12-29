@@ -48,6 +48,19 @@ test("repo: components take a description, or { description, paths } (SW-1209)",
   );
 });
 
+test("repo: github_ingest needs an https broker_url and a client_id, and nothing else (SW-1454)", () => {
+  const ok = (g) => validate({ ...withoutRepo, repo: { github_ingest: g } });
+  const both = { broker_url: "https://b.example/", client_id: "Iv1.x" };
+  assert.ok(ok(both), JSON.stringify(validate.errors));
+  assert.ok(ok(fragment.repo.github_ingest), JSON.stringify(validate.errors));
+  assert.equal(ok({ broker_url: both.broker_url }), false);
+  assert.equal(ok({ client_id: both.client_id }), false);
+  assert.equal(ok({ ...both, broker_url: "http://b.example/" }), false);
+  assert.equal(ok({ ...both, region: "us-east-1" }), false);
+  // Top level is refused: every older CLI fails its whole registry sync on an unknown key there.
+  assert.equal(validate({ ...withoutRepo, github_ingest: both }), false);
+});
+
 test("repo: path_mappings takes a service or a non-empty list of them (SW-1087)", () => {
   const ok = (m) => validate({ ...withoutRepo, repo: { path_mappings: m } });
   assert.ok(ok({ plugins: "core" }));

@@ -9,8 +9,8 @@ const NOW = Date.UTC(2026, 11, 1);
 const EXP = new Date(NOW + 3600_000);
 
 function setup({
-  allowed = ["583231"],
   user = { id: 583231, login: "octo" },
+  repos = async () => ["o/app", "o/api"],
   rows = [],
   machines = [],
   remove = async () => {},
@@ -18,12 +18,11 @@ function setup({
   const calls = [];
   const table = new Set(rows);
   const broker = makeBroker({
-    allowed: new Set(allowed),
     region: "us-east-1",
     now: () => NOW,
     github: {
       user: async (t) => (calls.push(["user", t]), user),
-      repos: async () => (calls.push(["repos"]), ["o/app", "o/api"]),
+      repos: async (t) => (calls.push(["repos"]), repos(t)),
     },
     subs: {
       list: async () => [...table],
@@ -84,13 +83,34 @@ test("a token GitHub rejects is 401", async () => {
   assert.deepEqual(calls, [["user", TOKEN]]);
 });
 
-test("a user not on AllowedUserIds is 403 and gets no queue, rows or keys", async () => {
-  for (const allowed of [["1"], []]) {
-    const { calls, call } = setup({ allowed });
-    const r = await call();
-    assert.equal(r.statusCode, 403);
-    assert.deepEqual(JSON.parse(r.body), { error: "not allowed", login: "octo" });
-    assert.deepEqual(calls, [["user", TOKEN]]);
+test("a user with no repos is 403: no queue or keys, old repo rows go, the sweep's marker stays", async () => {
+  const { calls, table, call } = setup({ repos: async () => [], rows: ["@583231", "o/gone"] });
+  const r = await call();
+  assert.equal(r.statusCode, 403);
+  assert.deepEqual(JSON.parse(r.body), { error: "no repos", login: "octo" });
+  assert.deepEqual(calls, [["user", TOKEN], ["repos"], ["del", "o/gone", "583231"]]);
+  assert.deepEqual([...table], ["@583231"]);
+});
+
+test("access is a readable repo under an allowed owner, whatever its case; another owner's is 403", async () => {
+  const f = async (url) =>
+    Response.json(
+      url.includes("/repositories")
+        ? { repositories: [{ full_name: "Acme/app", permissions: { pull: true } }] }
+        : { installations: [{ id: 7 }] },
+    );
+  for (const [owners, status] of [
+    [["acme"], 200],
+    [["acm", "other"], 403],
+    [[], 403],
+  ]) {
+    const { calls, call } = setup({ repos: githubApi(new Set(owners), f).repos });
+    const { result: r } = await quiet(() => call());
+    assert.equal(r.statusCode, status, `${owners}`);
+    assert.equal(
+      calls.some(([n]) => n === "assume"),
+      status === 200,
+    );
   }
 });
 
@@ -199,7 +219,6 @@ test("queues.remove: a queue already gone counts as deleted, any other error is 
 test("an upstream failure is 502 and no response or log line carries the token", async () => {
   const { call } = setup();
   const broker = makeBroker({
-    allowed: new Set(["1"]),
     region: "r",
     github: {
       user: async () => ({ id: 1, login: "u" }),
@@ -244,13 +263,13 @@ test("github.repos: follows Link rel=next and keeps only repos with pull permiss
     const p = pages[u.pathname + u.search];
     return new Response(JSON.stringify(p.body), { headers: p.link ? { link: p.link } : {} });
   };
-  assert.deepEqual(await githubApi(f).repos(TOKEN), ["o/a", "o/c"]);
+  assert.deepEqual(await githubApi(new Set(["o"]), f).repos(TOKEN), ["o/a", "o/c"]);
   assert.equal(seen.length, 3);
   assert.ok(seen.every(([, a]) => a === `Bearer ${TOKEN}`));
 });
 
 test("github.user: 401 is null; another failure throws without the token", async () => {
-  const api = (status) => githubApi(async () => new Response("{}", { status }));
+  const api = (status) => githubApi(new Set(), async () => new Response("{}", { status }));
   assert.equal(await api(401).user(TOKEN), null);
   await assert.rejects(
     api(500).user(TOKEN),

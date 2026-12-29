@@ -1203,16 +1203,18 @@ Sign this machine in to a shared github-ingest stack (GitHub device flow)
 1. Signs this machine in to a shared github-ingest stack with the GitHub App's device flow: it prints a code to enter at github.com/login/device and waits
 2. Asks the broker for a session, to check that this GitHub user may use the stack
 3. When the broker answers, stores the refresh token in `~/.werkmeister/secrets.env` as `GITHUB_INGEST_REFRESH_TOKEN` (owner-only) with a new `GITHUB_INGEST_MACHINE_ID`, which gives this machine its own event queue
-4. Saves `--broker-url`/`--client-id`, when given, under `github_ingest:` in config.yaml
+4. Saves the broker URL and client ID it used under `github_ingest:` in config.yaml
 5. Removes the old `GITHUB_INGEST_ACCESS_KEY_ID`/`GITHUB_INGEST_SECRET_ACCESS_KEY` lines from secrets.env, since the daemon no longer needs them
 
 No AWS key pair is ever written. The daemon trades the stored token at the broker each hour for 1-hour keys that reach only your own machines' queues.
 
 **When to use:**
-- Once per machine, with the broker URL and client ID from the stack's owner, then `werkmeister daemon restart`
+- Once per machine, then `werkmeister daemon restart`. `werkmeister machine setup` offers the same sign-in and restarts the daemon itself
 - When the daemon log shows `github ingest: sign-in expired; run werkmeister machine ingest-login`
 
-If the broker refuses your GitHub user (not on the stack's `AllowedUserIds`) or cannot be reached, the command exits 1 and saves nothing: the daemon keeps any key pair it has. See docs/github-ingest.md.
+With neither flag, the values come from config.yaml, else from `repo.github_ingest` in a checked-out repo's `.werkmeister/services.yaml`. When two repos name different brokers, pass both flags.
+
+If the broker refuses your GitHub user (no access to a repo the stack serves, or an invite you haven't accepted) or cannot be reached, the command exits 1 and saves nothing: the daemon keeps any key pair it has. See docs/github-ingest.md.
 
 #### werkmeister machine stats
 
@@ -1272,6 +1274,8 @@ Esc goes back one question and Ctrl-C aborts. Esc stops at a step that already t
 Setup lists the checked-out repos that have a registry fragment and asks which ones this machine develops. Every repo starts ticked. The services and k8s forwards of a repo you untick are left out of the registry; the answer is kept under `disabled_fragments` in `~/.werkmeister/services.local.yaml`. `--yes` and `--check` leave that list alone.
 
 It also writes the workspaces root's `CLAUDE.md`: a generated block between `<!-- >>> werkmeister root >>> -->` markers, refreshed on every run, with your own text below the end marker left alone. A hand-written `CLAUDE.md` with no block changes only if you say yes when setup asks (`--yes` and `--check` never change it). A hand copy in the root's `.claude/skills` of a skill the werkmeister plugin ships is reported, never removed.
+
+Last, when a checked-out repo names a GitHub push events broker (`repo.github_ingest`) and this machine has no sign-in, setup offers to sign in: it prints a code to enter at github.com/login/device, waits, then restarts the daemon. `--yes` prints `werkmeister machine ingest-login` to run later instead. See docs/github-ingest.md.
 
 **Examples**
 
