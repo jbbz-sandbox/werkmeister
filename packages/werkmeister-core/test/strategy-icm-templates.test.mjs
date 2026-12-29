@@ -440,7 +440,7 @@ test("each template renders with no undefined and a route per stage", async () =
         if (/_(fix|implement)$/.test(d))
           assert.match(
             c,
-            /^\d+\. When this stage adds an allow rule or another pre-approved command: When the change adds or widens an input to a pre-approved command .* Write that list into this stage's output and into the question that asks the person to approve it\./m,
+            /^\d+\. When this stage adds an allow rule or another pre-approved command, .* When the change adds or widens an input to a pre-approved command .* Write that list into this stage's output and into the question that asks the person to approve it\./m,
             `${wt}/${d}`,
           );
         // SW-901: a rule change lists each option that reaches outside the workspace, in every accepted form.

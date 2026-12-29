@@ -397,7 +397,8 @@ const SHARED_WRITER_CALLERS =
   " When the fix changes a shared writer or adds persisted state, list each caller that writes another workspace's files or the machine's (a migrate or sweep across workspaces, a daemon, close-out), and settle how the change reaches each before the fix is decided; give each such caller a test that the new state is or isn't written there.";
 
 // SW-821: sw-807 designed a stage-grant allow list in 02_fix without the reach check; review found 6 Must-fix routes.
-const PREAPPROVED_IN_STAGE = `When this stage adds an allow rule or another pre-approved command: ${PREAPPROVED_INPUT}${BRANCH_CODE_GRANT} Write that list into this stage's output and into the question that asks the person to approve it.`;
+// SW-1658: sw-1516 added `standards edit` and `standards pr` under a bare `standards` rule; its spec said "None added".
+const PREAPPROVED_IN_STAGE = `When this stage adds an allow rule or another pre-approved command, or adds a command, subcommand or action: for each new command, subcommand or action, name the existing allow rule that already matches it, or say that none does, after checking \`AUTONOMOUS_RULES\` and the other pre-approved lists (in the werkmeister repo, \`harness/claude/hooks_gen.ts\` and the stage grants in \`strategies/icm_templates.ts\`; in another repo, the allow rules in its settings files). One that a rule matches is pre-approved, so the rest of this step applies to it; when it should ask, narrow the rule. ${PREAPPROVED_INPUT}${BRANCH_CODE_GRANT} Write that list into this stage's output and into the question that asks the person to approve it.`;
 
 // SW-789: sw-751 named the build chain as the critical path from task start/end times; the row held all 3 CPUs for ~170 s, so only a CPU cut shortens it.
 const CPU_PROFILE =
