@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { docker } from "../dist/docker.js";
-import { startFakeEngine } from "../dist/fixture_fakes.js";
+import { startFakeEngine, writeFakes } from "../dist/fixture_fakes.js";
 import { FIXTURE_FEATURE, fixturePreset, seedFixture } from "../dist/fixture_workspace.js";
 import { pause } from "../dist/lifecycle.js";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
@@ -59,7 +59,9 @@ test("the fake Engine filters by label, pauses and 404s the rest; pause reaches 
   // whose kept-alive socket to a closed Engine fails EPIPE even when a new one binds the same path;
   // and a file-level before() is skipped under --test-name-pattern while after() still runs (CI).
   const sockDir = fs.mkdtempSync(path.join(os.tmpdir(), "fx-engine-sock-"));
-  const engine = await startFakeEngine(path.join(sockDir, "e.sock"), FIXTURE_FEATURE, ["lib"]);
+  const bin = path.join(sockDir, "bin");
+  writeFakes(bin, { running: ["demo-lib"] });
+  const engine = await startFakeEngine(path.join(sockDir, "e.sock"), FIXTURE_FEATURE, bin);
   try {
     await withEngineFixture(engine, async (fx) => {
       assert.equal(process.env.DOCKER_HOST, engine.url);

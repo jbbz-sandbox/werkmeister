@@ -503,25 +503,21 @@ test("a feature queued behind two holders starts when they stop, and its session
     assert.match(readNudge(ws), /Capacity freed/);
   }));
 
+/** From here on the fixture's `docker compose … up …` exits 1. */
+function failComposeUp(fx) {
+  const docker = path.join(fx.root, "bin", "docker");
+  const sh = fs.readFileSync(docker, "utf8");
+  const fail = 'case " $* " in *" compose "*" up "*) exit 1 ;; esac';
+  fs.writeFileSync(docker, sh.replace("#!/bin/sh\n", `#!/bin/sh\n${fail}\n`));
+}
+
 test("a waiter whose start fails after admission dropped it is told to rerun up (SW-848)", () =>
-  queuedBehindHolders(
-    (fx) => {
-      const docker = path.join(fx.root, "bin", "docker");
-      const sh = fs
-        .readFileSync(docker, "utf8")
-        .replace(
-          "stop|compose|network) ;;",
-          'compose) case "$*" in *" up "*) exit 1 ;; esac ;;\n    stop|network) ;;',
-        );
-      fs.writeFileSync(docker, sh);
-    },
-    (started, ws) => {
-      assert.deepEqual(started, []);
-      assert.deepEqual(readQueue(), []);
-      assert.equal(fs.existsSync(waitingPath(ws)), false);
-      assert.match(readNudge(ws) ?? "", /Could not start 'big'.*werkmeister feature up/s);
-    },
-  ));
+  queuedBehindHolders(failComposeUp, (started, ws) => {
+    assert.deepEqual(started, []);
+    assert.deepEqual(readQueue(), []);
+    assert.equal(fs.existsSync(waitingPath(ws)), false);
+    assert.match(readNudge(ws) ?? "", /Could not start 'big'.*werkmeister feature up/s);
+  }));
 
 test("a waiter whose lease is gone is started from its workspace, not dropped (SW-848)", () =>
   queuedBehindHolders(
@@ -802,22 +798,10 @@ test("preemption: a feature with a docker exec in flight is never a victim (SW-8
 // SW-861: the grant runs in another process (a stop, a down, the daemon), so its compose output never
 // reaches the queued session: its nudge must name where the error is, not "above".
 test("a waiter whose compose up fails in the grant is told where to read why (SW-861)", () =>
-  queuedBehindHolders(
-    (fx) => {
-      const docker = path.join(fx.root, "bin", "docker");
-      const sh = fs
-        .readFileSync(docker, "utf8")
-        .replace(
-          "stop|compose|network) ;;",
-          'compose) case "$*" in *" up "*) exit 1 ;; esac ;;\n    stop|network) ;;',
-        );
-      fs.writeFileSync(docker, sh);
-    },
-    (_started, ws) => {
-      assert.doesNotMatch(readNudge(ws) ?? "", /above/);
-      assert.match(readNudge(ws) ?? "", /werkmeister feature logs big/);
-    },
-  ));
+  queuedBehindHolders(failComposeUp, (_started, ws) => {
+    assert.doesNotMatch(readNudge(ws) ?? "", /above/);
+    assert.match(readNudge(ws) ?? "", /werkmeister feature logs big/);
+  }));
 
 // SW-863: an admit that returns before the locked one (Docker unreadable here) started the containers but
 // left queue.json and waiting.json, so the hook kept saying "queued" over a running feature.

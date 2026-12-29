@@ -10,7 +10,6 @@ import * as http from "node:http";
 import * as path from "node:path";
 
 import { projectName } from "./compose.js";
-import { containerOf } from "./config.js";
 import { type FakeCard, fakeBoard } from "./fixture_fake_board.js";
 import { LABEL_PREFIX } from "./slots.js";
 
@@ -48,9 +47,9 @@ export interface FakeWorld {
   headOrigin?: { gitDir: string; branch: string };
   /** `gh api repos/…/rules/branches/…` prints these (the base's active rules); default none. */
   rules?: unknown[];
-  /** Containers the fake docker shows as running, to the gate's `ps --format {{.Names}}…` only. */
+  /** Containers running at the start, to the gate's `ps --format {{.Names}}…` and the fake Engine. */
   running?: string[];
-  /** `docker inspect` lines (`feature\tworkdir\tstartedAt\tmemory\tnanoCpus\texecs`) the scheduler reads as running features (SW-685). */
+  /** `docker inspect` lines (`feature\tworkdir\tstartedAt\tmemory\tnanoCpus\texecs[\tservice]`) the scheduler reads as running features (SW-685). */
   containers?: string[];
   /** Set: `docker exec` runs its last argument (the gate row's command) with `sh -c` here and exits with its code. Absent: exit 0. */
   execCwd?: string;
@@ -64,17 +63,52 @@ export interface Fakes {
   dockerLog: string;
 }
 
+// `compose up`'s containers, as `name service role slot feature memory nanoCpus` rows: the services named, with what
+// they depend on unless `--no-deps`, or every one behind no profile. It reads generate.ts's own layout, not any YAML.
+// Only a service with a feature label counts, as for the real scheduler (SW-1652).
+const COMPOSE_UP_AWK = `
+function val(x) { gsub(/["\\047]/, "", x); return x }
+function size(x) { return (x + 0) * (x ~ /[gG]/ ? 1073741824 : x ~ /[mM]/ ? 1048576 : x ~ /[kK]/ ? 1024 : 1) }
+function up(s,   d, i, n) {
+  if (!(s in feature) || seen[s]++) return
+  n = nodeps ? 0 : split(deps[s], d, " ")
+  for (i = 1; i <= n; i++) up(d[i])
+  printf "%s\\t%s\\t%s\\t%s\\t%s\\t%.0f\\t%.0f\\n", name[s], s, (s in role) ? role[s] : "app", (s in slot) ? slot[s] : 1, feature[s], mem[s], cpus[s] * 1e9
+}
+/^[^ #]/ { on = ($1 == "services:"); next }
+!on || !NF || $1 ~ /^#/ { next }
+/^  [^ ]/ { s = val($1); sub(/:$/, "", s); order[++k] = s; next }
+/^    [^ ]/ { key = $1 }
+key == "container_name:" { name[s] = val($2) }
+key == "profiles:" && $2 != "[]" { profiled[s] }
+key == "labels:" && $1 == "com.werkmeister.feature:" { feature[s] = val($2) }
+key == "labels:" && $1 == "com.werkmeister.role:" { role[s] = val($2) }
+key == "labels:" && $1 == "com.werkmeister.slot:" { slot[s] = val($2) }
+key == "depends_on:" && /^      [^ ]/ { x = val($1 == "-" ? $2 : $1); sub(/:$/, "", x); deps[s] = deps[s] " " x }
+key == "deploy:" && /^        [^ ]/ { part = $1 }
+key == "deploy:" && part == "limits:" && $1 == "cpus:" { cpus[s] = val($2) }
+key == "deploy:" && part == "reservations:" && $1 == "memory:" { mem[s] = size(val($2)) }
+END {
+  n = split(names, want, " ")
+  if (n) for (i = 1; i <= n; i++) up(want[i])
+  else for (i = 1; i <= k; i++) if (!(order[i] in profiled)) up(order[i])
+}`;
+
 // Unknown verbs exit 1, so a code path a fake doesn't cover fails loudly (SW-148).
 // `pr list` prints nothing: pr open's --jq leaves no URL when no PR is open.
 // Only the gate's `ps --format {{.Names}}\t{{.State}}` sees running containers; every other `ps`
 // (-q/-aq by label) finds none, so no teardown of a pre-rename project runs on a fake hit. Only the
 // scheduler's exact feature-label `ps -q` and its NanoCPUs `inspect` see `containers` (SW-685).
+// `compose up`, `stop` and `compose down` change both files, and `created`, which keeps a stopped one (SW-1652).
 // POSIX sh, not node: a fixture flow makes dozens of gh/docker calls and a node start was ~100 ms
 // each. The world is plain files next to the script (writeFakes), so there is no JSON to parse.
 const FAKE_SH = `get() { v=$2; [ -f "$dir/$1" ] && IFS= read -r v < "$dir/$1"; printf '%s' "$v"; }
 show() { IFS= read -r v < "$dir/$1"; printf '%s\\n' "$v"; }
 out() { printf '%s\\n' "$1"; }
 fail() { printf '%s\\n' "$1" >&2; exit 1; }
+# Take container $1 out of the state file $2: its rows lead with the name, or with the feature and end with the service.
+del() { awk -F'\\t' -v n="$1" '$1 != n && $1 "-" $7 != n' "$dir/$2" > "$dir/$2.$$" && mv "$dir/$2.$$" "$dir/$2"; }
+halt() { del "$1" running; del "$1" containers; }
 if [ "$tool" = gh ]; then log=calls; else log=docker-calls; fi
 # A gate exec logs as \`exec <container> <row command>\`: the inlined with-temp-home script is ~1.5 KB a row (SW-511),
 # and the gate's \`-e TURBO_RUN_SUMMARY=true -i\` comes before the container (SW-1101, SW-1552).
@@ -148,7 +182,38 @@ else
         for a; do [ "$a" != --clean-home ] || { while [ "$1" != --clean-home ]; do shift; done; shift; "$@"; exit $?; }; done
         sh -c "$last"; exit $?; fi ;;
     info) ;;
-    stop|compose|network) ;;
+    stop) shift; for c; do halt "$c"; done ;;
+    compose)
+      shift; f=compose.yml p= verb= names= nodeps= tab=$(printf '\\t')
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          -f) f=$2; shift ;;
+          -p) p=$2; shift ;;
+          --profile) shift ;;
+          --no-deps) nodeps=1 ;;
+          --no-start) verb=build ;;
+          -*) ;;
+          *) if [ -z "$verb" ]; then verb=$1; else names="$names $1"; fi ;;
+        esac
+        [ $# = 0 ] || shift
+      done
+      if [ "$verb" = up ] && [ -f "$f" ]; then
+        awk -v names="$names" -v nodeps="$nodeps" '${COMPOSE_UP_AWK}' "$f" |
+          while IFS=$tab read -r c svc role slot feature mem cpus; do
+            grep -Fxq -- "$c" "$dir/running" && continue
+            del "$c" created
+            printf '%s\\t%s\\t%s\\t%s\\t%s\\n' "$c" "$svc" "$role" "$slot" "$feature" >> "$dir/created"
+            # A setup one-shot has run and exited.
+            [ "$role" = setup ] && continue
+            printf '%s\\n' "$c" >> "$dir/running"
+            printf '%s\\t%s\\t%s\\t%s\\t%s\\t0\\t%s\\n' "$feature" "$(cd "$(dirname "$f")" && pwd)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$mem" "$cpus" "$svc" >> "$dir/containers"
+          done
+      elif [ "$verb" = down ]; then
+        # The project's own: what \`up\` made for this feature, and what a fixture seeded by name alone.
+        for c in $(awk -F'\\t' -v p="\${p#*-}" 'NF == 5 { if ($5 == p) print $1; made[$1]; next } !($1 in made) && index($1, p "-") == 1 { print $1 }' "$dir/created" "$dir/running"); do halt "$c"; del "$c" created; done
+      fi
+      exit 0 ;;
+    network) ;;
     *) fail "fake docker: unhandled: $*" ;;
   esac
 fi
@@ -169,6 +234,7 @@ export function writeFakes(dir: string, world: FakeWorld = {}): Fakes {
   put("rules.json", JSON.stringify(world.rules ?? []));
   put("running", lines(world.running ?? []));
   put("containers", lines(world.containers ?? []));
+  put("created", "");
   if (world.issue != null) put("issue.json", JSON.stringify(world.issue));
   if (world.prUrl !== undefined) put("prUrl", world.prUrl);
   if (world.prCreate !== undefined) put("prCreate", String(world.prCreate));
@@ -195,11 +261,32 @@ export function writeFakes(dir: string, world: FakeWorld = {}): Fakes {
   };
 }
 
+/** A state file's rows, split into their columns. */
+const rowsOf = (dir: string, name: string) =>
+  fs
+    .readFileSync(path.join(dir, name), "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((r) => r.split("\t"));
+
+/** The container a `containers` row prices; a row with no service names none, only its feature. */
+const nameOf = (row: string[]) => `${row[0]}-${row[6] ?? ""}`;
+
+/** Take the containers *names* out of `running` and `containers`, as the fake docker's `stop` does. */
+function halt(dir: string, names: string[]): void {
+  const drop = (file: string, name: (row: string[]) => string) => {
+    const rows = rowsOf(dir, file).filter((r) => !names.includes(name(r)));
+    fs.writeFileSync(path.join(dir, file), lines(rows.map((r) => r.join("\t"))));
+  };
+  drop("containers", nameOf);
+  drop("running", (r) => r[0] as string);
+}
+
 /** Drops *feature* from what the fake docker logging to *dockerLog* shows as running, from its next call on (SW-859). */
 export function stopContainers(dockerLog: string, feature: string): void {
-  const file = path.join(path.dirname(dockerLog), "containers");
-  const rows = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
-  fs.writeFileSync(file, lines(rows.filter((r) => r.split("\t")[0] !== feature)));
+  const dir = path.dirname(dockerLog);
+  const own = rowsOf(dir, "containers").filter(([f]) => f === feature);
+  halt(dir, own.map(nameOf));
 }
 
 export interface FakeDaemon {
@@ -402,32 +489,38 @@ export async function startFakeJira(
 }
 
 /**
- * A stand-in for the Docker Engine API on a unix socket (SW-1290): *services* of *feature* run on
- * slot 1, `GET …/containers/json` lists those matching every label filter, and
- * `POST …/containers/<name>/pause|unpause` flips one. Anything else answers 404, so a path the
- * fake doesn't cover fails loudly. Point DOCKER_HOST at `url`.
+ * A stand-in for the Docker Engine API on a unix socket (SW-1290), over the state files of the fake docker in *dir*
+ * (SW-1652), read at each request: `GET …/containers/json` lists *feature*'s containers matching every label filter,
+ * a stopped one with `all` only, and `POST …/containers/<name>/pause|unpause|stop` changes one. Anything else answers
+ * 404, so a path the fake doesn't cover fails loudly. *slot* labels a container no `compose up` made. Point
+ * DOCKER_HOST at `url`.
  */
 export async function startFakeEngine(
   socket: string,
   feature: string,
-  services: string[],
+  dir: string,
+  slot = "1",
 ): Promise<FakeDaemon> {
-  // The slot and the live containers come from the Engine (dockerode); the fake docker CLI never reaches them.
-  const containers = new Map(
-    services.map((s) => [
-      containerOf(feature, s),
-      {
-        state: "running",
-        labels: {
-          "com.docker.compose.project": projectName(feature),
-          "com.docker.compose.service": s,
-          "com.docker.compose.oneoff": "False",
-          [`${LABEL_PREFIX}.feature`]: feature,
-          [`${LABEL_PREFIX}.slot`]: "1",
-        } as Record<string, string>,
-      },
-    ]),
-  );
+  const paused = new Set<string>();
+  const containers = () => {
+    const running = new Set(rowsOf(dir, "running").map(([name]) => name as string));
+    const rows = rowsOf(dir, "created").filter((r) => r[4] === feature);
+    for (const name of running)
+      if (name.startsWith(`${feature}-`) && !rows.some((r) => r[0] === name))
+        rows.push([name, name.slice(feature.length + 1), "app", slot]);
+    return rows.map(([name = "", service = "", role = "", at = slot]) => ({
+      name,
+      state: !running.has(name) ? "exited" : paused.has(name) ? "paused" : "running",
+      labels: {
+        "com.docker.compose.project": projectName(feature),
+        "com.docker.compose.service": service,
+        "com.docker.compose.oneoff": "False",
+        [`${LABEL_PREFIX}.feature`]: feature,
+        [`${LABEL_PREFIX}.role`]: role,
+        [`${LABEL_PREFIX}.slot`]: at,
+      } as Record<string, string>,
+    }));
+  };
   const calls: string[] = [];
   const server = http.createServer((req, res) => {
     calls.push(`${req.method} ${req.url}`);
@@ -443,24 +536,27 @@ export async function startFakeEngine(
           const [k = "", v] = f.split("=", 2);
           return k in labels && (v === undefined || labels[k] === v);
         });
+      const all = /^(1|true)$/.test(url.searchParams.get("all") ?? "");
       return reply(
         200,
-        [...containers]
-          .filter(([, c]) => matches(c.labels))
-          .map(([name, c]) => ({
-            Id: name,
-            Names: [`/${name}`],
+        containers()
+          .filter((c) => (all || c.state !== "exited") && matches(c.labels))
+          .map((c) => ({
+            Id: c.name,
+            Names: [`/${c.name}`],
             State: c.state,
-            Status: "Up 1 minute",
+            Status: c.state === "exited" ? "Exited (0) 1 minute ago" : "Up 1 minute",
             Labels: c.labels,
             Ports: [],
           })),
       );
     }
-    const act = /\/containers\/([^/]+)\/(pause|unpause)$/.exec(url.pathname);
-    const target = act && containers.get(act[1] as string);
-    if (req.method === "POST" && target) {
-      target.state = act[2] === "pause" ? "paused" : "running";
+    const [, name = "", act] =
+      /\/containers\/([^/]+)\/(pause|unpause|stop)$/.exec(url.pathname) ?? [];
+    if (req.method === "POST" && containers().some((c) => c.name === name)) {
+      paused.delete(name);
+      if (act === "pause") paused.add(name);
+      if (act === "stop") halt(dir, [name]);
       return reply(204);
     }
     reply(404, { message: `fake engine: unhandled ${req.method} ${req.url}` });
