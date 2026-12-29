@@ -25,7 +25,7 @@ import {
   writeSecret,
 } from "werkmeister-core/global_config";
 import { getSecretsPath, loadSecrets } from "werkmeister-core/secrets";
-import { MCP, restart } from "werkmeister-core/web_servers";
+import { MCP, start } from "werkmeister-core/web_servers";
 import { error, info, warn } from "../lib/config.js";
 import { confirm } from "../lib/wizard.js";
 
@@ -151,9 +151,10 @@ export async function offerSignIn(interactive: boolean, restartDaemon: boolean):
     return warn(later);
   }
   if (!restartDaemon) return info("Run werkmeister daemon restart to start receiving them.");
-  try {
-    await restart(MCP);
-  } catch (e) {
-    warn(`Run werkmeister daemon restart: it did not restart here (${(e as Error).message}).`);
-  }
+  // Not restart(): it drops start's false, which is how a failed launchctl or systemctl shows.
+  const ok = await start(MCP, false, true).catch((e: Error) => {
+    warn(e.message);
+    return false;
+  });
+  if (!ok) warn("Run werkmeister daemon restart: the daemon did not restart here.");
 }

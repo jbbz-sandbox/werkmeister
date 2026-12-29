@@ -37,12 +37,19 @@ vi.mock("werkmeister-core/sdk", async (orig) => ({
   getKubeContext: async () => ({ context: null, env: "other" }),
 }));
 const restarted: string[] = [];
-vi.mock("werkmeister-core/web_servers", async (orig) => ({
-  ...(await orig<object>()),
-  restart: async (app: { dir: string }) => {
+let bounce: () => boolean = () => true;
+vi.mock("werkmeister-core/web_servers", async (orig) => {
+  const start = async (app: { dir: string }) => {
     restarted.push(app.dir);
-  },
-}));
+    return bounce();
+  };
+  // Both, so no version of the code under test reaches a real daemon.
+  return {
+    ...(await orig<object>()),
+    start,
+    restart: async (app: never) => void (await start(app)),
+  };
+});
 const asked: string[] = [];
 let answers: Record<string, boolean> = {};
 vi.mock("../wizard.js", async (orig) => ({
@@ -122,6 +129,7 @@ beforeEach(() => {
   process.env.WERKMEISTER_CONFIG_FILE = path.join(home, ".werkmeister", "config.yaml");
   process.stdin.isTTY = true;
   for (const list of [said, restarted, asked]) list.length = 0;
+  bounce = () => true;
   printed = [];
   requests = [];
   written = [];
@@ -233,6 +241,40 @@ it("two repos naming different brokers: never picks one", async () => {
   expect(signInAsked()).toEqual([]);
   expect(said.filter((l) => l.includes(LATER))).toHaveLength(1);
   expect(requests).toEqual([]);
+});
+
+it("a full broker in config.yaml and no sign-in: offers that one, not the registry's", async () => {
+  write(
+    ".werkmeister/config.yaml",
+    `version: 1\npaths:\n  repos_root: ${home}/repos\ngithub_ingest:\n  broker_url: https://b.example/\n  client_id: Iv1.own\n`,
+  );
+  write("repos/app/.werkmeister/services.yaml", BROKER.replace("b.example", "other.example"));
+  await run({});
+  expect(signInAsked()).toEqual([
+    "Sign in to GitHub push events? (broker b.example, from config.yaml)",
+  ]);
+  expect(requests).toContain("https://b.example/session");
+  expect(read(".werkmeister/secrets.env")).toContain("GITHUB_INGEST_REFRESH_TOKEN=ghr_1");
+});
+
+it("a daemon restart that fails, returned or thrown: names the command, setup still ends well", async () => {
+  const failures = [
+    () => false,
+    () => {
+      throw new Error("no launchctl");
+    },
+  ];
+  for (const fail of failures) {
+    write(".werkmeister/secrets.env", "");
+    said.length = 0;
+    bounce = fail;
+    await run({});
+    expect(said.filter((l) => l.startsWith("[warn] Run werkmeister daemon restart"))).toHaveLength(
+      1,
+    );
+    expect(said.join("\n")).toContain("Machine is set up");
+  }
+  expect(restarted).toHaveLength(2);
 });
 
 it("a declined daemon is not started: it names the restart command instead", async () => {
