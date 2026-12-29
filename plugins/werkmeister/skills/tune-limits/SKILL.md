@@ -52,7 +52,7 @@ For each service, list every key to change with its old value, new value and rea
 | "JavaScript heap out of memory" | raise `memory_limit` as for an OOM kill and add `NODE_OPTIONS=--max-old-space-size=X` |
 | Container mostly idle | suggest `werkmeister feature drop`; no limit change |
 
-- Do not use the memory value `optimize` prints: it rounds 1536M down to `1G`. Its reservation (half the peak) is too low too.
+- Do not use the memory value `optimize` prints: it rounds up to coarse steps (2100M prints `2560M`). Its reservation (half the peak) is too low too.
 - Never lower a limit for a service the person did not exercise during the window.
 - Nothing to change: say so and stop.
 

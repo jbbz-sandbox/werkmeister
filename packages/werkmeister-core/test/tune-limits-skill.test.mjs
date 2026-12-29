@@ -36,7 +36,7 @@ test("OOM kills are checked before the apply and after it", () => {
 
 test("a proposal cannot shrink an OOM-killed service or reach outside this workspace", () => {
   const text = flat(skill());
-  // `optimize` prints 1536M as 1G, so its memory column is never the value proposed
+  // `optimize` rounds up to coarse steps, so its memory column is never the value proposed
   assert.match(text, /Do not use the memory value `optimize` prints/);
   assert.match(text, /the larger of 1\.5 times the peak and 1\.5 times the current limit/);
   assert.match(text, /docker ps -a --filter name=\^<feature>-/);
