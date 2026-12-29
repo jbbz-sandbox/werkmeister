@@ -19,6 +19,22 @@ process.env.WERKMEISTER_WORKSPACES_ROOT = root;
 process.env.WERKMEISTER_DOCKER_BIN = "/nonexistent/docker";
 
 const { getWorkspaceStatuses } = await import("../dist/sandbox.js");
+const {
+  record,
+  readSessions,
+  agentOf,
+  asksQuestion,
+  nextSession,
+  pauseGate,
+  PAUSED_REASON,
+  writePaused,
+  writeNudge,
+  writeWaiting,
+  serviceWaitContext,
+  writeWakeNudge,
+  liveWaiting,
+  waitingPath,
+} = await import("../dist/agent_state.js");
 
 function write(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -87,9 +103,6 @@ test("an unreadable session record falls back to the transcript", async () => {
   assert.equal((await byName())["g-junk"].agent, "done");
 });
 
-const { record, readSessions, agentOf, asksQuestion, nextSession } = await import(
-  "../dist/agent_state.js"
-);
 /** One session's record and the workspace badge, after its hooks. */
 const rec = (dir, id = "s") => readSessions(dir)[id];
 const badge = (dir) => agentOf(readSessions(dir));
@@ -614,10 +627,6 @@ test("hooks: a headless wake turn on an open session's id leaves its ask (SW-487
 });
 
 // SW-70: while `paused.json` exists the same hook holds the session.
-const { pauseGate, PAUSED_REASON, writePaused, writeNudge } = await import(
-  "../dist/agent_state.js"
-);
-
 test("pause gate: PreToolUse ends the turn and denies, UserPromptSubmit blocks, the rest pass", () => {
   const dir = workspace("j-gate", null);
   for (const e of ["PreToolUse", "UserPromptSubmit", "Stop"])
@@ -637,10 +646,6 @@ test("pause gate: PreToolUse ends the turn and denies, UserPromptSubmit blocks, 
 });
 
 // SW-181: waiting.json holds the session the same way; paused wins when both exist.
-const { writeWaiting, serviceWaitContext, writeWakeNudge, liveWaiting, waitingPath } = await import(
-  "../dist/agent_state.js"
-);
-
 const bash = (command) => ({
   hook_event_name: "PreToolUse",
   tool_name: "Bash",

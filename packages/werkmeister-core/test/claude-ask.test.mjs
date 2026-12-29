@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { fromResult } = await import("../dist/harness/claude/cli.js");
+const { fromResult, sdkLoadError } = await import("../dist/harness/claude/cli.js");
 
 const result = (fields) => ({
   type: "result",
@@ -50,8 +50,6 @@ for (const subtype of [
 }
 
 // SW-694: the agent SDK is an optional peer, so its absence names the package to install.
-const { sdkLoadError } = await import("../dist/harness/claude/cli.js");
-
 test("a missing agent SDK becomes a WorkspaceError with the install command", () => {
   const err = sdkLoadError(
     Object.assign(new Error("Cannot find package"), { code: "ERR_MODULE_NOT_FOUND" }),

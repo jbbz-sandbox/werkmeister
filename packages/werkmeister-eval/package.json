@@ -8,8 +8,8 @@
   "scripts": {
     "build": "tsc && node scripts/bundle.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "sh ../../scripts/require-temp-home.sh && node --test test/*.test.mjs",
-    "test:coverage": "sh ../../scripts/require-temp-home.sh && node ../../scripts/coverage-run.mjs -- node --test test/*.test.mjs",
+    "test": "sh ../../scripts/require-temp-home.sh && node --test --test-force-exit test/*.test.mjs",
+    "test:coverage": "sh ../../scripts/require-temp-home.sh && node ../../scripts/coverage-run.mjs -- node --test --test-force-exit test/*.test.mjs",
     "standards": "node dist/standards.mjs"
   },
   "dependencies": {
