@@ -11,13 +11,21 @@ import { success } from "../lib/config.js";
 import { fail } from "./issue_create.js";
 
 export async function searchIssues(project: Project, terms: string, json: boolean): Promise<void> {
-  let issues: Issue[];
-  try {
-    issues = await projectTracker(project).searchOpen(terms);
-  } catch (e) {
-    fail(`Could not search ${project.name}: ${(e as Error).message}`);
-  }
   const ki = project.knownIssues;
+  // With no key of its own a project can't be searched, but its known issues can (known_issues is Jira only).
+  const keyless = !!ki && !project.scope.project;
+  let issues: Issue[] = [];
+  if (keyless)
+    raw(
+      `Open issues not searched: ${project.name} has no Jira key; pass --project <KEY>.\n`,
+      "stderr",
+    );
+  else
+    try {
+      issues = await projectTracker(project).searchOpen(terms);
+    } catch (e) {
+      fail(`Could not search ${project.name}: ${(e as Error).message}`);
+    }
   let known: Issue[] = [];
   if (ki) {
     try {
@@ -34,8 +42,8 @@ export async function searchIssues(project: Project, terms: string, json: boolea
     for (const i of found) console.log(`${i.ref}  ${i.status ?? ""}  ${i.title ?? ""}`);
   };
   if (json) console.log(JSON.stringify([...issues, ...known], null, 2));
-  else if (!issues.length) success(`No open issue in ${project.name} matches "${terms}".`);
-  else print(issues);
+  else if (issues.length) print(issues);
+  else if (!keyless) success(`No open issue in ${project.name} matches "${terms}".`);
   // On stderr, so --json stays clean.
   const said = known.length
     ? `Known issues (${ki}), closed ones included:`

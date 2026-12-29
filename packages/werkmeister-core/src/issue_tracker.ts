@@ -127,16 +127,19 @@ export function resolveProject(at: TrackerAt = {}, cfg?: GlobalConfig): Project 
   // Two `default: true` is a config problem (projectProblems): then no project is the default, as in defaultProject.
   const defaults = projects.filter((p) => p.default);
   const def = defaults.length === 1 ? defaults[0] : undefined;
-  let specific = holding.filter((p) => !isCatchAll(p));
+  const specific = holding.filter((p) => !isCatchAll(p));
   if (!specific.length) {
     // SW-1557: a known-issues key that no project tracks is on the site of the project naming it, not the default's.
     const naming = projects.filter(
       (p) => p.knownIssues && projectTracker(p).parseRef(text)?.split("-")[0] === p.knownIssues,
     );
     // Projects on one site can share it: any of them reaches it.
-    if (naming.length && new Set(naming.map((p) => p.scope.site)).size === 1)
-      return naming.find((p) => p === def) ?? naming[0];
-    specific = naming;
+    if (new Set(naming.map((p) => p.scope.site)).size > 1)
+      throw new ProjectError(
+        `${naming[0].knownIssues} is the known_issues of projects on more than one site (${naming.map((p) => p.name).join(", ")}); run this in a workspace of one of them`,
+        true,
+      );
+    if (naming.length) return naming.find((p) => p === def) ?? naming[0];
   }
   const pool = specific.length ? specific : holding;
   const pick = pool.length === 1 ? pool[0] : specific.length ? null : pool.find((p) => p === def);

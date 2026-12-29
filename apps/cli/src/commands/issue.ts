@@ -336,6 +336,20 @@ function projectNamed(name: string): Project | undefined {
   };
 }
 
+/**
+ * The tracker of a ref the caller gave: the workspace's own project for one of its known issues, as projectNamed
+ * picks it, so what `search` finds and `create` files can be read and closed; else the project whose scope holds it.
+ */
+function trackerOfRef(text: string): IssueTrackerStrategy {
+  const workspace = findWorkspaceRoot(process.cwd(), candidateWorkspaceRoots());
+  const own = workspace === null ? "" : projectOf(loadConfigFile(workspace, null));
+  const p = own ? loadProjects().find((o) => o.name === own && o.knownIssues) : undefined;
+  const tracker = p && projectTracker(p);
+  return tracker?.parseRef(text)?.startsWith(`${p?.knownIssues}-`)
+    ? tracker
+    : issueTracker({ text });
+}
+
 /** --project (a projects: name or a Jira key), else the workspace's project, else the default or only one; fails naming the choices. */
 function projectFrom(args: Record<string, unknown>) {
   const projects = loadProjects();
@@ -380,7 +394,7 @@ async function assign(args: Record<string, unknown>): Promise<void> {
     .filter(Boolean);
   if (!texts.length) fail("give the issues to assign: werkmeister issue assign <ref...>");
   const targets = texts.map((text) => {
-    const tracker = issueTracker({ text });
+    const tracker = trackerOfRef(text);
     const ref = tracker.parseRef(text);
     if (!ref) fail(`'${text}' is not a ${tracker.label} issue ID (e.g. ${tracker.refExample}).`);
     if (!tracker.assignIssue) fail(`${tracker.label} issues cannot be assigned from here.`);
@@ -492,7 +506,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
         "No issue given and this workspace has no issue (issue_id in .werkmeister/workspace.yml).",
       );
   }
-  const tracker = issueTracker({ project, text });
+  const tracker = args.ref ? trackerOfRef(text) : issueTracker({ project, text });
   const ref = tracker.parseRef(text);
   if (!ref) fail(`'${text}' is not a ${tracker.label} issue ID (e.g. ${tracker.refExample}).`);
 
