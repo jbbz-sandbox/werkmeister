@@ -1,5 +1,7 @@
 # Werkmeister
 
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fwerkmeister.io%2Fcoverage%2Fbadge.json)](https://werkmeister.io/coverage/)
+
 Werkmeister is a human-gated software factory: agents work each ticket through
 its stages in its own git worktree and containers, and stop at a gate for a
 person to decide what to build, whether it is right, and when it ships.
