@@ -2362,6 +2362,138 @@ test("gate: a branch up to date with origin/<base> passes the base row (SW-669)"
   }
 });
 
+// SW-1660: `pr gate --tests` never looked at the base, so a pass on a stale one was followed by `pr open`'s rebase and a second full run.
+const FETCH =
+  /-c gc\.auto=0 -c maintenance\.auto=false fetch -q -- origin \+refs\/heads\/main:refs\/remotes\/origin\/main$/;
+/**
+ * Runs `pr gate --tests` on `me/ws` with *table* stubbed; *log* holds each printed line and each command, in order.
+ * With *clone*, the fetch runs for real in that git clone.
+ */
+async function testsGate(table, { base = "main", clone, prFiles = true } = {}) {
+  const app = prFile().replace("base: main", `base: ${JSON.stringify(base)}`);
+  const ws = icmWorkspace({ files: prFiles ? { app } : {} });
+  fs.mkdirSync(path.join(ws, "app", ".git"), { recursive: true });
+  try {
+    const d = deps([
+      [/merge-base origin\/main HEAD$/, { stdout: "abc\n" }],
+      [/diff --name-only abc$/, { stdout: "apps/api/x.ts\n" }],
+      ...table,
+    ]);
+    const log = [];
+    const { run } = d;
+    d.run = (bin, args, ...rest) => {
+      log.push([bin, ...args].join(" "));
+      if (clone && args.includes("fetch")) {
+        try {
+          execFileSync("git", ["-C", clone, ...args.slice(2)], { stdio: "pipe" });
+        } catch (e) {
+          return { code: e.status, stdout: "", stderr: String(e.stderr) };
+        }
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      return run(bin, args, ...rest);
+    };
+    const reporter = { emit: (e) => log.push(`${e.level}: ${e.msg}`) };
+    const g = await withSandboxHome(() =>
+      withReporter(reporter, () => gateTests(ws, undefined, d)),
+    );
+    const at = (re) => log.findIndex((l) => re.test(l));
+    return { g, at, behind: log.filter((l) => /^\w+: .*behind origin\//.test(l)) };
+  } finally {
+    clean(ws);
+  }
+}
+
+test("gate --tests: an unpushed branch behind its base gets one warning, after a fetch, before any test (SW-1660)", async () => {
+  const { g, at, behind } = await testsGate([BEHIND, UNPUSHED]);
+  assert.equal(g.ok, true, "a warning, not a failure");
+  assert.equal(behind.length, 1, behind.join("\n"));
+  assert.match(
+    behind[0],
+    /^warn: app: 3 commits behind origin\/main.*`git -C \S*app rebase --no-update-refs origin\/main`/,
+  );
+  const order = [FETCH, /rev-list --count HEAD\.\./, /^warn: app: 3 commits/, /^docker exec/].map(
+    at,
+  );
+  assert.ok(order[0] >= 0, "it fetched");
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+    "fetch, count, warning, first test",
+  );
+});
+
+test("gate --tests: a branch up to date with its base, or already pushed, prints nothing new (SW-1660)", async () => {
+  const current = await testsGate([
+    [/rev-list --count HEAD\.\.origin\/main$/, { stdout: "0\n" }],
+    UNPUSHED,
+  ]);
+  assert.ok(current.at(/rev-list --count HEAD\.\./) >= 0, "it counted");
+  assert.deepEqual(current.behind, []);
+  const pushed = await testsGate([BEHIND]);
+  assert.ok(pushed.at(/refs\/remotes\/origin\/me\/ws$/) >= 0, "it looked for the pushed branch");
+  assert.deepEqual(pushed.behind, []);
+  assert.equal(pushed.g.ok, true);
+});
+
+test("gate --tests: with no PR file yet, the behind-base check takes the checked-out branch (SW-1660)", async () => {
+  const unpushed = await testsGate([BEHIND, UNPUSHED, ON_BRANCH], { prFiles: false });
+  assert.equal(unpushed.behind.length, 1);
+  const pushed = await testsGate([BEHIND, ON_BRANCH], { prFiles: false });
+  assert.ok(pushed.at(/refs\/remotes\/origin\/me\/ws$/) >= 0, "it looked for the pushed branch");
+  assert.deepEqual(pushed.behind, []);
+});
+
+test("gate --tests: a worktree with no work of its own is not told to rebase (SW-1660)", async () => {
+  const NO_COMMITS = [/rev-list --count origin\/main\.\.HEAD$/, { stdout: "0\n" }];
+  const untouched = await testsGate([BEHIND, UNPUSHED, NO_COMMITS]);
+  assert.deepEqual(untouched.behind, []);
+  // Uncommitted changes are work `pr open` will need rebased.
+  const dirty = await testsGate([
+    BEHIND,
+    UNPUSHED,
+    NO_COMMITS,
+    [/status --porcelain$/, { stdout: " M x.ts\n" }],
+  ]);
+  assert.equal(dirty.behind.length, 1);
+});
+
+test("gate --tests: a PR file's `base:` can't make the fetch write another branch's ref (SW-1660)", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gate-fetch-"));
+  const git = (dir, ...args) =>
+    execFileSync("git", ["-C", dir, ...args], { stdio: "pipe" }).toString();
+  try {
+    const [origin, clone] = ["origin", "clone"].map((d) => path.join(tmp, d));
+    fs.mkdirSync(origin);
+    git(origin, "init", "-q", "-b", "main");
+    const commit = ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty"];
+    git(origin, ...commit, "-m", "one");
+    git(tmp, "clone", "-q", origin, clone);
+    git(origin, ...commit, "-m", "two");
+    const refs = () => git(clone, "for-each-ref", "--format=%(refname) %(objectname)");
+    const before = refs();
+    for (const base of ["+main:refs/heads/other", "+main:refs/remotes/origin/other"]) {
+      const { at } = await testsGate([UNPUSHED], { base, clone });
+      assert.ok(at(/ fetch /) >= 0, "it tried");
+      assert.equal(refs(), before, base);
+    }
+    await testsGate([BEHIND, UNPUSHED], { clone });
+    assert.notEqual(refs(), before, "a plain base is fetched");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("gate --tests: a failed fetch does not fail the gate (SW-1660)", async () => {
+  const { g, at } = await testsGate([
+    [FETCH, { code: 128, stderr: "fatal: unable to access origin\n" }],
+    UNPUSHED,
+  ]);
+  assert.ok(at(FETCH) >= 0, "it tried");
+  assert.equal(g.ok, true, g.lines.join("\n"));
+  assert.ok(at(/^docker exec/) >= 0, "the tests ran");
+});
+
 test("openPrs: an auto-rebase that brings a lockfile change says to reinstall before a row by hand (SW-1181)", async () => {
   const ws = icmWorkspace();
   try {

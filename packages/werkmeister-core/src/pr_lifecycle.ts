@@ -1300,6 +1300,42 @@ async function testsPushRow(dir: string, file: PrFile, deps: Deps): Promise<Gate
   return { name: "push", ok, detail };
 }
 
+/**
+ * SW-1660: `pr open` rebases an unpushed branch that is behind its base and tests the result again, so a
+ * `pr gate --tests` pass on the old base is wasted. Says so before the rows; never fails the gate.
+ */
+async function warnBehindBase(ws: string, file: PrFile, dir: string, base: string, deps: Deps) {
+  const git = (args: string[], timeoutMs?: number) =>
+    deps.run("git", ["-C", dir, ...args], undefined, undefined, timeoutMs);
+  const branch =
+    String(file.fm["branch"] ?? "") ||
+    (await git(["rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
+  // A pushed branch is not rebased by `pr open`.
+  const remote = `refs/remotes/origin/${branch}`;
+  if ((await git(["rev-parse", "--verify", "-q", remote])).code === 0) return;
+  // A worktree with no commit or edit of its own has no PR to open: `--tests` gates every worktree.
+  const ahead = await git(["rev-list", "--count", `origin/${base}..HEAD`]);
+  if (ahead.code === 0 && ahead.stdout.trim() === "0") {
+    const status = await git(["status", "--porcelain"]);
+    if (status.code === 0 && !status.stdout.trim()) return;
+  }
+  // When the fetch fails or takes over a minute, count against the origin/<base> already here.
+  // The full refspec keeps a `base:` like `+main:refs/heads/x` from writing another workspace's ref in the shared
+  // clone; no auto-repack there either (SW-1125).
+  if (!(await fixtureSkipsPush(dir, deps))) {
+    const refspec = `+refs/heads/${base}:refs/remotes/origin/${base}`;
+    const quiet = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
+    await git([...quiet, "fetch", "-q", "--", "origin", refspec], 60_000);
+  }
+  const behind = await git(["rev-list", "--count", `HEAD..origin/${base}`]);
+  const count = behind.code ? 0 : Number(behind.stdout.trim());
+  if (count > 0)
+    warn(
+      `${file.dir}: ${count} commit${count === 1 ? "" : "s"} behind origin/${base}, and not pushed yet: \`werkmeister pr open\` will rebase it, when that applies cleanly, and run these tests again. ` +
+        `To run them once, stop this run, commit any changes, \`git -C ${repoRel(ws, file.dir)} rebase --no-update-refs origin/${base}\`, and rerun`,
+    );
+}
+
 /** Rows that say nothing about the code and that `pr open` checks again: under --tests, a failed one keeps the test pass. */
 const RECHECKED_ROWS = ["exercise", "review", "push"];
 
@@ -2431,6 +2467,7 @@ async function gateChecks(
       return { ...done(), ok: false };
     }
   }
+  if (testsOnly) await warnBehindBase(ws, file, dir, base, deps);
   // SW-1459: an unfolded fixup fails the revert row after ten minutes of tests, with the wrong advice.
   const folds = await countFolds(dir, `origin/${base}`, deps);
   if (folds) {
