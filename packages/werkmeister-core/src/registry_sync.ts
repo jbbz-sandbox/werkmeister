@@ -30,6 +30,7 @@ import {
   sandboxHome,
   servicesLocalYamlPath,
   servicesYamlPath,
+  standardsDirPath,
   workspacesRoot,
 } from "./config.js";
 import { loadIngress } from "./global_config.js";
@@ -676,6 +677,17 @@ export function workspaceRegistry(
   return { services, repos };
 }
 
+/** Warn when the organization repo has a fragment that is none of the *read* files (SW-1598): its archetypes go missing with no error. */
+function warnUnreadOrgFragment(read: string[], reposRoot: string): void {
+  const file = fragmentPath(standardsDirPath());
+  // By real path: a checkout linked into the repos folder is read under the link's name.
+  if (!file || read.some((f) => fs.realpathSync(f) === fs.realpathSync(file))) return;
+  warn(
+    `${file} was not read, so nothing it defines is in the registry: the sync reads only main checkouts directly under ${reposRoot}. ` +
+      "Move the organization repo there and point overrides.standards_dir at it.",
+  );
+}
+
 // The first Step's label, `config services.yaml`, matches the other registry
 // files' steps in machine_setup. A RegistryError becomes a failing step.
 /**
@@ -747,6 +759,8 @@ export function syncRegistry(opts: SyncRegistryOptions = {}): Step[] {
       seededLocal = `; seeded ${localPath} (k8s_context: ${context} — edit there)`;
     }
     let fragments = discoverFragments(reposRoot);
+    const from = opts.from ? fragmentPath(opts.from) : null;
+    warnUnreadOrgFragment([...fragments.map((f) => f.path), ...(from ? [from] : [])], reposRoot);
     if (fragments.length === 0) {
       return [
         {
@@ -760,10 +774,9 @@ export function syncRegistry(opts: SyncRegistryOptions = {}): Step[] {
     }
     const local = readLocalOverlay(localPath);
     if (opts.from) {
-      const file = fragmentPath(opts.from);
-      if (!file) return [{ label, ok: false, detail: `no ${FRAGMENT_REL} in ${opts.from}` }];
+      if (!from) return [{ label, ok: false, detail: `no ${FRAGMENT_REL} in ${opts.from}` }];
       const repo = path.basename(opts.from);
-      fragments = [...fragments.filter((f) => f.repo !== repo), readFragment(repo, file)];
+      fragments = [...fragments.filter((f) => f.repo !== repo), readFragment(repo, from)];
       // The person asked to see this repo's branch; a local disable must not hide it (as branchRegistry).
       const listed = local[DISABLED_KEY];
       if (Array.isArray(listed)) local[DISABLED_KEY] = listed.filter((n) => n !== repo);
