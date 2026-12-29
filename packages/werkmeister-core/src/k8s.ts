@@ -177,6 +177,18 @@ function clusterReachable(): boolean {
 }
 
 /**
+ * True when this machine forwards from a cluster that doesn't answer. Only looks, restarts nothing.
+ * A healthy forwarder settles it first: it can be pinned to another context than kubectl's current one.
+ */
+export async function clusterDown(): Promise<boolean> {
+  return (
+    forwardSpecs().length > 0 &&
+    !(await checkPortForwardHealth())["k8s-forwards"] &&
+    !clusterReachable()
+  );
+}
+
+/**
  * Verify the k8s-forwards container is healthy, restarting it if not.
  */
 export async function ensurePortForwardsHealthy(): Promise<ForwardsOutcome> {

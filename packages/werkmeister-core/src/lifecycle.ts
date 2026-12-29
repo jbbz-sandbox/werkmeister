@@ -67,11 +67,13 @@ import {
   workspaceForFeature,
 } from "./compose.js";
 import { COMPOSE_FILE, migrateWorkspaceCompose } from "./compose_file.js";
+import { K8S_FORWARDS_CONTAINER } from "./compose_infra.js";
 import {
   getVolumeBaseNames,
   loadPorts,
   loadServices,
   needsCluster,
+  type ServicesConfig,
   sharedProxySkipReason,
 } from "./config.js";
 import {
@@ -109,7 +111,7 @@ import { reconcileGraduating } from "./graduate.js";
 import { writeAgentStateHooks } from "./harness/claude/hooks_gen.js";
 import { hooksAvailable } from "./harness/layout.js";
 import { elapsedText, startHeartbeat } from "./heartbeat.js";
-import { ensurePortForwardsHealthy, waitForForwards } from "./k8s.js";
+import { clusterDown, ensurePortForwardsHealthy, waitForForwards } from "./k8s.js";
 import { sandboxLock } from "./locks.js";
 import { recordEvent, runTag, timed } from "./metrics.js";
 import { latestHandoff, type Note } from "./notes.js";
@@ -384,7 +386,7 @@ async function upUntimed(
     ) {
       throw new SandboxError(
         // Not "above": a grant runs this in another process, and its nudge carries this text (SW-861).
-        `Failed to start containers: \`werkmeister feature logs ${feature}\` shows why.${await failedSetupLines(feature)}`,
+        `Failed to start containers: ${await startFailure(feature, workspace, servicesConfig, upServices(workspace), { signal })}`,
         "COMPOSE_UP_FAILED",
       );
     }
@@ -626,8 +628,15 @@ export async function startService(
   if (!started) {
     // A timed-out or cancelled up leaves the container Created, never started (SW-86).
     const state = (await getContainerStatus(feature)).find((c) => c.service === service)?.status;
+    const why = await startFailure(
+      feature,
+      workspace,
+      config.services,
+      startChain(workspace, service),
+      { requested: service },
+    );
     throw new SandboxError(
-      `Failed to start ${service}${state ? ` (left ${state})` : ""}: \`werkmeister feature logs ${feature} ${service}\` shows why${await failedSetupLines(feature)}`,
+      `Failed to start ${service}${state ? ` (left ${state})` : ""}: ${why}`,
       "COMPOSE_UP_FAILED",
     );
   }
@@ -668,14 +677,11 @@ async function runningSetups(feature: string): Promise<string[]> {
 }
 
 /**
- * The last lines of each setup container of *feature* that exited non-zero, for a failed start's
- * message: its dependents never start, and the cause was otherwise only in `docker logs` (SW-1012).
+ * The last lines of each of *failed*, *feature*'s setup containers that exited non-zero, for a failed
+ * start's message: its dependents never start, and the cause was otherwise only in `docker logs` (SW-1012).
  * Empty when none failed.
  */
-async function failedSetupLines(feature: string): Promise<string> {
-  const failed = (await getContainerStatus(feature)).filter(
-    (c) => isOneShotService(c.service, c.role) && c.status === "exited" && c.exitCode !== 0,
-  );
+async function failedSetupLines(feature: string, failed: ContainerStatus[]): Promise<string> {
   const lines: string[] = [];
   for (const c of failed) {
     lines.push(`${c.name} exited ${c.exitCode}; its last lines:`);
@@ -687,6 +693,51 @@ async function failedSetupLines(feature: string): Promise<string> {
     );
   }
   return lines.length ? `\n${lines.join("\n")}` : "";
+}
+
+/**
+ * The end of a failed start's message (SW-1648): the log of the container that failed, which can be a
+ * dependency of *requested*, then what {@link failedSetupLines} finds, then an unreachable cluster that
+ * one of the *starting* services needs.
+ */
+async function startFailure(
+  feature: string,
+  workspace: string,
+  services: ServicesConfig,
+  starting: string[],
+  { requested, signal }: { requested?: string; signal?: AbortSignal } = {},
+): Promise<string> {
+  const all = await getContainerStatus(feature);
+  // shortcut: a crash loop with no healthcheck reads as running between two crashes, so *requested* is named; compare restart counts if that recurs.
+  const bad = all.filter(
+    (c) => starting.includes(c.service) && !isOneShotService(c.service, c.role) && !allSettled([c]),
+  );
+  const failedSetups = all.filter(
+    (c) => isOneShotService(c.service, c.role) && c.status === "exited" && c.exitCode !== 0,
+  );
+  // Those with nothing failed below them: the rest only wait, or are `exited` since an earlier stop.
+  const roots = bad.filter(
+    (c) =>
+      !startChain(workspace, c.service)
+        .slice(1)
+        .some((dep) => [...bad, ...failedSetups].some((b) => b.service === dep)),
+  );
+  // One still `starting` may only be slow: named when nothing else, a setup container included, has failed.
+  const failed =
+    roots.find((c) => c.health !== "starting") ?? (failedSetups.length ? undefined : roots[0]);
+  const state =
+    failed && failed.service !== requested
+      ? `${failed.service} is ${failed.status === "running" ? failed.health : failed.status}, `
+      : "";
+  const target = failed?.service ?? requested;
+  const local = [...readServicesFromWorkspace(workspace), ...starting];
+  const cluster =
+    !signal?.aborted && needsCluster(local, services, starting) && (await clusterDown())
+      ? "\nThe k8s cluster can't be reached, and a service in this start needs it. Turn Kubernetes on " +
+        `(OrbStack: Settings > Kubernetes), wait for \`${K8S_FORWARDS_CONTAINER}\` to be healthy ` +
+        "(`werkmeister infra connect --k8s` starts it), then rerun."
+      : "";
+  return `${state}\`werkmeister feature logs ${feature}${target ? ` ${target}` : ""}\` shows why${await failedSetupLines(feature, failedSetups)}${cluster}`;
 }
 
 const SERVICE_POLL_MS = 15_000;
@@ -2516,6 +2567,19 @@ const REAL_PROXY_OPS: ProxyOps = {
   hosts: () => ingressHostnames(),
 };
 
+/** *service* and everything compose starts with it: the whole depends_on chain (withLocalDeps), not only the direct deps. */
+function startChain(workspace: string, service: string): string[] {
+  // A visited set ends a cycle (SW-1315).
+  const starts = new Set<string>();
+  const walk = (s: string): void => {
+    if (starts.has(s)) return;
+    starts.add(s);
+    for (const dep of serviceStarts(workspace, s).slice(1)) walk(dep);
+  };
+  walk(service);
+  return [...starts];
+}
+
 /**
  * The routed hostnames of *service* and what compose starts with it, from the workspace's
  * registry: what a one-service start checks in /etc/hosts, not every route (SW-1302).
@@ -2525,17 +2589,10 @@ const REAL_PROXY_OPS: ProxyOps = {
  * @returns The hostnames, sorted; empty when none of them is routed.
  */
 export function serviceHosts(workspace: string, service: string): string[] {
-  // Compose starts the whole depends_on chain (withLocalDeps), not only the direct deps; a visited set ends a cycle (SW-1315).
-  const starts = new Set<string>();
-  const walk = (s: string): void => {
-    if (starts.has(s)) return;
-    starts.add(s);
-    for (const dep of serviceStarts(workspace, s).slice(1)) walk(dep);
-  };
-  walk(service);
+  const starts = startChain(workspace, service);
   const services = workspaceServices(loadServices(), workspace);
   return ingressHostnames(
-    Object.fromEntries(Object.entries(services).filter(([name]) => starts.has(name))),
+    Object.fromEntries(Object.entries(services).filter(([name]) => starts.includes(name))),
   );
 }
 
