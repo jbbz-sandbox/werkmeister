@@ -1,5 +1,11 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.142.1
+
+### Patch Changes
+
+- 32d61dd: On an OpenCode workspace, a message sent when OpenCode lists no sessions starts a new one. The live chat's files stand in for OpenCode's session list only when that list fails.
+
 ## 0.142.0
 
 ### Minor Changes
