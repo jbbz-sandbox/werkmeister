@@ -27,6 +27,9 @@ test("every review step sees a review fix's new test fail before the fix is buil
     assert.match(review, /before the fix, in the already-running container/, `${wt}/${name}`);
     assert.match(review, /write the test before starting the container/, `${wt}/${name}`);
     const rule = review.indexOf("A container start can rebuild");
-    assert.ok(rule < review.indexOf("Fix every **Must fix**"), `${wt}/${name}: before the fixes`);
+    assert.ok(
+      rule < review.indexOf("Fix or leave each finding"),
+      `${wt}/${name}: before the fixes`,
+    );
   }
 });

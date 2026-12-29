@@ -249,6 +249,9 @@ const groupStep = (v: IcmVars) =>
 const REVIEW_FORMAT =
   "a `| criterion | result | evidence |` table whose result cell is exactly `PASS` or `FAIL` — nothing else in the cell — with the proof in the evidence column";
 
+const FALSE_WORDING =
+  "shows the change's own docs, comments, help text or release entry state something false";
+
 const reviewStep = (rerun: string, { group, questionTool }: IcmVars) =>
   "Review the diff: for each code worktree you touched, start a fresh subagent and brief it with only the worktree path and " +
   `"run the \`w9r-ponytail-review\` skill over this worktree's ${
@@ -271,11 +274,10 @@ const reviewStep = (rerun: string, { group, questionTool }: IcmVars) =>
   'Also add: "never read, list or write the real `~/.werkmeister`, the host daemon or another workspace; anything you need from them, ask for or reproduce under a temp HOME". ' +
   // SW-1575: this came after the rerun, so sw-1563's and sw-1501's gate runs failed on a review.md with no table yet.
   `Once the last round's fixes land, and before the gate run that follows the last round, append to \`output/review.md\` ${REVIEW_FORMAT}, with one row per worktree (\`PASS\` means no Must fix left open): the final round only, never one table per round, and no pipe-delimited PASS or FAIL cell outside it. ` +
-  // SW-449: a left Should fix shipped a false "every key is checked" in a changeset (sw-412).
   // SW-1564: sw-1536 ran each review fix's test after `feature up`, which had rebuilt dist/ with the fix; none was seen to fail.
   "A container start can rebuild the packages (`dist/`) from the working tree, a review fix included. So run a review fix's new test before the fix, in the already-running container, and see it fail; when the container is down, write the test before starting the container and the fix after that failing run. " +
-  "Fix every **Must fix** finding in place, and any **Should fix** finding that shows the change's own docs, comments, help text or release entry state something false (fix the code, or reword that text so it is true), " +
-  `${group.length ? `fold each fix into the commit of the ticket it belongs to (${FOLD}), ` : ""}then ${rerun}. Before leaving another **Should fix**, check it in the exercise when the exercise reaches the behaviour it describes (a browser check, a CLI run), and fix it when the exercise confirms it (when the exercise step comes after this review, mark it \`pending exercise\` and settle it there, updating its \`review.md\` row; a fix there takes the delta review); leave it only when the exercise doesn't reach it or doesn't confirm it, and say which in \`review.md\` (SW-1093). Leave **Nice to have** findings as they are. ` +
+  "Fix or leave each finding as the list at the end of this step says for its group, " +
+  `${group.length ? `fold each fix into the commit of the ticket it belongs to (${FOLD}), ` : ""}then ${rerun}. ` +
   // SW-1311: sw-627's review proposed `|| reason(skips[svc])` in a gate refusal loop; it would have let a branch-rewritten `test:` run.
   "Before applying a review fix that adds an exception to a refusal, deny rule or permission check (a new `continue`, an early `return`, a skipped case), write a test that tries to use the exception as a bypass, and apply the fix only if that test shows the guarded action still does not run. Keep that test in the ticket's commit; when the action does run, narrow the exception until the test passes, or leave the finding open with the test's output. " +
   `${generatedFileCheck(questionTool)} ` +
@@ -283,8 +285,14 @@ const reviewStep = (rerun: string, { group, questionTool }: IcmVars) =>
   "Record each round in `output/review.md` as soon as that round's fixes land, before any gate or test run: append a `## Round N` section (a list, not a table) with, per worktree, the findings as the review grouped them, each marked `fixed` or `left: <why>`. Create the file with `status: proposed` as its first line on round 1; keep it `proposed` until the stage ends. " +
   "A session that finds a `review.md` with earlier rounds builds on them: it reviews only what changed since the last recorded round, and never discards or rewrites a recorded round. " +
   "The PR gate refuses to open a PR while `review.md` is missing or has a row that is not `PASS`; a file of prose alone fails with `has no PASS row`. " +
+  // SW-1662: mid-paragraph, "Leave Nice to have findings as they are" was missed by three runs, and one of their fixes was a bug.
+  "What to do with each group of findings:" +
+  "\n   - **Must fix**: fix every one in place." +
+  // SW-449: a left Should fix shipped a false "every key is checked" in a changeset (sw-412).
+  `\n   - **Should fix**: fix one that ${FALSE_WORDING} (fix the code, or reword that text so it is true). Before leaving another **Should fix**, check it in the exercise when the exercise reaches the behaviour it describes (a browser check, a CLI run), and fix it when the exercise confirms it (when the exercise step comes after this review, mark it \`pending exercise\` and settle it there, updating its \`review.md\` row; a fix there takes the delta review); leave it only when the exercise doesn't reach it or doesn't confirm it, and say which in \`review.md\` (SW-1093). ` +
   // SW-1146: sw-190's Should fix #1 was a correctness bug the change introduced; the contract would have shipped it.
-  `A **Should fix** that is a correctness or security defect in this change's own code is never left without asking: before \`review.md\`'s status flips, ask the person about each one (fix now / file a ticket / leave), ${questionTool ? `through \`${questionTool}\`` : "as one numbered block at the end of your reply"}, and record the answer beside the finding. Style and simplification findings stay as they are.`;
+  `A **Should fix** that is a correctness or security defect in this change's own code is never left without asking: before \`review.md\`'s status flips, ask the person about each one (fix now / file a ticket / leave), ${questionTool ? `through \`${questionTool}\`` : "as one numbered block at the end of your reply"}, and record the answer beside the finding. Style and simplification findings stay as they are.` +
+  `\n   - **Nice to have**: leave it as it is, however small the fix. The one exception is a finding that ${FALSE_WORDING}: reword that text so it is true, and change no code for it.`;
 const CHEAP_RERUN =
   "rerun only the test files the fix reaches and the cheap rows (the repo's lint chain, a service's test row that runs in about a minute or less), not the full gate, which runs once below";
 const implementReview = (v: IcmVars) => reviewStep(CHEAP_RERUN, v);

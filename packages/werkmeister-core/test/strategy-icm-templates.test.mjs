@@ -695,7 +695,7 @@ test("each template renders with no undefined and a route per stage", async () =
           // SW-449: a Should fix that shows the change's own text is false is fixed, not left.
           assert.match(
             c,
-            /and any \*\*Should fix\*\* finding that shows the change's own docs, comments, help text or release entry state something false \(fix the code, or reword that text so it is true\)/,
+            /\*\*Should fix\*\*: fix one that shows the change's own docs, comments, help text or release entry state something false \(fix the code, or reword that text so it is true\)/,
             `${wt}/${d}`,
           );
           // SW-1498: each round is recorded as its fixes land; the table is the final round's only.
