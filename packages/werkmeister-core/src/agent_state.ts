@@ -16,6 +16,7 @@ import { dotDir } from "./dot_dir.js";
 import { readEnvFile } from "./env_file.js";
 import { WRAP_UP } from "./harness/claude/desktop.js";
 import { denyMayStopTurn } from "./harness/hook_output.js";
+import { homeReadDeny } from "./home_guard.js";
 import { type MetricsEvent, recordEvent, recordStageDone, runTag } from "./metrics.js";
 import { findRecordRoot, SHELL_TOOLS } from "./pr_guard.js";
 import { EXEC_OPTIONS, programAt, shellScript, simpleCommands } from "./shell_scan.js";
@@ -1263,8 +1264,8 @@ export function record(
 }
 
 /**
- * Hook entrypoint: reads the event from stdin and always exits 0. Prints only the
- * pause gate; a blocked event records nothing, so it can't read as `working`.
+ * Hook entrypoint: reads the event from stdin and always exits 0. Prints only a
+ * gate's deny; a blocked event records nothing, so a paused one can't read as `working`.
  */
 export function main(): void {
   try {
@@ -1275,6 +1276,19 @@ export function main(): void {
     const gate = root ? (pauseGate(parsed, root) ?? heldGate(parsed, root)) : null;
     if (gate) {
       console.log(JSON.stringify(gate));
+      return;
+    }
+    const homeRead = root && homeReadDeny(parsed);
+    if (homeRead) {
+      console.log(
+        JSON.stringify({
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason: homeRead,
+          },
+        }),
+      );
       return;
     }
     const claim = root ? startClaim(parsed, root) : null;

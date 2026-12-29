@@ -22,7 +22,7 @@ const PERL_IN_PLACE = /^-[\dacnplsStTuUwW]*i/;
 const XARGS_FILES = "$@";
 
 /** *word* as an absolute path, or null when it hangs on a variable or an unknown cwd. */
-function resolveWord(word: string, cwd: string | null): string | null {
+export function resolveWord(word: string, cwd: string | null): string | null {
   const w = word.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.homedir());
   if (w.startsWith("$")) return null;
   if (path.isAbsolute(w)) return path.normalize(w);

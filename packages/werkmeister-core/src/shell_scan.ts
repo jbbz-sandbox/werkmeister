@@ -5,7 +5,7 @@
 
 import * as path from "node:path";
 
-const SHELL_KEYWORDS = new Set([
+export const SHELL_KEYWORDS = new Set([
   "{",
   "}",
   "!",
@@ -43,6 +43,8 @@ export interface Scope {
 
 export interface SimpleCommand {
   words: string[];
+  /** Files of its `<` redirects, and a `<<<` here-string's text. */
+  reads: string[];
   /** Targets of its output redirects, file descriptors (`2>&1`) left out. */
   writes: string[];
   scope: Scope;
@@ -85,6 +87,7 @@ export function simpleCommands(s: string): SimpleCommand[] {
 /** One scope's scan of *s*, from *i* to *stop* (or the end), into *out*. */
 class Scan {
   private words: string[] = [];
+  private reads: string[] = [];
   private writes: string[] = [];
   private word: string | null = null;
   private redirect: "" | "in" | "out" = "";
@@ -153,6 +156,7 @@ class Scan {
   private endWord(): void {
     if (this.word === null) return;
     if (!this.redirect) this.words.push(this.word);
+    else if (this.redirect === "in") this.reads.push(this.word);
     else if (this.redirect === "out" && this.word && !/^(\d+|-)$/.test(this.word))
       this.writes.push(this.word);
     this.redirect = "";
@@ -161,9 +165,11 @@ class Scan {
 
   private endCommand(): void {
     this.endWord();
-    const { words, writes, scope } = this;
-    if (words.length || writes.length) this.out.push({ words, writes, scope });
+    const { words, reads, writes, scope } = this;
+    if (words.length || reads.length || writes.length)
+      this.out.push({ words, reads, writes, scope });
     this.words = [];
+    this.reads = [];
     this.writes = [];
     this.redirect = "";
   }

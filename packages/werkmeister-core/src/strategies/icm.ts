@@ -245,6 +245,10 @@ const OUT_OF_SCOPE =
 const GENERATED_FILE_SOURCE =
   "To learn what a generated file under `~/.werkmeister` holds (`env.sh`, `config.yaml`, the Caddyfile …), read its generator in the werkmeister source (for `env.sh`, `_ENV_MAP` in `packages/werkmeister-core/src/global_config.ts`) or generate one under a temp HOME; never read the person's real file. A code comment or release note (a changeset, in changesets repos) that says what such a file holds cites the generator's file:line.";
 
+// SW-1641: sw-1588's research read the real services.yaml; the rule stood only inside step 0. home_guard.ts refuses it too.
+const HOME_READS =
+  "Never read the person's real `~/.werkmeister`, with a shell command or a tool: a hook refuses it. To learn what is configured, read the repo's own `.werkmeister/services.yaml`, run `werkmeister project list` or `werkmeister machine config` (it masks secrets, so a run may use it, `--show` included), or ask the person.";
+
 /** Step 0 of the first stage: start the issue when there is one, then fill the brief. */
 function firstStep(hasIssue: boolean): string {
   const brief = `${WRITE_BRIEF} ${OUT_OF_SCOPE} ${GENERATED_FILE_SOURCE}`;
@@ -289,6 +293,7 @@ function renderContract(
     ...(v.standards ? [v.standards] : []),
     "",
     `Do NOT load: ${c.doNotLoad}`,
+    ...(step0 ? [HOME_READS] : []),
     "",
     "## Process",
     // Step 0, so the contracts' own "steps 1–3" references keep their numbers.
@@ -797,6 +802,7 @@ export function exportWorkflow(
       } else if (line.startsWith("Do NOT load: ")) {
         out.push("## Do not load", line.slice("Do NOT load: ".length));
       } else if (
+        line !== HOME_READS &&
         !(section === "Process" && line.startsWith("0. ")) &&
         !(section === "Human check" && line === ask)
       ) {

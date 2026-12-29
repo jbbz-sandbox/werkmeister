@@ -44,7 +44,7 @@ The ingress host is configured per machine — never hardcode it. Derive it from
 (`werkmeister feature services <feature>` lists them):
 
 ```bash
-DOMAIN=$(sed -n 's/^[[:space:]]*local_domain:[[:space:]]*//p' ~/.werkmeister/config.yaml ~/.werkmeister/config.yaml 2>/dev/null | head -1)
+DOMAIN=$(werkmeister machine config | sed -n 's/^ *local_domain: *\([^ ]*\).*/\1/p' | head -1)
 BASE="https://${SERVICE}.${DOMAIN}"   # SERVICE = the routed service under test
 
 curl -sk -D - -o /tmp/werkmeister-route-test-caddy "${BASE}{path}" 2>&1 | head -15
