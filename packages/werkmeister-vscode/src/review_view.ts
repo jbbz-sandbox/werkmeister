@@ -38,6 +38,7 @@ function sideUri(f: ReviewFile, side: "before" | "after"): vscode.Uri {
     query: JSON.stringify({
       dir: f.commit.repo.dir,
       oid: f[side],
+      mode: f.modes[side],
       commit: f.commit.sha,
       status: side === "after" ? f.status : undefined,
     }),
@@ -54,9 +55,9 @@ function queryOf(uri: vscode.Uri): Record<string, unknown> {
 }
 
 async function readSide(uri: vscode.Uri): Promise<Buffer> {
-  const { dir, oid } = queryOf(uri);
+  const { dir, oid, mode } = queryOf(uri);
   try {
-    return await readBlob(workspacesRoot(), dir, oid);
+    return await readBlob(workspacesRoot(), dir, oid, mode);
   } catch {
     throw vscode.FileSystemError.FileNotFound(uri);
   }

@@ -159,6 +159,27 @@ test("ticks are per workspace, unticking clears them, and only a gone workspace'
   assert.equal(store.get("sandbox.mergedHidden"), true);
 });
 
+test("a tick in one repo leaves the same change in another repo unticked", async (t) => {
+  const { ws } = fixture(t, "api", "web");
+  const store = memento();
+  const [api, web] = await loadReview(ws);
+  await setTicks(store, ws, filesOf([api]), true);
+  const ticks = ticksOf(store, ws);
+  assert.ok(filesOf([api]).every((f) => ticks.has(f.changeId)));
+  assert.ok(!filesOf([web]).some((f) => ticks.has(f.changeId)));
+});
+
+test("a submodule change reads as git diff shows it, with an empty side where there was none", async (t) => {
+  const { root, ws, dir, shas } = fixture(t, "api");
+  git(dir, "update-index", "--add", "--cacheinfo", `160000,${shas[0][0]},lib`);
+  git(dir, "commit", "-qm", "add the lib submodule");
+  const lib = filesOf(await loadReview(ws)).at(-1);
+  assert.equal(lib.path, "lib");
+  const side = async (s) => String(await readBlob(root, dir, lib[s], lib.modes[s]));
+  assert.equal(await side("after"), `Subproject commit ${shas[0][0]}\n`);
+  assert.equal(await side("before"), "");
+});
+
 test("readBlob gives a binary file whole and an absent side empty", async (t) => {
   const { root, ws, dir } = fixture(t, "api");
   const png = filesOf(await loadReview(ws)).find((f) => f.path.endsWith(".png"));

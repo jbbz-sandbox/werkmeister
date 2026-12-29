@@ -41,7 +41,9 @@ export interface ReviewFile {
   /** Blob ids; all zeros where the file does not exist on that side. */
   before: string;
   after: string;
-  /** Names the change, not the commit, so a tick outlives a rebase that leaves the file alone. */
+  /** Git's file mode on each side. */
+  modes: { before: string; after: string };
+  /** Names the repo and the change, not the commit, so a tick outlives a rebase that leaves the file alone. */
   changeId: string;
 }
 
@@ -66,11 +68,11 @@ function parseLog(out: string, repo: ReviewRepo): ReviewCommit[] {
       const subject = message.split("\n")[0];
       commits.push({ kind: "commit", repo, sha: token.slice(1), subject, message, files: [] });
     } else if (token.startsWith(":")) {
-      const [, , before, after, status] = token.split(" ");
+      const [beforeMode, afterMode, before, after, status] = token.slice(1).split(" ");
       const oldPath = tokens[++i];
       const path = /^[RC]/.test(status) ? tokens[++i] : oldPath;
       const commit = commits[commits.length - 1];
-      const changeId = `${token} ${oldPath}\0${path}`;
+      const changeId = `${repo.repo}\0${token} ${oldPath}\0${path}`;
       commit.files.push({
         kind: "file",
         commit,
@@ -79,6 +81,7 @@ function parseLog(out: string, repo: ReviewRepo): ReviewCommit[] {
         status: status[0],
         before,
         after,
+        modes: { before: beforeMode, after: afterMode },
         changeId,
       });
     }
@@ -116,12 +119,19 @@ export const commitLabel = (c: ReviewCommit): string =>
  * One side of a diff. *dir* and *oid* come from an editor address, which a restored tab or another
  * extension can write, so both are checked before git runs.
  */
-export async function readBlob(root: string, dir: unknown, oid: unknown): Promise<Buffer> {
+export async function readBlob(
+  root: string,
+  dir: unknown,
+  oid: unknown,
+  mode?: unknown,
+): Promise<Buffer> {
   if (typeof oid !== "string" || !/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(oid))
     throw new Error("not a git object id");
   if (typeof dir !== "string" || !resolve(dir).startsWith(resolve(root) + sep))
     throw new Error("not a folder in the workspaces root");
   if (/^0+$/.test(oid)) return Buffer.alloc(0);
+  // A submodule: the id is a commit of that repo, so there is no blob here to read.
+  if (mode === "160000") return Buffer.from(`Subproject commit ${oid}\n`);
   return git(dir, "cat-file", "blob", oid);
 }
 
