@@ -39,6 +39,8 @@ export const RUNTIME_FILES = [
   ".werkmeister/agent-state.json",
   // SW-487: per-session hook records (they hold Bash command text) and system notices.
   ".werkmeister/sessions/",
+  // SW-532: chat text the OpenCode plugin writes for the dashboard's live tail.
+  ".werkmeister/opencode-live/",
   ".werkmeister/notices.json",
   ".werkmeister/last-exec",
   // SW-1213: there only while a gate runs.

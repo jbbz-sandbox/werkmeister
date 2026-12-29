@@ -79,6 +79,191 @@ async function loadPlugin(root) {
   return (await import(`${pathToFileURL(file).href}?t=${Date.now()}`)).default;
 }
 
+// The event shapes OpenCode 2.6.7 sends a V2 plugin.
+const T0 = 1_800_000_000_000;
+const event = (type, sessionID, directory, data = {}) => ({
+  type,
+  created: T0,
+  ...(directory && { location: { directory } }),
+  data: { sessionID, ...data },
+});
+const said = (id, dir, text) =>
+  event("session.inbox.enqueued", id, dir, {
+    inboxID: `msg_${text}`,
+    item: { type: "user", payload: { text, files: [] } },
+  });
+/** One turn: the tool call arrives before the text above it, and the end carries no location. */
+const turn = (id, dir) => {
+  const m = { assistantMessageID: "msg_a1" };
+  const input = { command: "npm test\n--watch", content: "a whole file" };
+  return [
+    said(id, dir, "run tests"),
+    event("session.tool.input.started", id, dir, { ...m, id: "call_1", name: "shell" }),
+    event("session.tool.called", id, dir, { ...m, id: "call_1", input }),
+    event("session.text.ended", id, dir, { ...m, ordinal: 0, text: "Running." }),
+    event("session.execution.succeeded", id),
+  ];
+};
+/** Loads *root*'s plugin as OpenCode does, prompts in *prompted*, then plays *events* to their end. */
+async function play(root, events, prompted = []) {
+  const plugin = await loadPlugin(root);
+  let release;
+  const done = new Promise((r) => (release = r));
+  const hook = async () => {};
+  let prompt;
+  await plugin.setup({
+    location: { directory: root },
+    tool: { hook },
+    session: { hook: async (_name, fn) => (prompt = fn) },
+    event: {
+      subscribe: async function* () {
+        for (const sessionID of prompted) await prompt({ sessionID });
+        yield* events;
+        release();
+      },
+    },
+  });
+  await done;
+}
+const liveFile = (root, id) => path.join(root, ".werkmeister", "opencode-live", `${id}.jsonl`);
+const TURN_ROWS = [
+  ["user", "run tests"],
+  ["assistant", "Running."],
+  ["tool", "shell: npm test"],
+];
+const rowsOf = (file) =>
+  opencodeAdapter.parseSession(fs.readFileSync(file, "utf8")).map((m) => [m.role, m.text]);
+
+test("plugin, live chat: a turn's rows land in the workspace, text above its tool call", async () => {
+  const wm = fakeWerkmeister();
+  try {
+    await withSandboxHome(async () => {
+      const root = path.join(process.env.HOME, "ws");
+      fs.mkdirSync(root);
+      await withPath(wm.bin, () => play(root, turn("ses_a", root)));
+      const file = liveFile(root, "ses_a");
+      assert.ok(fs.realpathSync(file).startsWith(fs.realpathSync(process.env.HOME) + path.sep));
+      assert.deepEqual(rowsOf(file), TURN_ROWS);
+      assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+      assert.doesNotMatch(fs.readFileSync(file, "utf8"), /a whole file/);
+      // A line still being written is left for the next read.
+      fs.appendFileSync(file, '{"type":"user","id":"x","te');
+      assert.deepEqual(rowsOf(file), TURN_ROWS);
+    });
+  } finally {
+    fs.rmSync(wm.bin, { recursive: true, force: true });
+  }
+});
+
+test("plugin, shared service: another workspace's turn leaves no chat and no Stop here", async () => {
+  const root = tmp("oc-mine-");
+  const other = tmp("oc-theirs-");
+  const wm = fakeWerkmeister();
+  try {
+    await withPath(wm.bin, () =>
+      play(root, [...turn("ses_theirs", other), ...turn("ses_mine", root)]),
+    );
+    assert.deepEqual(
+      wm.calls().map((c) => [c.input.hook_event_name, c.input.session_id]),
+      [["Stop", "ses_mine"]],
+    );
+    assert.deepEqual(fs.readdirSync(path.dirname(liveFile(root, "x"))), ["ses_mine.jsonl"]);
+  } finally {
+    for (const d of [root, other, wm.bin]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("plugin, live file: a second process appends, a delete removes it, a bad id or failed write is skipped", async () => {
+  const root = tmp("oc-life-");
+  const wm = fakeWerkmeister();
+  const file = liveFile(root, "ses_a");
+  try {
+    await withPath(wm.bin, async () => {
+      await play(root, turn("ses_a", root));
+      await play(root, [said("ses_a", root, "again"), said("../../escaped", root, "no")]);
+      assert.deepEqual(rowsOf(file), [...TURN_ROWS, ["user", "again"]]);
+      assert.deepEqual(fs.readdirSync(path.dirname(file)), ["ses_a.jsonl"]);
+      assert.ok(!fs.existsSync(path.join(root, "escaped.jsonl")));
+
+      wm.reset();
+      await play(root, [event("session.deleted", "ses_a")]);
+      assert.ok(!fs.existsSync(file));
+      assert.equal(wm.calls()[0].input.hook_event_name, "SessionEnd");
+
+      fs.rmSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(path.dirname(file), "not a folder");
+      wm.reset();
+      // The card still goes to done: a turn's end is known by its prompt, not only by its file.
+      const end = event("session.execution.succeeded", "ses_a");
+      await play(root, [said("ses_a", root, "lost"), end], ["ses_a"]);
+      assert.deepEqual(
+        wm.calls().map((c) => c.input.hook_event_name),
+        ["UserPromptSubmit", "Stop"],
+      );
+    });
+  } finally {
+    for (const d of [root, wm.bin]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("sessionSource: the newest or pinned session's live file, and the live files alone when the CLI fails", async () => {
+  const root = workspace("opencode");
+  const bin = tmp("oc-src-");
+  const saved = process.env.OPENCODE_BIN;
+  const source = async (id) => {
+    const s = await opencodeAdapter.sessionSource(root, id);
+    return [s.sessionId, s.sessionFile];
+  };
+  try {
+    const list = [
+      { id: "ses_new", directory: root, updated: T0 + 1 },
+      { id: "ses_old", directory: root, updated: T0 },
+      { id: "ses_none", directory: root, updated: T0 - 1 },
+    ];
+    fs.writeFileSync(path.join(bin, "list.json"), JSON.stringify(list));
+    process.env.OPENCODE_BIN = script(path.join(bin, "opencode"), `cat "${bin}/list.json"`);
+    assert.deepEqual(await source(), ["ses_new", null]);
+
+    fs.mkdirSync(path.dirname(liveFile(root, "x")));
+    // A subagent's session has a live file too, and the CLI's list leaves it out.
+    for (const [i, id] of ["ses_new", "ses_old", "ses_child"].entries()) {
+      fs.writeFileSync(liveFile(root, id), "");
+      fs.utimesSync(liveFile(root, id), i + 1, i + 1);
+    }
+    assert.deepEqual(await source(), ["ses_new", liveFile(root, "ses_new")]);
+    assert.deepEqual(await source("ses_old"), ["ses_old", liveFile(root, "ses_old")]);
+    assert.deepEqual(await source("ses_none"), ["ses_none", null]);
+    fs.writeFileSync(path.join(root, ".werkmeister", "x.jsonl"), "");
+    assert.equal((await source("../x"))[1], null);
+    // The newest file changes nothing about the card: its state comes from the hook record.
+    const src = await opencodeAdapter.sessionSource(root);
+    assert.equal((await opencodeAdapter.agentSignal("oc-src", root, src)).signal.agent, "idle");
+
+    // Rows can land faster than the CLI answers: reads that overlap share one call.
+    const ran = path.join(bin, "ran");
+    process.env.OPENCODE_BIN = script(
+      path.join(bin, "opencode"),
+      `echo x >> "${ran}"; sleep 0.3; cat "${bin}/list.json"`,
+    );
+    const both = await Promise.all([source(), source("ses_old")]);
+    assert.deepEqual(
+      both.map(([id]) => id),
+      ["ses_new", "ses_old"],
+    );
+    assert.equal(fs.readFileSync(ran, "utf8"), "x\n");
+    await source();
+    assert.equal(fs.readFileSync(ran, "utf8"), "x\nx\n");
+
+    process.env.OPENCODE_BIN = script(path.join(bin, "opencode"), "exit 1");
+    assert.deepEqual(await source(), ["ses_child", liveFile(root, "ses_child")]);
+    assert.deepEqual(await source("ses_old"), ["ses_old", liveFile(root, "ses_old")]);
+  } finally {
+    if (saved === undefined) delete process.env.OPENCODE_BIN;
+    else process.env.OPENCODE_BIN = saved;
+    for (const d of [root, bin]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
 test("parseHarnessId accepts opencode", () => {
   assert.equal(parseHarnessId("opencode"), "opencode");
   assert.throws(() => parseHarnessId("gemini"), /claude, mcp, codex, opencode, cursor/);
@@ -266,6 +451,7 @@ test("plugin, V2 API: a gate deny throws from execute.before, subscribed events 
       session: { hook: async (name, fn) => (sessionHooks[name] = fn) },
       event: {
         subscribe: async function* () {
+          await sessionHooks.prompt({ sessionID: "s2", prompt: { text: "hi" } });
           for (const e of events) yield e;
           release();
         },
@@ -276,10 +462,10 @@ test("plugin, V2 API: a gate deny throws from execute.before, subscribed events 
       await done;
       assert.deepEqual(
         wm.calls().map((c) => c.input.hook_event_name),
-        ["Notification", "Stop"],
+        ["UserPromptSubmit", "Notification", "Stop"],
       );
-      assert.equal(wm.calls()[0].input.notification_type, "permission_prompt");
-      assert.equal(wm.calls()[0].input.message, "Run rm -rf?");
+      assert.equal(wm.calls()[1].input.notification_type, "permission_prompt");
+      assert.equal(wm.calls()[1].input.message, "Run rm -rf?");
 
       wm.reset();
       process.env.DENY = "gate";

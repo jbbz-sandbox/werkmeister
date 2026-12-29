@@ -22,7 +22,7 @@ Details for the rows above:
 
 - **MCP server.** Claude Code (plugin): the plugin's `.mcp.json` (`werkmeister internal mcp`, a stdio proxy to the daemon). Claude Code (devcontainer): `http://host.docker.internal:3002/mcp` with the workspace token, registered by `postCreateCommand`. Generic MCP harness: the daemon at `http://127.0.0.1:3002/mcp`, registered by you (below). Codex CLI: the daemon, registered by `workspace init` in `.codex/config.toml` (below). OpenCode: `mcp.werkmeister` in the workspace's `opencode.json`, written by `workspace init`. Cursor: `mcpServers.werkmeister` in the workspace's `.cursor/mcp.json`, written by `workspace init` with the workspace token ([Cursor](#cursor-grok-build)).
 - **Hooks.** Claude Code: session start, standards gate, PR guard, agent state, auto-stop. Generic MCP harness: `workspace init` and `werkmeister feature up` print `hooks: unavailable on mcp (…)`, the `hooks` MCP tool returns `hooks: "unavailable: …"`, and `AGENTS.md` carries the note. Codex CLI: the same hooks; see [Codex](#codex) for what differs. OpenCode: standards gate, PR guard and agent state; session-start context and auto-stop do not run (no such OpenCode events), and `workspace init` prints `hooks: partial on opencode (…)`. Cursor: the same hooks as Claude Code, in `.cursor/hooks.json`; Grok runs them once the folder is trusted ([Cursor](#cursor-grok-build)).
-- **Session tools** (`claude-transcript`, `claude-send`, `claude-resume`, `refine-prompt`, `pr-reconcile`) **and the Workspaces pane.** Generic MCP harness: the daemon still lists them, but they answer for Claude sessions only. Codex CLI: yes, from `~/.codex/sessions` ([Sessions](#sessions)); `refine-prompt` and `pr-reconcile` still run Claude Code. OpenCode: yes, over `opencode run`; the dashboard's live chat tail does not follow OpenCode sessions, and token totals read as zero. Cursor: `claude-transcript`, usage and the dashboard's live chat tail read Grok 2.x sessions, `claude-resume`, Continue and New Session open `grok`, and the card reads the hooks' agent state; `claude-send` and `pr-reconcile` are not supported.
+- **Session tools** (`claude-transcript`, `claude-send`, `claude-resume`, `refine-prompt`, `pr-reconcile`) **and the Workspaces pane.** Generic MCP harness: the daemon still lists them, but they answer for Claude sessions only. Codex CLI: yes, from `~/.codex/sessions` ([Sessions](#sessions)); `refine-prompt` and `pr-reconcile` still run Claude Code. OpenCode: yes, over `opencode run`; the dashboard's live chat tail reads rows the plugin writes to `.werkmeister/opencode-live/`, and token totals read as zero. Cursor: `claude-transcript`, usage and the dashboard's live chat tail read Grok 2.x sessions, `claude-resume`, Continue and New Session open `grok`, and the card reads the hooks' agent state; `claude-send` and `pr-reconcile` are not supported.
 
 Examples of a generic MCP harness: GitHub Copilot CLI. Codex and Cursor have their own
 harnesses with hooks (`harness: codex`, `harness: cursor`).
@@ -215,6 +215,13 @@ turn runner instead. `session export <id>` gives the transcript. The permission-
 (needs you) is from OpenCode's docs and not yet seen on 2.2.5. OpenCode 2.6.7 on Linux passed the same
 check end to end: the plugin load, two turns on one session, a refused `gh pr merge`, the Stop event
 and the transcript.
+
+The browser dashboard's chat follows a session live: your message, each finished block of reply text,
+and each tool call when it starts. The plugin writes these rows to
+`.werkmeister/opencode-live/<session id>.jsonl` (git-ignored, removed when the session is deleted). It
+needs OpenCode 2.x and a plugin written by this version, which `workspace init` and
+`werkmeister feature up` do. A session already under way shows its messages from then on. Event names
+checked on OpenCode 2.6.7.
 
 OpenCode has no session-end event: a session quit mid-turn reads as working until its record goes
 stale (24 h), and auto-stop does not run.

@@ -39,6 +39,8 @@ test("compose and runtime state are ignored; the record's own files are not", ()
       ".werkmeister/agent-state.json",
       // SW-487: per-session hook records and stored notices.
       ".werkmeister/sessions/s-1.json",
+      // SW-532: OpenCode chat text.
+      ".werkmeister/opencode-live/s-1.jsonl",
       ".werkmeister/notices.json",
       ".werkmeister/last-exec",
       ".werkmeister/gate-running",

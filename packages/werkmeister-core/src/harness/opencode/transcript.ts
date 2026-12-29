@@ -1,8 +1,11 @@
 /**
  * OpenCode sessions read through its CLI (SW-385, D5), not its SQLite store, whose schema
- * is internal and has changed before. There is no per-session file, so `sessionFile` is null.
+ * is internal and has changed before. `sessionFile` is the live file our plugin writes
+ * (hooks.ts, SW-532): `session export` leaves a running step out until it ends (2.6.7).
  */
 import fs from "node:fs/promises";
+import path from "node:path";
+import { dotDir } from "../../dot_dir.js";
 import { runCapture } from "../../tool_bins.js";
 import type { SessionMessage, SessionSource, SessionTranscript, WorkspaceUsage } from "../types.js";
 import { resolveOpencodeBin } from "./session.js";
@@ -21,8 +24,22 @@ async function opencodeJson(args: string[], cwd: string): Promise<any> {
   return JSON.parse(stdout);
 }
 
-/** Sessions OpenCode started in *dir*, newest first; empty when OpenCode is missing or fails. */
-async function sessionsIn(dir: string): Promise<ListedSession[]> {
+const listing = new Map<string, Promise<ListedSession[]>>();
+
+/**
+ * Sessions OpenCode started in *dir*, newest first; empty when OpenCode is missing or fails.
+ * Calls that overlap share one CLI run: the live tailer asks again on every new row.
+ */
+function sessionsIn(dir: string): Promise<ListedSession[]> {
+  let running = listing.get(dir);
+  if (!running) {
+    running = listSessions(dir).finally(() => listing.delete(dir));
+    listing.set(dir, running);
+  }
+  return running;
+}
+
+async function listSessions(dir: string): Promise<ListedSession[]> {
   const real = await fs.realpath(dir).catch(() => dir);
   let listed: any[];
   try {
@@ -51,14 +68,36 @@ export async function listSessionsIn(dir: string) {
   return (await sessionsIn(dir)).map((s, i) => ({ ...s, isNewest: i === 0 }));
 }
 
+const liveDir = (dir: string) => path.join(dotDir(dir), "opencode-live");
+
+/** The live files the plugin wrote in *dir*, newest first. */
+async function liveSessionsIn(dir: string) {
+  const names = await fs.readdir(liveDir(dir)).catch(() => []);
+  const found = await Promise.all(
+    names
+      .filter((n) => n.endsWith(".jsonl"))
+      .map(async (n) => {
+        const file = path.join(liveDir(dir), n);
+        // Gone since the listing when its session was just deleted.
+        const stat = await fs.stat(file).catch(() => null);
+        return stat && { sessionId: n.slice(0, -6), file, updatedAt: stat.mtime.toISOString() };
+      }),
+  );
+  return found.filter((s) => s !== null).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
 export async function sessionSourceIn(dir: string, sessionId?: string): Promise<SessionSource> {
-  const sessions = await sessionsIn(dir);
+  const [listed, live] = await Promise.all([sessionsIn(dir), liveSessionsIn(dir)]);
+  // The CLI leaves subagents' sessions out, so its list wins; without it the live files still show the chat.
+  const sessions = listed.length ? listed : live;
   const pick = sessionId ? sessions.find((s) => s.sessionId === sessionId) : sessions[0];
+  const id = pick?.sessionId ?? sessionId ?? null;
   return {
     workspacePath: dir,
-    projectDir: null,
-    sessionFile: null,
-    sessionId: pick?.sessionId ?? sessionId ?? null,
+    projectDir: liveDir(dir),
+    // Matched against the folder's names: an id from the browser never becomes a path.
+    sessionFile: live.find((s) => s.sessionId === id)?.file ?? null,
+    sessionId: id,
     sessionCount: sessions.length,
     updatedAt: pick?.updatedAt ?? null,
   };
@@ -93,6 +132,26 @@ export function messageRows(message: any): SessionMessage[] {
   for (const p of parts)
     if (p?.type === "tool") rows.push({ role: "tool", text: toolRow(p), timestamp });
   return rows;
+}
+
+/**
+ * A live file's text as the rows {@link transcriptIn} returns. A message's lines are joined first:
+ * OpenCode sends a tool call before the text above it.
+ */
+export function parseLive(text: string): SessionMessage[] {
+  const messages = new Map<string, any>();
+  for (const line of text.split("\n")) {
+    let message: any;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      continue; // blank, or half written
+    }
+    const seen = messages.get(message.id);
+    if (seen?.content) seen.content.push(...message.content);
+    else messages.set(message.id, message);
+  }
+  return [...messages.values()].flatMap(messageRows);
 }
 
 export async function transcriptIn(

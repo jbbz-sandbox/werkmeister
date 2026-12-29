@@ -105,7 +105,8 @@ The flags each adapter uses, checked against the installed binaries:
   rows: `user`, `assistant`, and `tool` rows such as `Bash: npm test`.
 - `sessionSource(dir)` gives the newest session file, which the live tailer watches, and
   `parseSession(text)` turns that file's text into the same rows. A harness with no per-session
-  file returns a null `sessionFile` and an empty `parseSession`.
+  file returns a null `sessionFile` and an empty `parseSession`. OpenCode has none of its own, so its
+  plugin writes one.
 - `sessionStartDir(dir, id)` is the folder a session started in, or null.
 - `agentSignal(key, dir, src)` is the workspace list's working / needs you / done / idle.
 
@@ -115,7 +116,7 @@ Where each harness keeps its sessions:
 |---|---|
 | Claude Code | `~/.claude/projects/<cwd, each non-alphanumeric character as ->/<id>.jsonl` |
 | Codex | `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl` (`~/.codex` by default) |
-| OpenCode | `opencode session list --format json` and `opencode session export <id>` |
+| OpenCode | `opencode session list --format json` and `opencode session export <id>`; live rows in the workspace's `.werkmeister/opencode-live/<id>.jsonl` |
 | Cursor | `~/.grok/agent-host/projects/<cwd, each run of non-alphanumeric characters as ->/agent-transcripts/<id>/<id>.jsonl`, with the cwd in `sessions/<id>/meta.json` and the tokens in `sessions/<id>/usage.json` (Grok 2.x; `$GROK_HOME` moves `~/.grok`) |
 
 ## Usage reporting

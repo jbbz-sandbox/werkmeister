@@ -17,6 +17,8 @@ export const OPENCODE_PLUGIN_PATH = ".opencode/plugins/werkmeister.js";
  */
 export const OPENCODE_PLUGIN = `// Managed by werkmeister (SW-385): rewritten by workspace init and feature up; edits are lost.
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 
 const EDIT_TOOLS = new Set(["edit", "write", "patch", "apply_patch", "multiedit"]);
 
@@ -50,7 +52,11 @@ function denial(stdout) {
   return null;
 }
 
+// Sessions prompted here: OpenCode calls the prompt hook only in the session's own workspace.
+const mine = new Set();
+
 async function prompt(cwd, sessionId) {
+  mine.add(sessionId);
   const reason = denial(await run("agent-state", { hook_event_name: "UserPromptSubmit", session_id: sessionId, cwd }));
   if (reason) throw new Error(reason);
 }
@@ -112,6 +118,62 @@ function onEvent(cwd, ev) {
   }
 }
 
+// The dashboard's live chat (SW-532): one file per session, a line per message or tool call in the
+// shape \`session export\` prints. From this file's own path: a session can start below the workspace root.
+const LIVE = path.join(import.meta.dirname, "..", "..", ".werkmeister", "opencode-live");
+// \`opencode run --session\` takes any id, and this one names a file.
+const liveFile = (id) => (typeof id === "string" && /^[\\w-]+$/.test(id) ? path.join(LIVE, id + ".jsonl") : null);
+const toolNames = new Map();
+
+// Event names seen on 2.6.7.
+function liveRow(ev) {
+  const p = ev.data;
+  const time = { created: ev.created };
+  const assistant = (part) => ({ type: "assistant", id: p.assistantMessageID, time, content: [part] });
+  const call = p.assistantMessageID + "/" + p.id;
+  switch (ev.type) {
+    case "session.inbox.enqueued":
+      return p.item.type === "user" ? { type: "user", id: p.inboxID, time, text: p.item.payload.text } : null;
+    case "session.text.ended":
+      return assistant({ type: "text", text: p.text });
+    case "session.tool.input.started":
+      toolNames.set(call, p.name);
+      return null;
+    case "session.tool.called": {
+      const name = toolNames.get(call);
+      toolNames.delete(call);
+      // Only the fields a row reads: a write's input also holds the whole file.
+      const { command, path, filePath } = p.input;
+      return assistant({ type: "tool", name, state: { input: { command, path, filePath } } });
+    }
+  }
+  return null;
+}
+
+// OpenCode's background service sends every workspace's events to each one's plugin. Some carry no
+// location (session.execution.*, session.deleted): those are ours when the session was prompted here,
+// or has a file here from before the service restarted.
+function ours(cwd, ev) {
+  if (ev.location) return ev.location.directory === cwd;
+  const id = ev.data && ev.data.sessionID;
+  const file = liveFile(id);
+  return mine.has(id) || (file !== null && fs.existsSync(file));
+}
+
+function live(ev) {
+  const file = liveFile(ev.data && ev.data.sessionID);
+  if (!file) return;
+  // A failed write must not end the subscription, which also drives the card's state.
+  try {
+    if (ev.type === "session.deleted") return fs.rmSync(file, { force: true });
+    const row = liveRow(ev);
+    if (!row) return;
+    fs.mkdirSync(LIVE, { recursive: true });
+    // Synchronous: a headless \`opencode run\` exits right after its last event.
+    fs.appendFileSync(file, JSON.stringify(row) + "\\n", { mode: 0o600 });
+  } catch {}
+}
+
 export default {
   id: "werkmeister",
   async setup(ctx) {
@@ -122,7 +184,11 @@ export default {
     const stop = new AbortController();
     (async () => {
       try {
-        for await (const ev of ctx.event.subscribe({ signal: stop.signal })) await onEvent(cwd, ev);
+        for await (const ev of ctx.event.subscribe({ signal: stop.signal })) {
+          if (!ours(cwd, ev)) continue;
+          live(ev);
+          await onEvent(cwd, ev);
+        }
       } catch {}
     })();
     return () => stop.abort();

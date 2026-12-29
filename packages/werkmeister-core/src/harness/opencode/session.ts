@@ -59,7 +59,8 @@ export async function startTurn(
 
 /**
  * The workspace list's agent signal ({@link signalFrom}), with a finished turn overriding a
- * stuck `working` record. No session file, so no transcript tail: without a record, idle.
+ * stuck `working` record. The plugin that writes the live file also writes the record, so there
+ * is no transcript tail to fall back to: without a record, idle.
  */
 export function sessionSignal(
   key: string,
