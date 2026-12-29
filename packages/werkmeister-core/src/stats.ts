@@ -215,7 +215,7 @@ function roundMemory(mib: number): string {
   const standardMib = [64, 128, 256, 512, 1024, 1536, 2048, 2560, 3072, 4096, 6144, 8192];
 
   for (const s of standardMib) {
-    if (mib <= s) return s < 1024 ? `${s}M` : `${Math.floor(s / 1024)}G`;
+    if (mib <= s) return s % 1024 ? `${s}M` : `${s / 1024}G`;
   }
 
   // Above 8G, round up to next GB
