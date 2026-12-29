@@ -26,6 +26,11 @@
         "pr.open",
         "pr.merged",
         "release",
+        "pr.ready",
+        "pr.draft",
+        "pr.review",
+        "pr.queue",
+        "release.queue",
         "coverage",
         "workspace.create",
         "workspace.init",
@@ -107,8 +112,8 @@
       "description": "queue.wait, queue.admit: the feature asking for capacity; queue.preempt: the feature stopped"
     },
     "reason": {
-      "enum": ["waiting for capacity", "preempted", "requeued"],
-      "description": "queue.wait: which writer queued it (SW-991)"
+      "enum": ["waiting for capacity", "preempted", "requeued", "merged", "failed", "manual"],
+      "description": "queue.wait: which writer queued it (SW-991); pr.queue: why the PR left the merge queue: merged, failed (checks, a conflict) or manual (SW-1211)"
     },
     "rank": {
       "enum": ["idle", "human-check", "working", "person"],
@@ -156,7 +161,25 @@
       "format": "uri",
       "description": "pr.*, release, ci.result: the PR URL"
     },
-    "tag": { "type": "string", "description": "release: the release tag" },
+    "tag": { "type": "string", "description": "release, release.queue: the release tag" },
+    "id": {
+      "type": "string",
+      "description": "pr.ready, pr.draft, pr.review, pr.queue: the GitHub timeline item's node id; one line per id (SW-1211)"
+    },
+    "decision": {
+      "enum": ["approved", "changes_requested", "commented", "dismissed"],
+      "description": "pr.review: what the reviewer decided; dismissed: their decision no longer counts (SW-1211)"
+    },
+    "reviewer": { "type": "string", "description": "pr.review: their GitHub login (SW-1211)" },
+    "action": {
+      "enum": ["enqueued", "dequeued"],
+      "description": "pr.queue: into or out of the merge queue (SW-1211)"
+    },
+    "version_pr": {
+      "type": "string",
+      "format": "uri",
+      "description": "release.queue: the Changesets version PR that released it; the line's time is when that PR entered the merge queue (SW-1211)"
+    },
     "source": {
       "enum": ["ci-main", "ci-pr", "gate"],
       "description": "coverage: where the run happened; merge-queue runs count as ci-main (SW-405)"
@@ -285,6 +308,22 @@
     {
       "if": { "properties": { "event": { "const": "release" } } },
       "then": { "required": ["pr", "tag"] }
+    },
+    {
+      "if": { "properties": { "event": { "enum": ["pr.ready", "pr.draft"] } } },
+      "then": { "required": ["pr", "id"] }
+    },
+    {
+      "if": { "properties": { "event": { "const": "pr.review" } } },
+      "then": { "required": ["pr", "id", "decision", "reviewer"] }
+    },
+    {
+      "if": { "properties": { "event": { "const": "pr.queue" } } },
+      "then": { "required": ["pr", "id", "action"] }
+    },
+    {
+      "if": { "properties": { "event": { "const": "release.queue" } } },
+      "then": { "required": ["pr", "tag", "version_pr"] }
     },
     {
       "if": { "properties": { "event": { "const": "containers.healthy" } } },
@@ -437,6 +476,38 @@
       "workspace": "sw-753-incremental-tsc",
       "pr": "https://github.com/jbbz-sandbox/werkmeister/pull/871",
       "tag": "werkmeister@0.91.4"
+    },
+    {
+      "v": 1,
+      "at": "2026-11-15T15:39:00.000Z",
+      "event": "pr.review",
+      "id": "PRR_example1",
+      "decision": "approved",
+      "reviewer": "octocat",
+      "workspace": "sw-753-incremental-tsc",
+      "ticket": "SW-753",
+      "pr": "https://github.com/jbbz-sandbox/werkmeister/pull/871"
+    },
+    {
+      "v": 1,
+      "at": "2026-11-15T15:42:29.000Z",
+      "event": "pr.queue",
+      "id": "RFMQE_example1",
+      "action": "dequeued",
+      "reason": "merged",
+      "workspace": "sw-753-incremental-tsc",
+      "ticket": "SW-753",
+      "pr": "https://github.com/jbbz-sandbox/werkmeister/pull/871"
+    },
+    {
+      "v": 1,
+      "at": "2026-11-16T08:41:00.000Z",
+      "event": "release.queue",
+      "workspace": "sw-753-incremental-tsc",
+      "ticket": "SW-753",
+      "pr": "https://github.com/jbbz-sandbox/werkmeister/pull/871",
+      "tag": "werkmeister@0.91.4",
+      "version_pr": "https://github.com/jbbz-sandbox/werkmeister/pull/874"
     },
     {
       "v": 1,

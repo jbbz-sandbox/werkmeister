@@ -4,7 +4,7 @@ Werkmeister records each run's timings and errors, so you can see where the time
 
 ## What gets recorded
 
-- **Timings:** when an issue started, each stage ended, a gate or test ran, CI finished, and a pull request opened, merged and shipped.
+- **Timings:** when an issue started, each stage ended, a gate or test ran, CI finished, and a pull request opened, got reviewed, entered the merge queue, merged and shipped.
 - **Waits:** how long an agent waited for your answer.
 - **Errors:** what Werkmeister's own commands got wrong, as JSON lines.
 

@@ -62,6 +62,16 @@ const WAITS = z.object({
   release: z.number(),
 });
 const PERCENTILES = z.object({ p50Minutes: MINUTES, p90Minutes: MINUTES });
+const FLOW_STEPS = z.array(PERCENTILES.extend({ step: z.string(), count: z.number() }));
+const WAIT_STEPS = z.object({
+  draft: z.number(),
+  ci: z.number(),
+  review: z.number(),
+  approved: z.number(),
+  queue: z.number(),
+  batch: z.number(),
+  releasing: z.number(),
+});
 const TOKENS = z.object({
   input: z.number(),
   output: z.number(),
@@ -93,7 +103,7 @@ const WORK_TYPE_SLICE = z.object({
   fewRuns: z.boolean(),
   cycle: PERCENTILES,
   lead: PERCENTILES,
-  columns: z.array(PERCENTILES.extend({ column: COLUMN, count: z.number() })),
+  columns: z.array(PERCENTILES.extend({ column: COLUMN, count: z.number(), steps: FLOW_STEPS })),
   sumOfMediansMinutes: z.number(),
   waits: WAITS,
   usage: USAGE_ROLLUP,
@@ -111,6 +121,7 @@ const METRICS_OUTPUT = {
       p50Minutes: MINUTES,
       p90Minutes: MINUTES,
       count: z.number(),
+      steps: FLOW_STEPS,
       cards: z.array(
         z.object({
           workspace: z.string(),
@@ -132,7 +143,7 @@ const METRICS_OUTPUT = {
       ),
     }),
   ),
-  waitsByWeek: z.array(z.object({ week: z.string(), seconds: WAITS })),
+  waitsByWeek: z.array(z.object({ week: z.string(), seconds: WAITS, steps: WAIT_STEPS })),
   agentByDay: z.array(z.object({ day: z.string(), activeMinutes: z.number() })),
   waits: WAITS,
   tickets: z.array(
@@ -175,6 +186,9 @@ const METRICS_OUTPUT = {
         pr: z.string().optional(),
       }),
     )
+    .optional(),
+  timelineSteps: z
+    .array(z.object({ step: WAIT_STEPS.keyof(), pr: z.string(), from: z.string(), to: z.string() }))
     .optional(),
 };
 const COUNTED = PERCENTILES.extend({ count: z.number() });

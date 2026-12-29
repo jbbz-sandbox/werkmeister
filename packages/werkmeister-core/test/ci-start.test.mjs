@@ -180,7 +180,9 @@ for (const [name, answers, workflow, asks] of [
       const text = await status(ws, d);
       assert.match(text, /app: open/);
       assert.doesNotMatch(text, /CI never started|unread/);
-      assert.match(d.calls.filter((c) => c.startsWith("gh ")).at(-1), asks);
+      // Every pass reads the PR's timeline too (SW-1211).
+      const gh = d.calls.filter((c) => c.startsWith("gh ") && !c.includes("timelineItems"));
+      assert.match(gh.at(-1), asks);
     } finally {
       clean(ws);
     }

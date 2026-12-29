@@ -126,10 +126,12 @@ test("lifecycle, prs and readyToClose; a new tag ships a merged PR during the sw
   // e-shipped is a first-run candidate (Claude spoke last) but goes to readyToClose only.
   assert.deepEqual(r.candidates, []);
 
-  // Tags fetched only where a merged PR could ship; one gh call, for the open PR's queue place (SW-1507).
+  // Tags fetched only where a merged PR could ship; two gh calls: the shipped PR's release batch (SW-1211)
+  // and the open PR's queue place (SW-1507).
   const gh = d.calls.filter((c) => c.startsWith("gh "));
-  assert.equal(gh.length, 1);
-  assert.match(gh[0], /mergeQueueEntry/);
+  assert.equal(gh.length, 2);
+  assert.equal(gh.filter((c) => c.includes("associatedPullRequests")).length, 1);
+  assert.equal(gh.filter((c) => c.includes("mergeQueueEntry")).length, 1);
   assert.deepEqual(
     d.calls.filter((c) => c.includes("fetch")).map((c) => c.split(" ")[2]),
     [path.join(waits, "app"), path.join(ships, "app")],

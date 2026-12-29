@@ -127,6 +127,8 @@ const USAGES = [
 
 const report = (range) => flowMetrics({ events: EVENTS, open: OPEN, usages: USAGES }, range, NOW);
 const zero = { person: 0, capacity: 0, pr: 0, gateRetry: 0, release: 0 };
+// SW-1211: no PR here has a step event.
+const noSteps = { draft: 0, ci: 0, review: 0, approved: 0, queue: 0, batch: 0, releasing: 0 };
 
 test("each wait cause sums by § Definitions, in the week its wait ended", () => {
   const r = report("7d");
@@ -135,8 +137,8 @@ test("each wait cause sums by § Definitions, in the week its wait ended", () =>
   const week = { person: 600, capacity: 300, pr: 9000, gateRetry: 180, release: 3600 };
   assert.deepEqual(r.waits, week);
   assert.deepEqual(r.waitsByWeek, [
-    { week: "2026-11-09", seconds: zero },
-    { week: "2026-11-16", seconds: week },
+    { week: "2026-11-09", seconds: zero, steps: noSteps },
+    { week: "2026-11-16", seconds: week, steps: noSteps },
   ]);
   assert.equal(r.from, "2026-11-13T12:00:00.000Z");
   assert.equal(r.to, NOW.toISOString());

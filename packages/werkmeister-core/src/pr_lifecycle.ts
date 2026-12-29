@@ -128,6 +128,7 @@ import {
   statusOf,
   writePrFields,
 } from "./pr_state.js";
+import { prTimeline, releaseQueuedAt } from "./pr_timeline.js";
 import {
   branchRegistry,
   FRAGMENT_REL,
@@ -3917,7 +3918,7 @@ async function refreshPrStatusLocked(
         "state,mergeCommit,reviewDecision,latestReviews,number,headRefOid,baseRefName,mergeable,statusCheckRollup,reviews,comments,files,createdAt,mergedAt",
       ];
       // SW-584: read as the GitHub App when it's set up, off the person's rate limit; any refusal reruns as the person.
-      const token = await deps.ghToken?.(String(f.fm["repo"] ?? ""));
+      let token = await deps.ghToken?.(String(f.fm["repo"] ?? ""));
       let v = token
         ? await deps.run("gh", viewArgs, undefined, { GH_TOKEN: token })
         : await deps.run("gh", viewArgs);
@@ -3926,6 +3927,7 @@ async function refreshPrStatusLocked(
           `${f.stem}: gh pr view as the GitHub App failed (${v.stderr.trim()}); retrying as gh's own login`,
         );
         refuseAppToken(String(f.fm["repo"] ?? ""));
+        token = null;
         v = await deps.run("gh", viewArgs);
       }
       if (v.code !== 0) {
@@ -3937,6 +3939,7 @@ async function refreshPrStatusLocked(
         views.set(f.path, view);
         recordCiResult(ws, String(f.fm["url"]), view);
       }
+      await recordPrSteps(ws, f, deps, token);
       const ahead =
         view.state === "OPEN" ? await aheadOfPr(repoDir(ws, f.dir), f, view.headRefOid, deps) : 0;
       if (ahead)
@@ -4052,6 +4055,7 @@ async function refreshPrStatusLocked(
             `refs/tags/${tag}`,
           ]);
           recordPrEvent(ws, "release", String(f.fm["url"] ?? ""), date.stdout.trim(), tag);
+          await recordReleaseQueue(ws, f, tag, deps);
         } else notShipped = await notShippedWhy(dir, f, String(repo["release_tag"]), deps);
       }
     }
@@ -4171,12 +4175,65 @@ function recordPrEvent(
     warn(`metrics: no ${pr ? "time" : "PR URL"} for ${event} ${pr}`);
     return;
   }
-  const ticket = issueRefsOf(loadConfigFile(ws, null))[0];
-  const base = { workspace: path.basename(ws), ...(ticket && { ticket }), pr, ...runTag(ws) };
+  const base = prEventBase(ws, pr);
   recordEvent(
     event === "release" ? { event, ...base, tag: tag ?? "" } : { event, ...base },
     new Date(at).toISOString(),
   );
+}
+
+/** The fields each PR metrics line of the workspace at *ws* starts with. */
+function prEventBase(ws: string, pr: string) {
+  const ticket = issueRefsOf(loadConfigFile(ws, null))[0];
+  return { workspace: path.basename(ws), ...(ticket && { ticket }), pr, ...runTag(ws) };
+}
+
+/**
+ * SW-1211: logs each step of *f*'s PR that the log doesn't hold yet, at GitHub's times. A failed read is
+ * logged and costs only the metric: the next pass, or `metrics rebuild` after the merge, reads it again.
+ */
+async function recordPrSteps(
+  ws: string,
+  f: PrFile,
+  deps: Deps,
+  token: string | null | undefined,
+): Promise<void> {
+  const url = String(f.fm["url"]);
+  try {
+    const { steps } = await prTimeline(url, String(f.fm["repo"] ?? ""), deps.run, token);
+    // A line is in its own time's month file, so a poll reads those alone, not the whole log (SW-1189).
+    const logs = new Map<string, string>();
+    for (const { at, ...step } of steps) {
+      const file = metricsPath(at);
+      if (!logs.has(file)) logs.set(file, fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
+      if (logs.get(file)?.includes(`"id":${JSON.stringify(step.id)}`)) continue;
+      recordEvent({ ...step, ...prEventBase(ws, url) }, at);
+    }
+  } catch (e) {
+    currentLogger().warn(`${f.stem}: could not log the PR's steps: ${(e as Error).message}`);
+  }
+}
+
+/** SW-1211: logs when the version PR that released *f*'s PR as *tag* entered the merge queue; nothing when it can't be resolved. */
+async function recordReleaseQueue(ws: string, f: PrFile, tag: string, deps: Deps): Promise<void> {
+  const repo = String(f.fm["repo"] ?? "");
+  try {
+    const batch = await releaseQueuedAt(repo, tag, deps.run, await deps.ghToken?.(repo));
+    if (batch)
+      recordEvent(
+        {
+          event: "release.queue",
+          ...prEventBase(ws, String(f.fm["url"] ?? "")),
+          tag,
+          version_pr: batch.versionPr,
+        },
+        batch.at,
+      );
+  } catch (e) {
+    currentLogger().warn(
+      `${f.stem}: could not log ${tag}'s release batch: ${(e as Error).message}`,
+    );
+  }
 }
 
 /** Why a merged `ship: tag` PR has no tag yet: the latest matching tag against the merge date (SW-389). */

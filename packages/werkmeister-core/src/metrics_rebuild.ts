@@ -1,6 +1,6 @@
 /**
  * `werkmeister metrics rebuild` (SW-780, design SW-772 § Q4): backfill the metrics event log from
- * record branches (`usage.json`, stage commits), GitHub PR times, CI coverage artifacts (SW-405) and the transcripts still on disk.
+ * record branches (`usage.json`, stage commits), GitHub PR times and steps, CI coverage artifacts (SW-405) and the transcripts still on disk.
  * Re-running adds nothing, but tags in place a stage or PR line logged without the run_id it now has (SW-1182);
  * the shared workspace repo is only read, through a temporary bare clone.
  */
@@ -11,6 +11,7 @@ import * as path from "node:path";
 
 import { getReposRoot, sandboxHome, workspacesRoot } from "./config.js";
 import { coverageRows, type PackageCoverage } from "./coverage.js";
+import { appInstallationToken } from "./github_app.js";
 import { loadWorkspaceRepo } from "./global_config.js";
 import { findClaudeProjectDir, listSessionFiles } from "./harness/claude/transcript.js";
 import { originMismatch, recordCheckout, workspaceRepoUrl } from "./machine_setup.js";
@@ -26,6 +27,9 @@ import {
   WORK_TYPE_UNKNOWN,
   workTypeOf,
 } from "./metrics.js";
+import { readMetricsEvents } from "./metrics_report.js";
+import { execRun } from "./pr_state.js";
+import { type PrTimeline, prTimeline, releaseQueuedAt } from "./pr_timeline.js";
 import { warn } from "./reporter.js";
 import { runCapture } from "./tool_bins.js";
 
@@ -81,7 +85,11 @@ const keyOf = (e: Record<string, unknown>): string | null =>
     ? `stage.done|${e["workspace"]}|${e["stage"]}|${e["commit"]}` // a reused workspace name is a new run
     : e["event"] === "pr.open" || e["event"] === "pr.merged"
       ? `${e["event"]}|${e["pr"]}`
-      : null;
+      : e["event"] === "release.queue"
+        ? `release.queue|${e["pr"]}`
+        : e["id"] // SW-1211: a PR step, by its GitHub node id
+          ? `${e["event"]}|${e["id"]}`
+          : null;
 
 function loggedKeys(): {
   keys: Set<string>;
@@ -188,17 +196,18 @@ function originUrl(): string {
   throw new Error("no workspace repo: run `werkmeister machine setup`");
 }
 
+const repoOf = (pr: string) => /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(pr)?.[1];
+
 async function prEvents(
   url: string,
   workspace: string,
   ticket: string | undefined,
   tag: { run_id?: string },
 ): Promise<TimedEvent[]> {
-  let view: { createdAt?: string; mergedAt?: string | null };
+  let view: PrTimeline;
   try {
-    const r = await runCapture("gh", ["pr", "view", url, "--json", "createdAt,mergedAt"]);
-    if (r.code !== 0) throw new Error(r.stderr.trim() || `gh exit ${r.code}`);
-    view = JSON.parse(r.stdout);
+    const slug = repoOf(url) ?? "";
+    view = await prTimeline(url, slug, execRun, await appInstallationToken(slug));
   } catch (err) {
     warn(`metrics rebuild: ${url}: ${(err as Error).message}`);
     return [];
@@ -207,6 +216,37 @@ async function prEvents(
   const out: TimedEvent[] = [];
   if (view.createdAt) out.push({ e: { event: "pr.open", ...base }, at: view.createdAt });
   if (view.mergedAt) out.push({ e: { event: "pr.merged", ...base }, at: view.mergedAt });
+  for (const { at, ...step } of view.steps) out.push({ e: { ...step, ...base }, at });
+  return out;
+}
+
+/** SW-1211: a `release.queue` for each logged `release` without one, from one query per repo and tag. */
+async function releaseBatches(keys: Set<string>): Promise<TimedEvent[]> {
+  const out: TimedEvent[] = [];
+  const batches = new Map<string, Awaited<ReturnType<typeof releaseQueuedAt>>>();
+  for (const r of readMetricsEvents()) {
+    const { event, workspace, ticket, run_id, pr, tag } = r as Record<string, string | undefined>;
+    const slug = repoOf(pr ?? "");
+    if (event !== "release" || !workspace || !pr || !tag || !slug) continue;
+    if (keys.has(`release.queue|${pr}`)) continue;
+    const key = `${slug}|${tag}`;
+    if (!batches.has(key)) {
+      let batch: Awaited<ReturnType<typeof releaseQueuedAt>> = null;
+      try {
+        batch = await releaseQueuedAt(slug, tag, execRun, await appInstallationToken(slug));
+      } catch (err) {
+        warn(`metrics rebuild: ${slug} ${tag}: ${(err as Error).message}`);
+      }
+      batches.set(key, batch);
+    }
+    const batch = batches.get(key);
+    if (!batch) continue;
+    const base = { workspace, ...(ticket && { ticket }), pr, ...(run_id && { run_id }) };
+    out.push({
+      e: { event: "release.queue", ...base, tag, version_pr: batch.versionPr },
+      at: batch.at,
+    });
+  }
   return out;
 }
 
@@ -381,8 +421,7 @@ export async function rebuildMetrics(): Promise<RebuildResult> {
         log(t, line);
       }
       for (const t of await branchEvents(repo, branch, sessions, runTagOf(ymls?.get(branch)))) {
-        const slug =
-          "pr" in t.e ? /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(t.e.pr)?.[1] : undefined;
+        const slug = "pr" in t.e ? repoOf(t.e.pr) : undefined;
         if (slug) repos.add(slug);
         log(t);
       }
@@ -402,6 +441,7 @@ export async function rebuildMetrics(): Promise<RebuildResult> {
       fs.writeFileSync(usageCachePath(), usages.map((u) => `${u}\n`).join(""));
     } else warn(`metrics rebuild: keeping the old ${usageCachePath()}`);
     for (const t of await ciCoverage(repos, runs)) log(t);
+    for (const t of await releaseBatches(keys)) log(t);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

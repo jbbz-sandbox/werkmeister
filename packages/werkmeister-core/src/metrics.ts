@@ -14,6 +14,7 @@ import { sandboxHome } from "./config.js";
 import { dotDir } from "./dot_dir.js";
 import { currentStage } from "./icm_stage.js";
 import { currentLogger, machineLogPath, scrub, slowCallKind, workspaceLogPath } from "./logger.js";
+import type { PrStep } from "./pr_timeline.js";
 import { warn } from "./reporter.js";
 
 export type TimedEvent =
@@ -62,6 +63,17 @@ type EventBody =
   | { event: "queue.preempt"; workspace: string; feature: string; rank: string; for: string }
   | { event: "pr.open" | "pr.merged"; workspace: string; ticket?: string; pr: string }
   | { event: "release"; workspace: string; ticket?: string; pr: string; tag: string }
+  /** SW-1211: one step of a PR, from its GitHub timeline; *id* is the item's node id, and a line is logged once per id. */
+  | ({ workspace: string; ticket?: string; pr: string } & Omit<PrStep, "at">)
+  /** SW-1211: *version_pr*, the Changesets PR that released *pr* as *tag*, entered the merge queue. */
+  | {
+      event: "release.queue";
+      workspace: string;
+      ticket?: string;
+      pr: string;
+      tag: string;
+      version_pr: string;
+    }
   | { event: "gate.start"; workspace: string; run: string; retry: number }
   | { event: "gate.end"; workspace: string; run: string; exit: number }
   | { event: "stage.done"; workspace: string; stage: string; commit: string }
