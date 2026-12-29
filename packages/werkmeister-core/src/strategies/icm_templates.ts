@@ -161,6 +161,9 @@ const FIX_TEST_STEP =
   "Record its exit code. The full gate (`werkmeister pr gate --tests`) runs once, in the exercise stage after the review, not here. " +
   TEST_TAIL;
 const HOST_TEST_STEP = `${HOST_TESTS}${TEST_REACH}Record its exit code. ${TEST_TAIL}`;
+// SW-1659: sw-1516 noticed the missing assertion only in the PR file, after the full gate, which then ran again.
+const mappedPartsCheck = (doc: string) =>
+  `Once all the changes are in, before the review and the gate, go through each part that \`${doc}\` maps to a test: open that test, find the assertion that proves it, and add a missing one now.`;
 // SW-825: sw-798's check after the gate hit "container … is not running". SW-1046: a passing gate keeps its starts.
 const GATE_CONTAINERS =
   "a failing `werkmeister pr gate --tests` stops the containers it started (a passing one leaves them running for `pr open`), and the idle reaper stops containers left idle past `idle_stop_minutes`: before testing anything after the gate, check `docker ps` and start the service's container with `werkmeister feature up --service <name>` if it is not running.";
@@ -631,7 +634,8 @@ const feature: Stage[] = [
       process: [
         `Write \`output/spec.md\`: what changes, file by file; the interfaces or schemas added; the tests that will prove it; what is explicitly out of scope.${MOVED_FILE_READERS} Promise an unchanged (byte-for-byte) copy of markdown only when \`inventory.md\` records the repo's lint passing on it; otherwise list the edits.${v.group.length ? " This is a grouped PR: list one commit per ticket (`<KEY> …`) and what each holds, but do not fix their order. Put each ticket's new tests in a test file of its own, so `werkmeister pr gate --tests` can revert each commit alone." + VERIFIED_NO_CHANGE : ""}${noCommitPlan(v.group)}${groupTouchPoints(v.group)}`,
         "If the change has a machine-checkable artifact (a schema, an API document, a migration), write it in the repo and validate it with a command that needs no new dependency. Record the exact command in `spec.md`.",
-        "Map each acceptance criterion in `BRIEF.md` to the step or test in `spec.md` that satisfies it. A criterion with no mapping is a defect in this stage.",
+        // SW-1659: sw-1516's map had one row per ticket, naming a test file; one of a criterion's four assertions was missing.
+        "Map each part of each acceptance criterion in `BRIEF.md` (one row for each thing it asks for) to the step or test in `spec.md` that satisfies it. A row for a test names the test itself, not only its file. A part with no mapping is a defect in this stage.",
         // SW-288: a ticket-vs-standard conflict surfaced only in implement, after the code was written.
         "Load every `_shared/standards.md` row whose Applies-when matches a file `spec.md` changes, not only the universal ones. Under `## Conflicts` in `spec.md`, write one line per place the ticket's proposed shape breaks a loaded standard (the rule, and the shape that would satisfy it), or `none`.",
         // SW-111: SW-104's spec defined a config shape but not how a machine that already had one adds a second.
@@ -674,7 +678,7 @@ const feature: Stage[] = [
         "Add the tests `spec.md` names. Match the style of the nearest existing test; no new test framework.",
         BASE_BUILD_RED,
         diffCheck("spec.md"),
-        HOST_TEST_STEP,
+        `${HOST_TEST_STEP} ${mappedPartsCheck("spec.md")}`,
         IDLE_STOP,
         implementReview(v),
         GATE_STEP,
@@ -869,7 +873,7 @@ const refactor: Stage[] = [
       process: [
         "List the files in scope and every caller outside it.",
         "State the invariants: observable behaviour that must be identical after the refactor.",
-        `Name the existing tests that pin each invariant, and the gaps no test covers. Grep the tests for the text the refactor changes. ${INSERTION_NEIGHBOURS}`,
+        `Name the existing test, not only its file, that pins each part of each invariant and of each acceptance criterion in \`BRIEF.md\`, and the gaps no test covers. Grep the tests for the text the refactor changes. ${INSERTION_NEIGHBOURS}`,
         // SW-467: the grouped 02_implement takes "its scope.md steps" per ticket, so scope.md nests them that way.
         `Write \`output/scope.md\`: steps 1–3, the sequence of small steps you propose${v.group.length ? ` under one heading per ticket key (the workspace's issue, then ${keys(v.group)})` : ""}, and a \`status: proposed\` line.${noCommitPlan(v.group)}${groupTouchPoints(v.group)}`,
       ],
@@ -905,7 +909,7 @@ const refactor: Stage[] = [
         "First add a test for each invariant gap `scope.md` named. They must pass before any code moves.",
         PREAPPROVED_IN_STAGE,
         // SW-460: groupStep commits per ticket; say how scope.md's steps nest so no step gets its own commit.
-        `${v.group.length ? "For each ticket, take its `scope.md` steps in order, then commit it before the next ticket; do not commit after every step. After each step" : "Take the steps in order. After each one"}: ${diffCheck("scope.md")} ${HOST_TEST_STEP}`,
+        `${v.group.length ? "For each ticket, take its `scope.md` steps in order, then commit it before the next ticket; do not commit after every step. After each step" : "Take the steps in order. After each one"}: ${diffCheck("scope.md")} ${HOST_TEST_STEP} ${mappedPartsCheck("scope.md")}`,
         IDLE_STOP,
         implementReview(v),
         GATE_STEP,
