@@ -9,6 +9,7 @@ import * as path from "node:path";
 
 import { liveWaiting, readSessions, sessionGone } from "./agent_state.js";
 import { getReposRoot, sandboxHome } from "./config.js";
+import { prSpans, releaseSpans, stageTimes } from "./flow_steps.js";
 import { loadWorkspaceRepo } from "./global_config.js";
 import { recordCheckout } from "./machine_setup.js";
 import {
@@ -57,6 +58,60 @@ export const METRICS_RANGES: readonly MetricsRange[] = ["7d", "30d", "90d", "all
  * ```
  */
 export type WaitCause = "person" | "capacity" | "pr" | "gateRetry" | "release";
+/**
+ * A step of a PR's life (`SW-1211`): draft, CI, waiting for review, approved, or in the merge queue; then,
+ * once merged, waiting for the release batch, or in it.
+ *
+ * @example
+ * ```ts
+ * import { metricsReport, type WaitStep } from "werkmeister-core/sdk";
+ *
+ * const step: WaitStep = "review";
+ * const { waitsByWeek } = await metricsReport({ range: "30d" });
+ * for (const w of waitsByWeek) console.log(w.week, w.steps[step]);
+ * ```
+ */
+export type WaitStep = "draft" | "ci" | "review" | "approved" | "queue" | "batch" | "releasing";
+/**
+ * One sub-column of a flow column (`SW-1211`), with its own percentiles.
+ *
+ * @example
+ * ```ts
+ * import { type FlowStep, metricsReport } from "werkmeister-core/sdk";
+ *
+ * const { board } = await metricsReport({ range: "30d", workType: "feature" });
+ * const steps: FlowStep[] = board.flatMap((col) => col.steps);
+ * for (const s of steps) console.log(s.step, s.p50Minutes, s.p90Minutes, s.count);
+ * ```
+ */
+export interface FlowStep extends Percentiles {
+  /** An ICM stage in working, a {@link WaitStep} in pr-open and awaiting-release. */
+  step: string;
+  /** How many runs (working) or PRs p50/p90 come from. */
+  count: number;
+}
+/**
+ * One stretch of a PR in one step, for a workspace's Flow timeline (`SW-1211`).
+ *
+ * @example
+ * ```ts
+ * import { metricsReport, type TimelineStep } from "werkmeister-core/sdk";
+ *
+ * const { timelineSteps } = await metricsReport({ workspace: "my-workspace" });
+ * const steps: TimelineStep[] = timelineSteps ?? [];
+ * for (const s of steps) console.log(s.pr, s.step, s.from, s.to);
+ * ```
+ */
+export interface TimelineStep {
+  /** Which step. */
+  step: WaitStep;
+  /** The PR URL. */
+  pr: string;
+  /** When it began. */
+  from: string;
+  /** When it ended; now for the step an open PR is in. */
+  to: string;
+}
 /**
  * A flow-board column: working (with its ICM stage), ready, pr-open, or merged and awaiting release.
  *
@@ -144,6 +199,11 @@ export interface FlowColumnReport {
   p90Minutes: number | null;
   /** How many completed visits p50/p90 come from. */
   count: number;
+  /**
+   * What fills it, in flow order (`SW-1211`): ICM stages in working, PR steps in pr-open and awaiting-release.
+   * Empty for ready, for PRs with no logged step, and for working over more than one work type, whose stages differ.
+   */
+  steps: FlowStep[];
   /** Its open cards, oldest first. */
   cards: FlowCard[];
 }
@@ -265,6 +325,8 @@ export interface WorkTypeColumn extends Percentiles {
   column: FlowColumn;
   /** Completed visits of the column in range. */
   count: number;
+  /** What fills it for this type, as on the board (`SW-1211`). */
+  steps: FlowStep[];
 }
 /**
  * Every flow metric over one work type's runs alone (`SW-1212`).
@@ -327,6 +389,8 @@ export interface MetricsReport {
     week: string;
     /** Seconds waited in it, by the week the wait ended. */
     seconds: WaitSeconds;
+    /** The part of `seconds.pr` and `seconds.release` whose PRs have logged steps, by step (`SW-1211`). */
+    steps: Record<WaitStep, number>;
   }[];
   /**
    * Active agent minutes per UTC day from the range's start (snapped to midnight; for `all`, the
@@ -376,6 +440,8 @@ export interface MetricsReport {
   };
   /** The asked-for workspace's current run, oldest first; only when `metricsReport` got a `workspace`. */
   timeline?: TimelineEvent[];
+  /** That workspace's PRs step by step, beside `timeline` (`SW-1211`). */
+  timelineSteps?: TimelineStep[];
   /** Gate first-pass rate over workspaces whose first finished gate run (exit ≠ 75) ended in the range. */
   gate: {
     /** `passed ÷ workspaces`, or null with none. */
@@ -434,6 +500,8 @@ export interface OpenWorkspace {
   firstTurn: string | null;
   /** The newest PR-file edit: when a ready card has no gate run yet, the approval. */
   prFileAt: string | null;
+  /** The URLs of its PRs open now (`SW-1211`). */
+  openPrs?: string[];
   /** The oldest open ask of a live session. */
   askAt: string | null;
   waitingSince: string | null;
@@ -484,6 +552,8 @@ const COLUMN_OF: Record<OpenWorkspace["lifecycle"], FlowColumn> = {
 const ms = (t: string) => Date.parse(t);
 const minutes = (a: string, b: string) => Math.round((ms(b) - ms(a)) / 60_000);
 const zeroWaits = (): WaitSeconds => ({ person: 0, capacity: 0, pr: 0, gateRetry: 0, release: 0 });
+const PR_STEPS: readonly WaitStep[] = ["draft", "ci", "review", "approved", "queue"];
+const RELEASE_STEPS: readonly WaitStep[] = ["batch", "releasing"];
 
 /** Nearest-rank percentile; null for no values. */
 function percentile(values: number[], p: number): number | null {
@@ -560,13 +630,14 @@ interface Timeline {
   firstFinished?: { at: string; exit: number };
 }
 
-/** Racing `pr watch` / `pr status` writers can log one `pr.open` / `pr.merged` / `release` twice (SW-997): keep the first per (event, pr). */
+/** Racing `pr watch` / `pr status` writers can log one `pr.open` / `pr.merged` / `release` / `release.queue` twice (SW-997): keep the first per (event, pr), and per id for a PR step. */
 function firstPerPr(): (e: Record<string, unknown>) => boolean {
   const seen = new Set<string>();
   return (e) => {
     const pr = e["pr"];
-    if (!["pr.open", "pr.merged", "release"].includes(String(e["event"])) || !pr) return true;
-    const key = `${e["event"]}|${pr}`;
+    const once = ["pr.open", "pr.merged", "release", "release.queue"].includes(String(e["event"]));
+    if (!e["id"] && (!once || !pr)) return true;
+    const key = `${e["event"]}|${e["id"] ?? pr}`;
     return !seen.has(key) && !!seen.add(key);
   };
 }
@@ -674,11 +745,12 @@ export function flowMetrics(
   const byWorkType: Record<string, WorkTypeSlice> = {};
   for (const [t, r] of [...own].sort(([a], [b]) => a.localeCompare(b))) {
     const { byPerson: _p, byProject: _j, byModel: _m, ...usage } = r.usage;
-    const columns = r.board.map(({ column, count, p50Minutes, p90Minutes }) => ({
+    const columns = r.board.map(({ column, count, p50Minutes, p90Minutes, steps }) => ({
       column,
       count,
       p50Minutes,
       p90Minutes,
+      steps,
     }));
     byWorkType[t] = {
       runs: r.tickets.length,
@@ -799,6 +871,62 @@ function flowCore(
     if (week) week[w.cause] += s;
   }
 
+  // SW-1211: each column's own steps. A PR's count when it merges and when it's released, as its waits do.
+  const stepMinutes = new Map<string, number[]>();
+  const addStep = (step: string, t: number) => {
+    const all = stepMinutes.get(step) ?? [];
+    stepMinutes.set(step, all);
+    all.push(Math.round(t / 60_000));
+  };
+  const stepsOf = (names: readonly string[]): FlowStep[] =>
+    names.flatMap((step) => {
+      const all = stepMinutes.get(step);
+      return all ? [{ step, count: all.length, ...percentiles(all) }] : [];
+    });
+  const weekSteps = new Map(
+    [...byWeek.keys()].map((w) => [
+      w,
+      Object.fromEntries([...PR_STEPS, ...RELEASE_STEPS].map((s) => [s, 0])) as Record<
+        WaitStep,
+        number
+      >,
+    ]),
+  );
+  const prs = groupBy(
+    events.filter((e) => typeof e["pr"] === "string"),
+    (e) => String(e["pr"]),
+  );
+  for (const [pr, own] of prs)
+    for (const [end, spans] of [
+      [merged.get(pr), prSpans(own, null)],
+      [released.get(pr), releaseSpans(own)],
+    ] as const) {
+      if (!inRange(end)) continue;
+      const total = new Map<WaitStep, number>();
+      for (const s of spans) total.set(s.step, (total.get(s.step) ?? 0) + s.to - s.from);
+      const week = weekSteps.get(weekOf(ms(end)));
+      for (const [step, t] of total) {
+        addStep(step, t);
+        if (week) week[step] += Math.round(t / 1000);
+      }
+    }
+  const stageNames = new Set<string>();
+  const stagedTypes = new Set<string>();
+  for (const [ws, own] of groupBy(events, (e) => String(e["workspace"])))
+    for (const [stage, { ms: t, end }] of stageTimes(own, firstTurn.get(ws))) {
+      if (!inRange(end)) continue;
+      stageNames.add(stage);
+      stagedTypes.add(typeOf(ws));
+      addStep(stage, t);
+    }
+  const steps: Record<FlowColumn, FlowStep[]> = {
+    // Stages of two work types are different work, even under one name.
+    working: stagedTypes.size > 1 ? [] : stepsOf([...stageNames].sort()),
+    ready: [],
+    "pr-open": stepsOf(PR_STEPS),
+    "awaiting-release": stepsOf(RELEASE_STEPS),
+  };
+
   // Completed column visits, for each column's p50/p90.
   const onBoard = new Map(
     input.open.map((o) => [o.workspace, COLUMNS.indexOf(COLUMN_OF[o.lifecycle])]),
@@ -868,6 +996,7 @@ function flowCore(
       p50Minutes,
       p90Minutes,
       count: visits[column].length,
+      steps: steps[column],
       cards,
     };
   });
@@ -971,7 +1100,11 @@ function flowCore(
     from: from === null ? null : new Date(from).toISOString(),
     to: nowIso,
     board,
-    waitsByWeek: [...byWeek].map(([week, seconds]) => ({ week, seconds })),
+    waitsByWeek: [...byWeek].map(([week, seconds]) => ({
+      week,
+      seconds,
+      steps: weekSteps.get(week) as Record<WaitStep, number>,
+    })),
     agentByDay: [...agentDays].map(([day, activeMinutes]) => ({ day, activeMinutes })),
     waits,
     tickets,
@@ -991,7 +1124,26 @@ function flowCore(
     },
     ...(workspace === undefined
       ? {}
-      : { timeline: timelineOf(events, workspace, firstTurn.get(workspace)) }),
+      : {
+          timeline: timelineOf(events, workspace, firstTurn.get(workspace)),
+          timelineSteps: [...prs].flatMap(([pr, own]) => {
+            if (own[0]["workspace"] !== workspace) return [];
+            // One closed without a merge has no line for it, so it gets no end.
+            const open = input.open.some(
+              (o) => o.workspace === workspace && o.openPrs?.includes(pr),
+            );
+            return [...prSpans(own, open ? to : null), ...releaseSpans(own)]
+              .filter((s) => s.to > s.from)
+              .map(
+                (s): TimelineStep => ({
+                  step: s.step,
+                  pr,
+                  from: new Date(s.from).toISOString(),
+                  to: new Date(s.to).toISOString(),
+                }),
+              );
+          }),
+        }),
   };
 }
 
@@ -1158,6 +1310,7 @@ async function flowInput(now: Date): Promise<FlowInput> {
             stage: state === "working" ? await icmStage(w.path) : null,
             firstTurn: turns[0] ?? null,
             prFileAt: prTimes.length ? new Date(Math.max(...prTimes)).toISOString() : null,
+            openPrs: prs.flatMap((p) => (p.status === "open" && p.url ? [p.url] : [])),
             askAt: oldestAsk(w.path, now.getTime()),
             waitingSince: liveWaiting(w.path)?.since ?? null,
             // Lowercased as workTypeOf does for event lines: `Bugfix` is bugfix.

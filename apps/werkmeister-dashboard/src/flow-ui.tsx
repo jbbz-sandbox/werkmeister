@@ -5,7 +5,12 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import type { MetricsRange, MetricsReport, TimelineEvent } from "werkmeister-core/metrics_report";
+import type {
+  MetricsRange,
+  MetricsReport,
+  TimelineEvent,
+  TimelineStep,
+} from "werkmeister-core/metrics_report";
 import { ChatPanel } from "werkmeister-ui/chat-panel";
 import { renderMarkdown } from "werkmeister-ui/lib/markdown";
 import { Css } from "werkmeister-ui/theme";
@@ -27,10 +32,13 @@ import {
   flowTiles,
   formatMinutes,
   RANGES,
+  STEP_LABEL,
   timeGoesBars,
   timelineView,
   WAIT_KEYS,
   WAIT_LABEL,
+  WAIT_SEGMENTS,
+  WAIT_STEPS,
   WORK_TYPES,
   waitBars,
   workTypeFill,
@@ -111,6 +119,13 @@ const WAIT_FILL: Record<string, string> = {
   release: "var(--sd-ok)",
   active: "var(--sd-accent)",
 };
+// SW-1211: a wait's steps are lighter shades of its own colour, darkening towards the merge or release.
+for (const cause of ["pr", "release"] as const)
+  WAIT_STEPS[cause].forEach((step, i, all) => {
+    const share = Math.round(25 + (60 * i) / (all.length - 1));
+    WAIT_FILL[step] = `color-mix(in srgb, ${WAIT_FILL[cause]} ${share}%, var(--sd-card))`;
+  });
+const SEGMENT_LABEL: Record<string, string> = { ...WAIT_LABEL, ...STEP_LABEL };
 
 function XLabels({ cols }: { cols: string[] }) {
   if (!cols.length) return null;
@@ -356,26 +371,28 @@ export function WorkTypeSelect({
 }
 
 function Charts({ report }: { report: MetricsReport }) {
+  const waits = waitBars(report);
+  const legend = WAIT_SEGMENTS.filter(
+    (k) => (WAIT_KEYS as string[]).includes(k) || waits.some((b) => b.values[k]),
+  );
   return (
     <>
       <div className="grid2">
         <section className="chart">
           <h3>Wait time by cause, per week</h3>
           <Bars
-            bars={waitBars(report)}
-            keys={WAIT_KEYS}
+            bars={waits}
+            keys={WAIT_SEGMENTS}
             minutesPer={60}
-            label="Stacked weekly bars of wait time by cause"
+            label="Stacked weekly bars of wait time by cause, PR and release waits split by step"
             empty="No waits in this range."
-            tip={(week, k, m) =>
-              `${week}: ${formatMinutes(m)} ${WAIT_LABEL[k as keyof typeof WAIT_LABEL]}`
-            }
+            tip={(week, k, m) => `${week}: ${formatMinutes(m)} ${SEGMENT_LABEL[k]}`}
           />
           <div className="legend">
-            {WAIT_KEYS.map((k) => (
+            {legend.map((k) => (
               <span key={k}>
                 <i style={{ background: WAIT_FILL[k] }} />
-                {WAIT_LABEL[k]}
+                {SEGMENT_LABEL[k]}
               </span>
             ))}
           </div>
@@ -417,8 +434,8 @@ const FILL: Record<(typeof ROWS)[number], string> = {
   pr: "var(--sd-pr)",
 };
 
-function Timeline({ events }: { events: TimelineEvent[] }) {
-  const { start, end, bars } = timelineView(events, new Date());
+function Timeline({ events, steps }: { events: TimelineEvent[]; steps?: TimelineStep[] }) {
+  const { start, end, bars } = timelineView(events, new Date(), steps);
   if (!bars.length) return <div className="empty">No events logged for this run yet.</div>;
   // Stretched to the pane's width at a fixed height, so text never scales: the labels are HTML.
   const x = (t: number) => ((t - start) / Math.max(end - start, 1)) * 1000;
@@ -433,7 +450,7 @@ function Timeline({ events }: { events: TimelineEvent[] }) {
         viewBox="0 0 1000 80"
         preserveAspectRatio="none"
         role="img"
-        aria-label="Workspace timeline: stages, waits, gate runs and PR"
+        aria-label="Workspace timeline: stages, waits, gate runs and PR steps"
       >
         {bars.map((b, i) => {
           const nthStage = bars.slice(0, i).filter((s) => s.kind === "stage").length;
@@ -445,7 +462,7 @@ function Timeline({ events }: { events: TimelineEvent[] }) {
               y={4 + ROWS.indexOf(b.kind) * 20}
               width={point ? 8 : Math.max(x(b.to) - x(b.from), 3)}
               height={12}
-              fill={b.fail ? "var(--sd-err)" : FILL[b.kind]}
+              fill={b.fail ? "var(--sd-err)" : b.step ? WAIT_FILL[b.step] : FILL[b.kind]}
               opacity={b.kind === "stage" && nthStage % 2 ? 0.65 : 1}
             >
               <title>
@@ -470,7 +487,7 @@ function Detail({
   workspace: string;
   active: boolean;
 }) {
-  const [events, setEvents] = useState<TimelineEvent[] | null>(null);
+  const [report, setReport] = useState<MetricsReport | null>(null);
   const [usage, setUsage] = useState<{ sessions: Session[] } | null>(null);
   const [err, setErr] = useState("");
   const [session, setSession] = useState<string>();
@@ -486,7 +503,7 @@ function Detail({
       ([m, u]) => {
         if (stale) return;
         setErr("");
-        setEvents(m.timeline ?? []);
+        setReport(m);
         setUsage(u);
       },
       (e: Error) => !stale && setErr(`Couldn't load ${workspace}: ${e.message}`),
@@ -502,7 +519,11 @@ function Detail({
     <section ref={ref} className="detail" aria-label={`${workspace} timeline`}>
       <h3>{workspace}</h3>
       {err && <div className="load-status err">{err}</div>}
-      {events ? <Timeline events={events} /> : !err && <div className="load-status">Loading…</div>}
+      {report ? (
+        <Timeline events={report.timeline ?? []} steps={report.timelineSteps} />
+      ) : (
+        !err && <div className="load-status">Loading…</div>
+      )}
       <div className="sessions">
         {usage?.sessions.map((s) => (
           <button

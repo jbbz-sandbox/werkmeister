@@ -61,6 +61,9 @@ test("the seed writes only under HOME: a schema-valid event log, every lifecycle
     new Set(names.map((n) => lifecycleOf(path.join(root, n)).state)),
     new Set(SEEDED_STATES),
   );
+  // The open card's PR file and its logged steps name the same PR (SW-1211).
+  const [{ url }] = lifecycleOf(path.join(root, "seed-pr-open")).prs;
+  assert.ok(lines.some((l) => JSON.parse(l).event === "pr.queue" && JSON.parse(l).pr === url));
   for (const n of names) {
     const project = path.join(
       home,

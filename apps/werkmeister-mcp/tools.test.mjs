@@ -429,6 +429,7 @@ test("metrics and metrics-trends take a work_type filter; the report's per-type 
         const dir = path.join(sandboxHome(), "metrics");
         fs.mkdirSync(dir, { recursive: true });
         const at = new Date(Date.now() - 3_600_000).toISOString();
+        const before = new Date(Date.now() - 7_200_000).toISOString();
         fs.writeFileSync(
           path.join(dir, `events-${at.slice(0, 7)}.jsonl`),
           [
@@ -441,7 +442,18 @@ test("metrics and metrics-trends take a work_type filter; the report's per-type 
             },
             // SW-403: the quality fields must pass the output schema with values in them.
             { event: "gate.end", workspace: "w", run: "g", exit: 0 },
-            { event: "ci.result", workspace: "w", pr: "p", commit: "c", result: "error" },
+            // SW-1211: so must the PR steps; the PR opened an hour before `at`.
+            { event: "pr.open", workspace: "w", pr: "p", at: before },
+            { event: "pr.ready", workspace: "w", pr: "p", id: "r", at: before },
+            { event: "pr.merged", workspace: "w", pr: "p" },
+            {
+              event: "ci.result",
+              workspace: "w",
+              pr: "p",
+              commit: "c",
+              result: "error",
+              duration_ms: 600_000,
+            },
             {
               event: "coverage",
               source: "ci-main",
@@ -470,6 +482,12 @@ test("metrics and metrics-trends take a work_type filter; the report's per-type 
           r.structuredContent.byWorkType.bugfix.columns.map((c) => c.column),
           ["working", "ready", "pr-open", "awaiting-release"],
         );
+        const one = await client.callTool({ name: "metrics", arguments: { workspace: "w" } });
+        assert.ok(!one.isError, JSON.stringify(one.content));
+        assert.deepEqual(one.structuredContent.board[2].steps, [
+          { step: "ci", count: 1, p50Minutes: 60, p90Minutes: 60 },
+        ]);
+        assert.equal(one.structuredContent.timelineSteps[0].step, "ci");
         const t = await client.callTool({
           name: "metrics-trends",
           arguments: { work_type: "bugfix" },

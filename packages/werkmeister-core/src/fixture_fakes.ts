@@ -39,6 +39,10 @@ export interface FakeWorld {
   mergeable?: string;
   /** The PR's place in the merge queue (default: in none) (SW-1507). */
   queuePosition?: number;
+  /** The PR's GraphQL `timelineItems` nodes (default none) (SW-1211). */
+  timeline?: unknown[];
+  /** The Changesets version PR behind every release tag, and when it was queued (default: none) (SW-1211). */
+  versionPr?: { url: string; queuedAt: string };
   /** `gh pr view`'s `files`, as paths (default none) (SW-959). */
   prFiles?: string[];
   /** `gh pr view`'s `headRefOid` (default `""`). */
@@ -129,6 +133,14 @@ if [ "$tool" = gh ]; then
       [ -f "$dir/headGitDir" ] && head=$(git -C "$(get headGitDir)" rev-parse --verify -q "refs/heads/$(get headBranch)")
       out "[{\\"after\\":\\"$head\\",\\"timestamp\\":\\"2026-01-02T03:04:05Z\\"}]" ;;
     "api graphql")
+      # A release tag's version PR, and a PR's own steps with the times \`pr view\` gives (SW-1211).
+      case "$*" in
+        *associatedPullRequests*) out "{\\"data\\":{\\"repository\\":{\\"object\\":{\\"associatedPullRequests\\":{\\"nodes\\":$(get versionPr.json '[]')}}}}}"; exit 0 ;;
+        *timelineItems*)
+          merged=null
+          [ "$(get prState OPEN)" = MERGED ] && merged='"2026-01-02T04:05:06Z"'
+          out "{\\"data\\":{\\"resource\\":{\\"createdAt\\":\\"2026-01-02T03:04:05Z\\",\\"mergedAt\\":$merged,\\"timelineItems\\":{\\"nodes\\":$(get timeline.json '[]')}}}}"; exit 0 ;;
+      esac
       # The merge queue (SW-1507): the first PR asked about is at \`queuePosition\`, or in no queue.
       case "$*" in *mergeQueueEntry*) ;; *) fail "fake gh: unhandled: $*" ;; esac
       place=$(get queuePosition "")
@@ -240,6 +252,16 @@ export function writeFakes(dir: string, world: FakeWorld = {}): Fakes {
   if (world.prCreate !== undefined) put("prCreate", String(world.prCreate));
   if (world.prState !== undefined) put("prState", world.prState);
   if (world.queuePosition !== undefined) put("queuePosition", String(world.queuePosition));
+  if (world.timeline) put("timeline.json", JSON.stringify(world.timeline));
+  if (world.versionPr) {
+    const { url, queuedAt } = world.versionPr;
+    const timelineItems = { nodes: [{ createdAt: queuedAt }] };
+    const headRefName = "changeset-release/main";
+    put(
+      "versionPr.json",
+      JSON.stringify([{ url, headRefName, mergedAt: queuedAt, timelineItems }]),
+    );
+  }
   if (world.mergeSha !== undefined) put("mergeSha", world.mergeSha);
   if (world.mergeable !== undefined) put("mergeable", world.mergeable);
   if (world.headRefOid !== undefined) put("headRefOid", world.headRefOid);

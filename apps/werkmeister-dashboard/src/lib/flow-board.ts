@@ -9,7 +9,9 @@ import type {
   MetricsRange,
   MetricsReport,
   TimelineEvent,
+  TimelineStep,
   WaitCause,
+  WaitStep,
 } from "werkmeister-core/metrics_report";
 import { formatUsd, type StackBar, type StatTile, statTile } from "./charts.js";
 
@@ -123,14 +125,24 @@ export interface TimelineBar {
   to: number;
   label: string;
   fail?: boolean;
+  /** A PR's step (SW-1211). */
+  step?: WaitStep;
 }
 
-/** The timeline's span and bars: stages, wait blocks, gate runs and PR points. */
+/** The timeline's span and bars: stages, wait blocks, gate runs, and PR steps under PR points. */
 export function timelineView(
   events: TimelineEvent[],
   now: Date,
+  steps: TimelineStep[] = [],
 ): { start: number; end: number; bars: TimelineBar[] } {
-  const bars: TimelineBar[] = [];
+  // First, so the PR points draw over them.
+  const bars: TimelineBar[] = steps.map((s) => ({
+    kind: "pr",
+    from: Date.parse(s.from),
+    to: Date.parse(s.to),
+    label: `PR #${s.pr.split("/").pop()} ${STEP_LABEL[s.step]}`,
+    step: s.step,
+  }));
   const t = (e: TimelineEvent) => Date.parse(e.at);
   let stageFrom = events.length ? t(events[0]) : now.getTime();
   let gateFrom: number | null = null;
@@ -194,13 +206,41 @@ export function timelineView(
 
 /** Bottom-up stack order of the wait-by-cause bars and their legend. */
 export const WAIT_KEYS: WaitCause[] = ["person", "capacity", "pr", "gateRetry", "release"];
+export const STEP_LABEL: Record<WaitStep, string> = {
+  draft: "draft",
+  ci: "CI",
+  review: "awaiting review",
+  approved: "approved",
+  queue: "merge queue",
+  batch: "awaiting batch",
+  releasing: "releasing",
+};
+/** The PR and release waits' steps, in the order a PR takes them (SW-1211). */
+export const WAIT_STEPS: { pr: WaitStep[]; release: WaitStep[] } = {
+  pr: ["draft", "ci", "review", "approved", "queue"],
+  release: ["batch", "releasing"],
+};
+/** {@link WAIT_KEYS} with each cause's steps after it. */
+export const WAIT_SEGMENTS: (WaitCause | WaitStep)[] = WAIT_KEYS.flatMap((k) =>
+  k === "pr" || k === "release" ? [k, ...WAIT_STEPS[k]] : [k],
+);
 
-/** One bar per ISO week, each cause in hours. */
+/** One bar per ISO week, in hours: each cause, less the part its steps show. */
 export function waitBars(r: MetricsReport): StackBar[] {
-  return r.waitsByWeek.map((w) => ({
-    label: w.week,
-    values: Object.fromEntries(WAIT_KEYS.map((k) => [k, w.seconds[k] / 3600])),
-  }));
+  return r.waitsByWeek.map((w) => {
+    const split = (k: "pr" | "release") => WAIT_STEPS[k].reduce((a, s) => a + w.steps[s], 0);
+    // Each step is rounded to a second, so their sum can pass the cause's by a few.
+    const seconds: Record<WaitCause | WaitStep, number> = {
+      ...w.seconds,
+      ...w.steps,
+      pr: Math.max(0, w.seconds.pr - split("pr")),
+      release: Math.max(0, w.seconds.release - split("release")),
+    };
+    return {
+      label: w.week,
+      values: Object.fromEntries(WAIT_SEGMENTS.map((k) => [k, seconds[k] / 3600])),
+    };
+  });
 }
 
 /** The scatter's dots (x = merge time) and p50/p90 lines for cycle time, x spanning the range. */

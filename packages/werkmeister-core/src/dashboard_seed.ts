@@ -183,16 +183,31 @@ export function seedDashboardHome(
   ev(100, "gate.end", "seed-pr-open", { run: "p1", exit: 1 });
   ev(95, "gate.start", "seed-pr-open", { run: "p2", retry: 1 });
   ev(92, "gate.end", "seed-pr-open", { run: "p2", exit: 0 });
-  ev(90, "pr.open", "seed-pr-open", { pr: prUrl(7) });
+  // 18: the number `workspace` gives its PR file, so its last step runs to now.
+  ev(90, "pr.open", "seed-pr-open", { pr: prUrl(18) });
+  // SW-1211: PR steps, so the card's timeline and the wait chart are split.
+  const step = (min: number, event: string, ws: string, n: number, extra = {}) =>
+    ev(min, event, ws, { pr: prUrl(n), id: `seed-${n}-${min}`, ...extra });
+  step(70, "pr.ready", "seed-pr-open", 18);
+  step(30, "pr.review", "seed-pr-open", 18, { decision: "approved", reviewer: "octocat" });
+  step(10, "pr.queue", "seed-pr-open", 18, { action: "enqueued" });
 
   workspace("seed-merged", "SW-904", "merged", 1200, 4, "bugfix");
   ev(200, "pr.open", "seed-merged", { pr: prUrl(13) });
   ev(30, "pr.merged", "seed-merged", { pr: prUrl(13) });
+  ev(170, "ci.result", "seed-merged", { pr: prUrl(13), commit: "c13", result: "ok" });
+  step(80, "pr.review", "seed-merged", 13, { decision: "approved", reviewer: "octocat" });
+  step(50, "pr.queue", "seed-merged", 13, { action: "enqueued" });
 
   workspace("seed-shipped", "SW-905", "shipped", 2000, 4);
   ev(1500, "pr.open", "seed-shipped", { pr: prUrl(21) });
   ev(1400, "pr.merged", "seed-shipped", { pr: prUrl(21) });
   ev(1300, "release", "seed-shipped", { pr: prUrl(21), tag: "v1.2.0" });
+  ev(1340, "release.queue", "seed-shipped", {
+    pr: prUrl(21),
+    tag: "v1.2.0",
+    version_pr: prUrl(121),
+  });
 
   // SW-1100: three model families per run, priced at the built-in rates ($/M: input, output, cache write, cache read).
   const SEED_MODELS: [model: string, tokens: number[], rate: number[] | null][] = [
@@ -314,6 +329,17 @@ export function seedDashboardHome(
     ev(done - 50, "pr.open", name, { pr: prUrl(30 + k) });
     ev(done - 100, "pr.merged", name, { pr: prUrl(30 + k) });
     ev(done - 300, "release", name, { pr: prUrl(30 + k), tag: `v0.11${k}.0` });
+    step(done - 60, "pr.ready", name, 30 + k);
+    step(done - 75, "pr.review", name, 30 + k, { decision: "approved", reviewer: "octocat" });
+    step(done - 85, "pr.queue", name, 30 + k, { action: "enqueued" });
+    step(done - 90, "pr.queue", name, 30 + k, { action: "dequeued", reason: "failed" });
+    step(done - 93, "pr.queue", name, 30 + k, { action: "enqueued" });
+    step(done - 100, "pr.queue", name, 30 + k, { action: "dequeued", reason: "merged" });
+    ev(done - 200, "release.queue", name, {
+      pr: prUrl(30 + k),
+      tag: `v0.11${k}.0`,
+      version_pr: prUrl(130 + k),
+    });
   }
   ev(2780, "gate.start", "seed-closed-out", { run: "c1", retry: 0 });
   ev(2770, "gate.end", "seed-closed-out", { run: "c1", exit: 0 });

@@ -11,7 +11,7 @@ const {
   formatMinutes,
   timelineView,
   COLUMN_LABEL,
-  WAIT_KEYS,
+  WAIT_SEGMENTS,
   waitBars,
   cyclePoints,
   flowTiles,
@@ -167,6 +167,19 @@ assert.deepEqual(
     ["wait", "on you", 42],
   ],
 );
+// SW-1211: PR steps are bars in the PR row, drawn before (under) its points.
+const stepped = timelineView([{ at: "2026-11-20T09:00:00Z", event: "pr.open", pr: PR(1) }], NOW, [
+  { step: "review", pr: PR(1), from: "2026-11-20T09:00:00Z", to: "2026-11-20T10:00:00Z" },
+  { step: "queue", pr: PR(1), from: "2026-11-20T10:00:00Z", to: "2026-11-20T12:00:00Z" },
+]);
+assert.deepEqual(
+  stepped.bars.map((b) => [b.kind, b.label, b.step, (b.to - b.from) / 60000]),
+  [
+    ["pr", "PR #1 awaiting review", "review", 60],
+    ["pr", "PR #1 merge queue", "queue", 120],
+    ["pr", "pr.open", undefined, 0],
+  ],
+);
 console.log("✓ timelineView");
 
 // 5. #flow is a tab after Health, and #metrics after Flow.
@@ -196,6 +209,14 @@ assert.deepEqual(
         ev("2026-11-18T10:00:00Z", "pr.open", "ws-x", { ticket: "SW-9", pr: PR(9) }),
         ev("2026-11-18T12:00:00Z", "pr.merged", "ws-x", { ticket: "SW-9", pr: PR(9) }),
         ev("2026-11-18T15:00:00Z", "release", "ws-x", { ticket: "SW-9", pr: PR(9), tag: "v9" }),
+        // SW-1211: PR 9 has no step event; PR 10's hour splits into its steps.
+        ev("2026-11-18T10:00:00Z", "pr.open", "ws-x", { pr: PR(10) }),
+        ev("2026-11-18T10:30:00Z", "pr.queue", "ws-x", {
+          pr: PR(10),
+          id: "q",
+          action: "enqueued",
+        }),
+        ev("2026-11-18T11:00:00Z", "pr.merged", "ws-x", { pr: PR(10) }),
       ],
       open: [
         open({
@@ -227,11 +248,18 @@ assert.deepEqual(
     bars.map((b) => b.label),
     ["2026-11-09", "2026-11-16"],
   );
-  assert.deepEqual(bars[1].values, { person: 1, capacity: 0.5, pr: 2, gateRetry: 0.5, release: 3 });
-  // All five causes stack bottom-up in legend order.
+  // All five causes stack bottom-up in legend order, each cause's steps (SW-1211) after what has none.
   assert.deepEqual(
-    stackedBarView(bars, WAIT_KEYS, 100).bars[1].segments.map((s) => s.key),
-    ["person", "capacity", "pr", "gateRetry", "release"],
+    stackedBarView(bars, WAIT_SEGMENTS, 100).bars[1].segments.map((s) => [s.key, s.value]),
+    [
+      ["person", 1],
+      ["capacity", 0.5],
+      ["pr", 2],
+      ["review", 0.5],
+      ["queue", 0.5],
+      ["gateRetry", 0.5],
+      ["release", 3],
+    ],
   );
 
   const cycle = cyclePoints(r);

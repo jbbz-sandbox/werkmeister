@@ -11,7 +11,7 @@ Clones the workspace repo (the origin of its clone under \fB<repos_root>\fR, els
 .IP 2. 3
 On each record branch except the default one, first: copies the lines of its \fBmetrics.jsonl\fR, the events its close\-out pushed (a teammate's too). It also caches the branch's \fBusage.json\fR in \fB~/.werkmeister/metrics/usage\-branches.jsonl\fR, rewritten each run, for the \fBmetrics\fR report's per\-person and per\-work\-type rollups. The cached line carries the branch's git author email and its \fB.werkmeister/workspace.yml\fR \fBwork_type\fR (\fBunknown\fR when the file can't be read or has none, never guessed)
 .IP 3. 3
-On each record branch: writes \fBstage.done\fR for each stage at the commit that first filled its \fBoutput/\fR, and \fBpr.open\fR / \fBpr.merged\fR at GitHub's \fBcreatedAt\fR / \fBmergedAt\fR for each PR file's \fBurl:\fR (through \fBgh\fR). The ticket comes from the branch's \fBusage.json\fR
+On each record branch: writes \fBstage.done\fR for each stage at the commit that first filled its \fBoutput/\fR, and \fBpr.open\fR / \fBpr.merged\fR at GitHub's \fBcreatedAt\fR / \fBmergedAt\fR for each PR file's \fBurl:\fR (through \fBgh\fR). The ticket comes from the branch's \fBusage.json\fR. From the same PR's GitHub timeline it writes \fBpr.ready\fR, \fBpr.draft\fR, \fBpr.review\fR and \fBpr.queue\fR, one per timeline item, and for each \fBrelease\fR in the log a \fBrelease.queue\fR at the time the Changesets version PR that shipped it entered the merge queue
 .IP 4. 3
 Writes \fBask\fR / \fBanswer\fR pairs (AskUserQuestion, ExitPlanMode) from the workspace's Claude Code transcripts still on disk
 .IP 5. 3

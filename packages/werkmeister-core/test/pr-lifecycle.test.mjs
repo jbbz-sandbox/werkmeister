@@ -3339,21 +3339,23 @@ test("refreshPrStatus: gh pr view runs with the GitHub App's installation token 
     return "ghs_apptoken";
   });
   assert.deepEqual(repos, ["o/app"], "the token is asked for the PR file's repo");
-  assert.deepEqual(seen, ["token=ghs_apptoken"]);
+  // SW-1211: the view, then the timeline.
+  assert.deepEqual(seen, ["token=ghs_apptoken", "token=ghs_apptoken"]);
   assert.equal(status, "merged");
 });
 
 test("refreshPrStatus: a gh pr view the App can't run reruns as gh's own login (SW-584)", async () => {
   const gh = tokenGh({ refuseApp: true });
   const { status, seen } = await refreshThroughGh(gh, async () => "ghs_apptoken");
-  assert.deepEqual(seen, ["token=ghs_apptoken", "token=none"]);
+  // The timeline read skips the App the view was just refused.
+  assert.deepEqual(seen, ["token=ghs_apptoken", "token=none", "token=none"]);
   assert.equal(status, "merged", "the fallback's view still refreshed the PR file");
 });
 
 test("refreshPrStatus: no App configured, gh pr view runs as before (SW-584)", async () => {
   const gh = tokenGh();
   const { status, seen } = await refreshThroughGh(gh, async () => null);
-  assert.deepEqual(seen, ["token=none"]);
+  assert.deepEqual(seen, ["token=none", "token=none"]);
   assert.equal(status, "merged");
 });
 
@@ -5271,7 +5273,9 @@ const lockIn = (ws) => path.join(ws, "watch.lock");
 const claim = (ws, d, desktop = false) => claimCallbacks([ws], { desktop }, d, lockIn(ws));
 // Reading GitHub and tags only: never a merge, a close-out or a push.
 const onlyReads = (calls) =>
-  calls.every((c) => /^(gh pr view|git -C \S+ (fetch|tag|for-each-ref|log) )/.test(c));
+  calls.every((c) =>
+    /^(gh pr view|gh api graphql -f query=\{ |git -C \S+ (fetch|tag|for-each-ref|log) )/.test(c),
+  );
 
 /**
  * A temp HOME whose `~/.claude/projects` holds one transcript per `{ id: cwd }`, filed the
