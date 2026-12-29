@@ -66,7 +66,7 @@ vi.mock("werkmeister-core/issue_tracker", async (orig) => {
         if (key === s.fails) throw new Error("HTTP 500");
         return key === s.empty ? [] : [{ ref: `${key}-9`, status: "To Do", title: "x" }];
       },
-      listReady: async () => (record("ready"), []),
+      listReady: async (board?: unknown) => (record(board ? "ready, on its board" : "ready"), []),
       createIssue: async () => (record("create"), { ref: "SW-13", type: "Task", url: "u" }),
     };
   };
@@ -210,6 +210,28 @@ it("SW-1557: a key the project only falls back for says its known issues were no
     stdout: ["ZZ-9  To Do  x"],
     stderr: "Known issues not searched: ZZ is not the Jira project of sw.\n",
   });
+});
+
+it("SW-1557: a project with no Jira key: its known issues are searched, and the open search is said to be skipped", async () => {
+  const wide = { ...WITH_KI, scope: MAIN.scope };
+  useKi({ projects: [wide], default: wide });
+  expect(await searched()).toEqual({
+    stdout: ["KI-9  To Do  x"],
+    stderr:
+      "Open issues not searched: sw has no Jira key; pass --project <KEY>.\nKnown issues (KI), closed ones included:\n",
+  });
+  expect(s.asked.map((a) => a.call)).toEqual(["search, closed too"]);
+});
+
+it("SW-1557: ready --project <known-issues key> lists that project, not the board of the one naming it", async () => {
+  const boarded = { ...WITH_KI, board: { id: 7, ready: "Ready" } };
+  useKi({ projects: [boarded], default: boarded });
+  await run({ action: "ready", project: "KI" });
+  expect(s.asked.map((a) => [a.scope, a.call])).toEqual([
+    [{ ...sw.scope, project: "KI" }, "ready"],
+  ]);
+  await run({ action: "ready", project: "SW" });
+  expect(s.asked[1].call).toBe("ready, on its board");
 });
 
 it("SW-1557: a GitHub project isn't pointed at a setting it can't have", async () => {

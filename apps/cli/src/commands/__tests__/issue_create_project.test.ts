@@ -12,6 +12,8 @@ const s = vi.hoisted(() => ({
   filed: [] as Array<{ project: string; site?: string; key: string }>,
   /** The links made, and each step that places an issue. */
   placed: [] as string[],
+  /** Each issue read, updated or assigned, with its site. */
+  reached: [] as string[],
   errors: [] as string[],
 }));
 vi.mock("../../lib/config.js", () => ({
@@ -36,8 +38,18 @@ vi.mock("werkmeister-core/issue_tracker", async (orig) => {
         return { ref: `${i.project}-1`, type: "Task", url: "u" };
       },
       linkIssue: async (from: string, to: string) => void s.placed.push(`link ${from} ${to}`),
-      updateIssue: async (ref: string) => void s.placed.push(`update ${ref}`),
-      fetchIssue: async (ref: string) => ({ ref, priority: "Medium", type: "Task" }),
+      updateIssue: async (ref: string) => {
+        s.placed.push(`update ${ref}`);
+        s.reached.push(`update ${ref} ${p.scope.site}`);
+      },
+      fetchIssue: async (ref: string) => {
+        s.reached.push(`view ${ref} ${p.scope.site}`);
+        return { ref, priority: "Medium", type: "Task" };
+      },
+      assignIssue: async (ref: string) => {
+        s.reached.push(`assign ${ref} ${p.scope.site}`);
+        return { ref, outcome: "assigned" };
+      },
       listOpen: async () => (s.placed.push("board"), []),
       rankIssue: async (ref: string) => void s.placed.push(`rank ${ref}`),
     }),
@@ -60,7 +72,7 @@ const create = (project: string, more = {}) =>
   run({ action: "create", project, type: "task", title: "t", bodyFile: body, ...more });
 
 beforeEach(() => {
-  Object.assign(s, { ws: null, wsProject: "", filed: [], placed: [], errors: [] });
+  Object.assign(s, { ws: null, wsProject: "", filed: [], placed: [], reached: [], errors: [] });
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(process, "exit").mockImplementation((code) => {
     throw new Error(`exit ${code}`);
@@ -152,6 +164,39 @@ it("SW-1557: an autonomous workspace files on its own project's site only, whate
     ["https://a.atlassian.net", "SW"],
     ["https://a.atlassian.net", "KI"],
   ]);
+});
+
+it("SW-1557: a known issue of a project with a board and no key of its own is not placed either", async () => {
+  config(`${jira("wide", "a.atlassian.net", "", true)}${BOARD}    known_issues: KI\n`);
+  await create("KI");
+  expect(s.filed.map((f) => f.key)).toEqual(["KI"]);
+  expect(s.placed).toEqual([]);
+});
+
+it("SW-1557: view, update and assign reach the known issue that search and create do, on the workspace's own site", async () => {
+  const ki = "    known_issues: KI\n";
+  const two = jira("alpha", "a.atlassian.net", "AL") + ki + jira("beta", "b.atlassian.net", "BE");
+  const each = async () => {
+    await run({ action: "view", ref: "KI-5", json: true });
+    await run({ action: "update", ref: "ki-5", status: "Done" });
+    await run({ action: "assign", ref: "KI-5" });
+  };
+  const b = "KI-5 https://b.atlassian.net";
+  config(two + ki);
+  Object.assign(s, { ws: "/ws", wsProject: "beta" });
+  await each();
+  expect(s.reached).toEqual([`view ${b}`, `update ${b}`, `assign ${b}`]);
+  // A project of another site that tracks the key doesn't take it over: search and create stay on this one.
+  config(two + ki + jira("far", "c.atlassian.net", "KI"));
+  s.reached = [];
+  await each();
+  expect(s.reached).toEqual([`view ${b}`, `update ${b}`, `assign ${b}`]);
+  // Outside a workspace there is no telling which.
+  config(two + ki);
+  s.ws = null;
+  await expect(run({ action: "view", ref: "KI-5" })).rejects.toThrow(
+    /KI is the known_issues of projects on more than one site \(alpha, beta\); run this in a workspace of one of them/,
+  );
 });
 
 it("a GitHub default and no Jira project: names the missing Jira project, not gh", async () => {
