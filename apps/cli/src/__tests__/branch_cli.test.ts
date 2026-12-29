@@ -56,6 +56,48 @@ describe("internal branch-cli", () => {
     }
   });
 
+  it("SW-1654: refuses the shared infra as the feature", async () => {
+    const repo = workspace(true);
+    for (const args of [
+      ["up", "infra"],
+      ["stop", "infra"],
+      ["up", "--dev", "infra"],
+    ]) {
+      const r = await node([MAIN, "internal", "branch-cli", "feature", ...args], repo);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toMatch(/not for `infra`/);
+    }
+  });
+
+  it("SW-1654: refuses another workspace's feature or folder, and takes its own", async () => {
+    const repo = workspace(true);
+    for (const args of [
+      ["stop", "other"],
+      ["up", "other"],
+      ["up", "--service", "api", "other"],
+      ["up", "--service=api", "other"],
+      ["up", "--service", "--service", "other"],
+      // main.ts's own --log-level takes the next argument as its value.
+      ["stop", "--log-level", "--service", "other"],
+      ["up", "--service", "--log-level=x", "--service", "other"],
+      // Stops the workspace named like the cwd, whatever the feature.
+      ["stop", "demo", "--via-daemon"],
+      ["up", "--", "other"],
+      ["up", "-w", "/elsewhere"],
+      ["up", "-w/elsewhere"],
+      ["up", "demo", "--workspace=/elsewhere"],
+    ]) {
+      const r = await node([MAIN, "internal", "branch-cli", "feature", ...args], repo);
+      expect(r.code, args.join(" ")).toBe(2);
+      expect(r.stderr, args.join(" ")).toMatch(/only for this workspace's feature, `demo`/);
+    }
+    // Past the check, so the next refusal answers: this worktree has no build.
+    for (const args of [["stop"], ["up", "demo"], ["up", "--dev", "--service", "api"]]) {
+      const r = await node([MAIN, "internal", "branch-cli", "feature", ...args], repo);
+      expect(r.stderr, args.join(" ")).toMatch(/is not built/);
+    }
+  });
+
   it("SW-975: refuses outside a workspace, without falling back to the nearest .git", async () => {
     const repo = workspace(true);
     fs.rmSync(path.join(tmp, "ws", ".werkmeister"), { recursive: true });

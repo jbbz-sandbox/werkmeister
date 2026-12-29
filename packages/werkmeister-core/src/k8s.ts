@@ -196,6 +196,14 @@ export async function ensurePortForwardsHealthy(): Promise<ForwardsOutcome> {
     return "healthy";
   }
 
+  // Every workspace shares the forwarder, so unreviewed code must not restart it (SW-1654).
+  if (process.env.WERKMEISTER_BRANCH_CLI === "1") {
+    warn(
+      "k8s port-forwards container is unhealthy, not restarted under branch-cli: run `werkmeister infra connect --k8s` (installed CLI)",
+    );
+    return "failed";
+  }
+
   warn("k8s port-forwards container is unhealthy — restarting...");
   if (!refreshKubeconfig()) {
     error("Not restarting k8s-forwards without a kubeconfig file to mount");

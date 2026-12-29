@@ -412,13 +412,16 @@ async function upUntimed(
       info(`start one with: werkmeister feature up --service <name> (${onDemand.join(", ")})`);
   }
 
-  info("Configuring reverse proxy...");
-  await generateCaddyfile(null, config);
+  const branchCli = proxyLeftToInstalledCli();
+  if (!branchCli) {
+    info("Configuring reverse proxy...");
+    await generateCaddyfile(null, config);
+  }
   // Not gated on the Caddy skip below: the resolver is this machine's whichever Caddy serves (SW-341).
   await warnUnresolvedHosts(ingressHostnames(servicesConfig));
 
   let caddy: UpResult["caddy"];
-  const caddySkip = sharedProxySkipReason();
+  const caddySkip = branchCli ? "branch-cli" : sharedProxySkipReason();
   if (caddySkip) {
     info(`Caddy skipped (${caddySkip})`);
     caddy = "skipped";
@@ -2536,6 +2539,18 @@ export function serviceHosts(workspace: string, service: string): string[] {
   );
 }
 
+/**
+ * True, with a warning, in a branch build under internal branch-cli: the Caddyfile routes every
+ * workspace, so unreviewed code must not write it (SW-555, SW-1654).
+ */
+function proxyLeftToInstalledCli(): boolean {
+  if (process.env.WERKMEISTER_BRANCH_CLI !== "1") return false;
+  warn(
+    "Routing not refreshed under branch-cli: run `werkmeister infra proxy-reload` (installed CLI)",
+  );
+  return true;
+}
+
 // Separate from `down` so a multi-feature teardown pays for one reload rather
 // than one per feature. `start` selects the whole `werkmeister infra
 // proxy-reload` spelling (its progress wording and feature list), not just the
@@ -2569,13 +2584,7 @@ export async function reloadProxy(
   { start = false, hosts }: { start?: boolean; hosts?: string[] } = {},
   ops: ProxyOps = REAL_PROXY_OPS,
 ): Promise<ProxyReloadResult> {
-  // SW-555: the Caddyfile routes every workspace, so a branch build under internal branch-cli must not write it.
-  if (process.env.WERKMEISTER_BRANCH_CLI === "1") {
-    warn(
-      "Routing not refreshed under branch-cli: run `werkmeister infra proxy-reload` (installed CLI)",
-    );
-    return { features: [], started: false, ok: true };
-  }
+  if (proxyLeftToInstalledCli()) return { features: [], started: false, ok: true };
   info(start ? "Regenerating Caddyfile..." : "Updating reverse proxy configuration...");
   await ops.generate();
   await warnUnresolvedHosts(hosts ?? ops.hosts(), ops.lookup);
