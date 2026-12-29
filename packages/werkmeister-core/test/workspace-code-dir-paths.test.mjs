@@ -59,13 +59,16 @@ test("wrappedTestCommand keeps <ws>/<repo> in an old workspace", () =>
   }));
 
 test("ownWorktree finds a PR file's worktree under code/", () =>
-  withWs(true, async (ws) => {
-    const { ownWorktree } = await import("../dist/pr_lifecycle.js");
-    const gitdir = path.join(os.homedir(), "workspace", "app", ".git", "worktrees", "app");
-    fs.writeFileSync(path.join(ws, "code", "app", ".git"), `gitdir: ${gitdir}\n`);
-    assert.equal(ownWorktree(ws, "app"), path.join(ws, "code", "app"));
-    assert.equal(ownWorktree(ws, "../app"), null);
-  }));
+  withWs(true, (ws) =>
+    withSandboxHome(async () => {
+      const { ownWorktree } = await import("../dist/pr_lifecycle.js");
+      const gitdir = path.join(os.homedir(), "workspace", "app", ".git", "worktrees", "app");
+      fs.mkdirSync(gitdir, { recursive: true });
+      fs.writeFileSync(path.join(ws, "code", "app", ".git"), `gitdir: ${gitdir}\n`);
+      assert.equal(ownWorktree(ws, "app"), path.join(ws, "code", "app"));
+      assert.equal(ownWorktree(ws, "../app"), null);
+    }),
+  ));
 
 test("a service with no repo expands ${REPO} to the workspace, not <ws>/code", () =>
   withWs(true, (ws) => {
