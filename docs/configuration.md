@@ -511,6 +511,29 @@ Any label starting with `wave-` counts as a machine label once `machine` is set.
 
 This replaces a hand-written "Two-machine waves" section in the root `CLAUDE.md`: once each machine has the setting, delete that section. The rules it held about building from one commit and releasing once are in the `/next-wave` skill.
 
+### ~/.werkmeister/config.yaml: overrides.standards_dir
+
+The checkout of your organization repo: one git repo that holds the config a team shares. The key names the whole repo, not only its standards.
+
+```yaml
+overrides:
+  standards_dir: ~/repos/acme-standards   # default: ~/.werkmeister/standards
+```
+
+Coding standards sit at the root of that folder. Shared archetypes, work types, skills and project defaults sit in its `.werkmeister/` folder. Services stay in each repo, and machine settings stay in `~/.werkmeister/`. Secrets never go in it. [The organization repo](teams.md#the-organization-repo) shows the layout and what belongs where.
+
+**Clone it directly under `paths.repos_root`.** `werkmeister registry sync` finds archetypes only in main checkouts there. When the organization repo is somewhere else and has a `.werkmeister/services.yaml`, the sync warns that it did not read that file. The other kinds are read from `standards_dir` wherever it is. After moving the checkout, change `standards_dir` and run `werkmeister machine setup`, which offers Claude Code read access to the new folder.
+
+**Which one wins** when the same name is defined twice:
+
+| Kind | Order, strongest first | The same name twice |
+|---|---|---|
+| Standards | the organization repo, then a repo's own `.werkmeister/standards/` | The organization's is used, and `werkmeister standards check` reports an error. A repo can [opt out by name](registry-fragments.md#choosing-standards) |
+| Archetypes | `~/.werkmeister/services.local.yaml`, then all others as equals: built-in, organization and repo | The sync fails and names both owners. Only `services.local.yaml` may change fields of an existing one ([Archetypes](registry-fragments.md#archetypes)) |
+| Work types | the workspace's repos, your own `~/.werkmeister/workflows/`, the organization repo, then built-in | The first one found replaces the rest whole ([Where werkmeister looks](icm-workflows.md#where-werkmeister-looks)) |
+| Skills an archetype lists | the organization repo and built-in, as equals | An error, and neither is copied |
+| Projects | your `config.yaml`, then the organization repo | Merged field by field ([Shared projects](#shared-projects)) |
+
 ### ~/.werkmeister/config.yaml: overrides.workspace_repo
 
 The GitHub repo that holds each workspace's record branch. `werkmeister machine setup` asks for it and clones it to `<repos_root>/<name>`, where `<name>` is the repo's own name. For `acme/werkmeister-workspace` that is `<repos_root>/werkmeister-workspace`.

@@ -5,6 +5,7 @@ The rest of these docs assume one developer on one machine. This page covers wha
 | Section | Status |
 |---|---|
 | [What a team shares, and what stays on your machine](#what-a-team-shares-and-what-stays-on-your-machine) | works today |
+| [The organization repo](#the-organization-repo) | works today |
 | [Team DORA metrics](#team-dora-metrics) | works today |
 | [Onboarding a teammate](#onboarding-a-teammate) | works today |
 | [Ownership and handoff](#ownership-and-handoff) | partial |
@@ -21,12 +22,13 @@ Werkmeister keeps team context in git and in the tracker. Machine state stays on
 
 | Scope | What | Where it lives | How a teammate gets it |
 |---|---|---|---|
-| Team | Coding standards | The standards repo, which each machine points at with `overrides.standards_dir` | `git pull` in the standards repo at the start of a wave. Each workspace's `_shared/standards.md` points at it and doesn't copy it |
+| Team | Coding standards | [The organization repo](#the-organization-repo), which each machine points at with `overrides.standards_dir` | `git pull` in the organization repo at the start of a wave. Each workspace's `_shared/standards.md` points at it and doesn't copy it |
+| Team | Archetypes, work types and skills that several repos use | The organization repo's `.werkmeister/` folder | The same `git pull`, then `werkmeister registry` for archetypes. New workspaces get the new versions |
 | Per repo | Services, ports, tests, release rules | The repo's `.werkmeister/services.yaml` fragment ([Registry fragments](registry-fragments.md)) | `git pull`, then `werkmeister registry` merges it into the machine registry |
 | Per repo | Team work types with their own stages | `<repo>/.werkmeister/workflows/<type>/` ([ICM workflows](icm-workflows.md)) | `git pull` |
 | Per workspace | The run's record: stage outputs, PR files, `postmortem.md`, `closeout.md`, `usage.json`, `metrics.jsonl` | The workspace's record branch in the workspace repo | Fetch the branch. Close-out pushes it ([Close-out](workspace-lifecycle.md#close-out)) |
 | Per workspace | PR rules, standards pointers, how to file issues | `_shared/` on the record branch | Same as the record |
-| Per project | Tracker, its scope and statuses | The tracker itself, and `.werkmeister/projects.yaml` in the standards repo ([Shared projects](configuration.md#shared-projects)) | `git pull` in the standards repo. Each person's `~/.werkmeister/config.yaml` adds their email, their default project and any override |
+| Per project | Tracker, its scope and statuses | The tracker itself, and `.werkmeister/projects.yaml` in the organization repo ([Shared projects](configuration.md#shared-projects)) | `git pull` in the organization repo. Each person's `~/.werkmeister/config.yaml` adds their email, their default project and any override |
 | Per machine, never shared | Config, secrets, tracker credentials, ports and slots, `services.local.yaml`, the metrics event log (except each closed run's own events, which close-out pushes as `metrics.jsonl` on its record branch), Claude Code transcripts | `~/.werkmeister/` and the harness's own folders | Nothing. Each person sets these up on their own machine |
 
 Post-mortems close the loop: when a run's `postmortem.md` names a change to a standard, the post-mortem shows you the edit, then opens a PR to the standards repo ([Post-mortem](workspace-lifecycle.md#post-mortem)). Once the PR merges, the change reaches each machine at its next wave start, when its standards checkout is pulled ([Where standards live](code-style-guide.md#where-standards-live)).
@@ -36,6 +38,36 @@ Post-mortems close the loop: when a run's `postmortem.md` names a change to a st
 **Status: partial**
 
 Several people can work against one Kubernetes baseline. `werkmeister infra intercept` reroutes only requests that carry `x-feature: <feature>` to that person's laptop, so teammates and baseline traffic don't see the intercept ([`werkmeister infra intercept`](cli-reference.md#werkmeister-infra-intercept), [Topology](topology.md)). Each person runs their own intercepts, and nothing yet shows a team which features are intercepted.
+
+## The organization repo
+
+**Status: works today**
+
+One git repo holds the config your whole team shares. Each machine has one checkout of it, and `overrides.standards_dir` names that checkout. A team that already has a standards repo adds a `.werkmeister/` folder to it.
+
+```text
+acme-standards/                   overrides.standards_dir points here
+  comments/STANDARD.md            coding standards, one folder each
+  testing/STANDARD.md
+  .werkmeister/
+    services.yaml                 archetypes
+    workflows/<type>/             work types
+    skills/<name>/SKILL.md        skills that archetypes list
+    projects.yaml                 project defaults: tracker, board, statuses
+  CODEOWNERS                      who approves changes
+```
+
+Every part of `.werkmeister/` is optional. Keep at least one standard at the root, or `werkmeister standards check` fails. Clone the repo directly under your repos folder, because `werkmeister registry sync` finds archetypes only there. When the same name is defined in two places, [the order for each kind](configuration.md#werkmeisterconfigyaml-overridesstandards_dir) decides.
+
+**What stays out of it:**
+
+- **Per repo:** services, infrastructure, ports and release rules stay in that repo's own `.werkmeister/services.yaml`. They describe its code and change in the same pull request. A standard, archetype or work type that only one repo uses stays there too.
+- **Per machine:** paths, `services.local.yaml`, your email and your default project stay in `~/.werkmeister/`.
+- **Secrets never go in it.** Tokens and passwords go in `~/.werkmeister/secrets.env`. Werkmeister refuses a `projects.yaml` that holds an email or a secret-looking key, but it does not check the other files. Look for secrets when you review a change.
+
+**Put archetypes in its `services.yaml`, not services.** A merge there reaches every machine at its next pull and sync. A service entry can run a command, mount folders from the host and ask for a stored secret by name. Werkmeister doesn't block a service there, so refuse one in review. Archetypes need the same care: their `test:` command runs in the PR gate, and their `stages:` text steers agents.
+
+Change the repo only by pull request ([Standards governance](#standards-governance)).
 
 ## Team DORA metrics
 
@@ -64,9 +96,9 @@ Three more numbers matter once agents do the work:
 
 1. Install Werkmeister and run `werkmeister machine setup` ([Quick Start](quick-start.md)). In Claude Code, the `werkmeister:setup` skill walks through it.
 2. Clone the team's repos under your repos folder. `werkmeister registry` picks up their fragments.
-3. Clone the team's standards repo and point `overrides.standards_dir` at it.
+3. Clone the team's [organization repo](#the-organization-repo) directly under your repos folder and point `overrides.standards_dir` at it. Then run `werkmeister registry` to pick up its archetypes.
 4. Point `overrides.workspace_repo` at the team's workspace repo, so your record branches land next to everyone else's. `werkmeister machine setup` lists the workspace repos your login and orgs already have, so you can pick it there. When an owner has none, it offers to create a private `werkmeister-workspace` and asks before creating it.
-5. Run `werkmeister project add`. It offers the projects your team shares in the standards repo's `.werkmeister/projects.yaml` and asks only for what is missing: on Jira, your email and an API token ([Shared projects](configuration.md#shared-projects)). If your team shares none, it asks for the whole project ([Issue trackers](issue-trackers.md)).
+5. Run `werkmeister project add`. It offers the projects your team shares in the organization repo's `.werkmeister/projects.yaml` and asks only for what is missing: on Jira, your email and an API token ([Shared projects](configuration.md#shared-projects)). If your team shares none, it asks for the whole project ([Issue trackers](issue-trackers.md)).
 6. Create a first workspace for a small ticket and take it through every stage ([Use it](tasks/index.md)).
 
 ## Ownership and handoff
