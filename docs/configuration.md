@@ -507,7 +507,7 @@ Names are lowercase letters, digits and single hyphens. With `machine` set, `wer
 
 Any label starting with `wave-` counts as a machine label once `machine` is set. A group's label sits on its lead, and the whole group follows it.
 
-`/triage` gives each group and each ungrouped ticket a machine from the `machines` descriptions, and writes the labels after you approve. An invalid setting stops `issue ready`, and `werkmeister machine config --check` names what is wrong.
+`/triage` gives each group and each ungrouped ticket a machine from the `machines` descriptions, and writes the labels after you approve. It also writes one wave plan for all machines, `next-wave-plan.md` in the workspaces root: what each machine starts and what waits. `/next-wave` reads it. An invalid setting stops `issue ready`, and `werkmeister machine config --check` names what is wrong.
 
 This replaces a hand-written "Two-machine waves" section in the root `CLAUDE.md`: once each machine has the setting, delete that section. The rules it held about building from one commit and releasing once are in the `/next-wave` skill.
 

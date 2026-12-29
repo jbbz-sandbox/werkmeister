@@ -60,11 +60,27 @@ Scripts sit next to this file: `S="${CLAUDE_PLUGIN_ROOT}/skills/triage"`.
    - Groups and tickets that change the same files go to the same machine: `/next-wave` can't see another machine's workspaces (SW-1106), so it can't sequence them.
    - Keep a label that still fits (the report's `Machine` column). Propose only the changes.
 
+   Then the **wave plan**, also only with `next_wave.machines`: what each machine starts in the next wave, in order, and what waits. It is one plan for all machines, because no machine's `/next-wave` sees another's workspaces (SW-1106). Pick it by the `werkmeister:next-wave` skill's steps 2 and 3, run over every machine's candidates together: two tickets that overlap never start together, on one machine or on two. Show it in the plan file's form:
+
+   ```markdown
+   # Wave plan YYYY-MM-DD
+
+   ## Start on <machine>
+
+   | # | Lead | Members | Mode |
+
+   ## Waits
+
+   | Ticket | Machine | Waits for | Why |
+   ```
+
+   One `Start on` section per machine. `Waits for` names the ticket that must merge first, or the event. An overlap the person allows for this wave gets a line under the title, naming both tickets.
+
    Then the **known-issues pass**, over the rows of the workspaces root's `KNOWN-ISSUES.md` (step 1): problems post-mortems kept out of the tracker on purpose. One table, `Row | Proposal | Why`, each row one of:
    - **delete:** a Done ticket or a shipped release already fixed it. Name that ticket or release (the report, step 1's merged PRs, or `git log origin/main` on the file the row names).
    - **file:** it has come up again (a later row, a run-filed ticket or a post-mortem names the same problem), or it now meets the filing bar: it cost real time (one extra gate run or more, a fixup, or a person's time), could lose data, or is a security gap (SW-1399, the post-mortem's step 3). Give its type and title. Run `werkmeister issue search <its key words>` first: an open match takes this row's evidence as a comment, not a new ticket. When the row proposes a rule, place it by `docs/code-style-guide.md` § Standard, skill, contract or check? in the werkmeister repo.
    - **keep:** the rest. Give only their count.
-4. **Wait for approval.** It's a bulk edit: the order, the groups, the machines and the known-issues pass are approved together. A known-issues row the person rejects stays as it is.
+4. **Wait for approval.** It's a bulk edit: the order, the groups, the machines, the wave plan and the known-issues pass are approved together. A known-issues row the person rejects stays as it is.
 5. **Apply.** On Jira, write the approved proposal as one plan file and run `python3 -I $S/apply.py <plan.json>` (its docstring has the format; `--dry-run` prints the writes first). It sends priorities, components, machine labels, links, group comments, the members' "relates to" links and closes in parallel, drops group members that have closed, skips links that already exist, and then runs `rank.py` with the plan's `order`. A group's entry is the lead's full member list, from the report's "Open groups" plus the new members. Chain step 6 onto it: `python3 -I $S/apply.py plan.json && python3 -I $S/report.py $ARGS --verify`. These are the calls it makes, through the `jira` skill when one has to be made by hand:
    - priorities with `PUT /rest/api/3/issue/KEY`
    - links (direction in the `jira` skill)
@@ -83,6 +99,8 @@ Scripts sit next to this file: `S="${CLAUDE_PLUGIN_ROOT}/skills/triage"`.
    - then the order: `python3 -I $S/rank.py $RANK <owner/repo#n> ...` with the full order. It moves one board item at a time and re-reads the board to check.
 
    The known-issues pass, on either tracker, after the order: for each approved **file**, `werkmeister issue create --project <KEY> --type <type> --title "<title>" --body-file <file>` (Jira) or `gh issue create -R <owner/repo>` (GitHub), the body quoting the row; an open match gets `werkmeister issue update <KEY> --comment …` (GitHub: `gh issue comment`) instead. Then replace the row with the key. For each approved **delete**, remove the row. Edit only the rows the person approved. Step 6 then lists the new tickets as new: place them as it says.
+
+   The wave plan, on either tracker, after the order: write it to `next-wave-plan.md` in the workspaces root. Rename an existing one to `next-wave-plan-<its date>.md` first. Copy the same file to each other machine's workspaces root when the project's instructions say how to reach it; otherwise give the person the file's path and ask them to copy it. Say which machines have it.
 6. **Verify** with `python3 -I $S/report.py $ARGS --verify`, chained after step 5. It exits 1 when "Order problems" or "not linked" isn't empty; otherwise it records the last-triage mark, so next time only issues created after now count as new, on every machine: on Jira the mark is the project property `werkmeister.triage` (SW-1409). Setting a project property needs Administer Projects: when Jira refuses the write, it warns and keeps the mark in the local file, and the later of the two marks counts. "Order problems" covers rules 1 and 3–6 (`--self-test` checks those rules offline). A rank call can return 204 without moving the card, so trust the report, not the status code. A ticket the report lists as new that the proposal didn't place was filed during the triage: propose its placement before you mark. `--mark` alone (`python3 -I $S/report.py --project $KEY --mark`; GitHub: `--project <project name>`) records the mark without checking.
 
 ## Components

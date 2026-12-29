@@ -54,3 +54,16 @@ test("triage proposes a machine per group and writes only wave-* labels", () => 
   assert.match(text, /machines: the plan's `machines`.*Never `set`/);
   assert.match(text, /machines: `gh issue edit N -R <owner\/repo> --add-label wave-<machine>`/);
 });
+
+test("triage writes one wave plan for all machines, and next-wave reads the same file", () => {
+  const triage = skill("triage");
+  const plan = between(triage, "Then the **wave plan**", "Then the **known-issues pass**");
+  assert.match(plan, /run over every machine's candidates together/);
+  assert.match(plan, /## Start on <machine>/);
+  assert.match(plan, /## Waits/);
+  assert.match(triage, /write it to `next-wave-plan\.md` in the workspaces root/);
+  const read = between(skill("next-wave"), "- Wave plan:", "- Links:");
+  assert.match(read, /read `next-wave-plan\.md` in the workspaces root/);
+  assert.match(read, /never start a ticket `issue ready` left out/);
+  assert.match(read, /plan from the tracker as below/);
+});
