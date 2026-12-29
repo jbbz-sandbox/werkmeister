@@ -267,10 +267,7 @@ async function openPaneFrame($: EngineInterface, wide: boolean): Promise<void> {
     ...(wide ? { columns: DOCK_MAX_COLUMNS } : {}),
   });
 }
-const RELINKED = { plugin: "werkmeister", key: "relinked" } as const;
 const INSTALL_CHECK = "skills/install-check/check.sh";
-const RESTART =
-  "Restart Claude Code (or run /mcp and /reload-plugins), then send your prompt again.";
 /** BUSY while `werkmeister infra connect` runs; no workspace name has parentheses. */
 const CONNECTING = "(connect)";
 
@@ -1961,7 +1958,7 @@ async function holdsWorkspaces($: EngineInterface, dir: string): Promise<boolean
 
 /**
  * Whether *dir* is the workspaces root, resolved as werkmeister-core's workspacesRoot() does. Read here, not
- * asked of core: a broken CLI link, which the install check repairs, could not answer.
+ * asked of core: a broken CLI link, which the install check reports, could not answer.
  */
 async function atWorkspacesRoot($: EngineInterface, dir: string): Promise<boolean> {
   const home = (await $.env.get("HOME")) ?? "";
@@ -1977,22 +1974,18 @@ async function atWorkspacesRoot($: EngineInterface, dir: string): Promise<boolea
 }
 
 /**
- * Runs the plugin's check.sh --fix at session start. Exit 2 means no repo checkout: not a dev
- * machine, nothing to say. Only a repair arms the prompt gate: report-only drift (env.sh, a
- * marketplace plugin) would otherwise refuse a prompt in every session.
+ * Runs the plugin's check.sh at session start, never with --fix: a repair changes the CLI, which only the
+ * person or a wave's start may do (SW-1544). Exit 2 means no repo checkout: not a dev machine, nothing to say.
  */
 export async function runInstallCheck($: EngineInterface): Promise<void> {
   const r = await $.process
-    .run(["bash", `${$.plugin.root}/${INSTALL_CHECK}`, "--fix"], { timeoutMs: 90_000 })
+    .run(["bash", `${$.plugin.root}/${INSTALL_CHECK}`], { timeoutMs: 15_000 })
     .catch((err: Error) => ({ exitCode: 1, stdout: "", stderr: err.message }));
   if (r.exitCode === 0 || r.exitCode === 2) return;
-  $.ui.log(
-    `werkmeister-install-check ran --fix at session start:\n${(r.stdout + r.stderr).trim()}`,
-  );
-  if (!/^FIX /m.test(r.stdout)) return;
-  await $.state.set(RELINKED, true);
+  $.ui.log(`werkmeister install check at session start:\n${(r.stdout + r.stderr).trim()}`);
+  if (!/^DRIFT /m.test(r.stdout)) return;
   $.ui.toast(
-    `werkmeister install drift found and fixed, but this session still runs the old MCP server and skill list. ${RESTART}`,
+    "werkmeister install drift found; nothing was changed. Run /werkmeister:install-check to see it and fix it.",
     { timeoutMs: 15_000 },
   );
 }
@@ -2014,29 +2007,17 @@ export const register: Register = (on) => {
     if (root) startBand($, root);
     if (e.surface === "desktop" && root) await fileInGroup($);
     if (e.surface === "desktop") startCallbacks($);
-    // A repair re-links or rebuilds the host CLI: never under a running workspace (SW-1228) or from an
-    // unrelated project (SW-1543), only at the workspaces root. Interactive only: nobody can restart a
-    // headless session, so a refusal there only kills the turn (SW-319).
+    // Only at the workspaces root, where the person maintains the install: not in a feature workspace or an
+    // unrelated project (SW-1543). Interactive only: nobody sees a headless session's toast.
     if (e.isInteractive && !root && (await atWorkspacesRoot($, e.cwd).catch(() => false)))
       await runInstallCheck($).catch(() => undefined);
     return next(e);
   });
 
-  // A relayed message, a background notification or a slash command is gone for good when refused,
-  // and its sender never learns (SW-348): only the person's own typed prompt is refused, once.
   on("prompt.submit", async ($, e, next) => {
     await $.state.set(WRAP_UP_OPEN, false);
     await wake($);
-    const typed = (e.origin.kind === "composer" || e.origin.kind === "bridge") && !e.command;
-    if (!typed) return next(e);
-    const { value } = await $.state.get(RELINKED);
-    if (!value) return next(e);
-    await $.state.set(RELINKED, false);
-    return {
-      drop:
-        "werkmeister was re-linked at session start, so this session still runs the old werkmeister " +
-        `MCP server and skill list. ${RESTART} This message shows once.`,
-    };
+    return next(e);
   });
 
   on("turn.start", async ($, e, next) => {
