@@ -1,5 +1,21 @@
 # sandbox-core
 
+## 0.140.0
+
+### Minor Changes
+
+- 8a37449: `werkmeister metrics rebuild` now reads your Jira project's bugs and logs each one linked ("relates to" or "is caused by") to a ticket after that ticket shipped. The Metrics tab charts these escaped defects per week and werkmeister version, and the `metrics-trends` tool returns them as `escapedDefects`.
+- 3fd8fed: The metrics log now records each pull request's own steps at GitHub's times: ready or draft, reviews, in and out of the merge queue, and when the release batch that shipped it was queued. The `metrics` report and the Flow tab split Working by ICM stage, PR open by step and Awaiting release by batch, each with its own p50 and p90. `werkmeister metrics rebuild` fills in earlier pull requests.
+
+### Patch Changes
+
+- eee63a2: SW-1598: `werkmeister registry sync` warns when the repo `overrides.standards_dir` names has a `.werkmeister/services.yaml` that it did not read, because the checkout is not directly under your repos folder. Before, its archetypes were missing without a word. The docs now describe that repo, the organization repo: its layout, what belongs in it, and which definition wins for each kind.
+- ecc1238: next-wave's launcher no longer counts a session toward `--cap` once every PR its workspace needs is open (not a draft) or merged (SW-1651). A finished session that only waits for review used to keep its slot until the merge, so queued workspaces didn't start. A workspace with a draft PR, a PR closed without merging or being replaced, or a PR still to open (an unpublished standards edit, or, while another PR is open, a repo with no PR file) keeps its slot; `werkmeister pr adopt --no-pr` says a repo needs no PR, and the `waiting:` line says how many sessions it leaves out, open and merged. `werkmeister pr adopt` of a GitHub draft, and `werkmeister pr open` on a branch that already has one, now write a `hold:` in the PR file, so that draft keeps its slot too; empty it once the PR is ready.
+- 42d0e39: ICM stage contracts: the pre-approved command step also applies when a stage adds a command, subcommand or action (SW-1658). It now has the spec name the existing allow rule that already matches the new command, or say that none does, after checking `AUTONOMOUS_RULES` and the other pre-approved lists.
+- f56501f: ICM feature and refactor contracts: each part of an acceptance criterion is mapped to a named test, not only a test file, and the build stage checks each mapped part against that test's assertions before the review and the gate (SW-1659). A missing assertion used to show only in the PR file, after the full gate had passed.
+- 3df0fbd: `werkmeister pr gate --tests` warns before the tests when a branch that is not pushed yet is behind its base, with the number of commits and the rebase to run (SW-1660). `pr open` rebases such a branch, when that applies cleanly, and runs the tests again, so the full gate used to run twice with nothing said. The gate still passes or fails on its rows alone, and a failed fetch doesn't stop it. The ICM gate step now says to bring such a branch up to date first.
+- 57e218e: ICM review step: what to do with Must fix, Should fix and Nice to have findings is now a three-line list at the end of the step (SW-1662). "Leave Nice to have findings as they are" sat in the middle of a long paragraph, and three runs fixed them anyway. The list also settles false wording in the change's own docs, comments, help text or release entry: it is reworded even when the review grades it Nice to have.
+
 ## 0.139.0
 
 ### Minor Changes
