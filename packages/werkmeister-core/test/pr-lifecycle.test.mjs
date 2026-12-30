@@ -2189,7 +2189,7 @@ test("gate: a branch behind origin/<base> fails in the quick rows, after a fetch
     assert.match(row, /git -C \S+ rebase --no-update-refs origin\/main/);
     assert.match(row, /`werkmeister pr open` does this rebase by itself/);
     assert.ok(!d.calls.some((c) => / rebase /.test(c)), "pr gate never rebases (SW-857)");
-    const fetchAt = d.calls.findIndex((c) => /fetch -q -- origin main$/.test(c));
+    const fetchAt = d.calls.findIndex((c) => FETCH.test(c));
     const countAt = d.calls.findIndex((c) => /rev-list --count HEAD\.\.origin\/main$/.test(c));
     assert.ok(fetchAt >= 0 && fetchAt < countAt, "fetches before it counts");
     assert.deepEqual(
@@ -2338,10 +2338,7 @@ test("gate: base commits in files the branch touches are named in the base row, 
 test("gate: a fetch that fails fails the base row, naming git's error (SW-669)", async () => {
   const ws = icmWorkspace();
   try {
-    const d = deps([
-      DIFF_API,
-      [/fetch -q -- origin main$/, { code: 128, stderr: "fatal: unable to access origin\n" }],
-    ]);
+    const d = deps([DIFF_API, [FETCH, { code: 128, stderr: "fatal: unable to access origin\n" }]]);
     const g = await gate(ws, d);
     assert.deepEqual(failed(g), ["base", "tests"]);
     assert.match(g.checks.find((c) => c.name === "base").detail, /unable to access origin/);
@@ -2364,7 +2361,7 @@ test("gate: a branch up to date with origin/<base> passes the base row (SW-669)"
 
 // SW-1660: `pr gate --tests` never looked at the base, so a pass on a stale one was followed by `pr open`'s rebase and a second full run.
 const FETCH =
-  /-c gc\.auto=0 -c maintenance\.auto=false fetch -q -- origin \+refs\/heads\/main:refs\/remotes\/origin\/main$/;
+  /-c gc\.auto=0 -c maintenance\.auto=false fetch -q --no-tags -- origin \+refs\/heads\/main:refs\/remotes\/origin\/main$/;
 /**
  * Runs `pr gate --tests` on `me/ws` with *table* stubbed; *log* holds each printed line and each command, in order.
  * With *clone*, the fetch runs for real in that git clone.
@@ -2484,6 +2481,75 @@ test("gate --tests: a PR file's `base:` can't make the fetch write another branc
   }
 });
 
+test("pr gate, pr open, pr new and the conflict wake: a PR file's `base:` can only update its own origin ref (SW-1674)", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "base-refspec-"));
+  const git = (dir, ...args) =>
+    execFileSync("git", ["-C", dir, ...args], { stdio: "pipe" }).toString();
+  try {
+    const [origin, clone] = ["origin", "clone"].map((d) => path.join(tmp, d));
+    fs.mkdirSync(origin);
+    git(origin, "init", "-q", "-b", "main");
+    const commit = ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty"];
+    git(origin, ...commit, "-m", "one");
+    git(tmp, "clone", "-q", origin, clone);
+    const refs = () => git(clone, "for-each-ref", "--format=%(refname) %(objectname)");
+    /** Runs *step* on a workspace whose PR file has *base*, its fetches for real in the clone; returns how many it made. */
+    const fetches = async (step, base, file = {}) => {
+      const app = prFile(file).replace("base: main", `base: ${JSON.stringify(base)}`);
+      const ws = icmWorkspace({ files: { app } });
+      try {
+        const d = deps([openView({ mergeable: "CONFLICTING", baseRefName: undefined })]);
+        const { run } = d;
+        let count = 0;
+        d.run = async (bin, args, ...rest) => {
+          if (bin !== "git" || !args.includes("fetch") || args.includes("--tags"))
+            return run(bin, args, ...rest);
+          count++;
+          try {
+            execFileSync("git", ["-C", clone, ...args.slice(2)], { stdio: "pipe" });
+          } catch (e) {
+            return { code: e.status, stdout: "", stderr: String(e.stderr) };
+          }
+          return { code: 0, stdout: "", stderr: "" };
+        };
+        await step(ws, d);
+        return count;
+      } finally {
+        clean(ws);
+      }
+    };
+    const session = `url: ${URL9}\nsession: s-1\nnotified_review: "2026-10-31T09:00:00Z"\n`;
+    const steps = {
+      gate: [gate],
+      open: [open],
+      // Git's refusal of the refspec is `pr new`'s own error.
+      new: [(ws, d) => newPr(ws, "app", "fix", d).catch(() => {}), { status: "shipped" }],
+      wake: [(ws, d) => claim(ws, d), { status: "open", extra: session }],
+    };
+    for (const [name, [step, file]] of Object.entries(steps)) {
+      git(origin, ...commit, "-m", name);
+      for (const kind of ["branch", "tag"]) git(origin, kind, `new-${name}`);
+      const before = refs();
+      for (const base of ["+main:refs/heads/other", "+main:refs/remotes/origin/other"]) {
+        assert.ok((await fetches(step, base, file)) > 0, `${name}: it tried`);
+        assert.equal(refs(), before, `${name}: ${base}`);
+      }
+      // A `*` makes the refspec a pattern, which would update every branch's origin ref.
+      await fetches(step, "*", file);
+      assert.equal(refs(), before, `${name}: *`);
+      assert.ok((await fetches(step, "main", file)) > 0, `${name}: a plain base is fetched`);
+      assert.equal(
+        git(clone, "rev-parse", "refs/remotes/origin/main"),
+        git(origin, "rev-parse", "main"),
+        `${name}: origin/main moved`,
+      );
+      assert.equal(git(clone, "tag"), "", `${name}: no tag came with it`);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("gate --tests: a failed fetch does not fail the gate (SW-1660)", async () => {
   const { g, at } = await testsGate([
     [FETCH, { code: 128, stderr: "fatal: unable to access origin\n" }],
@@ -2533,7 +2599,7 @@ test("openPrs: an unpushed branch behind origin/<base> rebases, then tests and o
     );
     const at = (re) => d.calls.findIndex((c) => re.test(c));
     const order = [
-      at(/fetch -q -- origin main$/),
+      at(FETCH),
       at(/rev-list --count HEAD\.\.origin\/main$/),
       at(/status --porcelain$/),
       at(/ rebase -q --no-update-refs /),
@@ -6804,7 +6870,7 @@ test("newPr: cuts <branch>-<slug> from base and writes a draft follow-up (SW-103
     const r = await newPr(ws, "app", "fix", d);
     assert.ok(r.ok);
     const wt = path.join(ws, "app");
-    assert.ok(d.calls.includes(`git -C ${wt} fetch -q -- origin main`));
+    assert.ok(d.calls.some((c) => c.startsWith(`git -C ${wt} `) && FETCH.test(c)));
     assert.ok(d.calls.includes(`git -C ${wt} switch --no-track -c me/ws-fix origin/main`));
     const f = readPrFiles(ws).find((x) => x.stem === "app-fix");
     assert.equal(f.dir, "app");

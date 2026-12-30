@@ -1302,12 +1302,26 @@ async function testsPushRow(dir: string, file: PrFile, deps: Deps): Promise<Gate
 }
 
 /**
+ * Fetch origin's *base* into `refs/remotes/origin/<base>`, and write no other ref (SW-1674): an agent can write a
+ * PR file's `base:`, and one like `+main:refs/heads/x` is a refspec that writes another workspace's ref in the
+ * shared clone. No tags, and no auto-repack there either (SW-1125).
+ */
+async function fetchBase(dir: string, base: string, deps: Pick<Deps, "run">, timeoutMs?: number) {
+  // It would make the refspec a pattern that updates every branch.
+  if (base.includes("*"))
+    return { code: 1, stdout: "", stderr: `base: ${base} is not a branch name` };
+  const quiet = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
+  const refspec = `+refs/heads/${base}:refs/remotes/origin/${base}`;
+  const fetch = ["fetch", "-q", "--no-tags", "--", "origin", refspec];
+  return deps.run("git", ["-C", dir, ...quiet, ...fetch], undefined, undefined, timeoutMs);
+}
+
+/**
  * SW-1660: `pr open` rebases an unpushed branch that is behind its base and tests the result again, so a
  * `pr gate --tests` pass on the old base is wasted. Says so before the rows; never fails the gate.
  */
 async function warnBehindBase(ws: string, file: PrFile, dir: string, base: string, deps: Deps) {
-  const git = (args: string[], timeoutMs?: number) =>
-    deps.run("git", ["-C", dir, ...args], undefined, undefined, timeoutMs);
+  const git = (args: string[]) => deps.run("git", ["-C", dir, ...args]);
   const branch =
     String(file.fm["branch"] ?? "") ||
     (await git(["rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
@@ -1321,13 +1335,7 @@ async function warnBehindBase(ws: string, file: PrFile, dir: string, base: strin
     if (status.code === 0 && !status.stdout.trim()) return;
   }
   // When the fetch fails or takes over a minute, count against the origin/<base> already here.
-  // The full refspec keeps a `base:` like `+main:refs/heads/x` from writing another workspace's ref in the shared
-  // clone; no auto-repack there either (SW-1125).
-  if (!(await fixtureSkipsPush(dir, deps))) {
-    const refspec = `+refs/heads/${base}:refs/remotes/origin/${base}`;
-    const quiet = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
-    await git([...quiet, "fetch", "-q", "--", "origin", refspec], 60_000);
-  }
+  if (!(await fixtureSkipsPush(dir, deps))) await fetchBase(dir, base, deps, 60_000);
   const behind = await git(["rev-list", "--count", `HEAD..origin/${base}`]);
   const count = behind.code ? 0 : Number(behind.stdout.trim());
   if (count > 0)
@@ -2276,8 +2284,7 @@ async function gateChecks(
     // A fixture whose origin is not local never reaches it (SW-381): count against the ref it has.
     const fetched = push.skipped
       ? { code: 0, stdout: "", stderr: "" }
-      : // `--`: the PR file's base: could be an option, and --upload-pack= runs a program (SW-1633).
-        await deps.run("git", ["-C", dir, "fetch", "-q", "--", "origin", base]);
+      : await fetchBase(dir, base, deps);
     const behind = fetched.code
       ? fetched
       : await deps.run("git", ["-C", dir, "rev-list", "--count", `HEAD..origin/${base}`]);
@@ -5313,7 +5320,7 @@ async function wakeEvents(
   if (view.mergeable === "CONFLICTING" && (!flagged || headless)) {
     const base = view.baseRefName ?? String(f.fm["base"] ?? "main");
     const dir = repoDir(ws, f.dir);
-    const fetched = await deps.run("git", ["-C", dir, "fetch", "-q", "--", "origin", base]);
+    const fetched = await fetchBase(dir, base, deps);
     const log =
       fetched.code === 0
         ? await deps.run("git", ["-C", dir, "log", "--oneline", "-10", `HEAD..origin/${base}`])
@@ -5990,13 +5997,12 @@ export async function newPr(
   const prev = mine.find((f) => f.stem === worktree) ?? mine[0];
   const branch = `${String(prev.fm["branch"] ?? "")}-${slug}`;
   const base = String(prev.fm["base"] ?? "main");
-  for (const args of [
-    ["fetch", "-q", "--", "origin", base],
-    ["switch", "--no-track", "-c", branch, `origin/${base}`],
-  ]) {
-    const r = await deps.run("git", ["-C", wt, ...args]);
-    if (r.code !== 0) throw new WorkspaceError(`git ${args[0]} failed — ${r.stderr.trim()}`);
-  }
+  const fetched = await fetchBase(wt, base, deps);
+  if (fetched.code !== 0) throw new WorkspaceError(`git fetch failed — ${fetched.stderr.trim()}`);
+  const args = ["switch", "--no-track", "-c", branch, `origin/${base}`];
+  const switched = await deps.run("git", ["-C", wt, ...args]);
+  if (switched.code !== 0)
+    throw new WorkspaceError(`git switch failed — ${switched.stderr.trim()}`);
   const fm = { worktree, repo: prev.fm["repo"], branch, base, status: "draft" };
   fs.writeFileSync(
     file,
