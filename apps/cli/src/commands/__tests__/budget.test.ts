@@ -102,7 +102,10 @@ it("shows the live focus sessions against budget.sessions, 4 when it isn't set (
   const claude = await fakeClaude();
   try {
     for (const n of ["sw-1", "sw-2", "sw-3"]) focusWorkspace(root, n, claude.pid);
-    focusWorkspace(root, "sw-4");
+    // Not a PR file, so listing it warns; the warning must stay out of the JSON.
+    const out = path.join(focusWorkspace(root, "sw-4"), "stages", "04_propose", "output");
+    fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(path.join(out, "pr-body.md"), "no frontmatter\n");
     expect(await status("{ memory: 8G, sessions: 3 }")).toMatch(/^Sessions: 3 of 3$/m);
     expect(JSON.parse(await status("{ memory: 8G, sessions: 3 }", "--json")).sessions).toEqual({
       live: 3,
