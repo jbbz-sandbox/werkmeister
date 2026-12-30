@@ -626,7 +626,7 @@ const feature: Stage[] = [
           COPIED_MARKDOWN,
         "Write `output/inventory.md`: steps 1–3.",
         NAME_HISTORY_STEP,
-        `Write \`output/decisions.md\`: every open question in \`BRIEF.md\`, each as a heading with \`status: proposed\`, your recommended answer, and the evidence from steps 1–3 and 5. Leave the answer blank when only a person can give it (a ticket key, a preference). ${CRITERION_REACH} ${TIME_LIMIT_BOUNDS} ${TOOL_FACT_CHECK}${v.group.length ? WIDE_RENAME : ""}`,
+        `Write \`output/decisions.md\`: every open question in \`BRIEF.md\`, each as a heading with \`status: proposed\`, your recommended answer, each option not chosen on a line that starts \`Alternative:\`, and the evidence from steps 1–3 and 5. Leave the answer blank when only a person can give it (a ticket key, a preference). ${CRITERION_REACH} ${TIME_LIMIT_BOUNDS} ${TOOL_FACT_CHECK}${v.group.length ? WIDE_RENAME : ""}`,
       ],
       outputs: ["`output/inventory.md`", "`output/decisions.md`"],
       humanCheck: `Open \`output/decisions.md\`. Edit each answer as needed and change its \`status: proposed\` to \`status: decided\`. The next stage must not start while any question is still \`proposed\`. When every question reads \`decided\`, that is the approval — the next session starts the next stage without asking for confirmation. ${CHAT_APPROVAL}`,

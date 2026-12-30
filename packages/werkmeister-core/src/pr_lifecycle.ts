@@ -767,7 +767,7 @@ function followUpsCheck(ws: string): GateCheck | null {
             new RegExp(`^\\s*(?:[-*+]|\\d+[.)])\\s+\\**${chosen}\\b`, "i").test(l),
           )
         : [];
-      if (/\balternative\b/i.test(body.join("\n"))) picked.push(...alternatives);
+      if (/\b(alternative|other option)\b/i.test(body.join("\n"))) picked.push(...alternatives);
       const text = [...body, ...picked].join("\n");
       if (
         /status:\s*decided/i.test(text) &&
@@ -781,10 +781,12 @@ function followUpsCheck(ws: string): GateCheck | null {
     };
     // SW-1192: an `Options:` list holds every option, chosen or not; only the decided answer promises.
     let options = false;
-    let alternative = false; // inside an `Alternative:` paragraph: an option nobody chose (SW-1540)
+    // Inside an `Alternative:` or `Other option:` paragraph: an option nobody chose (SW-1540, SW-1694).
+    let alternative = false;
     for (const line of fs.readFileSync(p, "utf8").split("\n")) {
       if (!line.trim() || HEADING.test(line.trim())) alternative = false;
-      else if (/^\s*([-*+]\s+)?(\*\*)?alternatives?(\*\*)?:/i.test(line)) alternative = true;
+      else if (/^\s*([-*+]\s+)?(\*\*)?(alternative|other option)s?(\*\*)?:/i.test(line))
+        alternative = true;
       // The decision itself, right below: it ends the paragraph and speaks for the answer.
       else if (alternative && DECISION_LINE.test(line)) alternative = options = false;
       if (alternative) {
