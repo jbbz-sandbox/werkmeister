@@ -479,7 +479,8 @@ export const handoffLine = (tool?: string) =>
   ` When a decision rests on a hand-off, ask that hand-off first, alone, ${tool ? `in its own \`${tool}\` call` : "in a reply of its own"} that gives the exact command or check, and ask the decisions that depend on it only after its result is in; the other decisions may stay in one batch.`;
 
 export const SELF_CHECK =
-  "Review `output/` once against `../../BRIEF.md` and the live issue (`werkmeister issue view`). " +
+  // SW-1673: it named BRIEF.md, which four stages must not load: their inputs carry the settled scope.
+  "Review `output/` once against the files under Inputs and the live issue (`werkmeister issue view`). " +
   "Flip every `status: proposed` to `status: decided` yourself, and record each decision — and anything you " +
   "would have asked a person — under `## Recommendations for reviewer` in the PR body. " +
   // SW-801: the self-flip and the "question only a person can answer" stop point conflicted once a question was put to the person.
