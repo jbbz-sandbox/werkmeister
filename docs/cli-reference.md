@@ -966,6 +966,7 @@ Start all shared infrastructure (local + k8s port-forwards)
 `werkmeister infra connect`
 
 - `--k8s`: Start/restart k8s port-forwards container only (replaces standalone k8s-connect command)
+- `--dry-run`: Print each shared container's environment and mounts, secret values masked; start and change nothing
 
 **`--k8s`** starts or checks only the containerized k8s port-forwards. Starts the `k8s-forwards` Docker container (part of `apps/cli/infra/compose/shared-infra.yml`), which runs one `kubectl port-forward` process per entry in the generated forwards table, all inside a single container. If the container is already healthy, the command says so and does nothing.
 
@@ -996,6 +997,10 @@ Without `--k8s`, it starts all shared infrastructure, waits up to 90 seconds for
 ```
 
 When no repo that is on declares a k8s forward, `k8s-forwards` is not started, and a container left from before is removed.
+
+**`--dry-run`** prints the environment and mounts each shared container would get, and starts, recreates and writes nothing under `~/.werkmeister/infra`. It only runs `docker compose config`. Containers behind a profile are listed too, whether or not the profile is on. A value taken from your shell, `secrets.env` or `infra.baseline` reads `<redacted>`, or `/<redacted>` when it is an absolute path; only `PATH`, `DOCKER_CONFIG` and the home, state and certificate folders are shown. A value written in the compose file under a secret-looking name is masked too. A variable that is set nowhere reads `(unset)`, as does any other `COMPOSE_` or `DOCKER_` one, and no `env_file` is read. It exits 1 when the files can't be rendered, use `include:`, or take a port, a number or a relative mount path from a masked value. It can't be combined with `--k8s`.
+
+To check a branch's change to `apps/cli/infra/compose/shared-infra.yml` before it merges, build the branch and run `internal branch-cli infra connect --dry-run` (as `werkmeister` or `w9r`) from its workspace. It renders the branch's own file.
 
 #### werkmeister infra proxy-reload
 

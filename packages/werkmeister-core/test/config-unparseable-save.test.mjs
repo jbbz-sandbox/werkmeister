@@ -21,7 +21,11 @@ test("save() refuses to overwrite a config.yaml that doesn't parse, and changes 
   assert.deepEqual(cfg, {});
   assert.throws(
     () => save({ ...cfg, version: 1, paths: { repos_root: "/r" } }),
-    /^SandboxError: Could not read config\.yaml, nothing changed: /,
+    // SW-1314: the parser's own message quotes the file, api_token included.
+    (e) =>
+      /^SandboxError: Could not read config\.yaml, nothing changed: .* \(line 2, column 1\)$/.test(
+        String(e),
+      ) && !/unclosed|tok\b/.test(e.message),
   );
   assert.equal(fs.readFileSync(file, "utf8"), broken);
   assert.equal(fs.existsSync(path.join(dir, "secrets.env")), false);

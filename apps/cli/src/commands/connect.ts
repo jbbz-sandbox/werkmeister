@@ -10,7 +10,10 @@
  * configured, which is not this migration's question (note 070).
  */
 
+import * as path from "node:path";
 import * as readline from "node:readline/promises";
+import { type RenderedInfraContainer, renderSharedInfra } from "werkmeister-core/compose_infra";
+import { infraRoot } from "werkmeister-core/config";
 import { loadIngress } from "werkmeister-core/global_config";
 import { connectK8s, infraHealth, up as infraUp } from "werkmeister-core/infra";
 import {
@@ -20,7 +23,7 @@ import {
   type TrackerAuth,
 } from "werkmeister-core/issue_tracker";
 import { currentLogger } from "werkmeister-core/logger";
-import { run as procRun } from "werkmeister-core/proc";
+import { ProcError, run as procRun } from "werkmeister-core/proc";
 import { loadProjects, type Project } from "werkmeister-core/projects";
 import { DASHBOARD, MCP, status as webStatus } from "werkmeister-core/web_servers";
 import { workflowProblems } from "werkmeister-core/workflow_check";
@@ -100,8 +103,40 @@ async function runK8sOnly(): Promise<void> {
   console.log();
 }
 
+/** Handle `werkmeister infra connect --dry-run` (SW-1314). */
+function runDryRun(): void {
+  let containers: RenderedInfraContainer[];
+  try {
+    containers = renderSharedInfra();
+  } catch (e) {
+    const why = (e instanceof ProcError && e.stderr.trim()) || (e as Error).message;
+    console.error(`Could not render the shared infrastructure: ${why}`);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`\n${Colors.BOLD}=== Shared infrastructure (dry run) ===${Colors.RESET}\n`);
+  console.log(`  From ${path.join(infraRoot(), "compose", "shared-infra.yml")}`);
+  for (const c of containers) {
+    const profile = c.profiles.length ? `, only with profile ${c.profiles.join(" or ")}` : "";
+    console.log(`\n  ${Colors.BOLD}${c.container}${Colors.RESET} (${c.service}${profile})`);
+    console.log("    environment:");
+    for (const [k, v] of Object.entries(c.environment))
+      console.log(`      ${v === null ? `${k} (unset)` : `${k}=${v}`}`);
+    for (const f of c.envFiles) console.log(`      from ${f} (not read)`);
+    console.log("    mounts:");
+    for (const m of c.mounts)
+      console.log(`      ${m.source} -> ${m.target}${m.readOnly ? " (read-only)" : ""}`);
+  }
+  console.log("\n  Nothing was started or changed.\n");
+}
+
 /** Execute the `werkmeister infra connect` command. */
 export async function run(args: Record<string, unknown>): Promise<void> {
+  if (args.dryRun) {
+    runDryRun();
+    return;
+  }
+
   if (args.k8s) {
     await runK8sOnly();
     return;

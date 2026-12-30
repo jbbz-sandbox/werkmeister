@@ -35,6 +35,7 @@ import {
   type GlobalConfig,
   load,
   modelPricingYamlPath,
+  parseConfigFile,
   portsYamlPath,
   SECRET_KEY,
   sandboxHome,
@@ -593,7 +594,7 @@ export function loadForWrite(): GlobalConfig {
   const p = configPath();
   let data: unknown;
   try {
-    data = fs.existsSync(p) ? YAML.parse(fs.readFileSync(p, "utf8")) : null;
+    data = fs.existsSync(p) ? parseConfigFile(p) : null;
   } catch (e) {
     throw refuse((e as Error).message);
   }
