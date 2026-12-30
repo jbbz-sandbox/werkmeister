@@ -178,10 +178,12 @@ const GATE_STEP =
   "Run `werkmeister pr gate --tests` once, after the last review round has no open finding the person wants fixed (from the workspace, as a background job with its log, as rule 3 of `_shared/pr-rules.md` shows), and never while a review runs: a fix the review then finds wastes the run. Before it, fetch the base and rebase a branch that is behind it and not pushed yet (commit any uncommitted changes first, then `git -C <worktree> rebase --no-update-refs origin/<base>`), then rerun the host test step: `pr open` would rebase it and run the whole gate again. Fix what it fails; record its exit code. A fix here reruns the host test step first. " +
   `Then: ${GATE_CONTAINERS}${GATE_LOGS}`;
 
+// SW-1695: sw-1557's review fix added a site check nobody reviewed; it refused a create it should allow.
+const LOGIC_FIX =
+  "a review fix changes a refusal, a permission check or other branching logic (wording, tests and one-line fixes are exempt)";
 // SW-534: sw-385's exercise on the real harness fixed ~40 lines after the review; they shipped unreviewed.
 // SW-678: a docs fix rerun with one service's tests skipped docs-site's, and the first `pr open` failed on it.
-const REVIEW_DELTA =
-  "If the exercise below changes code, rerun the review on that delta: a fresh subagent with the same brief, over the commits and changes made since the first review. Fix its **Must fix** findings, rerun `werkmeister pr gate --tests` (not one service's test command: these edits come after the gate above, and the gate retests every service the diff touches), and append the result as new rows to `output/review.md`; the gate's review row covers them.";
+const REVIEW_DELTA = `When ${LOGIC_FIX}, before the gate below, and again if the exercise below changes code, rerun the review on that delta: a fresh subagent with the same brief, over every change made since the code the last review read, that round's own fixes included. Fix its **Must fix** findings, rerun \`werkmeister pr gate --tests\` (not one service's test command: the gate retests every service the diff touches) if it has already run, and record the result in \`output/review.md\` as a new round, and update the table's row for that worktree: the gate reads only the table.`;
 
 // SW-351: one of five parallel Edits reported success but never reached the file; tests did not cover it.
 const diffCheck = (doc: string) =>
@@ -698,8 +700,8 @@ const feature: Stage[] = [
         `${HOST_TEST_STEP} ${mappedPartsCheck("spec.md")}`,
         IDLE_STOP,
         implementReview(v),
-        GATE_STEP,
         REVIEW_DELTA,
+        GATE_STEP,
         `Reload the running code: ${v.restart}. ${RELOAD_RULE} ${HOSTNAME_RULE} ${STATIC_PAGE_RULE} ${NARROW_VIEWPORT_RULE} Then exercise the change as the How-to-validate section of \`werkmeister-context.md\` describes for each service touched, and capture the output. ${NO_SERVICE_RULE} ${PROBE_RULE} ${EXERCISE_WORKAROUND} ${TIMING_CLAIM}`,
         `Write \`output/exercise.md\`: \`git diff --stat\` for each repo you touched, the host and \`pr gate --tests\` exit codes and summary lines, ${PER_SERVICE}, ${SKIPPED}, any deviation from \`spec.md\` with its reason, and the exercise checks as ${exerciseFormat("evidence")}.`,
         manualStep(v),
@@ -848,7 +850,7 @@ const bugfix: Stage[] = [
         `Exercise one neighbouring path through each caller \`repro.md\` listed. Capture the output. ${EXERCISE_WORKAROUND} ${TIMING_CLAIM}`,
         `Write \`output/exercise.md\`: steps 2–3 as ${exerciseFormat("detail")}.`,
         reviewStep(`${CHEAP_RERUN}. Then rerun steps 2–3 and update \`exercise.md\``, v),
-        `${GATE_STEP} The host test step is the fix stage's (\`${v.at("fix")}/CONTEXT.md\`); after a fix here, rerun steps 2–3 too. A code change made after the last review round (a gate fix, or a fix that follows a person's answer below) gets a review of that delta, with the same brief and a fresh subagent, recorded in \`output/review.md\` as a new round, then the gate again. ${TEST_TAIL}`,
+        `${GATE_STEP} The host test step is the fix stage's (\`${v.at("fix")}/CONTEXT.md\`); after a fix here, rerun steps 2–3 too. A code change made after the last review round (a gate fix, or a fix that follows a person's answer below) gets a review of that delta, with the same brief and a fresh subagent, recorded in \`output/review.md\` as a new round, and update the table's row for that worktree, then the gate again. When ${LOGIC_FIX}, that fix gets the same review of its delta before the gate. ${TEST_TAIL}`,
         `Add to \`output/exercise.md\`, as a list: the \`pr gate --tests\` exit code and summary line, ${PER_SERVICE}, and ${SKIPPED}.`,
         // SW-1066: a host script for the person is reviewed code first (sw-1016's listed real workspaces); the review's exercise.md rewrite (SW-579) now precedes every MANUAL answer.
         manualStep(v),
@@ -929,8 +931,8 @@ const refactor: Stage[] = [
         `${v.group.length ? "For each ticket, take its `scope.md` steps in order, then commit it before the next ticket; do not commit after every step. After each step" : "Take the steps in order. After each one"}: ${diffCheck("scope.md")} ${HOST_TEST_STEP} ${mappedPartsCheck("scope.md")}`,
         IDLE_STOP,
         implementReview(v),
-        GATE_STEP,
         REVIEW_DELTA,
+        GATE_STEP,
         `After the last step, reload and exercise the service: ${v.restart}. ${RELOAD_RULE} ${HOSTNAME_RULE} ${STATIC_PAGE_RULE} ${NARROW_VIEWPORT_RULE} ${NO_SERVICE_RULE} ${PROBE_RULE} ${EXERCISE_WORKAROUND} ${TIMING_CLAIM}`,
         `Write \`output/exercise.md\`: \`git diff --stat\` per repo, the test result after each step, the \`pr gate --tests\` exit code, ${PER_SERVICE}, ${SKIPPED}, and the final exercise checks as ${exerciseFormat("evidence")}.`,
         manualStep(v),
