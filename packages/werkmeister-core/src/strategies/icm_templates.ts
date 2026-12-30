@@ -455,12 +455,16 @@ const CRITERION_REACH =
 // SW-1157: sw-404's and sw-783's question calls were interrupted as the session ended; the gate went unasked.
 const ASK_EVERY_HIT =
   ' Before ending the turn, `grep -l "status: proposed" stages/*/output/*.md` and ask every hit. If the question call errors or is interrupted, ask it again.';
+// SW-1693: sw-1642 stood at 61% and 72% at its first two checks, ran on in one session and compacted mid-build.
+const NEW_SESSION =
+  " When another stage follows, also run `werkmeister workspace context` and read this session's `peak %` in its `## Sessions` table: past about 60%, commit the record and offer to start the next stage in a new session, which picks the run up from the stage files. When it shows no figure for this session (it reads only Claude Code transcripts), make the offer anyway.";
 // SW-517: a check left as a sentence at the end of a long reply is easy to miss; the question tool makes it a prompt.
 // `checkOnly`: an autonomous run asks for its PR file only and records every other decision (SW-1624).
 export const askLine = (tool?: string, checkOnly = false) =>
   (tool
     ? `${checkOnly ? `Ask this check through \`${tool}\`` : `${askAnything(tool)}, this check included (a step that names a later moment to ask keeps it)`}: at most 4 questions per call (more than 4: batches of 4, one call after another), each standing on its own (what was checked, 2–3 concrete options with the exact wording or behaviour, the recommended one first; "Other" takes edits). Write each answer into the output file as its status, noted \`${APPROVAL_NOTE.chat}\` (a PR file: \`${APPROVAL_NOTE.chatPr}\`). ${checkOnly ? "A check left as a sentence at the end of a reply is not asked." : NOT_ASKED}`
     : `Ask this check as one numbered block at the end of your reply: each question stands on its own, options lettered with the recommended one first, then "reply with the letters, or your edits". Write each answer into the output file as its status, noted \`${APPROVAL_NOTE.chat}\` (a PR file: \`${APPROVAL_NOTE.chatPr}\`).`) +
+  (checkOnly ? "" : NEW_SESSION) +
   ASK_EVERY_HIT;
 
 // SW-1145: a `!` command asked mid-reply read as Idle for two hours; the question tool makes it a Needs you prompt.
