@@ -498,7 +498,7 @@ imported, to keep the import graph light. It carries a `ponytail:` comment sayin
   a missing module that werkmeister's own defaults name for a built-in archetype, gives a
   warning, not an error). Scans files directly, upstream
   of the forgiving loader, so silent-drop breakage is caught. Exits 1 on any malformed
-  standard.
+  standard, and on a shared `.werkmeister/projects.yaml` that `sharedProjects` refuses.
 - **`werkmeister skills check` / `sync`** — per-workspace projection freshness: missing, stale, or
   orphaned `w9r-*` skills. Also run from the SessionStart hook, so a workspace repairs its own
   projection before the session reads it.

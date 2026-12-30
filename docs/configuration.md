@@ -666,7 +666,8 @@ projects:
 - A shared Jira project loads once you add your email. Until then werkmeister skips it with a warning, and
   `werkmeister machine config --check` names what is missing. A shared GitHub project loads for everyone.
 - The shared file must hold no email, no `default` and no key that looks like a secret (`token`, `password`, `auth` and the like).
-  If it does, werkmeister ignores the whole file and names the key.
+  If it does, werkmeister ignores the whole file and names the key. Run `werkmeister standards check --tree <dir>` on a
+  change to it before you merge: it fails on the same things.
 - No command copies shared fields into config.yaml. To change or remove a shared project, edit the shared file.
 
 **The tracker.**

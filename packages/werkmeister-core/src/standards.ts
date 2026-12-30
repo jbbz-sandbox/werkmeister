@@ -38,6 +38,7 @@ import {
 import { loadManifest } from "./gate.js";
 import { standardsDirPath, standardsDirProblem } from "./global_config.js";
 import { capture, run } from "./proc.js";
+import { sharedProjects } from "./projects.js";
 import { REGISTRY_DEFAULTS } from "./scaffold.js";
 import { repoDirs } from "./workspace_layout.js";
 import type { PhaseGate } from "./workspace_prompts.js";
@@ -626,6 +627,9 @@ export interface StandardsCheck {
  * folder, to warn about changes there that are not on origin (as last fetched). It changes
  * nothing and does not call the werkmeister daemon.
  *
+ * A `.werkmeister/projects.yaml` in the global folder is an error when werkmeister would refuse to load it: one that
+ * holds an email, a `default` or a key that looks like a secret, or that is not a valid map of projects.
+ *
  * @param tree - Another standards folder to check in place of the global one, such as a branch of it
  *   before you merge. The repos' folders are then not checked, only read for the standards services and repos name.
  * @returns The folders checked, how many modules were found, and every problem
@@ -693,6 +697,7 @@ export function checkStandards(tree?: string): StandardsCheck {
     repoTrees,
     moduleCount: Object.keys(tree === undefined ? all : modules).length,
     errors: [
+      ...[sharedProjects(undefined, dir).problem ?? []].flat(),
       ...validateStandardModules(dir),
       ...validateModuleReferences(modules),
       ...(tree === undefined ? repoErrors : []),

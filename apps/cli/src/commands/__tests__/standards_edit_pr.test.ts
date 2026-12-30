@@ -110,6 +110,16 @@ it("an autonomous workspace's check and match read no folder outside it, by a li
     await call({ action: "match", tree: path.join(ws, "tree") });
     expect(out.join()).toContain("SECRET");
     out = [];
+
+    // SW-1698: `check` reads the tree's projects.yaml, and names its keys.
+    fs.writeFileSync(path.join(other, "projects.yaml"), "projects: { a: { api_token: x } }\n");
+    fs.symlinkSync(other, path.join(ws, "tree", ".werkmeister"));
+    for (const action of ["check", "match"])
+      expect(await call({ action, tree: path.join(ws, "tree") }), action).toEqual([
+        expect.stringMatching(/holds a symlink, which could lead out of the workspace/),
+        "exit 1",
+      ]);
+    expect(out).toEqual([]);
     fs.writeFileSync(yml, "work_type: feature\n");
     await call({ action: "match", tree: other });
     expect(out.join()).toContain("SECRET");

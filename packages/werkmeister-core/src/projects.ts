@@ -227,9 +227,9 @@ function personalKey(value: unknown, at: string): string | null {
   return null;
 }
 
-/** Read `<standards_dir>/.werkmeister/projects.yaml`; no file means no shared projects. */
-export function sharedProjects(cfg?: GlobalConfig): SharedProjects {
-  const file = path.join(dotDir(standardsDirPath(cfg)), "projects.yaml");
+/** Read *dir*'s `.werkmeister/projects.yaml`, `<standards_dir>`'s by default; no file means no shared projects. */
+export function sharedProjects(cfg?: GlobalConfig, dir = standardsDirPath(cfg)): SharedProjects {
+  const file = path.join(dotDir(dir), "projects.yaml");
   const refuse = (why: string): SharedProjects => ({
     file,
     entries: {},
