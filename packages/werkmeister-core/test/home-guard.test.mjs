@@ -284,6 +284,11 @@ test("SW-1701: follows pushd and popd with the edit guard's folder stack", () =>
       "pushd /tmp; popd; cat .werkmeister/services.yaml",
       "pushd ~/.werkmeister/standards; pushd /tmp; popd; cat a.md",
       "export HOME=/tmp/x; cd ~/.werkmeister; pushd /tmp; popd; cat secrets.env",
+      // An unknown folder stays unknown: its `..` is not `/`.
+      'cd "$REPO" && grep -rn foo ..',
+      'cd "$(git rev-parse --show-toplevel)" && rg --hidden foo ..',
+      'pushd "$REPO"; grep -rn foo ..',
+      'pushd "$REPO"; pushd /tmp; popd; grep -rn foo ..',
     ],
   ));
 
@@ -408,6 +413,8 @@ test("Glob and Grep patterns resolve against the call's own path", () => {
   for (const call of [
     ["Glob", { path: home, pattern: ".werkmeister/*.yaml" }],
     ["Grep", { path: home, pattern: "x", glob: ".werkmeister/*" }],
+    ["Glob", { path: home, pattern: "{features,.werkmeister}/*.env" }],
+    ["Grep", { path: `${real}/standards`, pattern: "x", glob: "{a,../secrets.env}" }],
     ["LS", { path: real }],
   ])
     assert.match(deny(call) ?? "allowed", /refused/, JSON.stringify(call));
