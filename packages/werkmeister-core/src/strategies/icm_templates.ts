@@ -278,6 +278,8 @@ const reviewStep = (rerun: string, { group, questionTool }: IcmVars) =>
   'Always add: "any finding where the change can restart or write the host daemon, the real `~/.werkmeister` or another workspace, whether through an allow rule, a script or a test, is Must fix". ' +
   // SW-1188: sw-1158's reviewer read the real ~/.werkmeister metrics to size a finding; the brief only forbade writes.
   'Also add: "never read, list or write the real `~/.werkmeister`, the host daemon or another workspace; anything you need from them, ask for or reproduce under a temp HOME". ' +
+  // SW-1686: the skill already asks for missing tests; two reviews skipped it and nothing in the report showed that.
+  "Also add: \"list each new branch of logic in the diff with the test that fails when it breaks, or 'none'; a 'none' is a **Should fix**\". " +
   // SW-1575: this came after the rerun, so sw-1563's and sw-1501's gate runs failed on a review.md with no table yet.
   `Once the last round's fixes land, and before the gate run that follows the last round, append to \`output/review.md\` ${REVIEW_FORMAT}, with one row per worktree (\`PASS\` means no Must fix left open): the final round only, never one table per round, and no pipe-delimited PASS or FAIL cell outside it. ` +
   // SW-1564: sw-1536 ran each review fix's test after `feature up`, which had rebuilt dist/ with the fix; none was seen to fail.
