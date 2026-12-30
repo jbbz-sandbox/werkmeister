@@ -96,7 +96,7 @@ test("two tickets apart: passes and leaves HEAD and the tree (SW-1139)", async (
     const before = snapshot(dir);
     assert.deepEqual(await revertAloneCheck(dir, "main", DEPS), [
       true,
-      "each of 2 commits reverts alone",
+      "each of 2 commits reverts with no conflict (not built)",
     ]);
     assert.deepEqual(snapshot(dir), before);
   } finally {

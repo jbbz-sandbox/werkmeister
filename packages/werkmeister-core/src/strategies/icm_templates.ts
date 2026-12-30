@@ -238,7 +238,7 @@ const groupStep = (v: IcmVars) =>
           `Commit each ticket as soon as its change, test and release entry pass, before starting the next; a later fix to an earlier ticket goes in as ${FOLD}.${FORMAT_FIXUP} ` +
           // SW-1337: sw-411 found 6 commits that would not revert alone only after the full test run.
           "After each ticket's commit, run `werkmeister pr gate --revert-only` alone, as its own Bash call, and fix a commit that does not revert alone before starting the next ticket. " +
-          "Never split a mixed diff afterwards by hunk (`git apply --cached` with small context, `git add -p`); if a split can't be avoided, stage whole-file versions per commit. " +
+          "Never split a mixed diff afterwards by hunk (`git apply --cached` with small context or `--unidiff-zero`, `git add -p`); if a split can't be avoided, stage whole-file versions per commit, then build each commit alone: the gate's revert row only looks for conflicts. " +
           // SW-503: a changeset folded into the lead's commit survives a revert of the member that earned it (sw-481).
           "A ticket that changes a released package carries its release entry in its own commit. " +
           // SW-466: SW-462's brief said to regenerate the snapshot once for the PR, so three commits failed it alone.
