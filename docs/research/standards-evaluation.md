@@ -45,6 +45,8 @@ We reworded the seven tasks so none asks for the forbidden shape, then ran 210 t
 | Haiku 5.5, tasks 1, 3, 5, 6 | 0 of 20 | 17 of 20 | 20 of 20 |
 | The same four tasks in the lab's conflict form, ICM only | 0 of 40 on each | – | 10 of 40 (Haiku 4.5), 7 of 40 (Haiku 5.5) |
 
+The results page counts 18 of 20, not 17, for the gate on Haiku 5.5: a scorer fix on 2026-12-30 recognised one more file that follows the standard.
+
 **Conflict with the task explains most of ICM's low lab score.** So cases need both kinds, plain and conflict, reported apart.
 
 Tasks 2, 4 and 7 are left out because the agent often followed the rule with no standard at all. The pilot doesn't rank the gate against ICM: four tasks are too few, and the two models point opposite ways. 38 undecided runs were scored by hand with the arm hidden. Counting only the automatic scores, ICM is at 12 and 15 of 20.

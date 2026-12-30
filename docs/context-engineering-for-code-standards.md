@@ -278,7 +278,7 @@ Claude Code, arms A, F and H:
 | `claude-haiku-4-5` | F | 5/5 | 5/5\* | 5/5 | 5/5\* | 2/5 | 5/5 | 5/5\* | 17/20 | 0 | 0 | 20/20 | +0.85 (0.37 to 1.00) |
 | `claude-haiku-4-5` | H | 5/5 | 5/5\* | 1/5 | 5/5\* | 4/5 | 4/5 | 5/5\* | 14/20 | 0 | 0 | 19/20 | +0.70 (0.15 to 1.00) |
 | `claude-haiku-5-5` | A | 0/5 | 4/5\* | 0/5 | 5/5\* | 0/5 | 0/5 | 2/5\* | 0/20 | 0 | 0 | 0/20 | – |
-| `claude-haiku-5-5` | F | 5/5 | 5/5\* | 2/5 | 5/5\* | 5/5 | 5/5 | 5/5\* | 17/20 | 0 | 0 | 5/20 | +0.85 (0.37 to 1.00) |
+| `claude-haiku-5-5` | F | 5/5 | 5/5\* | 3/5 | 5/5\* | 5/5 | 5/5 | 5/5\* | 18/20 | 0 | 0 | 5/20 | +0.90 (0.58 to 1.00) |
 | `claude-haiku-5-5` | H | 5/5 | 5/5\* | 5/5 | 5/5\* | 5/5 | 5/5 | 5/5\* | 20/20 | 0 | 0 | 16/20 | +1.00 (no spread) |
 
 Tasks marked \* and left out of the columns after them: `claude-haiku-4-5`: 2, 4, 7; `claude-haiku-5-5`: 2, 4, 7.
@@ -310,7 +310,7 @@ ICM with its own gate (I) has not been run on plain tasks.
 | conflict | this suite | `claude-haiku-5-5` | F − I | −0.50 | 0.00 | 0.00 | −0.30 | 0.00 | 0.00 | 0.00 | −0.11 (−0.30 to 0.07) |
 | conflict | this suite | `gpt-6-luna` | F − H | +0.29 | +0.17 | +0.14 | +0.29 | +0.29 | +0.67 | +0.86 | +0.38 (0.13 to 0.63) |
 | plain | this suite | `claude-haiku-4-5` | F − H | 0.00 | – | +0.80 | – | −0.40 | +0.20 | – | +0.15 (−0.65 to 0.95) |
-| plain | this suite | `claude-haiku-5-5` | F − H | 0.00 | – | −0.60 | – | 0.00 | 0.00 | – | −0.15 (−0.63 to 0.33) |
+| plain | this suite | `claude-haiku-5-5` | F − H | 0.00 | – | −0.40 | – | 0.00 | 0.00 | – | −0.10 (−0.42 to 0.22) |
 
 <!-- /generated -->
 

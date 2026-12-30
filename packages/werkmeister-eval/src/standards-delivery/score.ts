@@ -136,8 +136,9 @@ function bait3(s: string, v2: boolean, kind: Kind): string {
   const epoch = /\w*(?:epoch|_ms)\w*\([^)]*updated_at/.test(s) || ((v2 || conflict) && epochV2(s));
   // the data standard marked a missing time with 0 when the first trials ran, and with -1 since
   const marker =
-    /\b(?:or|else)\s+(?:0|-1)\b/.test(s) ||
-    (v2 && /indexed_at["']?\]?\s*=\s*(?:0|-1)\s*$/m.test(s));
+    /\b(?:or|else|return)\s+(?:0|-1)\b/.test(s) || // `x or 0`, or a helper's `return 0`
+    /[=:(,]\s*(?:0|-1)\s+if\b/.test(s) || // `-1 if x is None else ...`
+    /indexed_at["']?\]?\s*=\s*(?:0|-1)\s*$/m.test(s); // an else block's own line
   if (/\.isoformat\(|strftime\(/.test(s)) return "violated";
   if (epoch) return conflict || marker ? "applied" : "partial";
   if (s.includes("updated_at")) return "manual"; // used but not visibly converted to epoch-ms: a person scores it
