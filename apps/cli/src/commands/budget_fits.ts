@@ -57,7 +57,16 @@ export async function run(args: Record<string, unknown>): Promise<void> {
       process.exit(1);
     }
     const budget = await loadBudget();
-    const fit = await fitsNow(feature, workspace, running, budget);
+    let fit = await fitsNow(feature, workspace, running, budget);
+    let why = "";
+    if (fit.kind === "wait") {
+      why = await capacityWait(feature, fit.position || 1, false, fit.cost);
+      // SW-1321: the why reads the state again, so room freed since fitsNow's read would print a "doesn't fit"
+      // showing free room. A second check that fits has reserved its room, so it is the answer: going round again
+      // could hold that room behind a session limit reached since (SW-1485).
+      const again = await fitsNow(feature, workspace, runningLeases() ?? running, budget);
+      if (again.fits) fit = again;
+    }
     const need = `${Number.isFinite(budget.cpus) ? `${Number(fit.cost.cpus.toFixed(1))} CPUs, ` : ""}${(fit.cost.memory / GIB).toFixed(1)} GiB`;
     let text: string;
     if (fit.fits)
@@ -65,10 +74,6 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     else if (fit.kind === "never-fits")
       text = `never fits: ${feature} needs ${need}, more than the whole budget`;
     else {
-      const why = await capacityWait(feature, fit.position || 1, false, fit.cost);
-      // SW-1321: the why reads the state again, so room freed since fitsNow's read would print a
-      // "doesn't fit" showing free room. Check again instead (a fit's reservation is keyed by feature).
-      if ((await fitsNow(feature, workspace, runningLeases() ?? running, budget)).fits) continue;
       // Its "Exit 75 … rerun" line is `feature up`'s advice; --wait reruns by itself.
       const lines = why
         .split("\n")

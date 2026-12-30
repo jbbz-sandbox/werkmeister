@@ -100,6 +100,16 @@ test("a core that only has the old name still connects", async () => {
   assert.deepEqual(await oneShot(env, { op: "connect" }), { ok: true, result: { ok: true } });
 });
 
+test("sessions-full gives core's count for the workspace, and null on a core without it (SW-1485)", async () => {
+  const req = { op: "sessions-full", path: "/x" };
+  const env = stub("export const sessionsFull = async (dir) => ({ dir, live: 4, limit: 4 });");
+  assert.deepEqual(await oneShot(env, req), {
+    ok: true,
+    result: { dir: "/x", live: 4, limit: 4 },
+  });
+  assert.deepEqual(await oneShot(stub("export const other = 1;"), req), { ok: true, result: null });
+});
+
 test("a TypeError from inside core keeps its own text", async () => {
   const env = stub("export const startArgs = () => { const row = {}; return row.missing(); };");
   assert.deepEqual(await oneShot(env, { op: "start-args", path: "/x" }), {
