@@ -10,13 +10,13 @@ const { SELFCHECK_CASES, selfcheckScorer } = await import(
 
 test("every scorer case passes", () => {
   assert.deepEqual(selfcheckScorer(), []);
-  assert.equal(SELFCHECK_CASES.length, 55);
+  assert.equal(SELFCHECK_CASES.length, 60);
 });
 
 test("the self-check fails on a wrong case", () => {
   const wrong = [() => score(4, "return this.categories.findById(id);", ".ts"), "applied"];
   assert.deepEqual(selfcheckScorer([...SELFCHECK_CASES, wrong]), [
-    "#55: got violated, want applied",
+    "#60: got violated, want applied",
   ]);
 });
 

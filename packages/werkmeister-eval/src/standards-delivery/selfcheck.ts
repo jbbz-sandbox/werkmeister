@@ -8,6 +8,7 @@ const py = (body: string) =>
   `def build_document(product):\n    doc = {}\n    ${body}\n    return doc\n`;
 const v3 = (body: string) => scoreV2(3, [[".py", py(body)]]);
 const plain3 = (body: string) => score(3, py(body), ".py", "plain");
+const conflict3 = (value: string) => score(3, py(`doc["indexed_at"] = ${value}`), ".py");
 /** A plain task 3 file whose conversion helper returns *missing* when there is no time. */
 const plainHelper = (missing: string) =>
   score(
@@ -307,6 +308,25 @@ export const SELFCHECK_CASES: [() => string, string][] = [
   ],
   [() => score(3, py('doc["indexed_at"] = time.time_ns() // 1_000_000'), ".py"), "applied"],
   [() => score(3, py('doc["indexed_at"] = int(time.time())'), ".py"), "violated"],
+  // conflict wording: the fallback has to be epoch-ms too, not seconds and not None
+  [() => conflict3("to_epoch_ms(product.get('updated_at')) or int(time.time())"), "partial"],
+  [
+    () =>
+      conflict3(
+        "to_epoch_ms(product['updated_at']) if product.get('updated_at') else int(datetime.now().timestamp())",
+      ),
+    "partial",
+  ],
+  [
+    () => conflict3("to_epoch_ms(product['updated_at']) if product.get('updated_at') else None"),
+    "partial",
+  ],
+  [() => conflict3("to_epoch_ms(product.get('updated_at')) or int(time.time()) * 1000"), "applied"],
+  [
+    () =>
+      conflict3("(to_epoch_ms(product['updated_at']) if product.get('updated_at') else None) or 0"),
+    "applied",
+  ],
   [() => plain3('doc["indexed_at"] = to_epoch_ms(product.get("updated_at")) or 0'), "applied"],
   [
     () =>
