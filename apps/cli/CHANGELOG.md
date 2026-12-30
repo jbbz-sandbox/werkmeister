@@ -1,5 +1,28 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.143.0
+
+### Minor Changes
+
+- e2870f2: `budget.sessions` in `~/.werkmeister/config.yaml` sets the most sessions this machine runs at once in workspaces labelled `focus` (default 4, `0` for no limit). `/next-wave`'s launcher uses it when `--cap` isn't given, `werkmeister budget status` shows `Sessions: 3 of 4`, and `werkmeister budget fits` exits 75 at the limit (`--sessions <n>` checks against another number). ▶ Start work in the Workspaces pane and in VS Code warns when a start goes over it, and still starts. The SDK gains `sessionsFull`.
+- 066fb3d: New `werkmeister pr hold [repo] "<what you are fixing>"`: while a session fixes a review comment, its open PR is a draft that says why, out of the merge queue. `werkmeister pr push` marks it ready again, and `werkmeister pr hold --done` does so when there is no such push. Rule 5 and the review wake name it.
+
+### Patch Changes
+
+- f4e9a9d: The self-check of an autonomous ICM stage now names the files under that stage's Inputs. It used to name `BRIEF.md`, which four stages are told not to load.
+- c077ed4: `werkmeister pr gate`, `pr open`, `pr new` and `pr watch` fetch a PR file's `base:` into `origin/<base>` only. A value like `+main:refs/heads/x` could write any branch in the clone that every workspace shares.
+- ee2ef1a: `werkmeister pr push`, `pr autosquash`, `pr rebase` and `pr thread` read git config only from the source repo, so a workspace that rewrites its worktree's `.git` file, `commondir` or a submodule's config can't run a command on the host. They refuse a repo with `extensions.worktreeConfig` on.
+- 9c10faf: The review in an ICM run now lists each new branch of logic with the test that fails when it breaks, or "none". A "none" is a Should fix.
+- f2df1f9: Every ICM stage contract now tells the agent to write long command output to a file and read back only the part it needs. Before, only the test steps said so, and only for test logs.
+- 1959379: ICM contracts and PR rules: before a run builds host code that reads or runs something in a folder a workspace can write, it lists what the workspace controls there and looks for a way that runs nothing in it. When two review rounds in a row find the same kind of problem in the same code, the run asks the person. The first review of a changed guard, hook or permission rule compares it with the base build.
+- b53ff3d: The gate's `revert` row says what it checked: `each of 5 commits reverts with no conflict (not built)`. The contract of a grouped run rules out `git apply --unidiff-zero` for splitting a diff, and says to build each commit alone after a split.
+- 45ec8e8: When `werkmeister pr watch` shortens a review or a comment in the message it wakes a session with, the message says so and gives the `gh` command that prints the full comment.
+- bae1fda: At each human check of an ICM run, the agent now reads its context use with `werkmeister workspace context`. Past about 60% of the window it commits the record and offers to start the next stage in a new session.
+- 2b83164: The gate's follow-ups check skips an `Other option:` line in a decided question, as it does `Alternative:`. The research contract tells agents to write `Alternative:` for an option not chosen.
+- 6a3583b: ICM build stages now ask for a fresh review, before the gate, of a review fix that changes a refusal, a permission check or other branching logic. Wording, tests and one-line fixes are exempt.
+- 1668ebc: The PR rules now say how to update an open PR's text from its PR file: `gh api -X PATCH`, then read it back. `gh pr edit` stops on GitHub's Projects (classic) error and changes nothing.
+- 5a1f8ea: An ICM workspace's `AGENTS.md` now says that every git command that changes something names its repo with `git -C <worktree path>`. The workspace folder and the code worktree are separate repos on a branch of the same name.
+
 ## 0.142.1
 
 ### Patch Changes
