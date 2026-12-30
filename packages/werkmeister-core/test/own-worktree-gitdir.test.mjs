@@ -1,4 +1,4 @@
-// SW-1651: `pr push`, autosquash and the rebase run git on the host in the worktrees notOwnWorktree accepts, so what a
+// SW-1651: `pr push`, autosquash and the rebase run git on the host in the worktrees ownWorktree accepts, so what a
 // workspace writes (a `.git` file, a PR file) must not lead git to a config or an option of its choice.
 
 import assert from "node:assert/strict";
@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import { aheadOfPr } from "../dist/pr_lifecycle.js";
-import { notOwnWorktree, originBase } from "../dist/pr_state.js";
+import { originBase, ownWorktree } from "../dist/pr_state.js";
 import { withSandboxHome } from "./fixtures.mjs";
 
 test("a .git file counts only when git itself ends up in a repo under the repos root", async () => {
@@ -26,7 +26,7 @@ test("a .git file counts only when git itself ends up in a repo under the repos 
     assert.equal(fs.realpathSync.native(viaLink), own);
     const check = (text) => {
       fs.writeFileSync(path.join(ws, "app", ".git"), text);
-      return notOwnWorktree(ws, "app", true);
+      return ownWorktree(ws, "app").why ?? null;
     };
     await withSandboxHome(
       () => {

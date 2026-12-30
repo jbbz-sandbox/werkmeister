@@ -7882,7 +7882,7 @@ test("pr push refuses another branch, a dirty tree, a merged-in base and a stale
         [[/rev-parse --abbrev-ref HEAD$/, { stdout: "main\n" }]],
         /checked out, not/,
       ],
-      ["dirty", [[/status --porcelain$/, { stdout: " M a.ts\n" }]], /not clean/],
+      ["dirty", [[/status --porcelain/, { stdout: " M a.ts\n" }]], /not clean/],
       [
         "merged base",
         [[/rev-list --merges/, { stdout: "1\n" }]],

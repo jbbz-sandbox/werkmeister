@@ -122,6 +122,42 @@ test("pr rebase --autosquash folds the fixup and regenerates the generated file 
   for (const c of after) assert.equal(c.gen, c.want, c.subject);
 });
 
+// The second fails at the commit that adds the submodule: git still looks at the copy after it, for conflicts.
+for (const end of ["exit 0", "[ ! -e last ] || exit 3"])
+  test(`a regenerate: that writes a submodule's .git runs none of its config on the host (${end}, SW-1679)`, async () => {
+    await run(async (fx) => {
+      const planted = path.join(fx.tmp, "planted");
+      const marker = path.join(fx.tmp, "ran");
+      git(fx.tmp, "init", "-q", planted);
+      git(planted, "commit", "-q", "--allow-empty", "-m", "s");
+      const sub = path.join(fx.wt, "sub");
+      fs.cpSync(planted, sub, { recursive: true });
+      git(fx.wt, "-c", "advice.addEmbeddedRepo=false", "add", "sub");
+      fs.writeFileSync(path.join(fx.wt, "last"), "");
+      git(fx.wt, "add", "last");
+      git(fx.wt, "commit", "-qm", "SW-3 sub");
+      fs.rmSync(path.join(sub, ".git"), { recursive: true });
+      fs.writeFileSync(`${planted}.sh`, `#!/bin/sh\necho ran >> '${marker}'\nexit 1\n`, {
+        mode: 0o755,
+      });
+      git(planted, "config", "core.fsmonitor", `${planted}.sh`);
+
+      const regenerate = `${REGEN}; rm -rf sub; cp -R '${planted}' sub; ${end}`;
+      const r = await rebasePrs(
+        fx.ws,
+        "app",
+        deps(fx.bin, { api: { repo: "app", regenerate } }),
+        true,
+      );
+      assert.equal(r.ok, end === "exit 0", r.lines.join("\n"));
+      assert.ok(!fs.existsSync(marker), "the planted command ran");
+
+      fs.cpSync(planted, sub, { recursive: true });
+      git(fx.wt, "status", "--porcelain");
+      assert.ok(fs.existsSync(marker), "control: a plain status runs it");
+    });
+  });
+
 test("pr autosquash, pre-approved, runs no regenerate: it refuses, names pr rebase --autosquash and rewrites nothing", async () => {
   const { result, commits: after } = await run((fx) =>
     autosquash(fx.ws, "app", deps(fx.bin, services)),

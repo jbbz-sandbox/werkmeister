@@ -61,12 +61,12 @@ test("wrappedTestCommand keeps <ws>/<repo> in an old workspace", () =>
 test("ownWorktree finds a PR file's worktree under code/", () =>
   withWs(true, (ws) =>
     withSandboxHome(async () => {
-      const { ownWorktree } = await import("../dist/pr_lifecycle.js");
+      const { ownWorktree } = await import("../dist/pr_state.js");
       const gitdir = path.join(os.homedir(), "workspace", "app", ".git", "worktrees", "app");
       fs.mkdirSync(gitdir, { recursive: true });
       fs.writeFileSync(path.join(ws, "code", "app", ".git"), `gitdir: ${gitdir}\n`);
-      assert.equal(ownWorktree(ws, "app"), path.join(ws, "code", "app"));
-      assert.equal(ownWorktree(ws, "../app"), null);
+      assert.equal(ownWorktree(ws, "app").dir, path.join(ws, "code", "app"));
+      assert.equal(ownWorktree(ws, "../app").why, "not a folder name");
     }),
   ));
 

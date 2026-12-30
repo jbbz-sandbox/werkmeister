@@ -221,21 +221,70 @@ export function listPrFiles(ws: string): PrFile[] {
  * Why *name* is not one of this workspace's own worktrees, or null when it is. Every pr step runs git
  * (fetch, push, `push origin --delete` at close-out) in `path.join(ws, name)`, and an agent can write
  * `worktree:`, so it must be a folder directly in the workspace (or its `code/`), after symlinks, holding a `.git` (SW-1300).
- * With *ofRepo*, as the steps that rewrite refs need (push, autosquash, rebase), its `.git` must also be a
- * file pointing into a repo under the repos root: a clone keeps its git config in the workspace (SW-717).
  * Plain fs, so no git runs on a folder or git config the agent chose: git can run commands from config
  * (`core.fsmonitor`).
  */
-export function notOwnWorktree(ws: string, name: string, ofRepo = false): string | null {
+export function notOwnWorktree(ws: string, name: string): string | null {
   if (!name || path.isAbsolute(name) || name !== path.basename(name) || name.startsWith("."))
     return "not a folder name";
   const dir = repoDir(ws, name);
   if (!fs.existsSync(path.join(dir, ".git"))) return "no .git in it";
   // The parent is `<ws>` or `<ws>/code`, resolved from the real workspace, so a symlinked `code/` is out too.
   const parent = path.join(fs.realpathSync(ws), path.relative(ws, path.dirname(dir)));
-  if (path.dirname(fs.realpathSync(dir)) !== parent) return "it leads out of the workspace";
-  const git = ofRepo ? worktreeGitdir(dir) : null;
-  return git && "why" in git ? git.why : null;
+  return path.dirname(fs.realpathSync(dir)) === parent ? null : "it leads out of the workspace";
+}
+
+/**
+ * Whether a git config may turn `extensions.worktreeConfig` on: a line names it and is not, as a whole, a comment,
+ * another key's value, a plain `[branch "…"]` header or the key plainly off. Refusing one too many is safe.
+ */
+const mayUseWorktreeConfig = (config: string) =>
+  config
+    .split("\n")
+    .some(
+      (line) =>
+        /worktreeconfig/i.test(line) &&
+        !/^\s*(?:[#;]|(?!worktreeconfig\b)[a-z][a-z0-9-]*\s*=|\[branch "[^"\\]*"\]\s*$|worktreeconfig\s*=\s*(?:false|no|off|0)\s*$)/i.test(
+          line,
+        ),
+    );
+
+/**
+ * The folder of this workspace's own worktree *name*, and *run* with every `git -C <dir>` pinned to the git folder
+ * checked here; or why it isn't one. For the steps that rewrite refs (push, autosquash, rebase) or reply on GitHub:
+ * its `.git` must be a file pointing into a repo under the repos root, since a clone keeps its git config in the
+ * workspace (SW-717). A workspace can rewrite that file, and its containers the git folder's `commondir`, after the
+ * check, so git is told both folders and reads its config from the source repo (SW-1679).
+ * shortcut: git still finds refs through `commondir`, so it can be shown wrong branches, but runs nothing from there;
+ * revisit when a git version takes refs from GIT_COMMON_DIR too.
+ */
+export function ownWorktree(
+  ws: string,
+  name: string,
+  run: Run,
+): { dir: string; run: Run } | { why: string } {
+  const bad = notOwnWorktree(ws, name);
+  if (bad) return { why: bad };
+  const dir = repoDir(ws, name);
+  const git = worktreeGitdir(dir);
+  if ("why" in git) return git;
+  const common = path.resolve(git.gitdir, "../..");
+  const config = path.join(common, "config");
+  // With it on, git also reads `config.worktree` from the git folder the containers can write.
+  if (fs.existsSync(config) && mayUseWorktreeConfig(fs.readFileSync(config, "utf8")))
+    return { why: `${config} sets extensions.worktreeConfig, which this command does not support` };
+  const pin = { GIT_DIR: git.gitdir, GIT_COMMON_DIR: common, GIT_WORK_TREE: dir };
+  return {
+    dir,
+    run: (bin, args, cwd, env, timeoutMs) => {
+      const at = args.indexOf("-C");
+      if (bin !== "git" || at < 0 || args[at + 1] !== dir)
+        return run(bin, args, cwd, env, timeoutMs);
+      // A folder committed as a submodule brings its own git config, which status would read.
+      const flags = args[at + 2] === "status" ? ["--ignore-submodules=dirty"] : [];
+      return run(bin, [...args, ...flags], cwd, { ...env, ...pin }, timeoutMs);
+    },
+  };
 }
 
 /** The real git folder of *dir*, a worktree of a repo under the repos root, or why it isn't one. Plain fs, as above. */

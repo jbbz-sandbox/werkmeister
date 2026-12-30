@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
@@ -22,7 +23,7 @@ const COUNT = "ls src | wc -l | tr -d ' ' > gen.txt";
 
 const registry = (regenerate) =>
   `services:\n  lib: { type: cli, repo: app, path: packages/lib, test: "true", regenerate: ${JSON.stringify(regenerate)} }\n` +
-  "repos:\n  app: { services: [lib], path_mappings: { packages/lib: lib }, no_service_paths: [src, gen.txt, pnpm-lock.yaml, note.txt, .gitattributes] }\n";
+  "repos:\n  app: { services: [lib], path_mappings: { packages/lib: lib }, no_service_paths: [src, sub, gen.txt, pnpm-lock.yaml, note.txt, .gitattributes] }\n";
 
 /** The fixture's docker, plus the two calls the regenerate step makes: `inspect <container>` and `run … img`. */
 function fakeDocker(fx) {
@@ -151,6 +152,40 @@ test("a stale file is amended into the commit that last touched it, and the PR o
     ["SW-1 adds a", "5"],
   ]);
   assert.doesNotMatch(r.commits.map(([s]) => s).join("\n"), /fixup!/);
+});
+
+test("a regenerate: that writes a submodule's .git runs none of its config on the host (SW-1679)", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "planted-"));
+  const planted = path.join(tmp, "sub");
+  const marker = path.join(tmp, "ran");
+  try {
+    git(tmp, "init", "-q", planted);
+    git(
+      planted,
+      ...["-c", "user.name=s", "-c", "user.email=s@s", "commit", "-q", "--allow-empty", "-m", "s"],
+    );
+    const r = await run(openPrs, {
+      regenerate: COUNT,
+      registryCommand: `${COUNT}; rm -rf sub; cp -R '${planted}' sub`,
+      deps: (fx) => {
+        const sub = path.join(fx.repo, "sub");
+        fs.cpSync(planted, sub, { recursive: true });
+        git(fx.repo, "-c", "advice.addEmbeddedRepo=false", "add", "sub");
+        git(fx.repo, "commit", "-qm", "SW-3 sub");
+        fs.rmSync(path.join(sub, ".git"), { recursive: true });
+        const script = path.join(tmp, "planted.sh");
+        fs.writeFileSync(script, `#!/bin/sh\necho ran >> '${marker}'\nexit 1\n`, { mode: 0o755 });
+        git(planted, "config", "core.fsmonitor", script);
+        return {};
+      },
+    });
+    assert.match(r.out, /amended gen\.txt into the commit that last touched each/);
+    assert.ok(!fs.existsSync(marker), "the planted command ran");
+    git(planted, "status", "--porcelain");
+    assert.ok(fs.existsSync(marker), "control: git in the planted repo runs it");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test("a regenerate: that fails stops as before, with the reason, and leaves the rebased branch clean", async () => {
