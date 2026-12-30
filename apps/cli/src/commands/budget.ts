@@ -46,6 +46,10 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     `Budget: ${memory} memory, ${limit(budget.cpus, " CPUs")}, ` +
       `${hostLoadText(hostLoad)}, preemption ${budget.preempt ? "on" : "off"}`,
   );
+  const { sessions } = json;
+  console.log(
+    `Sessions: ${sessions.live} ${sessions.limit ? `of ${sessions.limit}` : "(no limit)"}`,
+  );
   const held = Object.entries(leases).sort(([, a], [, b]) => a.slot - b.slot);
   console.log(held.length ? "Slots:" : "Slots: none held");
   for (const [feature, lease] of held)

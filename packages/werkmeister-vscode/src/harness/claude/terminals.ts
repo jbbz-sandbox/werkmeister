@@ -1,7 +1,9 @@
 /** A workspace session in a VS Code terminal (SW-187; every harness through its adapter since SW-1465): Continue, New Session and the URI handler. */
 import * as fs from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import * as vscode from "vscode";
 import { listWorkspaces, reconcileLaunch, startArgs, tmuxAttachCommand } from "werkmeister-core";
+import { sessionsFull } from "werkmeister-core/budget_status";
 import { harness } from "werkmeister-core/harness";
 import { harnessFor, harnessIdOf } from "werkmeister-core/harness_layout";
 import { FOREMAN, isForemanTerminal } from "../../build-tree.js";
@@ -78,7 +80,15 @@ export async function focusSessionTerminal(ws: { name: string; path: string }): 
  * ▶ Start work and `werkmeister workspace prompt --args` build (SW-153), on the workspace's model.
  */
 export async function startWorkTerminal(ws: { name: string; path: string }): Promise<void> {
-  const a = await startArgs(ws.path);
+  const [a, full] = await Promise.all([
+    startArgs(ws.path),
+    // Only a warning (SW-1485): a count that fails or takes over 5 s must not hold the start.
+    Promise.race([sessionsFull(ws.path).catch(() => null), delay(5000, null)]),
+  ]);
+  if (full)
+    void vscode.window.showWarningMessage(
+      `werkmeister: ${full.live} of ${full.limit} sessions are already running (budget.sessions): this start goes over the limit.`,
+    );
   const command = harnessFor(ws.path).resumeCommand(
     null,
     a.model ?? null,

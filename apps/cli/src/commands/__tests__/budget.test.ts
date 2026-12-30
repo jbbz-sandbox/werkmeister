@@ -10,6 +10,11 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { execAsync } from "../../lib/__tests__/helpers/exec_async.js";
+import {
+  fakeClaude,
+  focusWorkspace,
+  pathWithPs,
+} from "../../lib/__tests__/helpers/live_session.js";
 import { hostLoadText } from "../budget.js";
 
 const CLI_DIR = path.resolve(fileURLToPath(import.meta.url), "../../../..");
@@ -76,6 +81,39 @@ const env = () => ({
 });
 const budget = (...argv: string[]) =>
   execAsync(process.execPath, [MAIN, "budget", "status", ...argv], { cwd: home, env: env() });
+
+it("shows the live focus sessions against budget.sessions, 4 when it isn't set (SW-1485)", async () => {
+  const root = path.join(home, "sessions-root");
+  const config = path.join(home, ".werkmeister", "sessions.yaml");
+  const e = {
+    ...env(),
+    WERKMEISTER_CONFIG_FILE: config,
+    PATH: pathWithPs(path.join(home, "ps-bin")),
+  };
+  const status = async (budgetYaml: string, ...argv: string[]) => {
+    fs.writeFileSync(config, `paths: { workspaces_root: ${root} }\nbudget: ${budgetYaml}\n`);
+    const res = await execAsync(process.execPath, [MAIN, "budget", "status", ...argv], {
+      cwd: home,
+      env: e,
+    });
+    expect(res.status, res.stderr).toBe(0);
+    return res.stdout;
+  };
+  const claude = await fakeClaude();
+  try {
+    for (const n of ["sw-1", "sw-2", "sw-3"]) focusWorkspace(root, n, claude.pid);
+    focusWorkspace(root, "sw-4");
+    expect(await status("{ memory: 8G, sessions: 3 }")).toMatch(/^Sessions: 3 of 3$/m);
+    expect(JSON.parse(await status("{ memory: 8G, sessions: 3 }", "--json")).sessions).toEqual({
+      live: 3,
+      limit: 3,
+    });
+    expect(await status("{ memory: 8G }")).toMatch(/^Sessions: 3 of 4$/m);
+    expect(await status("{ memory: 8G, sessions: 0 }")).toMatch(/^Sessions: 3 \(no limit\)$/m);
+  } finally {
+    claude.kill();
+  }
+});
 
 /** Built by turbo before this package: the CLI devDepends on werkmeister-mcp. */
 const MCP_DIR = path.resolve(CLI_DIR, "../werkmeister-mcp");

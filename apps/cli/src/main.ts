@@ -1407,10 +1407,23 @@ const SPECS: CommandSpec[] = [
           "Exit 0 when a workspace's feature up would be admitted now with nobody queued, and reserve its room",
         )
         .argument("<workspace>", "Workspace path or feature name")
+        .option(
+          "--sessions <n>",
+          "Check against this many sessions instead of budget.sessions; 0 is no limit",
+          (v: string) => {
+            if (!/^\d+$/.test(v)) throw new InvalidArgumentError("use a whole number, 0 or more.");
+            return Number(v);
+          },
+        )
         .option("--wait", "Re-check every 30 s until it fits")
         .option("--json", "Print JSON");
     },
-    namespace: ([workspace], o) => ({ workspace, wait: Boolean(o.wait), json: Boolean(o.json) }),
+    namespace: ([workspace], o) => ({
+      workspace,
+      sessions: o.sessions,
+      wait: Boolean(o.wait),
+      json: Boolean(o.json),
+    }),
   },
   {
     name: "metrics rebuild",

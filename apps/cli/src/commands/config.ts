@@ -29,6 +29,7 @@ import { workspaceRepoProblems } from "werkmeister-core/machine_setup";
 import { PROJECTS_UP_TO_DATE, projectsStep } from "werkmeister-core/migrate";
 import { modelTiers } from "werkmeister-core/model_tiers";
 import { loadProjects } from "werkmeister-core/projects";
+import { sessionsLimit } from "werkmeister-core/scheduler_state";
 import { workflowProblems } from "werkmeister-core/workflow_check";
 import { Colors, getSandboxRoot, info, success, warn } from "../lib/config.js";
 import { runWizard } from "../lib/wizard.js";
@@ -58,6 +59,13 @@ function show(cfg: ReturnType<typeof gc.load>): void {
     const origin = cfg.ingress?.[k] ? "YAML" : "default";
     console.log(`  ${k}: ${v}  ${Colors.DIM}(${origin})${Colors.RESET}`);
   }
+  const sessions = sessionsLimit(cfg);
+  // A value that can't be used reads as the default, so say default for it too.
+  const set = (cfg.budget as Record<string, unknown> | undefined)?.sessions;
+  const origin = Number(set ?? Number.NaN) === sessions ? "YAML" : "default";
+  console.log(
+    `${Colors.BOLD}budget.sessions:${Colors.RESET} ${sessions}  ${Colors.DIM}(${origin})${Colors.RESET}`,
+  );
 
   try {
     const tiers = modelTiers(cfg);

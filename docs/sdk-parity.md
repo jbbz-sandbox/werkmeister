@@ -148,7 +148,7 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `cache` | `pruneCaches` | |
 | `registry` | `syncRegistry` | |
 | `budget` | | excluded: a group; its verb is the row below |
-| `budget status` | `waitingQueue` | the slot and budget figures are scheduler internals |
+| `budget status` | `waitingQueue`, `sessionsFull` | `sessionsFull` gives the session count only when a start would go over the limit; the slot and budget figures are scheduler internals |
 | `budget fits` | | excluded: a scheduler check for next-wave's launcher script, which calls the CLI; it reserves room in the scheduler's files |
 | `daemon` | | excluded: a group; its verbs are the rows below |
 | `daemon status` | `daemonStatus` | |

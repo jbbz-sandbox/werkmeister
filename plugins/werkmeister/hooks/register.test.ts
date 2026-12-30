@@ -1135,6 +1135,38 @@ for (const [kind, args] of [
     await ui.unmount();
   });
 
+for (const [when, answer, warned] of [
+  ["at the session limit warns", () => ok({ live: 4, limit: 4 }), true],
+  ["under it doesn't warn", () => ok(null), false],
+  [
+    "whose count fails doesn't warn",
+    () => ({ content: [{ type: "text" as const, text: "no ps" }], isError: true }),
+    false,
+  ],
+] as const)
+  test(`▶ Start work ${when}, and still starts (SW-1485)`, async ($, on) => {
+    const w = world(
+      on,
+      stubs({
+        [`${WS}/list-workspaces`]: () => ok(FRESH),
+        [`${WS}/start-args`]: () => ok(INTERACTIVE_ARGS),
+        [`${WS}/sessions-full`]: answer,
+        "ccd_session/start_session": () => ok(undefined, "started local_42"),
+      }),
+    );
+    await openPane($);
+    const ui = await mountPane($);
+    await tap(ui, "start:empty");
+    expect(w.calls.find((c) => c.key === `${WS}/sessions-full`)?.args).toEqual({
+      path: "/ws/empty",
+    });
+    expect(w.calls.filter((c) => c.key === "ccd_session/start_session")).toHaveLength(1);
+    const warning =
+      "4 of 4 sessions are already running (budget.sessions): this start goes over the limit.";
+    expect(w.toasts.includes(warning)).toBe(warned);
+    await ui.unmount();
+  });
+
 test("no second ▶ Start work while the first is starting (SW-153)", async ($, on) => {
   let release: () => void = () => undefined;
   const gate = new Promise<void>((r) => {

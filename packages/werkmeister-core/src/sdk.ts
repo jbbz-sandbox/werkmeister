@@ -4,6 +4,7 @@
  */
 
 export { type AgentState, clearNotice } from "./agent_state.js";
+export { type SessionCount, sessionsFull } from "./budget_status.js";
 export {
   type CacheSnapshot,
   type PruneDeps,

@@ -1,17 +1,19 @@
 #!/bin/bash
 # Start a wave's workspaces in rank order as the budget fits (SW-1220). next-wave step 5 starts every
 # workspace through it (SW-1313): the first two with --no-fits, then the rest once, in the background.
-# One workspace at a time, each only while fewer than --cap of these workspaces have a session running
+# One workspace at a time, each only while fewer than the cap of these workspaces have a session running
 # (those with every PR open or merged not counted) and `werkmeister budget fits --wait` has said yes (skipped with --no-fits).
 # Usage: start-rest.sh [--cap N] [--no-fits] [<started dir>... --] <workspace dir>...
+#   The cap is the machine's budget.sessions (4 when unset); --cap N replaces it for this run. 0 is no cap (SW-1485).
 #   Dirs before `--` (the wave's starts so far) only count toward the cap; the rest start, in rank order.
 set -uo pipefail
 
-CAP=4
+CAP=
+OVERRIDE=
 FITS=1
 while :; do
   case "${1:-}" in
-    --cap) CAP=$2; shift 2 ;;
+    --cap) CAP=$2 OVERRIDE=$2; shift 2 ;;
     --no-fits) FITS=; shift ;;
     *) break ;;
   esac
@@ -63,6 +65,12 @@ count() {
 # node, not jq: werkmeister always has node, and the plugin's tests run where jq isn't.
 js() { node -e "const fs = require('fs'), [a, b] = process.argv.slice(1), j = () => JSON.parse(fs.readFileSync(a, 'utf8')); $1" "${@:2}"; }
 
+if [ -z "$CAP" ]; then
+  werkmeister budget status --json >"$S/budget.json" 2>/dev/null
+  CAP=$(js "console.log(j().sessions.limit)" "$S/budget.json" 2>/dev/null) ||
+    { CAP=4; echo "can't read budget.sessions from \`werkmeister budget status --json\`: using a cap of 4"; }
+fi
+
 launch() {
   local D=$1 W L m
   W=$(basename "$D")
@@ -92,7 +100,7 @@ for D in "${START[@]}"; do
   W=$(basename "$D")
   said=
   live "$D" && { echo "skipped $W: it already has a live session"; continue; }
-  while count; [ "$RUNNING" -ge "$CAP" ]; do
+  while count; [ "$CAP" != 0 ] && [ "$RUNNING" -ge "$CAP" ]; do
     left=
     [ "$OPEN" = 0 ] || left="$OPEN with open PRs"
     [ "$MERGED" = 0 ] || left="${left:+$left and }$MERGED merged"
@@ -101,7 +109,7 @@ for D in "${START[@]}"; do
     sleep "$POLL"
   done
   if [ -n "$FITS" ]; then
-    werkmeister budget fits "$D" --wait
+    werkmeister budget fits "$D" --wait ${OVERRIDE:+--sessions "$OVERRIDE"}
     case $? in
       0) ;;
       75) echo "skipped $W: budget fits stopped waiting"; continue ;;
