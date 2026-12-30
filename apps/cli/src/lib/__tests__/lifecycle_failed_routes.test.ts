@@ -119,6 +119,22 @@ it("a failed `up` refreshes the routes, without cutting other workspaces' WebSoc
   expect(text).not.toContain("infra proxy-reload");
 });
 
+it("routes a whole `up` from the workspace's own registry, a `--service` start from the machine's", async () => {
+  const repo = path.join(mine, "code", "shop");
+  fs.mkdirSync(path.join(repo, ".werkmeister"), { recursive: true });
+  fs.writeFileSync(path.join(repo, ".git"), "gitdir: elsewhere\n");
+  fs.writeFileSync(
+    path.join(repo, ".werkmeister", "services.yaml"),
+    "services:\n  branch-only:\n    type: api\n",
+  );
+  const e = new SandboxError("no", "COMPOSE_UP_FAILED");
+  await routeFailedStart(e, mine);
+  await routeFailedStart(e, mine, "api");
+  const [[, whole], [, single]] = vi.mocked(generateCaddyfile).mock.calls;
+  expect(Object.keys(whole?.services ?? {})).toEqual(["api", "branch-only"]);
+  expect(single).toBeNull();
+});
+
 it("so does one that ends telling the person to `docker start` a Created container", async () => {
   vi.mocked(getContainerStatus).mockResolvedValue([box("created")]);
   const { e } = await failed(() => up("mine", mine));
