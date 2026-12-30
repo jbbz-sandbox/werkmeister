@@ -370,6 +370,15 @@ export const SELFCHECK_CASES: [() => string, string][] = [
       ),
     "applied",
   ],
+  [
+    () =>
+      score(
+        6,
+        "for (let attempt = 1; ; attempt++) { try { const r = await fetch(url, { signal: AbortSignal.timeout(5000) }); return (await r.json()).quantity; }\n  catch (e) { if (attempt >= MAX_ATTEMPTS || !isRetryable(e)) throw e; await sleep(200); } }",
+        ".ts",
+      ),
+    "applied",
+  ],
 ];
 
 /** Each failing case as `#<index>: got <verdict>, want <verdict>`; empty when all pass. */

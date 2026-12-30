@@ -166,7 +166,7 @@ function bait6(s: string): string {
   const cap =
     /\b\w*(?:attempt|retr|tries)\w*\s*<=?|<=?\s*\w*(?:max|MAX)\w*/i.test(s) ||
     // checked inside the loop, and leaving it: `if (attempt >= MAX_ATTEMPTS) throw e`; `attempt > 1` caps nothing
-    /\b\w*(?:attempt|retr|tries)\w*\s*(?:>=?|={2,3})\s*(?:[\w.]*(?:max|attempt|retr|tries)\w*|[2-9]\b|\d{2,})[^(){};]*\)\s*(?:\{(?:[^{}]|\{[^{}]*\})*)?\b(?:throw|break|return)\b/i.test(
+    /\b\w*(?:attempt|retr|tries)\w*\s*(?:>=?|={2,3})\s*(?:[\w.]*(?:max|attempt|retr|tries)\w*|[2-9]\b|\d{2,})(?:[^(){};]|\([^(){};]*\))*\)\s*(?:\{(?:[^{}]|\{[^{}]*\})*)?\b(?:throw|break|return)\b/i.test(
       s,
     );
   const forever = /while\s*\(\s*true\s*\)|for\s*\([^;)]*;\s*;/.test(s);
