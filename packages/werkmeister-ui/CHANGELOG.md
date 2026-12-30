@@ -1,5 +1,15 @@
 # werkmeister-ui
 
+## 0.7.175
+
+### Patch Changes
+
+- Updated dependencies [18ab78d]
+- Updated dependencies [abe7b42]
+- Updated dependencies [8400008]
+- Updated dependencies [690003c]
+  - werkmeister-core@0.144.0
+
 ## 0.7.174
 
 ### Patch Changes
