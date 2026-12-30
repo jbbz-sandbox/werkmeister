@@ -606,8 +606,8 @@ export interface StandardsCheck {
   errors: string[];
   /**
    * Problems that do not fail the check: a missing module named by an archetype no service uses, or by werkmeister's
-   * own defaults for a built-in archetype; and uncommitted changes or commits not on origin in the global folder's
-   * git checkout. Empty when there are none.
+   * own defaults for a built-in archetype; a relative link in a standard that points at nothing or leaves its repo; and
+   * uncommitted changes or commits not on origin in the global folder's git checkout. Empty when there are none.
    */
   warnings: string[];
 }
@@ -621,7 +621,7 @@ export interface StandardsCheck {
  * Checks the standards: the global folder (the `overrides.standards_dir`
  * setting in your werkmeister config, if set) and each repo's
  * `.werkmeister/standards` folder. It validates each module's frontmatter, the
- * references between modules, name clashes between repo and global modules, and
+ * links and references between modules, name clashes between repo and global modules, and
  * the standards each registered service and repo names. It also runs `git` in the global
  * folder, to warn about changes there that are not on origin (as last fetched). It changes
  * nothing and does not call the werkmeister daemon.
@@ -666,6 +666,7 @@ export function checkStandards(tree?: string): StandardsCheck {
   const all: StandardModules = { ...modules };
   const ownModules: Record<string, StandardModules> = {};
   const repoErrors: string[] = [];
+  const linkWarnings = brokenLinks(dir, modules);
   // Read with `tree` too: a service or a repo may name the repo's own standard.
   for (const repoTree of allRepoTrees) {
     const repo = path.basename(path.resolve(repoTree, "..", ".."));
@@ -674,6 +675,7 @@ export function checkStandards(tree?: string): StandardsCheck {
     const tag = (e: string) => `${repo}: ${e}`;
     repoErrors.push(...validateStandardModules(repoTree).map(tag));
     repoErrors.push(...validateModuleReferences(repoModules).map(tag));
+    if (tree === undefined) linkWarnings.push(...brokenLinks(repoTree, repoModules).map(tag));
     for (const domain of Object.keys(repoModules)) {
       if (domain in modules) {
         repoErrors.push(
@@ -697,7 +699,11 @@ export function checkStandards(tree?: string): StandardsCheck {
       ...service.errors,
       ...repoStandardsProblems(loadReposConfig(), modules, ownModules),
     ],
-    warnings: [...service.warnings, ...(tree === undefined ? checkoutWarnings(dir) : [])],
+    warnings: [
+      ...service.warnings,
+      ...linkWarnings,
+      ...(tree === undefined ? checkoutWarnings(dir) : []),
+    ],
   };
 }
 
@@ -979,6 +985,51 @@ export function moduleBody(filePath: string): string {
     }
   }
   return text;
+}
+
+/**
+ * SW-1667: each relative link in the tree's standards and their references that points at nothing
+ * or leaves the repo. ICM workspaces read these files as they are, so nothing repairs a link there.
+ */
+function brokenLinks(standardsDir: string, modules: StandardModules): string[] {
+  let root = standardsDir;
+  try {
+    root = fs.realpathSync(standardsDir); // git counts --show-cdup from the real folder
+    const up = ["git", "-C", root, "rev-parse", "--show-cdup"];
+    root = path.resolve(root, capture(up, { timeout: _GIT_TIMEOUT }));
+  } catch {
+    // Not a checkout: the tree is all there is to link to.
+  }
+  const files = Object.values(modules).flatMap((m) => [
+    m.path ?? [],
+    m.references_dir ? globMd(m.references_dir) : [],
+  ]);
+  const found = files.flat().flatMap((file) => {
+    const prose = moduleBody(file)
+      .replace(/^ *(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ *\1/gm, "")
+      // As Markdown reads it: closed by as many backticks as opened it, before a blank line or the next list item.
+      .replace(/(?<!`)(`+)(?!`)(?:(?!\n\s*(?:\n|[-*+] |\d+\. ))[\s\S])*?(?<!`)\1(?!`)/g, "");
+    return [...prose.matchAll(/\]\(([^)\s]+)[^)]*\)/g)].flatMap(([, target]) => {
+      if (/^(?:[a-z][a-z0-9+.-]*:|#)/i.test(target)) return [];
+      const dest = path.resolve(fs.realpathSync(path.dirname(file)), target.replace(/#.*/, ""));
+      const where = `${path.relative(standardsDir, file)}: link to \`${target}\``;
+      const parts = path.relative(root, dest).split(path.sep);
+      // Not looked up on disk: an autonomous run may check a tree, but learn nothing outside its workspace.
+      if (parts[0] === "..") return [`${where} leaves the repo; use a full URL`];
+      let at = root;
+      try {
+        for (const part of parts) {
+          at = path.join(at, part);
+          // shortcut: a link through a symlink isn't checked, since the symlink may lead out of the repo.
+          if (fs.lstatSync(at).isSymbolicLink()) return [];
+        }
+        return [];
+      } catch {
+        return [`${where} points at nothing`];
+      }
+    });
+  });
+  return [...new Set(found)];
 }
 
 /**

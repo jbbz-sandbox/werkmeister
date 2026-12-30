@@ -183,7 +183,7 @@ function renderSkill(
   const relPath =
     path.basename(meta["path"]) === "STANDARD.md" ? `${domain}/STANDARD.md` : `${domain}.md`;
   const header = _GENERATED_HEADER.replace("{source}", standardsUrl(src, relPath) || relPath);
-  body = rewriteLinks(body, knownDomains, src);
+  body = rewriteLinks(body, knownDomains, src, path.posix.dirname(relPath));
   // JSON.stringify gives a YAML-safe quoted scalar regardless of glob/quote chars.
   return (
     `---\n` +
@@ -243,9 +243,12 @@ function buildDescription(domain: string, meta: Record<string, any>): string {
 /**
  * Make doc-relative links usable from any workspace (§5.1).
  *
- * A link to a sibling module (`comments.md`) becomes its skill reference;
- * any other relative link becomes the canonical GitHub URL. Absolute URLs
- * pass through untouched.
+ * A link to another module (`../comments/STANDARD.md`, or `comments.md`) becomes
+ * its skill reference; any other relative link becomes the canonical GitHub URL.
+ * Absolute URLs pass through untouched.
+ *
+ * Only a `../` target is read from *dir*, the module's folder in the tree. Any other
+ * is read from the tree's root, where the modules were flat files (SW-1667).
  *
  * With no derivable source the link degrades to its own text — a dangling
  * doc-relative path in a workspace that has no standards checkout is a link
@@ -255,11 +258,13 @@ function rewriteLinks(
   body: string,
   knownDomains: Set<string>,
   src: StandardsSource | null,
+  dir: string,
 ): string {
-  return body.replace(/\[([^\]]*)\]\(([^)\s]+)\)/g, (match, text, target) => {
-    if (/^[a-z]+:\/\//.test(target)) return match;
-    if (target.startsWith("references/")) return match;
-    const domainMatch = /^([a-z0-9-]+)\.md$/.exec(target);
+  return body.replace(/\[([^\]]*)\]\(([^)\s]+)\)/g, (match, text, link) => {
+    if (/^[a-z]+:\/\//.test(link)) return match;
+    if (link.startsWith("references/")) return match;
+    const target = link.startsWith("../") ? path.posix.join(dir, link) : link;
+    const domainMatch = /^([a-z0-9-]+)(?:\.md|\/STANDARD\.md(?:#.*)?)$/.exec(target);
     if (domainMatch && knownDomains.has(domainMatch[1])) {
       return `\`${skillNameFor(domainMatch[1])}\``;
     }
