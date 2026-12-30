@@ -48,6 +48,10 @@ Don't run the `npx` line inside a checkout of the werkmeister repo. npx runs the
 To add your own repo and tracker project, follow [Add a repo and a project](onboarding.md). [Setting up a repo](repo-setup.md) has the fragment checklist.
 :::
 
+::: tip
+Setting up werkmeister for a whole team? Create an [organization repo](teams.md#the-organization-repo) for your shared standards and projects. There is a [template](https://github.com/jbbz-sandbox/werkmeister-org-template) to start from.
+:::
+
 ## 2. Create a workspace
 
 ```bash

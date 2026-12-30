@@ -45,6 +45,8 @@ Several people can work against one Kubernetes baseline. `werkmeister infra inte
 
 One git repo holds the config your whole team shares. Each machine has one checkout of it, and `overrides.standards_dir` names that checkout. A team that already has a standards repo adds a `.werkmeister/` folder to it.
 
+**Starting without one?** Create yours from the [organization repo template](https://github.com/jbbz-sandbox/werkmeister-org-template). It holds three starter standards, example config and setup steps. It is copied once: later changes to the template don't reach your repo, so new starter standards are announced in the release notes.
+
 ```text
 acme-standards/                   overrides.standards_dir points here
   comments/STANDARD.md            coding standards, one folder each
