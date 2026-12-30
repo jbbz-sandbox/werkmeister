@@ -14,7 +14,15 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { findRecordRoot } from "./dot_dir.js";
-import { EXEC_OPTIONS, programAt, type Scope, shellScript, simpleCommands } from "./shell_scan.js";
+import {
+  EXEC_OPTIONS,
+  programAt,
+  type Scope,
+  SHELL_KEYWORDS,
+  type SimpleCommand,
+  shellScript,
+  simpleCommands,
+} from "./shell_scan.js";
 
 export const SED_IN_PLACE = /^(-[nErsualz]*[iI]|--in-place)/;
 // Only switches that take no value may come before the `i`, so `-Mstrict` and `-e` scripts don't match.
@@ -104,12 +112,61 @@ class Vars {
   }
 }
 
+/** *words* with the wrapper forms `programAt` misses spelled as it knows them: `/usr/bin/env`, xargs's `-0I {}`. */
+export function plainWrappers(words: string[]): string[] {
+  const x = words.findIndex((w) => path.posix.basename(w) === "xargs");
+  const plain = words.flatMap((w, n) =>
+    x >= 0 && n > x && /^-[0prtx]+[IdLnPs]$/.test(w) ? [w.slice(0, -1), `-${w.slice(-1)}`] : [w],
+  );
+  for (let k = programAt(plain); k >= 0; k = programAt(plain)) {
+    const base = path.posix.basename(plain[k]);
+    const isWrapper = programAt([base, "x"]) === 1;
+    if (base === plain[k] || !isWrapper) break;
+    plain[k] = base;
+  }
+  return plain;
+}
+
+/**
+ * *command* with a folder fresh from `mktemp -d` written out: the scanner keeps no substitution's or pipe's output, so
+ * it would count as any unknown path. Only with one `cp` of plain paths, and for `pushd` only when that is the whole
+ * command: the shell has too many ways back (`pushd +1`, `~-`, `… & cp`) to list the ones to refuse.
+ */
+function withTempDirs(command: string): string {
+  if (command.includes("TMPDIR")) return command;
+  const fresh = path.join(os.tmpdir(), "mktemp-d");
+  return command
+    .replace(
+      /^\s*pushd\s+("?)\$\(mktemp -d\)\1(?=(\s*>\s*\/dev\/null)?\s*(;|&&|\n)\s*cp(?: +-[aprRf]+)*(?: +[\w./][\w./-]*)+\s*$)/,
+      () => `pushd ${fresh}`,
+    )
+    .replace(
+      /^\s*mktemp -d \| xargs -I ?\{\} +(cp(?: +-[aprRf]+)*(?: +[\w./{}][\w./{}-]*)+)(?= *(?:$|[;|\n]|&&))/,
+      (_, copy) => `mktemp -d | ${copy.replaceAll("{}", fresh)}`,
+    );
+}
+
+/** *commands* with each loop's body a second time: what it assigns late reaches its earlier commands. */
+function withLoops(commands: SimpleCommand[]): (SimpleCommand & { again?: boolean })[] {
+  const steps: (SimpleCommand & { again?: boolean })[] = [];
+  let open = 0;
+  let start = 0;
+  for (const command of commands) {
+    if (command.words[0] === "do" && open++ === 0) start = steps.length;
+    steps.push(command);
+    if (command.words[0] === "done" && open > 0 && --open === 0)
+      steps.push(...steps.slice(start).map((step) => ({ ...step, again: true })));
+  }
+  return steps;
+}
+
 /** *args* with the files xargs adds, when *prefix* runs it: at the end, or in place of `-I`'s placeholder. */
 function xargsFilled(prefix: string[], args: string[]): string[] {
   if (!prefix.includes("xargs")) return args;
   const option = /^(?:-[0prtx]*[Ii]|--replace=?)(.*)$/;
   const n = prefix.findIndex((w) => option.test(w));
-  if (n < 0) return [...args, XARGS_FILES];
+  // Twice: xargs may add a source and a destination.
+  if (n < 0) return [...args, XARGS_FILES, XARGS_FILES];
   const mark = option.exec(prefix[n])?.[1] || (prefix[n].endsWith("I") && prefix[n + 1]) || "{}";
   // In a script (`sh -c 'echo x > {}'`) it counts as a file in the cwd: an unknown redirect target would pass.
   return args.map((a) => a.split(mark).join(/[\s>]/.test(a) ? `./${XARGS_FILES}` : XARGS_FILES));
@@ -204,13 +261,17 @@ function gitDeny(args: string[], cwd: string | null): string | null {
 }
 
 function commandDeny(
-  words: string[],
+  raw: string[],
   cwd: string | null,
   depth: number,
   fill: (word: string) => string,
 ): string | null {
+  const words = plainWrappers(raw);
   const k = programAt(words);
   if (k < 0 || depth > 4) return null;
+  // `command -v cp mv` looks the names up and runs nothing. Not after a wrapper: `env -u command -v cp x y` copies.
+  const first = words.findIndex((w) => !SHELL_KEYWORDS.has(w));
+  if (words[first] === "command" && /^-p?[vV]$/.test(words[first + 1] ?? "")) return null;
   const name = path.posix.basename(words[k]);
   const args = xargsFilled(words.slice(0, k), words.slice(k + 1));
   if (name === "git") return gitDeny(args, cwd);
@@ -248,13 +309,13 @@ function commandDeny(
 }
 
 /** A shell's folder, null when unknown, and the ones `pushd` left for `popd`. */
-interface Dirs {
+export interface Dirs {
   cwd: string | null;
   stack: (string | null)[];
 }
 
 /** Where `cd`, `pushd` or `popd` with *args* goes. A `pushd` or `popd` it can't follow counts as staying. */
-function changeDir(name: string, args: string[], { cwd, stack }: Dirs): Dirs {
+export function changeDir(name: string, args: string[], { cwd, stack }: Dirs): Dirs {
   if (name === "cd") {
     const to = args.find((a) => !/^-./.test(a)) ?? "~";
     return { cwd: to === "-" ? null : resolveWord(to, cwd), stack };
@@ -276,19 +337,49 @@ export function editDeny(
   depth = 0,
   outer = (word: string) => word,
 ): string | null {
-  const dirs = new Map<Scope, Dirs>();
+  const reason = lineDeny(command, start, depth, outer, false);
+  // A second walk, not a changed first one: an `eval` that never runs must not hide the value set before it.
+  return reason ?? (/\beval\b/.test(command) ? lineDeny(command, start, depth, outer, true) : null);
+}
+
+/** One walk over *command*; with *evals*, what an `eval` assigns holds for the commands after it. */
+function lineDeny(
+  command: string,
+  start: string | null,
+  depth: number,
+  outer: (word: string) => string,
+  evals: boolean,
+): string | null {
+  let dirs = new Map<Scope, Dirs>();
+  let afterLoop: typeof dirs | null = null;
   const dirsOf = (s: Scope): Dirs =>
     dirs.get(s) ?? (s.parent ? dirsOf(s.parent) : { cwd: start, stack: [] });
   const vars = new Vars(outer);
-  for (const { words: raw, writes, scope } of simpleCommands(command)) {
+  // An inner script can't see what the outer command set, such as TMPDIR.
+  const line = depth === 0 ? withTempDirs(command) : command;
+  for (const step of withLoops(simpleCommands(line))) {
+    const { words: raw, writes, scope, again } = step;
+    if (again && !afterLoop) {
+      // The second time round moves on a copy, so the commands after the loop see one round's moves.
+      const here = dirsOf(scope);
+      afterLoop = dirs;
+      dirs = new Map([[scope, here]]);
+    } else if (!again && afterLoop) {
+      dirs = afterLoop;
+      afterLoop = null;
+    }
     const { cwd } = dirsOf(scope);
     const words = raw.map((w) => vars.expand(w, scope));
     const target = writes
       .map((w) => vars.expand(w, scope))
       .find((w) => inCodeWorktree(resolveWord(w, cwd)));
     if (target !== undefined) return editReason("A shell redirect into", target);
-    vars.assign(words, scope);
     const k = programAt(words);
+    // The second time round, a loop's variables already hold what its body left in them.
+    if (!again) vars.assign(words, scope);
+    if (!again && evals && words[k] === "eval")
+      for (const inner of simpleCommands(words.slice(k + 1).join(" ")))
+        vars.assign(inner.words, scope);
     if (/^(cd|pushd|popd)$/.test(words[k] ?? "")) {
       dirs.set(scope, changeDir(words[k], words.slice(k + 1), dirsOf(scope)));
       continue;

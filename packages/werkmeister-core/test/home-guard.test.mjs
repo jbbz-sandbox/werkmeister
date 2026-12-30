@@ -181,6 +181,182 @@ test("tells a search pattern from a searched path", () => {
     assert.match(deny(bash(command)) ?? "allowed", /refused/, command);
 });
 
+/** Checks *refused* and *allowed* shell lines against the guard in this process. */
+function checkLines(refused, allowed) {
+  for (const command of refused) assert.match(deny(bash(command)) ?? "allowed", /refused/, command);
+  for (const command of allowed) assert.equal(deny(bash(command)), null, command);
+}
+
+test("SW-1701: sees the reader behind a wrapper's path or bundled xargs options", () =>
+  checkLines(
+    [
+      "/usr/bin/env cat ~/.werkmeister/secrets.env",
+      "/usr/bin/env -i /usr/bin/nice cat ~/.werkmeister/secrets.env",
+      "/usr/bin/env bash -c 'cat ~/.werkmeister/secrets.env'",
+      "ls | xargs -0I {} cat ~/.werkmeister/{}",
+    ],
+    [
+      "/usr/bin/env HOME=/tmp/x bash -c 'cat ~/.werkmeister/secrets.env'",
+      "/usr/bin/env cat docs/a.md",
+    ],
+  ));
+
+test("SW-1701: a pattern attached to its option leaves every operand a file", () =>
+  checkLines(
+    [
+      "grep -etoken ~/.werkmeister/secrets.env",
+      "grep -ecafe ~/.werkmeister/secrets.env", // ends in an option letter
+      "grep -Eietoken ~/.werkmeister/secrets.env",
+      "grep -fpatterns ~/.werkmeister/secrets.env",
+      "rg -etoken ~/.werkmeister/secrets.env",
+      "sed -n -es/a/b/p ~/.werkmeister/secrets.env",
+      "awk -fprog.awk ~/.werkmeister/secrets.env",
+      "sed -i.bake s/a/b/ ~/.werkmeister/secrets.env",
+      "rg -tcafe token ~/.werkmeister",
+      "jq -er .a ~/.werkmeister/secrets.env",
+      "jq -e .a ~/.werkmeister/secrets.env",
+    ],
+    [
+      "grep -etoken docs/a.md",
+      "grep -rn -e'~/.werkmeister' docs",
+      "rg -tcafe '~/.werkmeister' docs",
+    ],
+  ));
+
+test("SW-1701: refuses a Grep and a recursive grep over a folder above ~/.werkmeister", () => {
+  for (const call of [
+    ["Grep", { pattern: "token", path: home }],
+    ["Grep", { pattern: "token", path: "~" }],
+    ["Grep", { pattern: "token", path: "/" }],
+    ["Grep", { pattern: "token", path: home, glob: "*.env" }],
+    bash("grep -rn token ~"),
+    bash("cd ~ && grep -r token ."),
+    bash("cd ~ && grep -r token"),
+    bash("rg --hidden token ~"),
+    bash("rg -uu token ~"),
+    bash("cd ~ && rg -. token"),
+  ])
+    assert.match(deny(call) ?? "allowed", /refused/, JSON.stringify(call));
+  for (const call of [
+    ["Grep", { pattern: "token", path: path.join(home, "features") }],
+    ["Grep", { pattern: "token" }],
+    ["Glob", { path: home, pattern: "features/*/BRIEF.md" }],
+    bash("grep -rn token ~/features"),
+    bash("grep token ~/notes.md"),
+    bash("rg token ~"), // skips dot folders
+    bash("ls ~"),
+  ])
+    assert.equal(deny(call), null, JSON.stringify(call));
+});
+
+test("SW-1701: checks each path of a brace list", () =>
+  checkLines(
+    [
+      "cat ~/.werkmeister/standards/{a,../secrets.env}",
+      "cat ~/.werkmeister/standards/{a,{b,../secrets}.env}",
+      "cat {docs/a.md,~/.werkmeister/secrets.env}",
+      "cat ~/.{config,werkmeister}/secrets.env",
+      "cd ~/.werkmeister/standards && cat {a,../secrets.env}",
+    ],
+    [
+      "cat ~/.werkmeister/standards/{typescript,testing}/STANDARD.md",
+      "cat docs/{a,b}.md",
+      `cat ${"{a,b}".repeat(40)}`, // 2^40 paths: must not expand them all
+    ],
+  ));
+
+test("SW-1701: follows pushd and popd with the edit guard's folder stack", () =>
+  checkLines(
+    [
+      "cd ~/.werkmeister; pushd /tmp; popd; cat secrets.env",
+      "pushd ~/.werkmeister; pushd /tmp; popd; cat secrets.env",
+      "pushd ~/.werkmeister >/dev/null; pushd /tmp; pushd; cat secrets.env",
+      'pushd ~/.werkmeister; pushd "$X"; popd; cat secrets.env',
+      "pushd ~/.werkmeister; pushd docs/$X; popd; cat secrets.env",
+      "cd ~/.werkmeister; pushd /tmp; popd; eval 'cat secrets.env'",
+      // Refused before too: the popd may never run, and zsh's bare pushd goes home.
+      "pushd ~/.werkmeister; false && popd; cat secrets.env",
+      "pushd -- ~/.werkmeister; cat secrets.env",
+      "pushd ~/.werkmeister/$X; cat a",
+      "pushd; cat .werkmeister/secrets.env",
+    ],
+    [
+      "pushd /tmp; popd; cat .werkmeister/services.yaml",
+      "pushd ~/.werkmeister/standards; pushd /tmp; popd; cat a.md",
+      "export HOME=/tmp/x; cd ~/.werkmeister; pushd /tmp; popd; cat secrets.env",
+    ],
+  ));
+
+test("SW-1701: a here-string's text is no file, unless something may open it", () =>
+  checkLines(
+    [
+      "xargs cat <<< ~/.werkmeister/secrets.env",
+      "while read -r f; do cat $f; done <<< ~/.werkmeister/secrets.env",
+      "cat <<< ~/.werkmeister/secrets.env | xargs cat",
+      "f=$(cat <<< ~/.werkmeister/secrets.env); cat $f",
+      "f=$(bash -c 'cat <<< ~/.werkmeister/secrets.env')",
+      "bash <<< ~/.werkmeister/run.sh",
+      "cat < ~/.werkmeister/secrets.env <<< x",
+      "cat ~/.werkmeister/secrets.env <<< x",
+    ],
+    ["grep -c werkmeister <<< '~/.werkmeister/secrets.env'", "cat <<< ~/.werkmeister/secrets.env"],
+  ));
+
+test("SW-1701: a heredoc body that can change HOME is not excused", () =>
+  checkLines(
+    [
+      "export -n HOME\nbash -c 'cat ~/.werkmeister/secrets.env'",
+      "declare +x HOME\nbash -c 'cat ~/.werkmeister/secrets.env'",
+      `read -r HOME <<< ${home}\ncat ~/.werkmeister/secrets.env`,
+      `readonly HOME=${home}\ncat ~/.werkmeister/secrets.env`,
+      `eval HOME=${home}\ncat ~/.werkmeister/secrets.env`,
+      `eval "HO""ME=${home}"\ncat ~/.werkmeister/secrets.env`,
+      `printf -v HOME %s ${home}\ncat ~/.werkmeister/secrets.env`,
+      `for HOME in ${home}; do cat ~/.werkmeister/secrets.env; done`,
+      `HOME=${home}\ncat ~/.werkmeister/secrets.env`,
+      ". ./setup.sh\ncat ~/.werkmeister/secrets.env",
+      `echo "\${ HOME=${home}; }"\ncat ~/.werkmeister/secrets.env`, // bash 5.3 runs it in this shell
+      `echo "\${|HOME=${home}; }"\ncat ~/.werkmeister/secrets.env`,
+      `echo "$\\\n{ HOME=${home}; }"\ncat ~/.werkmeister/secrets.env`, // the shell joins the lines first
+    ]
+      .map((body) => `HOME=/tmp/x bash <<'EOF'\n${body}\nEOF`)
+      .concat(
+        // zsh's `::=` assigns inside any word.
+        `HOME=/tmp/x zsh <<'EOF'\necho \${HOME::=${home}}\ncat ~/.werkmeister/secrets.env\nEOF`,
+        `HOME=/proc/self/root${home} bash <<'EOF'\ncat ~/.werkmeister/secrets.env\nEOF`,
+        `HOME=/tmp/../proc/self/root${home} bash <<'EOF'\ncat ~/.werkmeister/secrets.env\nEOF`,
+      ),
+    ["HOME=/tmp/x bash <<'EOF'\nwerkmeister project list\ncat ~/.werkmeister/config.yaml\nEOF"],
+  ));
+
+test("SW-1701: a heredoc fed to `HOME=… bash` runs with that HOME", () =>
+  checkLines(
+    [
+      `HOME=/tmp/x bash <<'EOF'\ncat ${real}/secrets.env\nEOF`,
+      `HOME=${home} bash <<'EOF'\ncat ~/.werkmeister/secrets.env\nEOF`,
+      "HOME=/tmp/x bash <<EOF\ncat $HOME/.werkmeister/secrets.env\nEOF", // the outer shell fills it in
+      "HOME=/tmp/x bash <<'EOF'\ntrue\nEOF\ncat ~/.werkmeister/secrets.env\ncat <<'EOF'\nEOF",
+      "HOME=/tmp/x bash <<'EOF'; cat ~/.werkmeister/secrets.env\ntrue\nEOF",
+      "bash <<'EOF'\ncat ~/.werkmeister/secrets.env\nEOF",
+      // Bypasses: `~` is the person's folder again once the shell moves or HOME is gone.
+      `HOME=. bash <<'EOF'\ncd ${home}\ncat ~/.werkmeister/secrets.env\nEOF`,
+      "HOME=/tmp/x bash <<'EOF'\nunset HOME\ncat ~/.werkmeister/secrets.env\nEOF",
+      "HOME=/tmp/x bash <<'EOF'\nenv -u HOME bash -c 'cat ~/.werkmeister/secrets.env'\nEOF",
+    ],
+    [
+      "HOME=/tmp/x bash <<'EOF'\ncat ~/.werkmeister/services.yaml\nEOF",
+      "HOME=/tmp/x bash <<'EOF'\ncat $HOME/.werkmeister/services.yaml\nEOF\n",
+      "HOME=/tmp/x bash <<'EOF'\ncat ${HOME}/.werkmeister/services.yaml\nEOF",
+      "HOME=/tmp/x bash <<EOF\ncat ~/.werkmeister/secrets.env\nEOF",
+    ],
+  ));
+
+test("SW-1701: rg's --color takes its value from the next word", () =>
+  checkLines(
+    ["rg --color never token ~/.werkmeister", "rg --colors match:none token ~/.werkmeister"],
+    ["rg --color never '~/.werkmeister' docs", "rg --color=never '~/.werkmeister' docs"],
+  ));
+
 test("follows a relocated config folder", () => {
   const prev = process.env.WERKMEISTER_CONFIG_FILE;
   process.env.WERKMEISTER_CONFIG_FILE = path.join(tmp, "moved", "config.yaml");
