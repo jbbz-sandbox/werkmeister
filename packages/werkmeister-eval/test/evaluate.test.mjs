@@ -116,6 +116,25 @@ test("grid on a harness with no cost needs --cap-trials", async () => {
   assert.match(r.stderr, /codex reports no cost: state --cap-trials N/);
 });
 
+test("a plain run has a run file of its own, so resuming never mixes the two kinds", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "w9r-sd-"));
+  const standards = fileURLToPath(new URL("fixtures/standards", import.meta.url));
+  // a cap of 0 names the run and starts no trial
+  const tag = async (...args) => {
+    const common = ["--harness", "claude", "--cap-trials", "0", "--results-dir", dir];
+    const r = await runCli([...args, ...common, "--standards-dir", standards]);
+    return /done \[(.+?)\]/.exec(r.stdout)?.[1];
+  };
+  try {
+    assert.equal(await tag("grid", "--model", "m"), "grid-claude-m");
+    assert.equal(await tag("grid", "--model", "m", "--kind", "plain"), "grid-plain-claude-m");
+    assert.equal(await tag("smoke", "--models", "m"), "smoke-claude");
+    assert.equal(await tag("smoke", "--models", "m", "--kind", "plain"), "smoke-plain-claude");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("grid refuses an unknown --kind before it starts a trial", async () => {
   const r = await runCli(["grid", "--harness", "claude", "--model", "m", "--kind", "other"]);
   assert.notEqual(r.code ?? 0, 0);
