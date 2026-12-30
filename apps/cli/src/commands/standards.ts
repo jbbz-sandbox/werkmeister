@@ -36,8 +36,12 @@ function fixtureRefusal(tree: string): string | null {
   if (!isFixture()) return null;
   if (!resolveFlag([process.cwd(), ...flagBases()], tree).file)
     return `${tree} is not a folder below the workspace or the fixture`;
+  return symlinkRefusal(tree);
+}
+
+/** The loader follows links, and prints the file names it finds; `check` also names the keys of projects.yaml. */
+function symlinkRefusal(tree: string): string | null {
   if (!fs.statSync(tree, { throwIfNoEntry: false })?.isDirectory()) return null;
-  // The loader follows links, and prints the file names it finds.
   const entries = fs.readdirSync(tree, { recursive: true, withFileTypes: true });
   return entries.some((e) => e.isSymbolicLink())
     ? `${tree} holds a symlink, which could lead out of the workspace`
@@ -78,9 +82,10 @@ function unattendedRefusal(args: Record<string, unknown>): string | null {
   const ws = findRecordRoot(process.cwd());
   if (!ws || !readAutonomous(ws)) return null;
   const flag = ["tree", "repo"].find((k) => args[k] && !inside(ws, path.resolve(String(args[k]))));
-  return flag
-    ? `An autonomous workspace's --${flag} must be a folder inside the workspace, not '${args[flag]}'.`
-    : null;
+  if (flag)
+    return `An autonomous workspace's --${flag} must be a folder inside the workspace, not '${args[flag]}'.`;
+  const held = args["tree"] ? symlinkRefusal(path.resolve(String(args["tree"]))) : null;
+  return held && `--tree: ${held}`;
 }
 
 export async function run(args: Record<string, unknown>): Promise<void> {
