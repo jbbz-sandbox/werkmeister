@@ -493,6 +493,7 @@ imported, to keep the import graph light. It carries a `ponytail:` comment sayin
   `validateStandardModules` (frontmatter integrity, summary/applies_to/phase shape,
   domain-matches-location) + `validateModuleReferences` (dead pointers, lingering
   `TODO(graduate)` markers, placeholder `canonical: TODO`, unlinked references) +
+  `brokenLinks` (relative links that point at nothing or leave the repo; a warning) +
   `serviceStandardsProblems` (services.yaml ↔ standards drift; an archetype no service uses, or
   a missing module that werkmeister's own defaults name for a built-in archetype, gives a
   warning, not an error). Scans files directly, upstream
