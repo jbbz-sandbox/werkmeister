@@ -90,6 +90,8 @@ Warns about routed hostnames that do not resolve to 127.0.0.1 on this machine an
 .PP
 \fBIf compose gives up with a container left Created\fR (its 20\-minute limit ran out under load, and the container was created but never started), \fBup\fR starts that container itself, warns \fBdocker compose gave up with <name> left Created; started it directly\fR, and carries on. It doesn't when another of the feature's containers failed (exited non\-zero or unhealthy), since compose holds its dependents back on purpose: then the compose failure stands. A container that still won't start fails the command, naming it and the \fBdocker start <name>\fR that starts it by hand.
 .PP
+\fBIf the containers fail to start\fR, the command refreshes the proxy routes, with or without \fB\-\-service\fR, then exits with the error. A container of the workspace that you then start by hand is reachable on its URL. If the refresh fails too, or Caddy is stopped, a warning names \fBwerkmeister infra proxy\-reload\fR.
+.PP
 \fBIf every slot is taken\fR (12 by default, \fBfeature_slots.count\fR), the command exits with an error. Free a slot by running \fBwerkmeister feature down\fR on another feature.
 .PP
 \fB`\-\-service <name>`\fR starts only that one service, the way the PR gate starts it (one per call: a repeated \fB\-\-service\fR is refused), and prints \fBStarted <feature>\-<name>\fR.

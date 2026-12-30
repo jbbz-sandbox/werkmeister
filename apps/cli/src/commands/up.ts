@@ -19,6 +19,7 @@ import {
   insideOwnContainer,
   refreshWorkspaceSettings,
   reloadProxy,
+  routeFailedStart,
   serviceHosts,
   startService,
   up as upFeature,
@@ -117,7 +118,12 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     )
       refreshWorkspaceSettings(workspace);
     // park: a timed-out wait keeps its queue place and the grant starts it (SW-701).
-    await startService(feature, workspace, service, undefined, { park: true });
+    try {
+      await startService(feature, workspace, service, undefined, { park: true });
+    } catch (e) {
+      await routeFailedStart(e, workspace, service);
+      throw e;
+    }
     // startService skips Caddy (gate path); unrouted, the cookie hits another feature (SW-338).
     // Only this service's routes (and its deps') are checked in /etc/hosts (SW-1302).
     await reloadProxy({ hosts: serviceHosts(workspace, service) });

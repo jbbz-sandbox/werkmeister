@@ -62,6 +62,8 @@ The local services come from the workspace's `.werkmeister/workspace.yml` (via `
 
 **If compose gives up with a container left Created** (its 20-minute limit ran out under load, and the container was created but never started), `up` starts that container itself, warns `docker compose gave up with <name> left Created; started it directly`, and carries on. It doesn't when another of the feature's containers failed (exited non-zero or unhealthy), since compose holds its dependents back on purpose: then the compose failure stands. A container that still won't start fails the command, naming it and the `docker start <name>` that starts it by hand.
 
+**If the containers fail to start**, the command refreshes the proxy routes, with or without `--service`, then exits with the error. A container of the workspace that you then start by hand is reachable on its URL. If the refresh fails too, or Caddy is stopped, a warning names `werkmeister infra proxy-reload`.
+
 **If every slot is taken** (12 by default, `feature_slots.count`), the command exits with an error. Free a slot by running `werkmeister feature down` on another feature.
 
 **`--service <name>`** starts only that one service, the way the PR gate starts it (one per call: a repeated `--service` is refused), and prints `Started <feature>-<name>`.
