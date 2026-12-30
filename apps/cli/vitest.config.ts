@@ -35,6 +35,8 @@ export default defineConfig({
       // shortcut: a port-0 listener can be handed 65535 on macOS; bind-and-close one (SW-708) if that flakes.
       WERKMEISTER_HOST: "http://127.0.0.1:65535",
       WERKMEISTER_DAEMON_RETRY_MS: "500",
+      // Core's failing stub: the real gh reaches GitHub, and writes under a test's HOME after it exits (SW-1702).
+      WERKMEISTER_GH_BIN: new URL("test/no-gh.sh", coreDir).pathname,
     },
     // Read only with `--coverage` (`test:coverage`, SW-405); plain `vitest run` measures nothing.
     coverage: {
