@@ -249,6 +249,12 @@ const GENERATED_FILE_SOURCE =
 const HOME_READS =
   "Never read the person's real `~/.werkmeister`, with a shell command or a tool: a hook refuses it. To learn what is configured, read the repo's own `.werkmeister/services.yaml`, run `werkmeister project list` or `werkmeister machine config` (it masks secrets, so a run may use it, `--show` included), or ask the person.";
 
+// SW-1687: shell output (source, docs, contracts, tickets) took 100K to 340K tokens of a run; the rule stood only in the test steps.
+const LONG_OUTPUT =
+  "Long command output (source files, docs, contracts, ticket text, test logs) goes to a file: read back only the part you need. Send broad reading or measuring to a subagent.";
+const GROUP_READS =
+  "In a grouped PR, read one ticket's code at a time, not the whole group's up front.";
+
 /** Step 0 of the first stage: start the issue when there is one, then fill the brief. */
 function firstStep(hasIssue: boolean): string {
   const brief = `${WRITE_BRIEF} ${OUT_OF_SCOPE} ${GENERATED_FILE_SOURCE}`;
@@ -294,6 +300,8 @@ function renderContract(
     "",
     `Do NOT load: ${c.doNotLoad}`,
     ...(step0 ? [HOME_READS] : []),
+    LONG_OUTPUT,
+    ...(v.group.length ? [GROUP_READS] : []),
     "",
     "## Process",
     // Step 0, so the contracts' own "steps 1–3" references keep their numbers.
@@ -803,6 +811,8 @@ export function exportWorkflow(
         out.push("## Do not load", line.slice("Do NOT load: ".length));
       } else if (
         line !== HOME_READS &&
+        line !== LONG_OUTPUT &&
+        line !== GROUP_READS &&
         !(section === "Process" && line.startsWith("0. ")) &&
         !(section === "Human check" && line === ask)
       ) {

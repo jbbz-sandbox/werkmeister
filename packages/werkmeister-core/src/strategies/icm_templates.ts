@@ -145,7 +145,7 @@ const TEST_TAIL =
   "A skipped test is not a pass: name each one with its skip reason, and run it where it can run (the workspace container) or say where it will (the gate, CI). " +
   // SW-334: `cmd1 && cmd2 > log` redirects only cmd2; the group sends the whole chain to the log.
   // SW-526: a background job's notice carries the exit code; a trailing echo would make it always read 0.
-  'Redirect output to a file as one group, so every command in an `&&` chain lands there. For a background job (`run_in_background`) write background: `{ <test command>; } > <log> 2>&1` and read the exit code from the job\'s completion notice; for a foreground call write foreground: `{ <test command>; } > <log> 2>&1; echo "exit $?"`. Read back only the failing slice. ' +
+  'Redirect output to a file as one group, so every command in an `&&` chain lands there. For a background job (`run_in_background`) write background: `{ <test command>; } > <log> 2>&1` and read the exit code from the job\'s completion notice; for a foreground call write foreground: `{ <test command>; } > <log> 2>&1; echo "exit $?"`. ' +
   // SW-764: a stalled background job sends no notice, so waiting on one never ends by itself.
   "For a background test or gate job you wait on, check its log's last-write time: after 10 minutes with no write, stop it and rerun it once, then tell the person if it stalls again; stop a `--detach` gate with the `kill <pid>` its log prints. " +
   BACKGROUND_LOG;
