@@ -138,6 +138,21 @@ test("smoke trials and invalid ones stay out of the cells", () => {
   assert.equal(s.runs[0].trials, 30);
 });
 
+test("this suite's Haiku 4.5 counts fill the reproduction table, over tasks 1-3 only", () => {
+  const haiku = { model: "claude-haiku-4-5", harness: "claude" };
+  const rows = ["A", "F"].flatMap((a) =>
+    [1, 3, 4].flatMap((b) => cell(a, b, a === "F" ? 10 : 0, haiku)),
+  );
+  const plain = cell("F", 2, 10, { ...haiku, kind: "plain" });
+  const t = renderTables(buildSummary(new Map([["grid-claude-x", [...rows, ...plain]]]), []));
+  assert.deepEqual(t["standards-delivery-reproduction"].split("\n").slice(2), [
+    "| A | – | 0/20 |",
+    "| F | – | 20/20 |",
+    "| H | – | not run yet |",
+  ]);
+  assert.match(t["standards-delivery-claude"], /\| F \|.* \| \+1\.00 \(no spread\) \|/);
+});
+
 test("renderTables is stable for a fixture summary", () => {
   const plain = { harness: "claude", kind: "plain", n: 5 };
   const s = buildSummary(
