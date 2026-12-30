@@ -108,16 +108,13 @@ test("a branch-only service's archetype adds no MCP server; a machine one still 
 
 test("services.local.yaml stays in the werkmeister home when WERKMEISTER_SERVICES_YAML points elsewhere", async () => {
   const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "services-elsewhere-"));
-  const prev = process.env.WERKMEISTER_SERVICES_YAML;
-  process.env.WERKMEISTER_SERVICES_YAML = path.join(elsewhere, "services.yaml");
   try {
     await withSandboxHome((home) => {
+      process.env.WERKMEISTER_SERVICES_YAML = path.join(elsewhere, "services.yaml");
       assert.equal(sandboxHome(), home);
       assert.equal(servicesLocalYamlPath(), path.join(home, "services.local.yaml"));
     });
   } finally {
-    if (prev === undefined) delete process.env.WERKMEISTER_SERVICES_YAML;
-    else process.env.WERKMEISTER_SERVICES_YAML = prev;
     fs.rmSync(elsewhere, { recursive: true, force: true });
   }
 });
@@ -125,11 +122,10 @@ test("services.local.yaml stays in the werkmeister home when WERKMEISTER_SERVICE
 test("a services.local.yaml left beside a moved services.yaml is named, with where it goes now", async () => {
   const { syncRegistry } = await import("../dist/registry_sync.js");
   const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "services-elsewhere-"));
-  const prev = process.env.WERKMEISTER_SERVICES_YAML;
-  process.env.WERKMEISTER_SERVICES_YAML = path.join(elsewhere, "services.yaml");
   fs.writeFileSync(path.join(elsewhere, "services.local.yaml"), "services: {}\n");
   try {
     await withSandboxHome(async (home) => {
+      process.env.WERKMEISTER_SERVICES_YAML = path.join(elsewhere, "services.yaml");
       const reporter = collectingReporter();
       await withReporter(reporter, async () => syncRegistry({ checkOnly: true }));
       assert.match(
@@ -140,8 +136,6 @@ test("a services.local.yaml left beside a moved services.yaml is named, with whe
       );
     });
   } finally {
-    if (prev === undefined) delete process.env.WERKMEISTER_SERVICES_YAML;
-    else process.env.WERKMEISTER_SERVICES_YAML = prev;
     fs.rmSync(elsewhere, { recursive: true, force: true });
   }
 });

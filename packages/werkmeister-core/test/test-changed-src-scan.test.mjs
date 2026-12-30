@@ -6,7 +6,11 @@ import { selectTests } from "../test-changed.mjs";
 
 const pkgDir = path.resolve(import.meta.dirname, "..");
 const pick = (...changed) => selectTests({ changed, pkg: "packages/werkmeister-core", pkgDir });
-const ENV_SCANS = ["test/fixture-env.test.mjs", "test/temp-home-path-overrides.test.mjs"];
+const ENV_SCANS = [
+  "test/fixture-env.test.mjs",
+  "test/temp-home-path-overrides.test.mjs",
+  "test/exported-path-overrides.test.mjs",
+];
 
 test("a core src change picks every test that scans src", () => {
   const file = "packages/werkmeister-core/src/harness/cursor/sessions.ts";

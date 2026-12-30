@@ -20,6 +20,21 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before } from "node:test";
 
+// The shell's would list the person's real workspaces. Dropped on load, not in withSandboxHome: tests set
+// their own before calling it (SW-1677).
+delete process.env.WERKMEISTER_WORKSPACES_ROOT;
+
+/** Path overrides core takes before the werkmeister home; env.sh exports a person's real ones (SW-1677). */
+const PATH_OVERRIDES = [
+  "WERKMEISTER_CACHE_FILE",
+  "WERKMEISTER_CERTS_DIR",
+  "WERKMEISTER_MODEL_PRICING_YAML",
+  "WERKMEISTER_PORTS_YAML",
+  "WERKMEISTER_REPOS_ROOT",
+  "WERKMEISTER_SERVICES_YAML",
+  "WERKMEISTER_WORKSPACE_CONFIG",
+];
+
 /** Two services with the coordinates the endpoint and detect paths read. */
 const SERVICES = `services:
   backend:
@@ -202,6 +217,7 @@ export function fetchFresh(url, init = {}) {
  * `overrides` merges extra top-level YAML into config.yaml (e.g. a
  * `standards_dir`). `services`/`ports` replace the defaults above when a test
  * needs a different registry. Restores the previous env and removes the dir.
+ * A test that wants one of `PATH_OVERRIDES` sets it inside *fn*: the caller's are unset.
  */
 export async function withSandboxHome(
   fn,
@@ -221,7 +237,10 @@ export async function withSandboxHome(
     HOME: path.join(home, "home"),
   };
   fs.mkdirSync(env.HOME);
-  const prev = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  const prev = Object.fromEntries(
+    [...Object.keys(env), ...PATH_OVERRIDES].map((k) => [k, process.env[k]]),
+  );
+  for (const k of PATH_OVERRIDES) delete process.env[k];
   Object.assign(process.env, env);
   try {
     return await fn(home);

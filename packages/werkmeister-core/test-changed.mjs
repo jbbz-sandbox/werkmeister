@@ -47,6 +47,7 @@ const SRC = "src/(?!.*__tests__/).*\\.ts$";
 const SCANS = {
   "test/fixture-env.test.mjs": `^(packages/werkmeister-core|apps/cli)/${SRC}`,
   "test/temp-home-path-overrides.test.mjs": `^(packages/werkmeister-core|apps/cli)/${SRC}`,
+  "test/exported-path-overrides.test.mjs": `^(packages/werkmeister-core|apps/cli)/${SRC}`,
   "test/sdk-examples.test.mjs": `^packages/werkmeister-core/${SRC}`,
   "test/state-home.test.mjs":
     "^(apps|packages)/[^/]+/src/(?!.*(__tests__|\\.test\\.)).*\\.(ts|tsx|mjs|js)$",
