@@ -150,6 +150,10 @@ services:
         grep those files for each changed function, and list each assertion on its arguments
         (`toHaveBeenCalledWith(`, `toHaveBeenLastCalledWith`, `.mock.calls`) in the inventory as a test that must change.
         These vitest tests mock the module, so a grep of core's callers misses them (SW-1473).
+      exercise: >-
+        Exercise a change to the shared infra (`apps/cli/infra/compose/shared-infra.yml` or `composeInvocation()`)
+        with `werkmeister internal branch-cli infra connect --dry-run`, run on the host from the workspace after the build:
+        it prints each shared container's environment and mounts as this branch renders them, and recreates none (SW-1314).
     # SW-143: the ICM exercise step defers to this text for a CLI, so the whole recipe lives here.
     validate: >-
       In this repo the host checkout has no node_modules (`tsc: command not found`, `ERR_MODULE_NOT_FOUND: dockerode`), so run every command below, the install, the build, the tests and `with-fixture-workspace`, through `docker exec -w /app/<path> <container> <command>` (container names are in `werkmeister-context.md`),

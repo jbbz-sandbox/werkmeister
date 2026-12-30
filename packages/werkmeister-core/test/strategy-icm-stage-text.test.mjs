@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
+import { parse, stringify } from "yaml";
 import { stageTextBlocks } from "../dist/archetypes.js";
 import { sandboxHome } from "../dist/config.js";
 import { SandboxError } from "../dist/errors.js";
@@ -272,6 +273,33 @@ test("an external workflow stage takes text by role:, none without it; a bad rol
       );
     },
     { services: REGISTRY },
+  );
+});
+
+test("a werkmeister workspace's exercise contract names the shared-infra dry run (SW-1314)", async () => {
+  const { stages } = parse(
+    fs.readFileSync(new URL("../../../.werkmeister/services.yaml", import.meta.url), "utf8"),
+  ).services["werkmeister-core"];
+  const services = stringify({
+    services: { "werkmeister-core": { repo: "demo-repo", stages } },
+    repos: { "demo-repo": { services: ["werkmeister-core"] } },
+  });
+  await withSandboxHome(
+    async (home) => {
+      for (const [workType, stage] of [
+        ["feature", "_implement"],
+        ["bugfix", "_exercise"],
+      ]) {
+        const root = initWs(home, workType, "werkmeister-core");
+        const dir = fs.readdirSync(path.join(root, "stages")).find((d) => d.endsWith(stage));
+        assert.match(
+          section(contract(root, dir)),
+          /`werkmeister internal branch-cli infra connect --dry-run`/,
+          workType,
+        );
+      }
+    },
+    { services },
   );
 });
 
