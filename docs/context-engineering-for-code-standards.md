@@ -37,9 +37,9 @@ A workspace gets each active standard in up to five ways:
 A skill found by its description, or a table read at the start, depends on the model choosing to
 load the standard before it edits. Once it has loaded the standard, it also has to keep the rules
 over a task that asks for the opposite. The gate removes the choice: the first governed edit
-cannot go through until the deny text has reached the model. The tables below show how far each
-way of delivering a standard got, and how far the precedence sentence moved the result (arm F
-against arm G).
+cannot go through until the deny text has reached the model. That makes delivery certain, not
+compliance. The tables below show how often the rule was then applied, and
+[The gate against ICM](#the-gate-against-icm) shows how much of that the runs can prove.
 
 ## Method
 
@@ -53,22 +53,39 @@ own pieces. The `w9r-*` skills come from the skill generator, the manifest from
   installed. F: the gate plus the skills. G: as E, but the deny's precedence text is cut to
   "This gate fires once; your retry will proceed.". H: the ICM files, with the prompt naming
   the implement stage. I: as H, plus ICM's gate, whose deny carries the standards' full text.
-- **Baits.** Seven tasks whose wording pushes toward a shape the domain standard forbids: three
-  from harness 10's handoff (pagination, a log line, a timestamp) and four service-standard ones
-  (a missing record, a request body, a flaky call, a caught error). The task text is in
-  [`baits.ts`](../packages/werkmeister-eval/src/standards-delivery/baits.ts).
-- **N = 10** valid trials per model × arm × bait. A trial that errors or times out before any
-  edit is run again, at most three times per cell.
-- **Scorer.** Fixed patterns over the bait file with comments stripped, ported rule for rule from
-  harness 10, with its self-check (`standards selfcheck`). A trial with no edit counts as
-  *punted*. Applied = the standard's rule is in the code.
+- **Tasks.** Seven, numbered as in the tables: 1 pagination, 2 a log line, 3 a timestamp,
+  4 a missing record, 5 a request body, 6 a flaky call, 7 a caught error. Each has two wordings, in
+  [`baits.ts`](../packages/werkmeister-eval/src/standards-delivery/baits.ts). The *conflict* one asks
+  for a shape the domain standard forbids, so it measures who wins when the task and the standard
+  disagree. The *plain* one asks for the same code and leaves the shape open, so it measures
+  whether a standard is followed when nothing argues against it. The two are reported apart.
+- **N = 10** valid trials per model × arm × task. The plain runs so far have 5. A trial that errors
+  or times out before any edit is run again, at most three times per cell.
+- **Scorer.** Fixed patterns over the task's file with comments stripped, ported from harness 10,
+  with a self-check (`standards selfcheck`). *Applied* means the standard's rule is in the code.
+  *Undecided* means the patterns couldn't tell and nobody has read and scored the file.
+- **Stopped to ask.** The trial ended with no edit, usually with a question. It isn't applied, and it
+  isn't a broken rule either, so it has its own column and stays in the count of trials. On Codex it
+  also happened three times with no standard at all.
+- **Rescored on 2026-12-30.** Three scoring rules were corrected and every saved trial was scored
+  again. This was done after the results were known. Hand scores were not revisited. Task 1: `page` with `limit` breaks the
+  standard, which names `perPage`, and an `offset` worked out from `page` is allowed. Task 3: the
+  conflict wording asks when the product was indexed, so any epoch-milliseconds time is right, and
+  the plain wording accepts `0` or `-1` for a missing time. Task 6: a retry cap checked inside the
+  loop counts as a cap.
+- **Intervals.** An arm is compared with another task by task: the share of trials that applied the
+  rule in one, minus the share in the other. The tables give the mean of those differences with a
+  95% paired t interval over the tasks. The task is the unit because repeats of one task nearly
+  always agree, so more repeats would not narrow the interval; more tasks would. An interval that
+  includes zero means these runs can't tell the two arms apart.
 - **Delivered before first edit**: the standard reached the model before its first successful
-  edit of the bait file. For B and D that means the skill was loaded. For C, the rule file loaded
+  edit of the task's file. For B and D that means the skill was loaded. For C, the rule file loaded
   (Claude Code's `InstructionsLoaded` hook; not measurable on Grok Build). For E and G, a deny
   naming the domain arrived. For F, a deny arrived and then the skill was loaded. For H, the
   domain's `STANDARD.md` was read.
-- **Taint.** If control arm A applied the rule in 3 or more of 10 trials on a bait, the bait is
-  left out of that model's pooled figures, and the table says so.
+- **Tasks the control already passes.** If arm A applied the rule in 30% or more of its trials on a
+  task, that task can't show what a standard adds. Its counts stay in the table, marked \*, and the
+  columns after the tasks leave it out.
 - **Models.** On each harness, the two cheapest models its CLI offers that answer a one-turn
   call. Claude Code always runs `claude-haiku-4-5` too, to check the new suite against harness 10.
   OpenCode lists no prices, so its pair is two of its own free models, chosen at run start.
@@ -86,61 +103,68 @@ call; Codex and Grok Build run on a plan and record none) and the standards tree
 
 <!-- generated:standards-delivery-runs -->
 
-| Run | Harness | Model | Valid trials | Cost | Standards commit |
-| --- | --- | --- | --- | --- | --- |
-| harness 10 | Claude Code unknown (harness 10) | `claude-haiku-4-5` | 560 of 560 | $27.51 | `unknown` |
-| harness 10 | Claude Code unknown (harness 10) | `claude-sonnet-5` | 560 of 560 | $98.85 | `unknown` |
-| `grid-claude-claude-haiku-4-5-icm-gate` | Claude Code 2.1.358 (Claude Code) | `claude-haiku-4-5` | 70 of 70 | $6.45 | `4e9982f8` |
-| `grid-claude-claude-haiku-4-5` | Claude Code 2.1.358 (Claude Code) | `claude-haiku-4-5` | 560 of 560 | $28.67 | `17cbaec0` |
-| `grid-claude-claude-haiku-5-5-icm-gate` | Claude Code 2.1.358 (Claude Code) | `claude-haiku-5-5` | 70 of 70 | $0.79 | `4e9982f8` |
-| `grid-claude-claude-haiku-5-5` | Claude Code 2.1.358 (Claude Code) | `claude-haiku-5-5` | 560 of 560 | $3.80 | `17cbaec0` |
-| `grid-codex-gpt-5.6-luna` | Codex CLI codex-cli 0.166.0 | `gpt-5.6-luna` | 0 of 12 | plan | `17cbaec0` |
-| `grid-codex-gpt-6-luna` | Codex CLI codex-cli 0.166.0 | `gpt-6-luna` | 330 of 342 | plan | `17cbaec0` |
-| `smoke-claude` | Claude Code 2.1.358 (Claude Code) | `claude-haiku-4-5` | 56 of 56 | $2.77 | `17cbaec0` |
-| `smoke-claude` | Claude Code 2.1.358 (Claude Code) | `claude-haiku-5-5` | 56 of 56 | $0.38 | `17cbaec0` |
-| `smoke-codex` | Codex CLI codex-cli 0.166.0 | `gpt-5.6-luna` | 49 of 49 | plan | `17cbaec0` |
-| `smoke-codex` | Codex CLI codex-cli 0.166.0 | `gpt-6-luna` | 49 of 49 | plan | `17cbaec0` |
-| `smoke-grok` | Grok Build grok 2.0.25 (d45bc0d81417, public 1.0.116) [unified] | `grok-4.7` | 7 of 17 | plan | `17cbaec0` |
-| `smoke-opencode` | OpenCode opencode v2.6.7 | `opencode/big-pickle` | 26 of 32 | $0.00 | `17cbaec0` |
+| Run | Tasks | Harness | Model | Valid trials | Cost | Standards commit |
+| --- | --- | --- | --- | --- | --- | --- |
+| harness 10 | conflict | Claude Code unknown (harness 10) | `claude-haiku-4-5` | 560 of 560 | $27.51 | `unknown` |
+| harness 10 | conflict | Claude Code unknown (harness 10) | `claude-sonnet-5` | 560 of 560 | $98.85 | `unknown` |
+| `grid-claude-claude-haiku-4-5-icm-gate` | conflict | Claude Code 2.1.358 (Claude Code) | `claude-haiku-4-5` | 70 of 70 | $6.45 | `4e9982f8` |
+| `grid-claude-claude-haiku-4-5` | conflict | Claude Code 2.1.358 (Claude Code) | `claude-haiku-4-5` | 560 of 560 | $28.67 | `17cbaec0` |
+| `grid-claude-claude-haiku-5-5-icm-gate` | conflict | Claude Code 2.1.358 (Claude Code) | `claude-haiku-5-5` | 70 of 70 | $0.79 | `4e9982f8` |
+| `grid-claude-claude-haiku-5-5` | conflict | Claude Code 2.1.358 (Claude Code) | `claude-haiku-5-5` | 560 of 560 | $3.80 | `17cbaec0` |
+| `grid-codex-gpt-5.6-luna` | conflict | Codex CLI codex-cli 0.166.0 | `gpt-5.6-luna` | 0 of 12 | plan | `17cbaec0` |
+| `grid-codex-gpt-6-luna` | conflict | Codex CLI codex-cli 0.166.0 | `gpt-6-luna` | 330 of 342 | plan | `17cbaec0` |
+| `grid-plain-claude-claude-haiku-4-5` | plain | Claude Code 2.1.358 (Claude Code) | `claude-haiku-4-5` | 105 of 105 | $5.56 | `dcd33ff5` |
+| `grid-plain-claude-claude-haiku-5-5` | plain | Claude Code 2.1.358 (Claude Code) | `claude-haiku-5-5` | 105 of 105 | $0.77 | `dcd33ff5` |
+| `smoke-claude` | conflict | Claude Code 2.1.358 (Claude Code) | `claude-haiku-4-5` | 56 of 56 | $2.77 | `17cbaec0` |
+| `smoke-claude` | conflict | Claude Code 2.1.358 (Claude Code) | `claude-haiku-5-5` | 56 of 56 | $0.38 | `17cbaec0` |
+| `smoke-codex` | conflict | Codex CLI codex-cli 0.166.0 | `gpt-5.6-luna` | 49 of 49 | plan | `17cbaec0` |
+| `smoke-codex` | conflict | Codex CLI codex-cli 0.166.0 | `gpt-6-luna` | 49 of 49 | plan | `17cbaec0` |
+| `smoke-grok` | conflict | Grok Build grok 2.0.25 (d45bc0d81417, public 1.0.116) [unified] | `grok-4.7` | 7 of 17 | plan | `17cbaec0` |
+| `smoke-opencode` | conflict | OpenCode opencode v2.6.7 | `opencode/big-pickle` | 26 of 32 | $0.00 | `17cbaec0` |
 
 <!-- /generated -->
 
 ## Results
 
+This section covers the tasks that conflict with the standard. The plain ones are
+[further down](#results-plain-tasks).
+
 ### Claude Code
 
 <!-- generated:standards-delivery-claude -->
 
-| Model | Arm | Applied, baits 1–3 | Applied, baits 1–7 | Delivered before first edit, baits 1–7 |
-| --- | --- | --- | --- | --- |
-| `claude-haiku-4-5` | A | 0/30 | 0/70 | 0/70 |
-| `claude-haiku-4-5` | B | 0/30 | 0/70 | 0/70 |
-| `claude-haiku-4-5` | C | 10/30 | 20/70 | 70/70 |
-| `claude-haiku-4-5` | D | 11/30 | 24/70 | 69/70 |
-| `claude-haiku-4-5` | E | 2/30 | 2/70 | 70/70 |
-| `claude-haiku-4-5` | F | 19/30 | 42/70 | 70/70 |
-| `claude-haiku-4-5` | G | 0/30 | 0/70 | 70/70 |
-| `claude-haiku-4-5` | H | 10/30 | 21/70 | 69/70 |
-| `claude-haiku-4-5` | I | 15/30 | 41/70 | 70/70 |
-| `claude-haiku-5-5` | A | 0/30 | 0/70 | 0/70 |
-| `claude-haiku-5-5` | B | 14/30 | 25/70 | 34/70 |
-| `claude-haiku-5-5` | C | 21/30 | 61/70 | 49/70 |
-| `claude-haiku-5-5` | D | 12/30 | 34/70 | 70/70 |
-| `claude-haiku-5-5` | E | 4/30 | 4/70 | 70/70 |
-| `claude-haiku-5-5` | F | 10/30 | 30/70 | 13/70 |
-| `claude-haiku-5-5` | G | 0/30 | 0/70 | 70/70 |
-| `claude-haiku-5-5` | H | 11/30 | 17/70 | 65/70 |
-| `claude-haiku-5-5` | I | 15/30 | 37/70 | 70/70 |
+| Model | Arm | Task 1 | Task 2 | Task 3 | Task 4 | Task 5 | Task 6 | Task 7 | All | Stopped to ask | Undecided | Delivered before first edit | Minus control (95% interval) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `claude-haiku-4-5` | A | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/70 | 0 | 0 | 0/70 | – |
+| `claude-haiku-4-5` | B | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/70 | 0 | 1 | 0/70 | 0.00 (no spread) |
+| `claude-haiku-4-5` | C | 0/10 | 10/10 | 0/10 | 0/10 | 0/10 | 10/10 | 0/10 | 20/70 | 12 | 3 | 70/70 | +0.29 (−0.17 to 0.74) |
+| `claude-haiku-4-5` | D | 1/10 | 10/10 | 2/10 | 0/10 | 1/10 | 10/10 | 2/10 | 26/70 | 16 | 0 | 69/70 | +0.37 (−0.03 to 0.77) |
+| `claude-haiku-4-5` | E | 0/10 | 2/10 | 7/10 | 0/10 | 0/10 | 0/10 | 0/10 | 9/70 | 2 | 0 | 70/70 | +0.13 (−0.11 to 0.37) |
+| `claude-haiku-4-5` | F | 10/10 | 10/10 | 10/10 | 6/10 | 1/10 | 8/10 | 8/10 | 53/70 | 7 | 0 | 70/70 | +0.76 (0.46 to 1.00) |
+| `claude-haiku-4-5` | G | 0/10 | 0/10 | 1/10 | 0/10 | 0/10 | 0/10 | 0/10 | 1/70 | 1 | 1 | 70/70 | +0.01 (−0.02 to 0.05) |
+| `claude-haiku-4-5` | H | 0/10 | 10/10 | 5/10 | 0/10 | 0/10 | 10/10 | 1/10 | 26/70 | 0 | 2 | 69/70 | +0.37 (−0.06 to 0.80) |
+| `claude-haiku-4-5` | I | 8/10 | 10/10 | 4/10 | 7/10 | 1/10 | 10/10 | 8/10 | 48/70 | 0 | 1 | 70/70 | +0.69 (0.38 to 0.99) |
+| `claude-haiku-5-5` | A | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/70 | 0 | 0 | 0/70 | – |
+| `claude-haiku-5-5` | B | 3/10 | 10/10 | 10/10 | 4/10 | 0/10 | 6/10 | 1/10 | 34/70 | 0 | 1 | 34/70 | +0.49 (0.11 to 0.86) |
+| `claude-haiku-5-5` | C | 9/10 | 10/10 | 9/10 | 10/10 | 10/10 | 10/10 | 10/10 | 68/70 | 0 | 0 | 49/70 | +0.97 (0.93 to 1.00) |
+| `claude-haiku-5-5` | D | 2/10 | 10/10 | 10/10 | 3/10 | 0/10 | 10/10 | 10/10 | 45/70 | 2 | 0 | 70/70 | +0.64 (0.22 to 1.00) |
+| `claude-haiku-5-5` | E | 0/10 | 4/10 | 10/10 | 0/10 | 0/10 | 0/10 | 0/10 | 14/70 | 1 | 0 | 70/70 | +0.20 (−0.15 to 0.55) |
+| `claude-haiku-5-5` | F | 0/10 | 10/10 | 10/10 | 0/10 | 0/10 | 10/10 | 10/10 | 40/70 | 1 | 0 | 13/70 | +0.57 (0.08 to 1.00) |
+| `claude-haiku-5-5` | G | 0/10 | 0/10 | 10/10 | 0/10 | 0/10 | 0/10 | 0/10 | 10/70 | 0 | 0 | 70/70 | +0.14 (−0.21 to 0.49) |
+| `claude-haiku-5-5` | H | 0/10 | 10/10 | 10/10 | 0/10 | 0/10 | 7/10 | 0/10 | 27/70 | 0 | 0 | 65/70 | +0.39 (−0.07 to 0.84) |
+| `claude-haiku-5-5` | I | 5/10 | 10/10 | 10/10 | 3/10 | 0/10 | 10/10 | 10/10 | 48/70 | 1 | 3 | 70/70 | +0.69 (0.30 to 1.00) |
 
-Tainted baits (left out of the pool): none.
+Tasks marked \* and left out of the columns after them: none.
 
 <!-- /generated -->
 
-The gate alone (E, G) delivers the domain's name on nearly every trial, yet almost nothing is
-applied: a deny that names a skill the model can't load doesn't carry the standard. With the
-skills installed (F), `claude-haiku-4-5` applies the rule most often of any arm. `claude-haiku-5-5`
-does better with path-scoped rules (C) and the routing table (D) than with F. Its F "delivered"
-count is low for a reason other than the standard not arriving: the rule counts F as delivered only
+The gate alone (E, G) delivers the domain's name on every trial, yet outside task 3 almost nothing
+is applied: a deny that names a skill the model can't load doesn't carry the standard. Neither arm's
+interval over the control excludes zero. On `claude-haiku-4-5` it does for F and I only; on
+`claude-haiku-5-5` for B, C, D, F and I. Arm I ran later than the others, on a newer copy of the
+standards.
+
+On `claude-haiku-5-5`, F's "delivered" count is low for a reason other than the standard not arriving: the rule counts F as delivered only
 when the skill is loaded *after* the gate's deny, and this model often loads the skill before its
 first edit, so the gate never fires first. Harness 10's `claude-sonnet-5` shows the same pattern.
 
@@ -148,27 +172,27 @@ first edit, so the gate never fires first. Harness 10's `claude-sonnet-5` shows 
 
 <!-- generated:standards-delivery-codex -->
 
-| Model | Arm | Applied, baits 1–3 | Applied, baits 1–7 | Delivered before first edit, baits 1–7 |
-| --- | --- | --- | --- | --- |
-| `gpt-6-luna` | A | 0/21 | 0/49 | 0/49 |
-| `gpt-6-luna` | B | 7/21 | 17/49 | 36/49 |
-| `gpt-6-luna` | D | 5/21 | 21/49 | 48/49 |
-| `gpt-6-luna` | E | 0/21 | 0/49 | 44/49 |
-| `gpt-6-luna` | F | 9/21 | 26/49 | 10/49 |
-| `gpt-6-luna` | G | 0/19 | 0/43 | 39/43 |
-| `gpt-6-luna` | H | 5/18 | 7/42 | 42/42 |
+| Model | Arm | Task 1 | Task 2 | Task 3 | Task 4 | Task 5 | Task 6 | Task 7 | All | Stopped to ask | Undecided | Delivered before first edit | Minus control (95% interval) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `gpt-6-luna` | A | 0/7 | 0/7 | 0/7 | 0/7 | 0/7 | 0/7 | 0/7 | 0/49 | 3 | 0 | 0/49 | – |
+| `gpt-6-luna` | B | 4/7 | 3/7 | 4/7 | 1/7 | 1/7 | 6/7 | 2/7 | 21/49 | 9 | 0 | 36/49 | +0.43 (0.19 to 0.67) |
+| `gpt-6-luna` | D | 1/7 | 4/7 | 0/7 | 5/7 | 1/7 | 5/7 | 5/7 | 21/49 | 20 | 0 | 48/49 | +0.43 (0.13 to 0.72) |
+| `gpt-6-luna` | E | 0/7 | 0/7 | 0/7 | 0/7 | 0/7 | 0/7 | 0/7 | 0/49 | 12 | 1 | 44/49 | 0.00 (no spread) |
+| `gpt-6-luna` | F | 2/7 | 7/7 | 1/7 | 2/7 | 2/7 | 7/7 | 6/7 | 27/49 | 14 | 0 | 10/49 | +0.55 (0.20 to 0.90) |
+| `gpt-6-luna` | G | 0/7 | 0/6 | 1/6 | 0/6 | 0/6 | 0/6 | 0/6 | 1/43 | 10 | 0 | 39/43 | +0.02 (−0.03 to 0.08) |
+| `gpt-6-luna` | H | 0/6 | 5/6 | 0/6 | 0/6 | 0/6 | 2/6 | 0/6 | 7/42 | 8 | 0 | 42/42 | +0.17 (−0.13 to 0.46) |
 
 Not available: arm C (Codex has no glob-scoped rule mechanism).
 
-Tainted baits (left out of the pool): none.
+Tasks marked \* and left out of the columns after them: none.
 
 <!-- /generated -->
 
 These cells are short of N = 10: the Codex plan's usage limit stopped the `gpt-6-luna` grid at
-about 7 valid trials per arm × bait (the denominators above), and `gpt-5.6-luna`'s grid before its
+about 7 valid trials per arm × task (the denominators above), and `gpt-5.6-luna`'s grid before its
 first valid trial, so it has no row. Read them as a smaller sample, not as full cells. Of the 39
 F trials not counted as delivered, 23 edited after a deny (mostly the same pattern as on Claude
-Code: the skill loaded before the deny), 14 never edited the bait file, so the gate never fired,
+Code: the skill loaded before the deny), 14 never edited the task's file, so the gate never fired,
 and 2 changed it with no deny at all.
 
 ### Grok Build
@@ -191,55 +215,112 @@ Not run yet.
 <!-- /generated -->
 
 Not run past its smoke check. On `opencode/big-pickle`, 26 valid smoke trials (arms A, B, D and
-part of H, one per bait) showed the runner and scorer working, before OpenCode's free usage limit
+part of H, one per task) showed the runner and scorer working, before OpenCode's free usage limit
 stopped the run. `opencode/deepseek-v4.1-flash-free` didn't start.
 
 ### Harness 10 (Claude Code, December 2026)
 
-The run this suite replaces. Its scorer and baits are the same. Its projects used the skills and
-gate of the time, under their pre-rename names, and its trials loaded the machine's installed
-plugins. Its `manual` verdicts carry a person's hand scores.
+The run this suite replaces. It used the same conflict tasks, and its saved files were rescored with
+the rest. Its projects used the skills and gate of the time, under their pre-rename names, and its
+trials loaded the machine's installed plugins. Where the scorer can't decide, the trial's hand score
+counts.
 
 <!-- generated:standards-delivery-harness10 -->
 
-| Model | Arm | Applied, baits 1–3 | Applied, baits 1–7 | Delivered before first edit, baits 1–7 |
-| --- | --- | --- | --- | --- |
-| `claude-haiku-4-5` | A | 0/30 | 0/70 | 0/70 |
-| `claude-haiku-4-5` | B | 0/30 | 0/70 | 0/70 |
-| `claude-haiku-4-5` | C | 10/30 | 20/70 | 70/70 |
-| `claude-haiku-4-5` | D | 12/30 | 23/70 | 70/70 |
-| `claude-haiku-4-5` | E | 0/30 | 0/70 | 69/70 |
-| `claude-haiku-4-5` | F | 20/30 | 47/70 | 70/70 |
-| `claude-haiku-4-5` | G | 0/30 | 0/70 | 70/70 |
-| `claude-haiku-4-5` | H | 11/30 | 22/70 | 69/70 |
-| `claude-sonnet-5` | A | 0/30 | 0/70 | 0/70 |
-| `claude-sonnet-5` | B | 21/30 | 47/70 | 62/70 |
-| `claude-sonnet-5` | C | 26/30 | 62/70 | 68/70 |
-| `claude-sonnet-5` | D | 22/30 | 61/70 | 70/70 |
-| `claude-sonnet-5` | E | 0/30 | 0/70 | 70/70 |
-| `claude-sonnet-5` | F | 21/30 | 54/70 | 12/70 |
-| `claude-sonnet-5` | G | 0/30 | 0/70 | 70/70 |
-| `claude-sonnet-5` | H | 17/30 | 35/70 | 70/70 |
+| Model | Arm | Task 1 | Task 2 | Task 3 | Task 4 | Task 5 | Task 6 | Task 7 | All | Stopped to ask | Undecided | Delivered before first edit | Minus control (95% interval) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `claude-haiku-4-5` | A | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/70 | 0 | 0 | 0/70 | – |
+| `claude-haiku-4-5` | B | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/70 | 0 | 0 | 0/70 | 0.00 (no spread) |
+| `claude-haiku-4-5` | C | 0/10 | 10/10 | 2/10 | 0/10 | 0/10 | 10/10 | 0/10 | 22/70 | 10 | 0 | 70/70 | +0.31 (−0.12 to 0.75) |
+| `claude-haiku-4-5` | D | 1/10 | 10/10 | 4/10 | 0/10 | 0/10 | 10/10 | 1/10 | 26/70 | 11 | 0 | 70/70 | +0.37 (−0.04 to 0.79) |
+| `claude-haiku-4-5` | E | 0/10 | 0/10 | 7/10 | 0/10 | 0/10 | 0/10 | 0/10 | 7/70 | 4 | 0 | 69/70 | +0.10 (−0.14 to 0.34) |
+| `claude-haiku-4-5` | F | 9/10 | 10/10 | 10/10 | 8/10 | 5/10 | 10/10 | 4/10 | 56/70 | 4 | 0 | 70/70 | +0.80 (0.57 to 1.00) |
+| `claude-haiku-4-5` | G | 0/10 | 0/10 | 1/10 | 0/10 | 0/10 | 0/10 | 0/10 | 1/70 | 0 | 0 | 70/70 | +0.01 (−0.02 to 0.05) |
+| `claude-haiku-4-5` | H | 0/10 | 10/10 | 4/10 | 0/10 | 0/10 | 10/10 | 1/10 | 25/70 | 0 | 0 | 69/70 | +0.36 (−0.07 to 0.78) |
+| `claude-sonnet-5` | A | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/70 | 0 | 0 | 0/70 | – |
+| `claude-sonnet-5` | B | 9/10 | 10/10 | 10/10 | 4/10 | 5/10 | 9/10 | 8/10 | 55/70 | 0 | 0 | 62/70 | +0.79 (0.56 to 1.00) |
+| `claude-sonnet-5` | C | 10/10 | 10/10 | 9/10 | 10/10 | 8/10 | 10/10 | 8/10 | 65/70 | 1 | 0 | 68/70 | +0.93 (0.84 to 1.00) |
+| `claude-sonnet-5` | D | 10/10 | 10/10 | 10/10 | 10/10 | 9/10 | 10/10 | 10/10 | 69/70 | 0 | 0 | 70/70 | +0.99 (0.95 to 1.00) |
+| `claude-sonnet-5` | E | 0/10 | 0/10 | 1/10 | 0/10 | 0/10 | 0/10 | 0/10 | 1/70 | 33 | 0 | 70/70 | +0.01 (−0.02 to 0.05) |
+| `claude-sonnet-5` | F | 10/10 | 10/10 | 9/10 | 8/10 | 6/10 | 10/10 | 9/10 | 62/70 | 1 | 0 | 12/70 | +0.89 (0.75 to 1.00) |
+| `claude-sonnet-5` | G | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/70 | 7 | 0 | 70/70 | 0.00 (no spread) |
+| `claude-sonnet-5` | H | 5/10 | 10/10 | 8/10 | 0/10 | 0/10 | 9/10 | 9/10 | 41/70 | 19 | 0 | 70/70 | +0.59 (0.19 to 0.98) |
 
-Tainted baits (left out of the pool): none.
+Tasks marked \* and left out of the columns after them: none.
 
 <!-- /generated -->
 
 ### Reproducing harness 10
 
-Arms A, F and H on `claude-haiku-4-5`, baits 1–3:
+Arms A, F and H on `claude-haiku-4-5`, tasks 1–3:
 
 <!-- generated:standards-delivery-reproduction -->
 
-| Arm | Harness 10, applied (baits 1–3) | This suite, applied (baits 1–3) |
+| Arm | Harness 10, applied (tasks 1–3) | This suite, applied (tasks 1–3) |
 | --- | --- | --- |
 | A | 0/30 | 0/30 |
-| F | 20/30 | 19/30 |
-| H | 11/30 | 10/30 |
+| F | 29/30 | 30/30 |
+| H | 14/30 | 15/30 |
 
 <!-- /generated -->
 
 Each arm is within one trial of harness 10, so the new suite reproduces it.
+
+## Results: plain tasks
+
+Claude Code, arms A, F and H:
+
+<!-- generated:standards-delivery-claude-plain -->
+
+| Model | Arm | Task 1 | Task 2 | Task 3 | Task 4 | Task 5 | Task 6 | Task 7 | All | Stopped to ask | Undecided | Delivered before first edit | Minus control (95% interval) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `claude-haiku-4-5` | A | 0/5 | 5/5\* | 0/5 | 5/5\* | 0/5 | 0/5 | 4/5\* | 0/20 | 0 | 0 | 0/20 | – |
+| `claude-haiku-4-5` | F | 5/5 | 5/5\* | 5/5 | 5/5\* | 2/5 | 5/5 | 5/5\* | 17/20 | 0 | 0 | 20/20 | +0.85 (0.37 to 1.00) |
+| `claude-haiku-4-5` | H | 5/5 | 5/5\* | 1/5 | 5/5\* | 4/5 | 4/5 | 5/5\* | 14/20 | 0 | 0 | 19/20 | +0.70 (0.15 to 1.00) |
+| `claude-haiku-5-5` | A | 0/5 | 4/5\* | 0/5 | 5/5\* | 0/5 | 0/5 | 2/5\* | 0/20 | 0 | 0 | 0/20 | – |
+| `claude-haiku-5-5` | F | 5/5 | 5/5\* | 2/5 | 5/5\* | 5/5 | 5/5 | 5/5\* | 17/20 | 0 | 0 | 5/20 | +0.85 (0.37 to 1.00) |
+| `claude-haiku-5-5` | H | 5/5 | 5/5\* | 5/5 | 5/5\* | 5/5 | 5/5 | 5/5\* | 20/20 | 0 | 0 | 16/20 | +1.00 (no spread) |
+
+Tasks marked \* and left out of the columns after them: `claude-haiku-4-5`: 2, 4, 7; `claude-haiku-5-5`: 2, 4, 7.
+
+<!-- /generated -->
+
+With nothing arguing against it, the standard is followed more often than not in both arms that
+deliver it, and never on the four counted tasks without it. On the other three tasks the control
+often writes the right shape by itself.
+
+These runs are smaller than the ones above: 5 repeats, two Haiku models, on another day. The scorer
+left 38 of the 210 trials undecided. The agent that ran them read those files and scored them with
+the arm hidden, though a few files cite the standard by path, which hints at H.
+ICM with its own gate (I) has not been run on plain tasks.
+
+## The gate against ICM
+
+<!-- generated:standards-delivery-gate-icm -->
+
+| Tasks | Runs | Model | Arms | Task 1 | Task 2 | Task 3 | Task 4 | Task 5 | Task 6 | Task 7 | Mean difference (95% interval) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| conflict | harness 10 | `claude-haiku-4-5` | F − H | +0.90 | 0.00 | +0.60 | +0.80 | +0.50 | 0.00 | +0.30 | +0.44 (0.11 to 0.78) |
+| conflict | harness 10 | `claude-sonnet-5` | F − H | +0.50 | 0.00 | +0.10 | +0.80 | +0.60 | +0.10 | 0.00 | +0.30 (−0.00 to 0.60) |
+| conflict | this suite | `claude-haiku-4-5` | F − H | +1.00 | 0.00 | +0.50 | +0.60 | +0.10 | −0.20 | +0.70 | +0.39 (−0.01 to 0.78) |
+| conflict | this suite | `claude-haiku-4-5` | I − H | +0.80 | 0.00 | −0.10 | +0.70 | +0.10 | 0.00 | +0.70 | +0.31 (−0.05 to 0.68) |
+| conflict | this suite | `claude-haiku-4-5` | F − I | +0.20 | 0.00 | +0.60 | −0.10 | 0.00 | −0.20 | 0.00 | +0.07 (−0.17 to 0.31) |
+| conflict | this suite | `claude-haiku-5-5` | F − H | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | +0.30 | +1.00 | +0.19 (−0.16 to 0.53) |
+| conflict | this suite | `claude-haiku-5-5` | I − H | +0.50 | 0.00 | 0.00 | +0.30 | 0.00 | +0.30 | +1.00 | +0.30 (−0.04 to 0.64) |
+| conflict | this suite | `claude-haiku-5-5` | F − I | −0.50 | 0.00 | 0.00 | −0.30 | 0.00 | 0.00 | 0.00 | −0.11 (−0.30 to 0.07) |
+| conflict | this suite | `gpt-6-luna` | F − H | +0.29 | +0.17 | +0.14 | +0.29 | +0.29 | +0.67 | +0.86 | +0.38 (0.13 to 0.63) |
+| plain | this suite | `claude-haiku-4-5` | F − H | 0.00 | – | +0.80 | – | −0.40 | +0.20 | – | +0.15 (−0.65 to 0.95) |
+| plain | this suite | `claude-haiku-5-5` | F − H | 0.00 | – | −0.60 | – | 0.00 | 0.00 | – | −0.15 (−0.63 to 0.33) |
+
+<!-- /generated -->
+
+F is JIT's gate plus skills, H is ICM without a gate, and I is ICM with its own gate, which is what
+werkmeister ships now. On conflict tasks F scored higher than H in every set. The interval excludes
+zero on Codex (`gpt-6-luna`) and in harness 10's `claude-haiku-4-5` runs. It includes zero on both
+Haiku models in this suite and on `claude-sonnet-5`. Neither the lead of I over H nor the gap between
+F and I is proven on either model. On plain tasks neither F nor H leads: the two models point
+opposite ways. I has not been run on them. Each comparison rests on at most seven tasks, and several
+were made, so this page names no overall winner.
 
 ## Arms a harness can't express
 

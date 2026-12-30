@@ -27,6 +27,8 @@ Standard applied, out of 70 trials (7 tasks, 10 repeats), from [the results page
 | Haiku 5.5 | 0 | 30 | 17 | 65 |
 | Sonnet 5 (harness 10) | 0 | 54 | 35 | 70 |
 
+The results page was rescored on 2026-12-30, after this was written, so its counts are higher than these.
+
 Three things follow:
 
 - **ICM's problem in the lab is not delivery.** The agent read the standard and still wrote the other shape.

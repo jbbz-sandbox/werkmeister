@@ -8,14 +8,14 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { standardsDirPath } from "werkmeister-core/global_config";
 import { ARMS, armsFor, HARNESSES, type HarnessId, NOT_AVAILABLE } from "./arms.js";
-import { BAIT_IDS } from "./baits.js";
+import { BAIT_IDS, KINDS, type Kind } from "./baits.js";
 import { allRuns, fileSafe, load, RESULTS_DIR, runsDir } from "./db.js";
 import { pickModels } from "./models.js";
 import { buildProject, projectProblems, standardsCommit } from "./project.js";
 import { buildSummary } from "./report.js";
 import { N, runCells } from "./run.js";
-import { selfcheckScorer } from "./score.js";
 import { scrubHarness10, scrubText } from "./scrub.js";
+import { selfcheckScorer } from "./selfcheck.js";
 
 const version = (cmd: string) => {
   try {
@@ -33,6 +33,7 @@ const OPTIONS = {
   models: { type: "string" },
   arms: { type: "string" },
   baits: { type: "string" },
+  kind: { type: "string" },
   "cap-usd": { type: "string" },
   "cap-trials": { type: "string" },
   "standards-dir": { type: "string" },
@@ -85,6 +86,9 @@ const num = (v: string | undefined) => (v === undefined ? undefined : Number(v))
 async function trials(c: Ctx, cmd: "smoke" | "grid"): Promise<number> {
   const { values } = c;
   const h = c.harness();
+  const kind = (values.kind ?? "conflict") as Kind;
+  if (!KINDS.includes(kind)) throw new Error(`--kind is one of ${KINDS.join(", ")}`);
+  const plain = kind === "plain" ? "plain-" : "";
   const capUsd = num(values["cap-usd"]);
   const capTrials = num(values["cap-trials"]);
   if (capUsd === undefined && capTrials === undefined)
@@ -99,7 +103,8 @@ async function trials(c: Ctx, cmd: "smoke" | "grid"): Promise<number> {
       : (values.models?.split(",") ?? JSON.parse(fs.readFileSync(pre, "utf8")).models);
   if (!models.every(Boolean)) throw new Error("grid needs --model");
   const stop = await runCells({
-    tag: cmd === "smoke" ? `smoke-${h}` : `grid-${h}-${fileSafe(models[0])}`,
+    tag: cmd === "smoke" ? `smoke-${plain}${h}` : `grid-${plain}${h}-${fileSafe(models[0])}`,
+    kind,
     harness: h,
     models,
     arms: (values.arms ? [...values.arms] : armsFor(h)).filter((a) => !NOT_AVAILABLE[h][a]),

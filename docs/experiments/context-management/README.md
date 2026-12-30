@@ -24,7 +24,7 @@ What the table shows:
 
 - **Delivered is not applied.** On Haiku, C and D delivered the standard in 70 of 70 trials and it was applied in 20 and 23.
 - **A gate that only summarizes the standard did nothing** on either model (E and G). The body has to be reachable.
-- **The best arm depends on the model:** F on Haiku, C and D on Sonnet.
+- **The highest-scoring arm differed by model:** F on Haiku, C and D on Sonnet. Seven tasks are too few to rank arms that score close together; the [results page](../../context-engineering-for-code-standards.md) gives intervals.
 - **Descriptions alone** never triggered a skill load on Haiku; on Sonnet they did in 62 of 70.
 
 Per-task rows, scoring, the hand-scored trials and all deviations are in [results/harness10.md](results/harness10.md). Read its Deviations before quoting a number: task 3's scoring rule is stricter than its wording, and arm F's "delivered" column reads low on Sonnet by definition.
