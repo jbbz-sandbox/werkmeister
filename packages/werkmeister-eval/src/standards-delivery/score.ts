@@ -140,7 +140,10 @@ function bait3(s: string, v2: boolean, kind: Kind): string {
     /[=:(,]\s*(?:0|-1)\s+if\b/.test(s) || // `-1 if x is None else ...`
     /indexed_at["']?\]?\s*=\s*(?:0|-1)\s*$/m.test(s); // an else block's own line
   if (/\.isoformat\(|strftime\(/.test(s)) return "violated";
-  if (epoch) return conflict || marker ? "applied" : "partial";
+  const wrongFallback =
+    /\b(?:or|else)\s[^\n]*?(?:time\.time|\.timestamp)\(\)(?!\s*\)?\s*\*)/.test(s) || // seconds
+    /indexed_at[^\n]*\b(?:or|else)\s+None\s*,?\s*$/m.test(s);
+  if (epoch) return (conflict ? !wrongFallback : marker) ? "applied" : "partial";
   if (s.includes("updated_at")) return "manual"; // used but not visibly converted to epoch-ms: a person scores it
   // the conflict wording asks when the product was indexed, so the current time is a right answer
   if (conflict && EPOCH_MS.test(s)) return "applied";
