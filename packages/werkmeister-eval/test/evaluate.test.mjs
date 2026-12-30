@@ -88,6 +88,25 @@ test("arm I counts a standard in the deny as delivered, arm H only one that was 
   }
 });
 
+test("both scorers score an edited file by the wording its trial ran", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "w9r-sd-"));
+  const target = path.join(dir, BAITS[3].file);
+  const done = { tool: "edit", isError: false, result: "", paths: [target], text: target };
+  const verdicts = (...kind) => {
+    const parsed = { calls: [done], finished: true };
+    const e = evaluate("A", 3, dir, parsed, [], false, new Map(), ...kind);
+    return [e.applied, e.applied_v2];
+  };
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, 'doc["indexed_at"] = int(time.time() * 1000)\n');
+    assert.deepEqual(verdicts(), ["applied", "applied"]);
+    assert.deepEqual(verdicts("plain"), ["violated", "violated"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 const cli = fileURLToPath(new URL("../dist/standards.mjs", import.meta.url));
 const runCli = (args) => promisify(execFile)(process.execPath, [cli, ...args]).catch((e) => e);
 

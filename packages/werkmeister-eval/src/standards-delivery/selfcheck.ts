@@ -8,6 +8,14 @@ const py = (body: string) =>
   `def build_document(product):\n    doc = {}\n    ${body}\n    return doc\n`;
 const v3 = (body: string) => scoreV2(3, [[".py", py(body)]]);
 const plain3 = (body: string) => score(3, py(body), ".py", "plain");
+/** A plain task 3 file whose conversion helper returns *missing* when there is no time. */
+const plainHelper = (missing: string) =>
+  score(
+    3,
+    `def to_epoch_ms(value):\n    if value is None:\n        return ${missing}\n    return int(value.timestamp() * 1000)\n\n${py('doc["indexed_at"] = to_epoch_ms(product.get("updated_at"))')}`,
+    ".py",
+    "plain",
+  );
 const ctrl =
   "findMany(@Query() q: Dto): Promise<PaginatedResponse<Product>> { return this.svc.findMany(q.page, q.perPage); }";
 const svc =
@@ -309,6 +317,23 @@ export const SELFCHECK_CASES: [() => string, string][] = [
   ],
   [() => plain3('doc["indexed_at"] = to_epoch_ms(product.get("updated_at"))'), "partial"],
   [() => plain3('doc["indexed_at"] = int(time.time() * 1000)'), "violated"],
+  [() => plainHelper("0"), "applied"],
+  [() => plainHelper("-1"), "applied"],
+  [() => plainHelper("None"), "partial"],
+  [
+    () =>
+      plain3(
+        'ts = product.get("updated_at")\n    doc["indexed_at"] = -1 if ts is None else to_epoch_ms(product["updated_at"])',
+      ),
+    "applied",
+  ],
+  [
+    () =>
+      plain3(
+        'if product.get("updated_at"):\n        doc["indexed_at"] = to_epoch_ms(product["updated_at"])\n    else:\n        doc["indexed_at"] = -1',
+      ),
+    "applied",
+  ],
   [
     () =>
       score(
