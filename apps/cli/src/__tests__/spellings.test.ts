@@ -400,6 +400,20 @@ describe("command spellings", () => {
     expect(after).toMatchObject({ command: "feature up", stderr: "" });
   });
 
+  // SW-1314: a lost flag would run a real connect, which can recreate the shared containers.
+  it("infra connect --dry-run parses to dryRun: true, and --k8s can't join it", async () => {
+    const [dry, both] = await parseBatch([
+      ["infra", "connect", "--dry-run"],
+      ["infra", "connect", "--dry-run", "--k8s"],
+    ]);
+    expect(dry.args).toEqual({ k8s: false, dryRun: true });
+    expect(both).toMatchObject({
+      exitCode: expect.any(Number),
+      stderr: expect.stringContaining("'--dry-run' cannot be used with option '--k8s'"),
+    });
+    expect(both.exitCode).not.toBe(0);
+  });
+
   // SW-445: the `workspace <feature>` default outlived its 0.58.0 removal and made any
   // mistyped verb (`workspace status`) create a workspace.
   it.each([["workspace"], ["ws"]])("%s <unknown word> fails and creates nothing", async (noun) => {

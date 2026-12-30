@@ -16,6 +16,8 @@ import { repoDirs } from "werkmeister-core/standards";
 
 // Branch code runs with the real ~/.werkmeister, so only verbs scoped to this workspace: no daemon, machine or infra.
 const ALLOWED = ["pr gate", "feature up", "feature stop", "feature status"];
+/** SW-1314: the whole argv, since without the flag it recreates the containers every workspace shares. */
+const DRY_RUN = "infra connect --dry-run";
 
 /** SW-975: the nearest folder above the cwd with a .werkmeister/workspace.yml; no `.git` fallback. */
 function workspaceAbove(dir: string): string | null {
@@ -31,9 +33,10 @@ function refuse(message: string): void {
 }
 
 export async function run(argv: string[]): Promise<void> {
-  if (!ALLOWED.includes(argv.slice(0, 2).join(" ")))
+  const dryRun = argv.join(" ") === DRY_RUN;
+  if (!dryRun && !ALLOWED.includes(argv.slice(0, 2).join(" ")))
     return refuse(
-      `runs only ${ALLOWED.map((v) => `\`${v}\``).join(", ")}; got \`${argv.join(" ")}\``,
+      `runs only ${[...ALLOWED, DRY_RUN].map((v) => `\`${v}\``).join(", ")}; got \`${argv.join(" ")}\``,
     );
   // `feature up infra` and `feature stop infra` act on the shared containers, not a workspace (SW-1654).
   if (argv.slice(2).includes("infra"))
@@ -86,7 +89,8 @@ export async function run(argv: string[]): Promise<void> {
   const env = {
     ...process.env,
     // The installed root, not the worktree: sandboxRoot() also places the shared Caddy and k8s-forwards.
-    WERKMEISTER_ROOT: root,
+    // The dry run places nothing, and is there to show the worktree's own compose file.
+    WERKMEISTER_ROOT: dryRun ? path.join(wt, "apps", "cli") : root,
     // shortcut: dockerode resolves from the installed CLI, so a branch that bumps dockerode runs main's copy; upgrade if a branch needs its own.
     NODE_PATH: nodePath.join(path.delimiter),
     WERKMEISTER_BRANCH_CLI: "1",

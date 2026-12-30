@@ -125,8 +125,20 @@ export interface GlobalConfig {
 export function loadConfig(): GlobalConfig {
   const p = configPath();
   if (!fs.existsSync(p)) return {};
-  const data = parseYaml(fs.readFileSync(p, "utf8"));
+  const data = parseConfigFile(p);
   return isDict(data) ? data : {};
+}
+
+/** Parse config.yaml. Never the parser's own message or warnings: they quote the file, which may hold a secret. */
+export function parseConfigFile(file: string): unknown {
+  const text = fs.readFileSync(file, "utf8");
+  try {
+    return parseYaml(text, { logLevel: "error" });
+  } catch (e) {
+    const at = (e as { linePos?: { line: number; col: number }[] }).linePos?.[0];
+    const where = at ? ` (line ${at.line}, column ${at.col})` : "";
+    throw new Error(`${file} is not valid YAML${where}`);
+  }
 }
 
 /** Load the config YAML; missing/invalid file → `{}` (callers apply defaults). */

@@ -682,9 +682,15 @@ const SPECS: CommandSpec[] = [
         .option(
           "--k8s",
           "Start/restart k8s port-forwards container only (replaces standalone k8s-connect command)",
+        )
+        .addOption(
+          new Option(
+            "--dry-run",
+            "Print each shared container's environment and mounts, secret values masked; start and change nothing",
+          ).conflicts("k8s"),
         );
     },
-    namespace: (_a, o) => ({ k8s: Boolean(o.k8s) }),
+    namespace: (_a, o) => ({ k8s: Boolean(o.k8s), dryRun: Boolean(o.dryRun) }),
   },
   {
     name: "infra proxy-reload",

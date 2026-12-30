@@ -145,6 +145,38 @@ describe("internal branch-cli", () => {
     });
   });
 
+  it("SW-1314: takes only the dry run of infra connect, with the worktree as the root", async () => {
+    const repo = workspace(true);
+    const cli = path.join(repo, "apps", "cli");
+    fs.mkdirSync(path.join(cli, "dist"));
+    fs.writeFileSync(
+      path.join(cli, "dist", "main.js"),
+      "const e = process.env;\n" +
+        "console.log(JSON.stringify({ argv: process.argv.slice(2), root: e.WERKMEISTER_ROOT, nodePath: e.NODE_PATH }));\n",
+    );
+    for (const args of [
+      [],
+      ["--k8s"],
+      ["--dry-run", "--k8s"],
+      ["--k8s", "--dry-run"],
+      ["--dry-run=false"],
+      ["--", "--dry-run"],
+    ]) {
+      const r = await node([MAIN, "internal", "branch-cli", "infra", "connect", ...args], repo);
+      expect(r.code, args.join(" ")).toBe(2);
+      expect(r.stderr, args.join(" ")).toMatch(/runs only .*`infra connect --dry-run`; got/);
+      expect(r.stdout, args.join(" ")).toBe("");
+    }
+    const args = ["infra", "connect", "--dry-run"];
+    const r = await node([MAIN, "internal", "branch-cli", ...args], repo, { NODE_PATH: "" });
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({
+      argv: args,
+      root: cli,
+      nodePath: path.join(CLI_DIR, "node_modules"),
+    });
+  });
+
   it("a stale build exits 2 under WERKMEISTER_BRANCH_CLI and only warns without it", async () => {
     tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "branch-cli-")));
     const cli = path.join(tmp, "apps", "cli");

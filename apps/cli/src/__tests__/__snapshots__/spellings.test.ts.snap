@@ -55,6 +55,7 @@ exports[`command spellings > ["config","--check"] 1`] = `
 
 exports[`command spellings > ["connect","--k8s"] 1`] = `
 {
+  "dryRun": false,
   "k8s": true,
 }
 `;

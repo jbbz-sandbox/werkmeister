@@ -7,6 +7,9 @@ werkmeister\-infra\-connect \- Start all shared infrastructure (local + k8s port
 .TP
 \fB\-\-k8s\fR
 Start/restart k8s port\-forwards container only (replaces standalone k8s\-connect command)
+.TP
+\fB\-\-dry\-run\fR
+Print each shared container's environment and mounts, secret values masked; start and change nothing
 .SH DESCRIPTION
 .PP
 \fB`\-\-k8s`\fR starts or checks only the containerized k8s port\-forwards. Starts the \fBk8s\-forwards\fR Docker container (part of \fBapps/cli/infra/compose/shared\-infra.yml\fR), which runs one \fBkubectl port\-forward\fR process per entry in the generated forwards table, all inside a single container. If the container is already healthy, the command says so and does nothing.
@@ -42,5 +45,9 @@ Without \fB\-\-k8s\fR, it starts all shared infrastructure, waits up to 90 secon
 .fi
 .PP
 When no repo that is on declares a k8s forward, \fBk8s\-forwards\fR is not started, and a container left from before is removed.
+.PP
+\fB`\-\-dry\-run`\fR prints the environment and mounts each shared container would get, and starts, recreates and writes nothing under \fB~/.werkmeister/infra\fR. It only runs \fBdocker compose config\fR. Containers behind a profile are listed too, whether or not the profile is on. A value taken from your shell, \fBsecrets.env\fR or \fBinfra.baseline\fR reads \fB<redacted>\fR, or \fB/<redacted>\fR when it is an absolute path; only \fBPATH\fR, \fBDOCKER_CONFIG\fR and the home, state and certificate folders are shown. A value written in the compose file under a secret\-looking name is masked too. A variable that is set nowhere reads \fB(unset)\fR, as does any other \fBCOMPOSE_\fR or \fBDOCKER_\fR one, and no \fBenv_file\fR is read. It exits 1 when the files can't be rendered, use \fBinclude:\fR, or take a port, a number or a relative mount path from a masked value. It can't be combined with \fB\-\-k8s\fR.
+.PP
+To check a branch's change to \fBapps/cli/infra/compose/shared\-infra.yml\fR before it merges, build the branch and run \fBinternal branch\-cli infra connect \-\-dry\-run\fR (as \fBwerkmeister\fR or \fBw9r\fR) from its workspace. It renders the branch's own file.
 .SH SEE ALSO
 \fBwerkmeister\fR(1)
