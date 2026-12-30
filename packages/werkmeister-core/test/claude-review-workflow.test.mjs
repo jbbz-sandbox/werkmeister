@@ -72,7 +72,7 @@ test("docs-only means the same as in ci.yml", () => {
 // `pr watch` takes a comment with this footer for the session's own reply and never wakes it.
 test("the prompt forbids the footer pr watch ignores", () => {
   const footer = /const OWN_FOOTER = "(.+)";/.exec(
-    read("packages/werkmeister-core/src/pr_lifecycle.ts"),
+    read("packages/werkmeister-core/src/pr_hold.ts"),
   )[1];
   assert.ok(review.with.prompt.includes(`Never write "${footer}"`));
 });

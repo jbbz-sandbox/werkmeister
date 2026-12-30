@@ -1703,6 +1703,12 @@ const SPECS: CommandSpec[] = [
         ["[repo]", "[thread]"],
         ["verdict", "json"],
       ],
+      [
+        "hold",
+        "Show that this workspace's open PR is not ready to merge while you fix something, or lift that",
+        ["[repo]", "[reason]"],
+        ["done", "json"],
+      ],
       ["status", "Record merged, shipped or closed for each PR file", ["[repo]"], ["json"]],
       ["adopt", "Record a PR opened outside the workspace", ["[pr]", "[repo]"], ["no-pr", "json"]],
       [
@@ -1733,6 +1739,7 @@ const SPECS: CommandSpec[] = [
           "[pr]": "The PR number or URL",
           "[worktree]": "The code worktree the follow-up is for",
           "[thread]": "The review thread's id (PRRT_…), as pr watch's wake message lists it",
+          "[reason]": "What you are fixing, shown on the PR; required unless --done",
         };
         for (const p of positionals) cmd.argument(p, argHelp[p]);
         const has = (f: string) => (flags as readonly string[]).includes(f);
@@ -1761,6 +1768,11 @@ const SPECS: CommandSpec[] = [
             "Reply with a question for the person and leave it open for /check-in",
           );
         }
+        if (has("done"))
+          cmd.option(
+            "--done",
+            "Lift the hold: mark the PR ready to merge again (pr push does it too)",
+          );
         if (has("no-pr")) cmd.option("--no-pr <reason>", "No PR — the fix is already on base");
         // SW-542: the gate no longer waits on host load; kept so scripts passing it still parse.
         if (has("wait")) cmd.addOption(new Option("--no-wait").hideHelp());
@@ -1812,6 +1824,15 @@ const SPECS: CommandSpec[] = [
             declined: o.declined ?? null,
             outdated: o.outdated ?? null,
             ask: o.ask ?? null,
+            json: Boolean(o.json),
+          };
+        // `pr hold [repo] "<reason>"` the same way; with --done the one value is the repo.
+        if (action === "hold")
+          return {
+            action,
+            repo: o.done || args.length > 1 ? (args[0] ?? null) : null,
+            reason: o.done ? (args[1] ?? null) : (args.at(-1) ?? null),
+            done: Boolean(o.done),
             json: Boolean(o.json),
           };
         return {

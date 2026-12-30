@@ -35,12 +35,13 @@ export const ALLOWED_GRANTS = ["issue start", "issue view", "pr push:*"];
 /**
  * SW-1079: a workflow in the person's own `~/.werkmeister/workflows/` may also carry the built-ins' other grants,
  * so an exported built-in loads back. Not a repo's: `workspace serve` follows symlinks onto host loopback and
- * `pr autosquash` rewrites the shared repo's refs, `pr thread` writes to GitHub. Widening either list needs that reach review again.
+ * `pr autosquash` rewrites the shared repo's refs, `pr thread` and `pr hold` comment on GitHub. Widening either list needs that reach review again.
  */
 export const USER_GRANTS = [
   ...ALLOWED_GRANTS,
   "pr autosquash:*",
   "pr thread:*",
+  "pr hold:*",
   "workspace serve:*",
 ];
 

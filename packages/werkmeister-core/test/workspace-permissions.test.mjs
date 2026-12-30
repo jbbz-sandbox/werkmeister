@@ -939,6 +939,7 @@ test("SW-807: an ICM run pre-approves only its own issue's start and view, exact
     "workspace serve:*",
     "pr push:*",
     "pr autosquash:*",
+    "pr hold:*", // SW-1696: only the workspace's own open PR, through gh
   ].flatMap((g) => [`Bash(werkmeister ${g})`, `Bash(w9r ${g})`]);
   const interactive = workspaceAllowRules(root, false);
   for (const r of [...BASE, ...grants]) assert.ok(interactive.includes(r), r);

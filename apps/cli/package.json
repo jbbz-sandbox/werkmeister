@@ -57,6 +57,7 @@
     "./man/werkmeister-pr-autosquash.1",
     "./man/werkmeister-pr-rebase.1",
     "./man/werkmeister-pr-thread.1",
+    "./man/werkmeister-pr-hold.1",
     "./man/werkmeister-pr-status.1",
     "./man/werkmeister-pr-adopt.1",
     "./man/werkmeister-pr-watch.1",

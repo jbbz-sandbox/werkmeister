@@ -5832,7 +5832,13 @@ test("wakeMessage: each event opens with the ticket's sentence, all in one messa
     m,
     [
       `check test failed on PR ${URL9}, fix it.\n  Cause:\n    src/a.ts:1 error`,
-      `address the review on PR ${URL9}:\n    ann: rename it`,
+      [
+        `address the review on PR ${URL9}:\n    ann: rename it`,
+        "  If it needs a code change, first show that the PR is not ready to merge, from the workspace root:",
+        '    werkmeister pr hold "<what you are fixing>"',
+        "  werkmeister pr push marks it ready again; after a plain git push, or when nothing changes: werkmeister pr hold --done",
+        "  A pr push for something else first (a rebase, a failed check) does too: then run pr hold again.",
+      ].join("\n"),
       [
         `PR ${URL9} conflicts with main, resolve it.\n  Base moved:\n    abc fix: x`,
         "  Rebase, never merge main in (GitHub can't rebase-merge a branch with a merge from its base):",
@@ -7830,7 +7836,7 @@ test("wakeMessage lists unresolved threads and the pr thread lines after the quo
   ]);
   assert.match(
     m,
-    /^address the review on PR \S+:\n {4}graphify-labs on src\/a\.ts:2: eval\n {2}Unresolved threads .*\n {4}u1 {2}thread PRRT_1 \(outdated\)\n/,
+    /^address the review on PR \S+:\n {4}graphify-labs on src\/a\.ts:2: eval\n {2}If it needs [\s\S]*pr hold app --done\n.*then run pr hold again\.\n {2}Unresolved threads .*\n {4}u1 {2}thread PRRT_1 \(outdated\)\n/,
   );
   assert.match(m, /werkmeister pr thread app <thread> --fixed <sha>/);
   assert.match(m, /--ask "<question>" +needs the person; stays open for \/check-in/);
