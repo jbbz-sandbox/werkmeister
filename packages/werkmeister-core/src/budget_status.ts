@@ -11,6 +11,7 @@ import { slotFreedBy } from "./check_in.js";
 import { workspacesRoot } from "./config.js";
 import { dockerSilent } from "./docker.js";
 import { runningLeases } from "./lifecycle.js";
+import { withReporter } from "./reporter.js";
 import { listWorkspaces, sessionLive } from "./sandbox.js";
 import { headCanWaitOut, queueOrder, STARVE_MS } from "./scheduler.js";
 import { waitingQueue } from "./scheduler_client.js";
@@ -90,7 +91,8 @@ export interface SessionCount {
 /** The workspaces labelled `focus`; none when there is no workspaces root yet. */
 async function focusWorkspaces(): Promise<string[]> {
   if (!fs.existsSync(workspacesRoot())) return [];
-  const { workspaces } = await listWorkspaces();
+  // Silent: it warns, once per file, about a stray pr-*.md in any workspace, and stdout may be carrying `--json`.
+  const { workspaces } = await withReporter({ emit() {}, passthrough: false }, listWorkspaces);
   return workspaces.filter((w) => w.labels.includes("focus")).map((w) => w.path);
 }
 
