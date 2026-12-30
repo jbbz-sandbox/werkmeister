@@ -1445,11 +1445,22 @@ async function startWork($: EngineInterface, name: string): Promise<void> {
   await $.state.set(BUSY, name);
   await $.state.set(NOTE, `${name}: starting the run…`);
   try {
-    const a = await core<{ title: string; model?: string; prompt: string; background: string }>(
-      $,
-      "start-args",
-      { path: row.path },
-    );
+    const [a, full] = await Promise.all([
+      core<{ title: string; model?: string; prompt: string; background: string }>($, "start-args", {
+        path: row.path,
+      }),
+      // Only a warning (SW-1485): a count that fails or takes over 5 s must not hold the start.
+      core<{ live: number; limit: number } | null>(
+        $,
+        "sessions-full",
+        { path: row.path },
+        5000,
+      ).catch(() => null),
+    ]);
+    if (full)
+      $.ui.toast(
+        `${full.live} of ${full.limit} sessions are already running (budget.sessions): this start goes over the limit.`,
+      );
     const args = {
       initiation: "user_asked",
       cwd: row.path,

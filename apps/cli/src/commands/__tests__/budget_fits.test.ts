@@ -10,6 +10,11 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { execAsync } from "../../lib/__tests__/helpers/exec_async.js";
+import {
+  fakeClaude,
+  focusWorkspace,
+  pathWithPs,
+} from "../../lib/__tests__/helpers/live_session.js";
 
 const CLI_DIR = path.resolve(fileURLToPath(import.meta.url), "../../../..");
 /** Built by the `test` script. */
@@ -111,6 +116,65 @@ it("--wait says why once and returns when the room frees", async () => {
   expect(status).toBe(0);
   expect(stdout.match(/doesn't fit/g) ?? []).toHaveLength(1);
   expect(stdout).toContain("fits: sw-9-feature");
+}, 15_000);
+
+/** `sessions: 3` with three focus sessions held by one stand-in claude, and *ws* a focus workspace waiting to start. */
+async function threeSessions() {
+  const root = path.join(home, "workspace");
+  fs.appendFileSync(path.join(home, ".werkmeister", "config.yaml"), "  sessions: 3\n");
+  const claude = await fakeClaude();
+  for (const n of ["sw-1", "sw-2", "sw-3"]) focusWorkspace(root, n, claude.pid);
+  const from = ws;
+  ws = focusWorkspace(root, "sw-9");
+  for (const f of [".env", "compose.yml"]) fs.copyFileSync(path.join(from, f), path.join(ws, f));
+  return { claude, PATH: pathWithPs(path.join(home, "ps-bin")) };
+}
+
+it("exits 75 naming the session limit and reserves nothing; --sessions replaces the limit (SW-1485)", async () => {
+  const { claude, PATH } = await threeSessions();
+  try {
+    const held = await fits([], env(undefined, { PATH }));
+    expect(held.status, held.stderr).toBe(75);
+    expect(held.stdout).toBe("doesn't fit yet: sessions 3 of 3\n");
+    const json = await fits(["--json"], env(undefined, { PATH }));
+    expect(json.status).toBe(75);
+    expect(JSON.parse(json.stdout)).toEqual({
+      feature: "sw-9-feature",
+      workspace: ws,
+      fits: false,
+      kind: "sessions",
+      sessions: { live: 3, limit: 3 },
+    });
+    expect(fs.existsSync(starting())).toBe(false);
+    const over = await fits(["--sessions", "4"], env(undefined, { PATH }));
+    expect(over.status, over.stdout).toBe(0);
+    const bad = await fits(["--sessions", "3.5"], env(undefined, { PATH }));
+    expect(bad.status).not.toBe(0);
+    expect(bad.stderr).toContain("use a whole number, 0 or more.");
+  } finally {
+    claude.kill();
+  }
+});
+
+it("--wait waits on the session limit, says so once and returns when a session ends (SW-1485)", async () => {
+  const { claude, PATH } = await threeSessions();
+  const child = spawn(process.execPath, [MAIN, "budget", "fits", ws, "--wait"], {
+    cwd: home,
+    env: env(undefined, { PATH, WERKMEISTER_FITS_POLL_MS: "50" }),
+  });
+  try {
+    let stdout = "";
+    child.stdout.on("data", (b: Buffer) => {
+      stdout += b;
+      if (stdout.includes("sessions 3 of 3")) claude.kill();
+    });
+    expect(await new Promise<number | null>((r) => child.on("close", r))).toBe(0);
+    expect(stdout.match(/doesn't fit yet: sessions 3 of 3/g) ?? []).toHaveLength(1);
+    expect(stdout).toContain("fits: sw-9-feature");
+  } finally {
+    child.kill();
+    claude.kill();
+  }
 }, 15_000);
 
 it("exits 1 when Docker can't be read, and when it is bigger than the whole budget", async () => {

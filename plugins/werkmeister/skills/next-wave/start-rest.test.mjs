@@ -18,6 +18,10 @@ function write(p, body, mode) {
   if (mode) fs.chmodSync(p, mode);
 }
 
+/** What the faked `budget status --json` gives as the machine's session limit. */
+const sessionLimit = (limit) =>
+  fs.writeFileSync(path.join(t, "status.json"), JSON.stringify({ sessions: { live: 0, limit } }));
+
 beforeEach(() => {
   t = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "start-rest-")));
   bin = path.join(t, "bin");
@@ -27,6 +31,7 @@ beforeEach(() => {
   fs.writeFileSync(live, "");
   fs.writeFileSync(log, "");
   fs.mkdirSync(fitsDir);
+  sessionLimit(4); // what `budget status` answers with no budget.sessions set
   // `budget fits <D> --wait` pops its next exit code; `workspace prompt` prints a start's JSON.
   write(
     path.join(bin, "werkmeister"),
@@ -36,6 +41,7 @@ if [ "$1 $2" = "budget fits" ]; then
   f="${fitsDir}/$(basename "$3")"; [ -s "$f" ] || exit 0
   code=$(head -1 "$f"); sed -i.bak 1d "$f"; exit "$code"
 fi
+[ "$1 $2" = "budget status" ] && cat "${t}/status.json" 2>/dev/null
 [ "$1 $2" = "workspace prompt" ] && echo '{"prompt":"go","model":"opus"}'
 # A launched session (the live file), or a hook record whose pid still runs (SW-1369).
 if [ "$1 $2" = "internal session-live" ]; then
@@ -141,6 +147,65 @@ test("at the cap nothing starts and it says what it waits for, once; it starts w
   assert.equal(out.match(/waiting: 2 wave sessions running \(cap 2\), next is sw-3/g).length, 1);
   assert.deepEqual(opened(), ["sw-3"]);
   assert.doesNotMatch(fs.readFileSync(log, "utf8"), /budget fits .*sw-[12] /);
+});
+
+// SW-1485: with no --cap the cap is the machine's budget.sessions.
+for (const [what, limit] of [
+  ["budget.sessions: 3", 3],
+  ["budget.sessions unset", 4],
+])
+  test(`with no --cap and ${what} it waits at ${limit}`, async () => {
+    sessionLimit(limit);
+    const running = Array.from({ length: limit }, (_, i) => `sw-${i + 1}`);
+    const next = ws("sw-9");
+    fs.writeFileSync(live, `${running.join("\n")}\n`);
+    let seenOpen;
+    const { code, out } = await startRest([...running.map(ws), "--", next], async (soFar) => {
+      await until(soFar, "waiting:");
+      seenOpen = opened();
+      fs.writeFileSync(live, `${running.slice(1).join("\n")}\n`);
+    });
+    assert.equal(code, 0);
+    assert.deepEqual(seenOpen, []);
+    assert.match(
+      out,
+      new RegExp(`^waiting: ${limit} wave sessions running \\(cap ${limit}\\), next is sw-9$`, "m"),
+    );
+    assert.deepEqual(opened(), ["sw-9"]);
+    // budget fits reads the setting itself.
+    assert.doesNotMatch(fs.readFileSync(log, "utf8"), /--sessions/);
+  });
+
+test("--cap replaces budget.sessions for the run, in budget fits too", async () => {
+  sessionLimit(3);
+  const [a, b, c, d] = ["sw-1", "sw-2", "sw-3", "sw-4"].map(ws);
+  fs.writeFileSync(live, "sw-1\nsw-2\nsw-3\n");
+  const { out } = await startRest(["--cap", "5", a, b, c, "--", d]);
+  assert.doesNotMatch(out, /waiting:/);
+  assert.deepEqual(opened(), ["sw-4"]);
+  assert.ok(fs.readFileSync(log, "utf8").includes(`budget fits ${d} --wait --sessions 5\n`));
+});
+
+test("budget.sessions: 0 is no cap", async () => {
+  sessionLimit(0);
+  const running = ["sw-1", "sw-2", "sw-3", "sw-4", "sw-5"]; // past the default cap
+  fs.writeFileSync(live, `${running.join("\n")}\n`);
+  const { out } = await startRest([...running.map(ws), "--", ws("sw-6")]);
+  assert.doesNotMatch(out, /waiting:/);
+  assert.deepEqual(opened(), ["sw-6"]);
+});
+
+test("a werkmeister whose budget status has no session limit: it says so and uses 4", async () => {
+  fs.writeFileSync(path.join(t, "status.json"), JSON.stringify({ budget: {} }));
+  const names = ["sw-1", "sw-2", "sw-3", "sw-4"];
+  fs.writeFileSync(live, `${names.join("\n")}\n`);
+  const { out } = await startRest([...names.map(ws), "--", ws("sw-5")], async (soFar) => {
+    await until(soFar, "waiting:");
+    fs.writeFileSync(live, "sw-1\n");
+  });
+  assert.match(out, /^can't read budget\.sessions .*using a cap of 4$/m);
+  assert.match(out, /^waiting: 4 wave sessions running \(cap 4\), next is sw-5$/m);
+  assert.deepEqual(opened(), ["sw-5"]);
 });
 
 test("a workspace that never fits is skipped; the next one still starts", async () => {

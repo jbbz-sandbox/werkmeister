@@ -4,10 +4,14 @@
  * the daemon's `budget` tool (SW-1006), so the two never disagree.
  */
 
+import * as fs from "node:fs";
 import os from "node:os";
 import { readWaiting } from "./agent_state.js";
+import { slotFreedBy } from "./check_in.js";
+import { workspacesRoot } from "./config.js";
 import { dockerSilent } from "./docker.js";
 import { runningLeases } from "./lifecycle.js";
+import { listWorkspaces, sessionLive } from "./sandbox.js";
 import { headCanWaitOut, queueOrder, STARVE_MS } from "./scheduler.js";
 import { waitingQueue } from "./scheduler_client.js";
 import {
@@ -18,6 +22,7 @@ import {
   readLeases,
   readQueue,
   readVmLoad,
+  sessionsLimit,
   waiters,
 } from "./scheduler_state.js";
 
@@ -64,9 +69,81 @@ export async function hostLoads(
   };
 }
 
+/**
+ * How many focus-workspace sessions run on this machine, beside the most it should run.
+ *
+ * @example
+ * ```ts
+ * import { resolveWorkspaceDir, type SessionCount, sessionsFull } from "werkmeister-core/sdk";
+ *
+ * const full: SessionCount | null = await sessionsFull(await resolveWorkspaceDir("my-workspace"));
+ * if (full) console.log(`sessions ${full.live} of ${full.limit}`);
+ * ```
+ */
+export interface SessionCount {
+  /** Focus workspaces with a live session, leaving out those whose PRs are all open (not a draft) or merged. */
+  live: number;
+  /** `budget.sessions` in the machine config, 4 when it isn't set; 0 means no limit. */
+  limit: number;
+}
+
+/** The workspaces labelled `focus`; none when there is no workspaces root yet. */
+async function focusWorkspaces(): Promise<string[]> {
+  if (!fs.existsSync(workspacesRoot())) return [];
+  const { workspaces } = await listWorkspaces();
+  return workspaces.filter((w) => w.labels.includes("focus")).map((w) => w.path);
+}
+
+/** The sessions that use a slot, by the rule `internal session-live` gives next-wave's launcher (SW-1651). */
+async function slotsUsed(dirs: string[]): Promise<number> {
+  const used = await Promise.all(
+    // slotFreedBy first: it only reads files, while sessionLive can cost a `ps` and an `lsof`.
+    dirs.map(async (d) => !(await slotFreedBy(d)) && Boolean(await sessionLive(d))),
+  );
+  return used.filter(Boolean).length;
+}
+
+/**
+ * Whether starting a session in a workspace would go over this machine's session limit
+ * (`budget.sessions`). It counts the live sessions in workspaces labelled `focus`. A workspace
+ * whose PRs are all open or merged doesn't count, because its session only waits for review or
+ * the release. Runs in-process and starts nothing.
+ *
+ * @param dir - The workspace folder, e.g. from {@link resolveWorkspaceDir}.
+ * @param limit - The limit to check against instead of `budget.sessions`; 0 means no limit.
+ * @returns The {@link SessionCount} when the limit is reached. Null when there is room or no
+ *   limit, and when the start would add no counted session: the workspace isn't labelled
+ *   `focus`, its PRs are all open or merged, or it already has a live session.
+ *
+ * @example
+ * ```ts
+ * import { resolveWorkspaceDir, sessionsFull } from "werkmeister-core/sdk";
+ *
+ * const full = await sessionsFull(await resolveWorkspaceDir("my-workspace"));
+ * console.log(full ? `${full.live} of ${full.limit} sessions already run` : "room for one more");
+ * ```
+ */
+export async function sessionsFull(
+  dir: string,
+  limit: number = sessionsLimit(),
+): Promise<SessionCount | null> {
+  if (!limit) return null;
+  const focus = await focusWorkspaces();
+  const real = fs.realpathSync(dir);
+  if (!focus.some((d) => fs.realpathSync(d) === real)) return null;
+  if ((await slotFreedBy(dir)) || (await sessionLive(dir))) return null;
+  const live = await slotsUsed(focus);
+  return live >= limit ? { live, limit } : null;
+}
+
 export async function budgetStatus() {
   // Side by side: the VM read has its own 4 s limit, so a silent Docker costs 5 s in all (SW-1561).
-  const [silent, hostLoad] = await Promise.all([dockerSilent(), hostLoads()]);
+  const [silent, hostLoad, live] = await Promise.all([
+    dockerSilent(),
+    hostLoads(),
+    focusWorkspaces().then(slotsUsed),
+  ]);
+  const sessions: SessionCount = { live, limit: sessionsLimit() };
   const budget = await loadBudget(silent ? async () => ({}) : undefined);
   // A snapshot for display: no `allocate` lock, so a lease taken mid-read shows next time.
   const leases = readLeases();
@@ -87,6 +164,7 @@ export async function budgetStatus() {
   const n = (v: number) => (Number.isFinite(v) ? v : null);
   const json = {
     budget: { memory: n(budget.memory), cpus: n(budget.cpus), preempt: budget.preempt },
+    sessions,
     host_load: hostLoad,
     docker_silent: silent,
     leases,

@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 // on the second poll: its fitsNow reads full, then capacityWait's own read finds the room free.
 const s = vi.hoisted(() => ({ free: false, whys: 0 }));
 vi.mock("werkmeister-core/config", () => ({ resolveWorkspace: (f: string) => f }));
+vi.mock("werkmeister-core/budget_status", () => ({ sessionsFull: async () => null }));
 vi.mock("../../lib/dotenv.js", () => ({ loadDotenv: () => ({ FEATURE: "sw-9-feature" }) }));
 vi.mock("werkmeister-core/lifecycle", () => ({
   runningLeases: () => [],

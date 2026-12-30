@@ -162,6 +162,22 @@ describe("config command", () => {
     expect(saved.github_ingest.queue_url).toBe("https://sqs/q");
   });
 
+  it("prints budget.sessions and whether it is set (SW-1485)", async () => {
+    let out = "";
+    vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => {
+      out += `${a.join(" ")}\n`;
+    });
+    const printed = async (budget?: object) => {
+      out = "";
+      gc.save({ paths: { repos_root: tmp, workspaces_root: tmp }, ...(budget && { budget }) });
+      await run(args());
+      return out.split("\n").find((l) => l.includes("budget.sessions:"));
+    };
+    expect(await printed({ sessions: 3 })).toMatch(/ 3 .*\(YAML\)/);
+    expect(await printed()).toMatch(/ 4 .*\(default\)/);
+    expect(await printed({ sessions: "many" })).toMatch(/ 4 .*\(default\)/);
+  });
+
   // SW-866: a WERKMEISTER_CONFIG_FILE home is a scratch run; the person's ~/.zshenv is not its to write.
   it("a relocated config leaves ~/.zshenv alone", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});

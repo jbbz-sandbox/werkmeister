@@ -236,10 +236,19 @@ export async function loadBudget(
 }
 
 /** `budget.<key>` when it is a number ≥ 0, else *fallback*. */
-function budgetNumber(key: string, fallback: number): number {
-  const cfg = loadGlobalConfig()["budget"];
+function budgetNumber(key: string, fallback: number, config = loadGlobalConfig()): number {
+  const cfg = config["budget"];
   const v = isDict(cfg) ? Number(cfg[key] ?? Number.NaN) : Number.NaN;
   return Number.isFinite(v) && v >= 0 ? v : fallback;
+}
+
+/**
+ * The most focus-workspace sessions this machine runs at once (SW-1485): `budget.sessions`, else 4; 0 is off.
+ * Only a whole number counts: start-rest.sh compares it in bash, where 3.5 is an error and the cap would not hold.
+ */
+export function sessionsLimit(config = loadGlobalConfig()): number {
+  const v = budgetNumber("sessions", 4, config);
+  return Number.isInteger(v) ? v : 4;
 }
 
 /**

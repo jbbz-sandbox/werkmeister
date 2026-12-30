@@ -1395,6 +1395,7 @@ Shows the scheduler's budget and who is using it:
 - The memory and CPUs a feature's containers may take in total: `budget:` in `~/.werkmeister/config.yaml`, else the Docker engine's memory less 1 GiB and no CPU limit. A CPU limit is a cap, not use, so the CPU-heavy steps, a setup install and `with-temp-home`, wait on measured host load instead. `budget.cpus` still caps the sum of the CPU limits. A setup whose install stamp is current costs nothing, since it only checks the stamp.
 - The host-load ceiling that `with-temp-home`, and a start that runs a setup service, wait under (not on macOS).
 - Whether a start that doesn't fit may stop features whose session is idle or waiting on a person (and a person's `feature up` a working autonomous one).
+- The **Sessions** running in workspaces labelled `focus`, against `budget.sessions` (default 4; 0 is no limit). A session doesn't count once every PR its workspace needs is open (not a draft) or merged.
 - The features holding a slot.
 - Each **Running** feature with the CPUs and memory it holds, its session state (idle, waiting on a person, working, a person's workspace) and whether a run is in flight. In flight means a `docker exec` running in its containers, or a paused session. Such a feature is never stopped for room or as idle, unless it waits on a person. Then only a pause, its live gate, or an exec within 5 minutes of its question keeps it.
 - The features **Waiting** for room in admission order (gate starts first), each with what it waits to start, what that costs, and how long it has waited.
@@ -1402,6 +1403,8 @@ Shows the scheduler's budget and who is using it:
 It reads only: with the host daemon up it asks the daemon for the queue, otherwise it reads `~/.werkmeister/scheduler/` itself. When Docker gives no reply in 5 seconds it says so and shows the rest, with what runs as unavailable (`docker_silent: true` with `--json`).
 
 `budget fits <workspace>` answers whether that workspace's `feature up` would be admitted now. It takes the cost from the workspace's compose services, sized as the scheduler sizes it. The scheduler's own admission then checks that against what runs and what admitted starts have reserved, with the Mac's load under `budget.host_load_mac` and nobody in the waiting queue. A fit reserves that cost in `~/.werkmeister/scheduler/starting.json` for 10 minutes or until its containers run, so a session started on it counts before its first `feature up`. It exits 0 when it fits, 75 when it doesn't yet, and 1 when it never fits the whole budget or Docker can't be read. On 75 it prints what it needs against what is free, the Mac's load and limit when that holds it, and the waiter it is behind. `--wait` re-checks every 30 seconds until it fits, printing the reason again only when it changes. `--json` prints one line per answer.
+
+`budget fits` also exits 75, with `doesn't fit yet: sessions 3 of 3`, while the machine runs as many sessions as `budget.sessions` allows. `--sessions <n>` checks against that number instead. The limit doesn't hold a workspace that already has a live session, isn't labelled `focus` or has every PR open or merged, since starting it adds no counted session.
 
 **Examples**
 
@@ -1425,6 +1428,7 @@ Exit 0 when a workspace's feature up would be admitted now with nobody queued, a
 
 `werkmeister budget fits <workspace>`
 
+- `--sessions <n>`: Check against this many sessions instead of budget.sessions; 0 is no limit
 - `--wait`: Re-check every 30 s until it fits
 - `--json`: Print JSON
 

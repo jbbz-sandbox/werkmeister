@@ -19,6 +19,8 @@ process.env.HOME = t;
 const listener = () => ({ dispose() {} });
 globalThis.vscodeWindow = {
   terminals: [],
+  warnings: [],
+  showWarningMessage: (text) => vscodeWindow.warnings.push(text),
   onDidEndTerminalShellExecution: listener,
   onDidCloseTerminal: listener,
   createTerminal(options) {
@@ -37,16 +39,20 @@ globalThis.vscodeWindow = {
     return term;
   },
 };
+const FAKES = {
+  vscode: "export const window = globalThis.vscodeWindow; export class ThemeIcon {}",
+  "werkmeister-core/budget_status":
+    "export const sessionsFull = (dir) => globalThis.sessionsFull(dir);",
+};
 registerHooks({
   resolve: (specifier, context, next) =>
-    specifier === "vscode"
-      ? {
-          url: "data:text/javascript,export const window = globalThis.vscodeWindow; export class ThemeIcon {}",
-          shortCircuit: true,
-        }
+    FAKES[specifier]
+      ? { url: `data:text/javascript,${FAKES[specifier]}`, shortCircuit: true }
       : next(specifier, context),
 });
-const { focusSessionTerminal } = await import("../out/harness/claude/terminals.js");
+const { focusSessionTerminal, startWorkTerminal } = await import(
+  "../out/harness/claude/terminals.js"
+);
 const { disposeTerminals } = await import("../out/terminal.js");
 
 /** A tmux with one session of this name; like the real one it takes `=name` as an exact match. */
@@ -63,6 +69,7 @@ const sent = () => vscodeWindow.terminals.map((term) => term.sent);
 
 beforeEach(() => {
   vscodeWindow.terminals = [];
+  vscodeWindow.warnings = [];
   fs.rmSync(bin, { recursive: true, force: true });
   fs.writeFileSync(path.join(t, "calls.log"), "");
   // Only the fake: the host may have a tmux of its own.
@@ -100,3 +107,35 @@ test("tmux not installed: Continue starts as before", async () => {
   await focusSessionTerminal(ws);
   assert.deepEqual(sent(), [["claude --continue"]]);
 });
+
+// SW-1485: ▶ Start work past budget.sessions warns; the person's start still goes ahead.
+for (const [when, count, want] of [
+  [
+    "at the session limit warns",
+    async () => ({ live: 4, limit: 4 }),
+    [
+      "werkmeister: 4 of 4 sessions are already running (budget.sessions): this start goes over the limit.",
+    ],
+  ],
+  ["under it doesn't warn", async () => null, []],
+  [
+    "whose count fails doesn't warn",
+    async () => {
+      throw new Error("no workspaces root");
+    },
+    [],
+  ],
+  ["whose count hangs doesn't warn", () => new Promise(() => {}), []],
+])
+  test(`Start work ${when}, and still starts`, { timeout: 15_000 }, async () => {
+    const asked = [];
+    globalThis.sessionsFull = (dir) => {
+      asked.push(dir);
+      return count();
+    };
+    await startWorkTerminal(ws);
+    assert.deepEqual(asked, [ws.path]);
+    assert.deepEqual(vscodeWindow.warnings, want);
+    assert.equal(sent().length, 1);
+    assert.match(sent()[0][0], /^claude .*start the run/s);
+  });

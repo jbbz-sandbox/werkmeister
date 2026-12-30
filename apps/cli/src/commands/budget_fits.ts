@@ -1,14 +1,15 @@
 /**
- * werkmeister budget fits <workspace> [--wait] [--json]
+ * werkmeister budget fits <workspace> [--sessions <n>] [--wait] [--json]
  *
- * Would this workspace's `feature up` be admitted now, with nobody queued (SW-1220)? A fit reserves its
- * cost for 10 minutes or until its containers run, so next-wave's next check counts a session that
- * hasn't reached `feature up` yet. Exit 0 fits, 75 not now, 1 never fits or can't tell.
+ * Would this workspace's `feature up` be admitted now, with nobody queued (SW-1220), and its session stay within
+ * `budget.sessions` (SW-1485)? A fit reserves its cost for 10 minutes or until its containers run, so next-wave's
+ * next check counts a session that hasn't reached `feature up` yet. Exit 0 fits, 75 not now, 1 never fits or can't tell.
  */
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { sessionsFull } from "werkmeister-core/budget_status";
 import { resolveWorkspace } from "werkmeister-core/config";
 import { capacityWait, runningLeases } from "werkmeister-core/lifecycle";
 import { fitsNow, loadBudget } from "werkmeister-core/scheduler_state";
@@ -35,6 +36,21 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   }
   let last = "";
   for (;;) {
+    // Before fitsNow, which reserves room when it fits: a start held here must hold none (SW-1485).
+    const sessions = await sessionsFull(workspace, args.sessions as number | undefined);
+    if (sessions) {
+      const text = `doesn't fit yet: sessions ${sessions.live} of ${sessions.limit}`;
+      if (text !== last)
+        console.log(
+          args.json
+            ? JSON.stringify({ feature, workspace, fits: false, kind: "sessions", sessions })
+            : text,
+        );
+      last = text;
+      if (!args.wait) process.exit(75);
+      await delay(pollMs());
+      continue;
+    }
     const running = runningLeases();
     if (!running) {
       console.error("Docker unavailable: can't price the running features");
