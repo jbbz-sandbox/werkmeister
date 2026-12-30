@@ -347,6 +347,10 @@ test("SW-1701: a variable changed later in a loop or through eval is not its fir
       `F=${out}; while read -r x; do\n  sed -i s/a/b/ $F\n  F=src/a.ts\ndone < list`,
       `F=${out}; for i in 1 2; do for j in 1 2; do sed -i s/a/b/ $F; done; F=src/a.ts; done`,
       "for i in 1 2; do cp x $F; F=src/a.ts; done",
+      // The condition runs again too.
+      `F=${out}; while sed -i s/a/b/ $F; do F=src/a.ts; done`,
+      `F=${out}; until true; ! sed -i s/a/b/ $F; do F=src/a.ts; done`,
+      `F=${out}; if true; then while sed -i s/a/b/ $F; do F=src/a.ts; done; fi`,
       `F=${out}; eval F=src/a.ts; sed -i s/a/b/ $F`,
       `F=${out}; eval "F=src/a.ts"; perl -pi -e s/a/b/ $F`,
       "eval F=src/a.ts; cp x $F",

@@ -146,16 +146,22 @@ function withTempDirs(command: string): string {
     );
 }
 
-/** *commands* with each loop's body a second time: what it assigns late reaches its earlier commands. */
+/** *commands* with each loop's condition and body a second time: what it assigns late reaches its earlier commands. */
 function withLoops(commands: SimpleCommand[]): (SimpleCommand & { again?: boolean })[] {
   const steps: (SimpleCommand & { again?: boolean })[] = [];
   let open = 0;
-  let start = 0;
+  let start: number | null = null;
   for (const command of commands) {
-    if (command.words[0] === "do" && open++ === 0) start = steps.length;
+    const { words } = command;
+    const program = words.findIndex((w) => !SHELL_KEYWORDS.has(w));
+    const keywords = program < 0 ? words : words.slice(0, program);
+    if (open === 0 && keywords.some((w) => w === "while" || w === "until")) start = steps.length;
+    if (words[0] === "do" && open++ === 0) start ??= steps.length;
     steps.push(command);
-    if (command.words[0] === "done" && open > 0 && --open === 0)
-      steps.push(...steps.slice(start).map((step) => ({ ...step, again: true })));
+    if (words[0] === "done" && open > 0 && --open === 0) {
+      steps.push(...steps.slice(start ?? 0).map((step) => ({ ...step, again: true })));
+      start = null;
+    }
   }
   return steps;
 }
