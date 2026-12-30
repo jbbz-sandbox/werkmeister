@@ -1,6 +1,5 @@
-// icm.refresh is the repair path for a workspace a pre-strategy `up` polluted
-// with JIT hooks. It removes exactly the JIT-managed entries and installs the
-// PR guard, the one hook both strategies share.
+// icm.refresh installs icm's hooks (standards gate, its session-start reset, PR guard),
+// replacing the JIT-managed entries a jit workspace or a pre-strategy `up` left.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -8,7 +7,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import {
+  buildPreToolUseGateEntry,
   buildPrGuardEntry,
+  buildSessionStartEntry,
+  ICM_SESSION_START_COMMAND,
   PRE_TOOL_USE_GATE_COMMAND,
   SESSION_START_COMMAND,
   workspaceAllowRules,
@@ -20,6 +22,11 @@ import { withAgentState } from "./fixtures.mjs";
 
 const icm = strategyById("icm");
 const HAND = { hooks: [{ type: "command", command: "echo mine" }] };
+// What every refresh installs (SW-1535): the gate, its reset at session start, and the PR guard.
+const ICM_HOOKS = {
+  SessionStart: [buildSessionStartEntry(ICM_SESSION_START_COMMAND)],
+  PreToolUse: [buildPreToolUseGateEntry(), buildPrGuardEntry()],
+};
 
 function workspace(settings) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "icm-refresh-"));
@@ -39,7 +46,7 @@ async function refresh(root) {
   return c.text();
 }
 
-test("keeps the hand-added hook, drops the managed ones and .gate", async () => {
+test("keeps the hand-added hook and the gate's state, replaces jit's hooks", async () => {
   const root = workspace({
     hooks: {
       SessionStart: [HAND, { hooks: [{ type: "command", command: SESSION_START_COMMAND }] }],
@@ -49,26 +56,28 @@ test("keeps the hand-added hook, drops the managed ones and .gate", async () => 
     },
   });
   try {
-    const log = await refresh(root);
+    await refresh(root);
     const settings = JSON.parse(
       fs.readFileSync(path.join(root, ".claude", "settings.json"), "utf8"),
     );
     assert.deepEqual(settings, {
-      hooks: await withAgentState({ SessionStart: [HAND], PreToolUse: [buildPrGuardEntry()] }),
+      hooks: await withAgentState({
+        ...ICM_HOOKS,
+        SessionStart: [HAND, ...ICM_HOOKS.SessionStart],
+      }),
       permissions: {
         allow: workspaceAllowRules(root, false),
         deny: workspaceDenyRules("", false),
       },
     });
-    assert.ok(!fs.existsSync(path.join(root, ".werkmeister", ".gate")));
-    assert.match(log, /werkmeister notes context/);
-    assert.match(log, /werkmeister internal gate/);
+    // `feature up` mid-session must not deny what the session already got.
+    assert.ok(fs.existsSync(path.join(root, ".werkmeister", ".gate", "s.json")));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
-test("only JIT hooks: settings.json keeps just the PR guard", async () => {
+test("only JIT hooks: icm's replace them, with no skills sync at session start", async () => {
   const root = workspace({
     hooks: { SessionStart: [{ hooks: [{ type: "command", command: SESSION_START_COMMAND }] }] },
   });
@@ -78,7 +87,7 @@ test("only JIT hooks: settings.json keeps just the PR guard", async () => {
       fs.readFileSync(path.join(root, ".claude", "settings.json"), "utf8"),
     );
     assert.deepEqual(settings, {
-      hooks: await withAgentState({ PreToolUse: [buildPrGuardEntry()] }),
+      hooks: await withAgentState(ICM_HOOKS),
       permissions: {
         allow: workspaceAllowRules(root, false),
         deny: workspaceDenyRules("", false),
@@ -102,7 +111,7 @@ test("unparseable settings.json is left untouched", async () => {
   }
 });
 
-test("a workspace with no .claude/ gets the PR guard and the allow rules, once, and no JIT hook", async () => {
+test("a workspace with no .claude/ gets icm's hooks and the allow rules, once", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "icm-refresh-"));
   try {
     await refresh(root);
@@ -111,7 +120,7 @@ test("a workspace with no .claude/ gets the PR guard and the allow rules, once, 
       fs.readFileSync(path.join(root, ".claude", "settings.json"), "utf8"),
     );
     assert.deepEqual(settings, {
-      hooks: await withAgentState({ PreToolUse: [buildPrGuardEntry()] }),
+      hooks: await withAgentState(ICM_HOOKS),
       permissions: {
         allow: workspaceAllowRules(root, false),
         deny: workspaceDenyRules("", false),
@@ -129,6 +138,8 @@ test("a workspace with no .claude/ gets the PR guard and the allow rules, once, 
 test("refresh on a clean workspace (no .claude, no .gate) logs nothing", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "icm-refresh-clean-"));
   try {
+    fs.mkdirSync(path.join(root, ".werkmeister"));
+    fs.writeFileSync(path.join(root, ".werkmeister", "workspace.yml"), "context_strategy: icm\n");
     const log = await refresh(root);
     assert.equal(log, "");
   } finally {

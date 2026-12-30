@@ -10,8 +10,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
+import { decide } from "../dist/gate.js";
 import {
+  buildPreToolUseGateEntry,
   buildPrGuardEntry,
+  buildSessionStartEntry,
+  ICM_SESSION_START_COMMAND,
   workspaceAllowRules,
   workspaceDenyRules,
 } from "../dist/harness/claude/hooks_gen.js";
@@ -116,6 +120,9 @@ test("not a git repo: prune keeps everything", async () => {
 test("fresh icm workspace has no jit leftovers", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "switch-fresh-icm-"));
   try {
+    // The gate's files belong to both, so --prune-context never deletes them (SW-1535).
+    write(root, ".werkmeister/standards.json", "{}\n");
+    write(root, ".werkmeister/.gate/s.json");
     write(root, "CLAUDE.md");
     write(root, "CONTEXT.md");
     write(root, "BRIEF.md");
@@ -142,6 +149,9 @@ test("fresh jit workspace has no icm leftovers", () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+const STANDARD =
+  '---\ndomain: comments\nuniversal: 1\napplies_to:\n  - "**/*"\nphase: [implement]\nsummary: why\n---\n\n# Comments\n';
 
 // Init-level: jit -> icm via workspace.yml edit + rerun. Controller ruling P3's
 // scenario — the field read at the start of the second run is already "icm",
@@ -194,15 +204,17 @@ test("initWorkspace warns about jit leftovers after a workspace.yml switch to ic
   }
 });
 
-// icm.init ends by calling its own refresh(), so a jit->icm switch removes
-// jit's SessionStart/PreToolUse hooks immediately, without --prune-context.
+// icm.init ends by calling its own refresh(), so a jit->icm switch replaces
+// jit's SessionStart/PreToolUse hooks and gate manifest immediately, without --prune-context.
 // Otherwise those hooks stay live until the next `up`, and SessionStart's
 // `skills check || skills sync` would then run icm's sync over hand-edited
 // stage contracts.
-test("initWorkspace after a switch to icm removes jit's managed hooks even without prune", async () => {
+test("initWorkspace after a switch to icm replaces jit's managed hooks even without prune", async () => {
   const std = fs.mkdtempSync(path.join(os.tmpdir(), "switch-init-std3-"));
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "switch-init-ws3-"));
   try {
+    // jit writes a gate manifest only when the tree has a module.
+    write(std, "comments/STANDARD.md", STANDARD);
     await jitThenSwitchToIcm(root, std);
 
     const settingsPath = path.join(root, ".claude", "settings.json");
@@ -211,23 +223,30 @@ test("initWorkspace after a switch to icm removes jit's managed hooks even witho
       before.hooks?.SessionStart || before.hooks?.PreToolUse,
       "jit hooks present before the switch",
     );
+    // SW-1535: with icm's gate live, jit's phase_gate would deny every edit for want of a note.
+    const manifest = path.join(root, ".werkmeister", "standards.json");
+    assert.ok(JSON.parse(fs.readFileSync(manifest, "utf8")).phase_gate, "jit's phase gate");
 
     await withSandboxHome(
       async () => withReporter(collectingReporter(), () => initWorkspace({}, root)),
       { config: `overrides:\n  standards_dir: ${std}\n` },
     );
 
-    // jit's own hooks go; the PR guard and allow rules, shared by both
-    // strategies, stay — and the leftover skills/agents (not pruned) stay untouched.
+    // One gate hook and one SessionStart, icm's; the PR guard and allow rules stay — and the
+    // leftover skills/agents (not pruned) stay untouched.
+    assert.equal(decide(root, "s1", path.join(root, "repo", "a.ts")), null, "no jit gate left");
     const after = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
     assert.deepEqual(
       after,
       {
-        hooks: await withAgentState({ PreToolUse: [buildPrGuardEntry()] }),
+        hooks: await withAgentState({
+          SessionStart: [buildSessionStartEntry(ICM_SESSION_START_COMMAND)],
+          PreToolUse: [buildPreToolUseGateEntry(), buildPrGuardEntry()],
+        }),
         permissions: { allow: workspaceAllowRules(root), deny: workspaceDenyRules(root) },
         model: "opus", // SW-577: init always records the default-tier model
       },
-      "only the PR guard and the allow rules are left",
+      "icm's hooks and the allow rules, nothing of jit's",
     );
     assert.ok(
       fs.existsSync(path.join(root, ".claude", "skills")),
@@ -257,11 +276,14 @@ test("initWorkspace --prune-context removes tracked jit leftovers after a switch
     assert.deepEqual(
       JSON.parse(fs.readFileSync(path.join(root, ".claude", "settings.json"), "utf8")),
       {
-        hooks: await withAgentState({ PreToolUse: [buildPrGuardEntry()] }),
+        hooks: await withAgentState({
+          SessionStart: [buildSessionStartEntry(ICM_SESSION_START_COMMAND)],
+          PreToolUse: [buildPreToolUseGateEntry(), buildPrGuardEntry()],
+        }),
         permissions: { allow: workspaceAllowRules(root), deny: workspaceDenyRules(root) },
         model: "opus", // SW-577: init always records the default-tier model
       },
-      "jit-tracked settings pruned; icm wrote back only the PR guard and the allow rules",
+      "jit-tracked settings pruned; icm wrote back only its own hooks and the allow rules",
     );
     assert.ok(
       !fs.existsSync(path.join(root, ".claude", "agents", "w9r-researcher.md")),

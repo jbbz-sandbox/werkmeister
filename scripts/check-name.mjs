@@ -29,6 +29,8 @@ const SKIP = [
   /^scripts\/check-name\.mjs$/,
   // SW-1536: harness 10's imported results, as recorded under the old name.
   /^packages\/werkmeister-eval\/standards-delivery\/results\/harness10\//,
+  // SW-1535: each trial records the standards' own text, which says "sandbox".
+  /^packages\/werkmeister-eval\/standards-delivery\/results\/runs\/grid-claude-claude-haiku-(4-5|5-5)-icm-gate\.json$/,
 ];
 
 /** Names that keep "sandbox" on purpose, each with the SW-106 decision that keeps it. */

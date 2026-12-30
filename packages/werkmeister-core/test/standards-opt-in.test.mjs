@@ -9,6 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
+import { decide } from "../dist/gate.js";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { repoStandardsProblems, resolveStandards } from "../dist/standards.js";
 import { initWorkspace } from "../dist/workspace_init.js";
@@ -132,9 +133,9 @@ test("an unknown name in either key is a problem; a repo may name its own module
   assert.match(errors[1], /repo 'b' lists unknown standard 'smart' under `standards:`/);
 });
 
-/** `workspace init` (jit) over one repo whose branch fragment holds *repoBlock*, plus *others* with no fragment. */
-async function initJit(repoBlock, fn, others = []) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "opt-in-"));
+/** `workspace init` over one repo whose branch fragment holds *repoBlock*, plus *others* with no fragment. */
+async function initWith(repoBlock, fn, others = [], { strategy = "jit", setup = () => {} } = {}) {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "opt-in-")));
   const std = path.join(tmp, "standards");
   fs.mkdirSync(std);
   for (const [i, domain] of ["comments", "engineering"].entries())
@@ -148,7 +149,7 @@ async function initJit(repoBlock, fn, others = []) {
   fs.mkdirSync(path.join(ws, ".werkmeister"));
   fs.writeFileSync(
     path.join(ws, ".werkmeister", "workspace.yml"),
-    "context_strategy: jit\ntask: t\nwork_type: feature\n",
+    `context_strategy: ${strategy}\ntask: t\nwork_type: feature\n`,
   );
   for (const name of ["app", ...others])
     execFileSync("git", ["init", "-q", path.join(ws, "code", name)]);
@@ -156,6 +157,7 @@ async function initJit(repoBlock, fn, others = []) {
     path.join(repo, ".werkmeister", "services.yaml"),
     `services:\n  app:\n    path: .\n${repoBlock}`,
   );
+  setup({ std, ws });
   try {
     await withSandboxHome(
       async () => {
@@ -164,7 +166,7 @@ async function initJit(repoBlock, fn, others = []) {
         const skills = fs
           .readdirSync(path.join(ws, ".claude", "skills"))
           .filter((n) => n.endsWith("-standard"));
-        await fn({ read, skills });
+        await fn({ read, skills, ws });
       },
       {
         config: `paths:\n  repos_root: ${path.join(tmp, "repos")}\noverrides:\n  standards_dir: ${std}\n`,
@@ -176,7 +178,7 @@ async function initJit(repoBlock, fn, others = []) {
 }
 
 test("jit init over a repo with standards: [] has an empty table and manifest and no standard skill", async () => {
-  await initJit("repo:\n  standards: []\n", ({ read, skills }) => {
+  await initWith("repo:\n  standards: []\n", ({ read, skills }) => {
     assert.deepEqual(skills, []);
     assert.match(read("AGENTS.md"), /\| Standard \| Skill \| Loads on \|\n\|[-|]+\|\n\n/);
     assert.match(read("AGENTS.md"), /universal base \(`w9r-ponytail`\) \+/);
@@ -187,14 +189,14 @@ test("jit init over a repo with standards: [] has an empty table and manifest an
 });
 
 test("jit init over a repo that removes comments keeps engineering", async () => {
-  await initJit("repo:\n  standards_remove: [comments]\n", ({ read, skills }) => {
+  await initWith("repo:\n  standards_remove: [comments]\n", ({ read, skills }) => {
     assert.deepEqual(skills, ["w9r-engineering-standard"]);
     assert.doesNotMatch(read("AGENTS.md"), /w9r-comments-standard/);
   });
 });
 
 test("jit init over two repos keeps the standard one of them removed, and its row names that repo", async () => {
-  await initJit(
+  await initWith(
     "repo:\n  standards_remove: [comments]\n",
     ({ read, skills }) => {
       assert.deepEqual(skills.sort(), ["w9r-comments-standard", "w9r-engineering-standard"]);
@@ -202,5 +204,44 @@ test("jit init over two repos keeps the standard one of them removed, and its ro
       assert.doesNotMatch(read("AGENTS.md"), /\| engineering \|.*except in/);
     },
     ["lib"],
+  );
+});
+
+test("icm's gate skips a standard for the repo that opted out of it, and not for the other", async () => {
+  // app opts out of ui and of the universal comments; lib keeps both.
+  await initWith(
+    "repo:\n  standards_remove: [ui, comments]\n",
+    ({ read, ws }) => {
+      const { domains } = JSON.parse(read(".werkmeister/standards.json"));
+      assert.deepEqual(domains.ui.except, ["code/app"]);
+      assert.deepEqual(domains.comments.except, ["code/app"]);
+      assert.ok(!("except" in domains.engineering) && !("except" in domains.data));
+
+      const edit = (session, rel) => decide(ws, session, path.join(ws, "code", rel));
+      assert.equal(edit("s1", "app/a.tsx"), null);
+      assert.match(edit("s1", "lib/a.tsx"), /below: `comments`, `engineering`, `ui`\. Apply/);
+      assert.match(edit("s2", "app2/a.tsx"), /`ui`/, "a folder whose name starts the same");
+      assert.match(edit("s3", "app/a.py"), /below: `engineering`, `data`\. Apply/);
+    },
+    ["lib"],
+    {
+      strategy: "icm",
+      setup: ({ std, ws }) => {
+        for (const [domain, glob] of [
+          ["ui", "**/*.tsx"],
+          ["data", "**/*.py"],
+        ])
+          fs.writeFileSync(
+            path.join(std, `${domain}.md`),
+            `---\ndomain: ${domain}\nsummary: ${domain}\napplies_to: ["${glob}"]\n---\n\n# ${domain}\n`,
+          );
+        const dot = path.join(ws, "code", "lib", ".werkmeister");
+        fs.mkdirSync(dot);
+        fs.writeFileSync(
+          path.join(dot, "services.yaml"),
+          "services:\n  lib:\n    path: .\nrepo:\n  standards: [comments, engineering, ui, data]\n",
+        );
+      },
+    },
   );
 });

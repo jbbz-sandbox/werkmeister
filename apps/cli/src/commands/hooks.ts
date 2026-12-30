@@ -2,9 +2,9 @@
  * werkmeister internal gate — PreToolUse gate (docs/jit-context-system.md §6).
  *
  * CLI-registered path (`werkmeister internal gate`; manual runs, tests), dispatched to
- * the workspace's strategy. The per-edit hook jit installs is special-cased by
- * the `./werkmeister` wrapper to exec the gate module directly, bypassing this —
- * only jit installs that hook, so the fast path stays jit's. `pr-guard` (every
+ * the workspace's strategy. The per-edit hook both strategies install is
+ * special-cased by the `./werkmeister` wrapper to exec the gate module directly,
+ * bypassing this; the manifest tells that module the strategy. `pr-guard` (every
  * strategy) and `agent-state` (every strategy, every tool call) have the same
  * wrapper fast path; this is their manual-run path.
  */

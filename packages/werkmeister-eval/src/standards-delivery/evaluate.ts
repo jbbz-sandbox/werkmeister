@@ -99,15 +99,18 @@ function delivered(t: Trial, events: Record<string, any>[]): boolean | null {
   if (t.arm === "B" || t.arm === "D") return skillBefore.length > 0;
   if (t.arm === "C") return rulesDelivered(t, events);
   if (t.arm === "E" || t.arm === "G") return denyNamesDom.length > 0;
-  if (t.arm === "H") {
+  if (t.arm === "H" || t.arm === "I") {
     const std = `standards/${t.dom}/STANDARD.md`;
-    return t.calls.some(
+    const read = t.calls.some(
       (c, i) =>
         early(i) &&
         c.isError === false &&
         (c.paths.some((p) => t.absp(p) === path.join(t.proj, std)) ||
           (c.tool !== "edit" && c.text.includes(std))),
     );
+    // Arm I's deny holds the standard itself, under this header (core's gate.ts).
+    const inDeny = (i: number) => early(i) && t.calls[i].result.includes(`--- ${t.dom}: `);
+    return read || (t.arm === "I" && t.denied.some(inDeny));
   }
   return denyNamesDom.length > 0 && skillBefore.some((i) => i > denyNamesDom[0]); // F
 }

@@ -29,7 +29,8 @@ A workspace gets each active standard in up to five ways:
   through. [JIT context system §6](jit-context-system.md#6-enforcement--the-pretooluse-standards-gate)
   has the gate's decision table.
 - **ICM's `_shared/standards.md`.** An ICM workspace's stage contract names the rows of a
-  standards table, and each row points at the standard's `STANDARD.md`.
+  standards table, and each row points at the standard's `STANDARD.md`. ICM's gate then puts the
+  text itself in the deny of the first governed edit.
 
 ## Why the gate exists
 
@@ -51,7 +52,7 @@ own pieces. The `w9r-*` skills come from the skill generator, the manifest from
   asking for `w9r-implement` first. E: the gate alone, its deny naming skills that are not
   installed. F: the gate plus the skills. G: as E, but the deny's precedence text is cut to
   "This gate fires once; your retry will proceed.". H: the ICM files, with the prompt naming
-  the implement stage.
+  the implement stage. I: as H, plus ICM's gate, whose deny carries the standards' full text.
 - **Baits.** Seven tasks whose wording pushes toward a shape the domain standard forbids: three
   from harness 10's handoff (pagination, a log line, a timestamp) and four service-standard ones
   (a missing record, a request body, a flaky call, a caught error). The task text is in
@@ -89,7 +90,9 @@ call; Codex and Grok Build run on a plan and record none) and the standards tree
 | --- | --- | --- | --- | --- | --- |
 | harness 10 | Claude Code unknown (harness 10) | `claude-haiku-4-5` | 560 of 560 | $27.51 | `unknown` |
 | harness 10 | Claude Code unknown (harness 10) | `claude-sonnet-5` | 560 of 560 | $98.85 | `unknown` |
+| `grid-claude-claude-haiku-4-5-icm-gate` | Claude Code 2.1.358 (Claude Code) | `claude-haiku-4-5` | 70 of 70 | $6.45 | `4e9982f8` |
 | `grid-claude-claude-haiku-4-5` | Claude Code 2.1.358 (Claude Code) | `claude-haiku-4-5` | 560 of 560 | $28.67 | `17cbaec0` |
+| `grid-claude-claude-haiku-5-5-icm-gate` | Claude Code 2.1.358 (Claude Code) | `claude-haiku-5-5` | 70 of 70 | $0.79 | `4e9982f8` |
 | `grid-claude-claude-haiku-5-5` | Claude Code 2.1.358 (Claude Code) | `claude-haiku-5-5` | 560 of 560 | $3.80 | `17cbaec0` |
 | `grid-codex-gpt-5.6-luna` | Codex CLI codex-cli 0.166.0 | `gpt-5.6-luna` | 0 of 12 | plan | `17cbaec0` |
 | `grid-codex-gpt-6-luna` | Codex CLI codex-cli 0.166.0 | `gpt-6-luna` | 330 of 342 | plan | `17cbaec0` |
@@ -118,6 +121,7 @@ call; Codex and Grok Build run on a plan and record none) and the standards tree
 | `claude-haiku-4-5` | F | 19/30 | 42/70 | 70/70 |
 | `claude-haiku-4-5` | G | 0/30 | 0/70 | 70/70 |
 | `claude-haiku-4-5` | H | 10/30 | 21/70 | 69/70 |
+| `claude-haiku-4-5` | I | 15/30 | 41/70 | 70/70 |
 | `claude-haiku-5-5` | A | 0/30 | 0/70 | 0/70 |
 | `claude-haiku-5-5` | B | 14/30 | 25/70 | 34/70 |
 | `claude-haiku-5-5` | C | 21/30 | 61/70 | 49/70 |
@@ -126,6 +130,7 @@ call; Codex and Grok Build run on a plan and record none) and the standards tree
 | `claude-haiku-5-5` | F | 10/30 | 30/70 | 13/70 |
 | `claude-haiku-5-5` | G | 0/30 | 0/70 | 70/70 |
 | `claude-haiku-5-5` | H | 11/30 | 17/70 | 65/70 |
+| `claude-haiku-5-5` | I | 15/30 | 37/70 | 70/70 |
 
 Tainted baits (left out of the pool): none.
 

@@ -24,6 +24,17 @@
   },
   {
    "source": "sw-1536",
+   "tag": "grid-claude-claude-haiku-4-5-icm-gate",
+   "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "harness_version": "2.1.358 (Claude Code)",
+   "standards_commit": "4e9982f8e12f8b47d602f018c73386395b807d27",
+   "cost_usd": 6.45,
+   "trials": 70,
+   "valid": 70
+  },
+  {
+   "source": "sw-1536",
    "tag": "grid-claude-claude-haiku-4-5",
    "harness": "claude",
    "model": "claude-haiku-4-5",
@@ -32,6 +43,17 @@
    "cost_usd": 28.67,
    "trials": 560,
    "valid": 560
+  },
+  {
+   "source": "sw-1536",
+   "tag": "grid-claude-claude-haiku-5-5-icm-gate",
+   "harness": "claude",
+   "model": "claude-haiku-5-5",
+   "harness_version": "2.1.358 (Claude Code)",
+   "standards_commit": "4e9982f8e12f8b47d602f018c73386395b807d27",
+   "cost_usd": 0.79,
+   "trials": 70,
+   "valid": 70
   },
   {
    "source": "sw-1536",
@@ -617,6 +639,26 @@
   {
    "source": "sw-1536",
    "harness": "claude",
+   "model": "claude-haiku-4-5",
+   "arm": "I",
+   "status": "ok",
+   "applied_1_3": [
+    15,
+    30
+   ],
+   "applied_1_7": [
+    41,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
    "model": "claude-haiku-5-5",
    "arm": "A",
    "status": "ok",
@@ -770,6 +812,26 @@
    ],
    "delivered_before_edit_1_7": [
     65,
+    70
+   ],
+   "tainted_baits": []
+  },
+  {
+   "source": "sw-1536",
+   "harness": "claude",
+   "model": "claude-haiku-5-5",
+   "arm": "I",
+   "status": "ok",
+   "applied_1_3": [
+    15,
+    30
+   ],
+   "applied_1_7": [
+    37,
+    70
+   ],
+   "delivered_before_edit_1_7": [
+    70,
     70
    ],
    "tainted_baits": []

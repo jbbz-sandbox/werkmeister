@@ -5,8 +5,8 @@ is not published and nothing in werkmeister imports it.
 
 Today it holds one suite, **standards delivery** (SW-1536). It measures whether a coding standard
 reaches the model before its first governed edit, and whether the code then follows it, across
-arms A–H, seven baits, four harnesses and each harness's two cheapest models. It is the TypeScript
-port of harness 10. Its trial projects are built from this repo's own `w9r-*` skills, standards
+arms A–I, seven baits, four harnesses and each harness's two cheapest models. It is the TypeScript
+port of harness 10, plus arm I: the ICM files with ICM's own gate (SW-1535). Its trial projects are built from this repo's own `w9r-*` skills, standards
 manifest and gate. Method and results: [Context engineering for code standards](../../docs/context-engineering-for-code-standards.md).
 
 ## Build

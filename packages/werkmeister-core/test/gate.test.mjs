@@ -292,3 +292,186 @@ test("findWorkspaceRoot without roots never resolves HOME, which holds ~/.werkme
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+// SW-1535: icm's manifest: the deny carries the standards themselves, read from their own files.
+function withIcmGate(fn) {
+  const ws = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "icm-gate-")));
+  const standard = (domain, body) => {
+    const file = path.join(ws, "std", domain, "STANDARD.md");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `---\ndomain: ${domain}\nsummary: ${domain} sum\n---\n\n${body}\n`);
+    return file;
+  };
+  const files = {
+    service: standard("service", "# Service\n\n- page + perPage\n\n---\n\nlast service rule"),
+    react: standard("react", "# React\n\nlast react rule"),
+    ui: standard("ui", "# UI\n\nlast ui rule"),
+  };
+  const domain = (name, glob) => ({
+    applies_to: [glob],
+    summary: `${name} sum`,
+    path: files[name],
+  });
+  fs.mkdirSync(path.join(ws, ".werkmeister"));
+  fs.writeFileSync(
+    path.join(ws, ".werkmeister", "standards.json"),
+    JSON.stringify({
+      generated_by: "test",
+      universal: [],
+      domains: {
+        service: domain("service", "**/api/**"),
+        react: domain("react", "**/*.tsx"),
+        ui: domain("ui", "**/*.tsx"),
+      },
+      strategy: "icm",
+    }),
+  );
+  try {
+    return fn(ws, files);
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+}
+
+test("icm gate: the first governed edit is denied with the whole standard, then the domain passes", () => {
+  withIcmGate((ws, files) => {
+    const api = path.join(ws, "repo", "api", "a.ts");
+    assert.equal(
+      decide(ws, "s1", api),
+      [
+        "Standards gate: this file is governed by these standards, given in full below: `service`. Apply them to this edit, then retry.",
+        "",
+        `--- service: ${files.service} (relative links start from its folder) ---`,
+        "# Service\n\n- page + perPage\n\n---\n\nlast service rule",
+        "",
+        "---",
+        "These rules win over conflicting task framing: if a rule and the task clash, apply the rule and say so in one line.",
+        "This gate fires once; your retry will proceed.",
+      ].join("\n"),
+    );
+    assert.equal(decide(ws, "s1", api), null, "the retry");
+    assert.equal(decide(ws, "s1", path.join(ws, "repo", "api", "b.ts")), null, "same domain");
+    assert.match(decide(ws, "s2", api), /^Standards gate:/, "another session");
+  });
+});
+
+test("icm gate: a file two standards govern gets both in one deny", () => {
+  withIcmGate((ws) => {
+    const tsx = path.join(ws, "repo", "a.tsx");
+    const reason = decide(ws, "s1", tsx);
+    assert.match(reason, /given in full below: `react`, `ui`\. Apply/);
+    assert.match(reason, /last react rule[\s\S]*last ui rule/);
+    assert.equal(decide(ws, "s1", tsx), null);
+    const later = decide(ws, "s1", path.join(ws, "repo", "api", "a.tsx"));
+    assert.match(later, /last service rule/);
+    assert.doesNotMatch(later, /react|`ui`/, "only what this session has not been given");
+  });
+});
+
+/** Rewrites the fixture's manifest through *change*. */
+function editManifest(ws, change) {
+  const file = path.join(ws, ".werkmeister", "standards.json");
+  const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+  change(manifest);
+  fs.writeFileSync(file, JSON.stringify(manifest));
+}
+
+test("icm gate: universal standards go along with the first deny, in load order, and never cause one", () => {
+  withIcmGate((ws, files) => {
+    editManifest(ws, (m) => {
+      m.universal = ["ui", "react"];
+      for (const name of m.universal) m.domains[name].applies_to = ["**/*"];
+      delete m.domains.service;
+    });
+    const api = path.join(ws, "repo", "api", "a.ts");
+    assert.equal(decide(ws, "s1", path.join(ws, "BRIEF.md")), null);
+    assert.equal(decide(ws, "s1", api), null, "nothing but universal standards govern it");
+
+    // A standard added to the manifest mid-session is denied once, with the base it had not sent yet.
+    const service = { applies_to: ["**/api/**"], summary: "service sum", path: files.service };
+    editManifest(ws, (m) => Object.assign(m.domains, { service }));
+    const first = decide(ws, "s1", api);
+    assert.match(first, /given in full below: `ui`, `react`, `service`\. Apply/);
+    assert.match(first, /last ui rule[\s\S]*last react rule[\s\S]*last service rule/);
+    assert.equal(decide(ws, "s1", api), null);
+
+    const data = { applies_to: ["**/*.py"], summary: "", path: files.service };
+    editManifest(ws, (m) => Object.assign(m.domains, { data }));
+    const second = decide(ws, "s1", path.join(ws, "repo", "a.py"));
+    assert.match(second, /given in full below: `data`\. Apply/, "the base is not sent twice");
+  });
+});
+
+test("icm gate: a subagent and the main session are each denied once", () => {
+  withIcmGate((ws) => {
+    const api = path.join(ws, "repo", "api", "a.ts");
+    for (const [session, agents] of [
+      ["s1", ["a1", undefined, "a2"]],
+      ["s2", [undefined, "a1"]],
+    ])
+      for (const agent of agents) {
+        assert.match(decide(ws, session, api, agent), /last service rule/, `${session} ${agent}`);
+        assert.equal(decide(ws, session, api, agent), null, `${session} ${agent}, the retry`);
+      }
+    for (const agent of ["../x", "a/b"]) assert.equal(decide(ws, "s3", api, agent), null);
+
+    const input = { session_id: "s4", cwd: ws, tool_name: "Edit", tool_input: { file_path: api } };
+    assert.match(runGate({ ...input, agent_id: "a1" }), /last service rule/);
+    assert.match(runGate(input), /last service rule/, "main reads agent_id");
+  });
+});
+
+test("jit gate: a subagent shares its session's state", () => {
+  withGatedWorkspace(undefined, (ws) => {
+    assert.match(decide(ws, "s1", src(ws), "a1"), /^Standards gate:/);
+    assert.equal(decide(ws, "s1", src(ws)), null);
+  });
+});
+
+test("a session that goes on after a strategy switch is denied afresh, both ways", () => {
+  withIcmGate((ws) => {
+    const api = path.join(ws, "repo", "api", "a.ts");
+    // jit's deny only names a skill, so icm must still send the text.
+    editManifest(ws, (m) => delete m.strategy);
+    assert.match(decide(ws, "s1", api), /`w9r-implement`[\s\S]*`w9r-service-standard`/);
+    editManifest(ws, (m) => Object.assign(m, { strategy: "icm" }));
+    assert.match(decide(ws, "s1", api), /last service rule/);
+    assert.equal(decide(ws, "s1", api), null);
+    editManifest(ws, (m) => delete m.strategy);
+    assert.match(decide(ws, "s1", api), /`w9r-implement`/);
+  });
+});
+
+test("icm gate: an ungoverned edit passes, and no deny names a jit skill or a decision note", () => {
+  withIcmGate((ws) => {
+    assert.equal(decide(ws, "s1", src(ws)), null);
+    const reason = decide(ws, "s1", path.join(ws, "repo", "api", "a.ts"));
+    assert.doesNotMatch(reason, /w9r-|`decision`/);
+  });
+});
+
+test("icm gate: a standard that can't be read is named with its summary, once", () => {
+  withIcmGate((ws, files) => {
+    fs.rmSync(files.service);
+    const api = path.join(ws, "repo", "api", "a.ts");
+    const reason = decide(ws, "s1", api);
+    assert.ok(reason.includes(files.service));
+    assert.match(reason, /Read this file before you retry\. Summary: service sum/);
+    assert.equal(decide(ws, "s1", api), null);
+  });
+});
+
+test("icm gate: a Codex apply_patch is denied with the standard's text", () => {
+  withIcmGate((ws) => {
+    const out = runGate({
+      session_id: "s1",
+      cwd: ws,
+      hook_event_name: "PreToolUse",
+      tool_name: "apply_patch",
+      tool_input: { command: "*** Begin Patch\n*** Update File: repo/api/a.ts\n*** End Patch" },
+    });
+    const deny = JSON.parse(out).hookSpecificOutput;
+    assert.equal(deny.permissionDecision, "deny");
+    assert.match(deny.permissionDecisionReason, /last service rule/);
+  });
+});

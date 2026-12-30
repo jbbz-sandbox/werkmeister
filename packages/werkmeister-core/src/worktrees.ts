@@ -60,12 +60,14 @@ export const RUNTIME_FILES = [
   ".werkmeister/resume-nudge.json",
   ".werkmeister/waiting.json",
   ".werkmeister/*.tmp",
-  // SW-1273: pr status's lock and the jit standards gate's per-session state. gate-runs-* stays
+  // SW-1273: pr status's lock and the standards gate's per-session state. gate-runs-* stays
   // tracked: pr open commits the retry counters with the gate logs (SW-778, SW-1001).
   ".werkmeister/pr-status.lock",
   ".werkmeister/.gate/",
   // SW-1516: a worktree of the standards repo, there while an edit is not published.
   ".werkmeister/standards-edit/",
+  // SW-1535: icm's gate manifest holds this machine's path to each standard; init, up and skills sync rewrite it.
+  ".werkmeister/standards.json",
 ];
 const _GITIGNORE_GENERATED = [
   "/.env",

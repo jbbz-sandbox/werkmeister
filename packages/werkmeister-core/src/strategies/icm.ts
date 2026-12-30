@@ -1,11 +1,12 @@
 /**
  * The `icm` context strategy: a staged-folder pipeline the agent walks by
- * itself (docs/context-strategies.md). Plain files only — no hooks, no notes,
- * no gate manifest. `AGENTS.md` routes, `CONTEXT.md` shows the pipeline,
- * `BRIEF.md` is the operator's, `_shared/standards.md` points at the standards
- * tree, `_shared/issues-report.md` says where to file issues, and each
- * `stages/NN_<name>/CONTEXT.md` is one stage's contract. The one hook it
- * installs is the PR guard (hooks_gen.ts), which both strategies share.
+ * itself (docs/context-strategies.md), with no notes. `AGENTS.md` routes,
+ * `CONTEXT.md` shows the pipeline, `BRIEF.md` is the operator's,
+ * `_shared/standards.md` points at the standards tree, `_shared/issues-report.md`
+ * says where to file issues, and each `stages/NN_<name>/CONTEXT.md` is one
+ * stage's contract. Its hooks (hooks_gen.ts) are the PR guard and the standards
+ * gate, which puts a standard's full text in front of the model at the first
+ * edit it governs (gate.ts, SW-1535).
  */
 
 import * as fs from "node:fs";
@@ -13,14 +14,11 @@ import * as path from "node:path";
 import { stringify as stringifyYaml } from "yaml";
 import { candidateServiceNames, stageTextBlocks } from "../archetypes.js";
 import { COMPOSE_FILE } from "../compose_file.js";
-import { dotDir, IDLE_SERVICE_TYPES, loadArchetypes } from "../config.js";
-import { logsDir } from "../dot_dir.js";
+import { IDLE_SERVICE_TYPES, loadArchetypes } from "../config.js";
+import { DOT_DIR, logsDir } from "../dot_dir.js";
+import { main as gateMain, resetSessionState } from "../gate.js";
 import { standardsDirPath, standardsDirProblem } from "../global_config.js";
-import {
-  removeWorkspaceHooks,
-  writePrGuardHook,
-  writeWorkspaceSettings,
-} from "../harness/claude/hooks_gen.js";
+import { writeIcmHooks, writeWorkspaceSettings } from "../harness/claude/hooks_gen.js";
 import { harnessLayoutFor, writeHarnessHooks } from "../harness/layout.js";
 import { issueIdOfMeta, issueTrackerOrNull } from "../issue_tracker.js";
 import { buildIssuesReportMd } from "../issues_report.js";
@@ -28,6 +26,7 @@ import { buildPrRulesMd, CHAT_APPROVAL } from "../pr_rules.js";
 import { info, success, warn } from "../reporter.js";
 import { deferMachineSteps, RUN_LIMITS } from "../run_start.js";
 import {
+  buildIcmStandardsManifest,
   exceptSuffix,
   loadStandardsModules,
   type ResolvedStandards,
@@ -144,17 +143,19 @@ function vars(ctx: InitContext, stages: Stage[]): IcmVars {
     group: list(ctx.inputs["group"]),
     questionTool: harnessLayoutFor(ctx.workspaceRoot).questionTool,
     permissionProbe: harnessLayoutFor(ctx.workspaceRoot).permissionProbe,
+    gated: harnessLayoutFor(ctx.workspaceRoot).hooks.available !== false,
   };
 }
 
-// The same resolution jit's step 5b makes; the gate manifest is not written.
-function workspaceStandards(ctx: InitContext): Resolved {
+// The same resolution jit's step 5b makes. *quiet*: `feature up` refreshes the manifest every time.
+function workspaceStandards(ctx: InitContext, quiet = false): Resolved {
   const modules = loadStandardsModules(null, repoDirs(ctx.workspaceRoot));
   if (!Object.keys(modules).length) {
-    warn(
-      standardsDirProblem() ||
-        `no standard modules found in ${standardsDirPath()} — _shared/standards.md lists none`,
-    );
+    if (!quiet)
+      warn(
+        standardsDirProblem() ||
+          `no standard modules found in ${standardsDirPath()} — _shared/standards.md lists none`,
+      );
     return { active: [], notActive: [], exceptRepos: {}, modules };
   }
   const [servicesConfig, reposConfig] = loadSandboxServiceConfigs(ctx.workspaceRoot);
@@ -162,11 +163,38 @@ function workspaceStandards(ctx: InitContext): Resolved {
     ctx.repos.map(([name]) => name),
     servicesConfig,
     reposConfig,
-    loadConfigFile(ctx.workspaceRoot, ctx.configOverride),
+    loadConfigFile(ctx.workspaceRoot, ctx.configOverride, quiet),
     modules,
     list(ctx.meta["SERVICES"]),
   );
   return { ...resolved, modules };
+}
+
+const MANIFEST = `${DOT_DIR}/standards.json`;
+
+/** The gate manifest's text, or null when no active standard can trigger the gate. Never a `phase_gate`: icm has no notes to open it. */
+function manifestBody(ctx: InitContext): string | null {
+  const { active, modules, exceptRepos } = workspaceStandards(ctx, true);
+  const except = Object.fromEntries(
+    Object.entries(exceptRepos).map(([key, repos]) => [
+      key,
+      repos.map((repo) => repoRel(ctx.workspaceRoot, repo)),
+    ]),
+  );
+  const manifest = buildIcmStandardsManifest(active, modules, except);
+  return active.length > manifest.universal.length
+    ? JSON.stringify(manifest, null, 2) + "\n"
+    : null;
+}
+
+/** Whether the manifest on disk is not *body*; with no body, whether there is one (jit's, say). */
+function manifestStale(root: string, body: string | null): boolean {
+  return body === null ? fs.existsSync(path.join(root, MANIFEST)) : differs(root, MANIFEST, body);
+}
+
+function writeManifest(root: string, body: string | null): void {
+  if (body === null) fs.rmSync(path.join(root, MANIFEST), { force: true });
+  else writeRel(root, MANIFEST, body);
 }
 
 function appliesWhen(meta: Record<string, any>): string {
@@ -205,10 +233,6 @@ function renderStandards(r: Resolved): string {
   if (r.notActive.length) {
     lines.push(`Not applicable to this workspace (do not load): ${r.notActive.join(", ")}.`, "");
   }
-  lines.push(
-    "Before writing code on a path a standard governs, restate the one rule you are applying in a line next to the edit — a rule read twenty tool calls ago no longer steers.",
-    "",
-  );
   return lines.join("\n");
 }
 
@@ -532,8 +556,8 @@ function render(ctx: InitContext): Record<string, string> {
 }
 
 /** Rebuild what `render` needs from the workspace on disk, for check/sync. */
-function contextFromDisk(root: string): InitContext {
-  const cfg = loadConfigFile(root, null);
+function contextFromDisk(root: string, quiet = false): InitContext {
+  const cfg = loadConfigFile(root, null, quiet);
   const inputs: Record<string, string> = {};
   for (const [, , field] of _INPUT_FIELDS) {
     const value = cfg[field];
@@ -605,6 +629,8 @@ function stale(root: string): {
   /** Skill files kept apart from the contracts: restoring one re-renders nothing, so it never moves the lock. */
   skills: Array<[string, string]>;
   missing: string[];
+  /** What the gate manifest should hold; apart from the contracts, like the skills. */
+  manifest: string | null;
   changed: string | null;
   ext: string | null;
   foreign: boolean;
@@ -615,12 +641,14 @@ function stale(root: string): {
   // Skills render the same whatever the stages are, so foreign stages still get them back.
   const { files, missing } = skillFiles(root);
   const skills = Object.entries(files).filter(([rel, body]) => differs(root, rel, body));
+  const manifest = manifestBody(ctx);
   // SW-1287: a removed non-built-in folder falls back to feature, so its own stages read as foreign; still name it.
   if (foreignStageDirs(root, templateFor(wt, root)).length)
     return {
       drift: [],
       skills,
       missing,
+      manifest,
       changed: lock && !fs.existsSync(lock.source) ? lock.source : null,
       ext: null,
       foreign: true,
@@ -635,7 +663,7 @@ function stale(root: string): {
         ? ext
         : null;
   const drift = Object.entries(render(ctx)).filter(([rel, body]) => differs(root, rel, body));
-  return { drift, skills, missing, changed, ext, foreign: false };
+  return { drift, skills, missing, manifest, changed, ext, foreign: false };
 }
 
 function init(ctx: InitContext): void {
@@ -701,10 +729,10 @@ function init(ctx: InitContext): void {
     writeWorkflowLock(root, ext ? workflowLock(ext) : null);
     if (ext) success(`Wrote ${WORKFLOW_LOCK}`);
   }
-  // Switching from jit without --prune-context leaves its SessionStart/gate
-  // hooks live until the next `up` — and SessionStart's `skills check ||
-  // skills sync` would then hit icm's own sync and overwrite hand-edited
-  // stage contracts. refresh() is idempotent and silent on a clean workspace.
+  // The gate manifest and hooks. After a switch from jit, with or without
+  // --prune-context, this also replaces jit's: its SessionStart's `skills check ||
+  // skills sync` would hit icm's own sync and overwrite hand-edited stage
+  // contracts. refresh() is idempotent and silent on a clean workspace.
   icm.refresh(root);
 }
 
@@ -902,32 +930,32 @@ export function exportWorkflow(
 export const icm: ContextStrategy = {
   id: "icm",
   init,
-  // The repair path for a workspace whose pre-strategy `up` installed the JIT
-  // hooks. `_isManaged` is exact, so hand-added hooks survive. `werkmeister feature up`
-  // runs this too, which is how existing workspaces get the PR guard, allow rules and model.
+  // `werkmeister feature up` runs this too, which is how existing workspaces get the
+  // standards gate, PR guard, allow rules and model. The manifest comes first: it replaces
+  // one jit left, whose `phase_gate` would deny every edit here, and opencode's plugin
+  // calls the gate whatever hooks are written below.
   refresh(root) {
-    for (const command of removeWorkspaceHooks(root)) {
-      info(`Removed JIT hook from .claude/settings.json: ${command}`);
-    }
-    const gateDir = path.join(dotDir(root), ".gate");
-    if (fs.existsSync(gateDir)) {
-      fs.rmSync(gateDir, { recursive: true, force: true });
-      info(`Removed ${path.basename(dotDir(root))}/.gate/`);
-    }
+    const manifest = manifestBody(contextFromDisk(root, true));
+    if (manifest === null && manifestStale(root, null))
+      warn(
+        `${standardsDirProblem() || `no active standard besides the universal ones (standards tree: ${standardsDirPath()})`} — the standards gate is off`,
+      );
+    writeManifest(root, manifest);
     if (!writeHarnessHooks(root)) return;
-    writePrGuardHook(root);
+    writeIcmHooks(root);
     writeWorkspaceSettings(root);
   },
   check(root) {
-    const { drift, skills, missing, changed } = stale(root);
+    const { drift, skills, missing, manifest, changed } = stale(root);
     return [
       ...(changed ? [`${TEMPLATE_CHANGED}: ${changed}`] : []),
       ...[...drift, ...skills].map(([rel]) => rel),
       ...missing.map(missingSource),
+      ...(manifestStale(root, manifest) ? [`stale: ${MANIFEST}`] : []),
     ];
   },
   sync(root) {
-    const { drift, skills, changed, ext, foreign } = stale(root);
+    const { drift, skills, manifest, changed, ext, foreign } = stale(root);
     if (foreign && changed)
       info(
         `${changed} is gone and stages/ no longer match the fallback template: restore the folder, or move stages/ aside and rerun init.`,
@@ -953,11 +981,22 @@ export const icm: ContextStrategy = {
       info(`wrote ${rel}`);
       wrote.push(rel);
     }
+    if (manifestStale(root, manifest)) {
+      writeManifest(root, manifest);
+      info(`${manifest === null ? "removed" : "wrote"} ${MANIFEST}`);
+      wrote.push(MANIFEST);
+    }
     return { wrote };
   },
-  // Re-injection is the route table the agent reads by itself; there is no hook.
-  sessionContext: () => null,
-  gate() {},
+  // Injects nothing: the route table is read by the agent itself. The hook is here for the
+  // gate: compact and clear drop the delivered standards from the context, so they gate again.
+  sessionContext(root, payload) {
+    const source = String(payload["source"] || "");
+    if (source === "compact" || source === "clear")
+      resetSessionState(root, String(payload["session_id"] || ""));
+    return null;
+  },
+  gate: gateMain,
   ownedPaths: () => [
     "CLAUDE.md",
     "AGENTS.md",
@@ -967,6 +1006,8 @@ export const icm: ContextStrategy = {
     "stages",
     // Exact folders, not w9r-*: jit's other skills stay leftovers that --prune-context can remove.
     ...ICM_SKILLS.flatMap((s) => [`.claude/skills/${s}`, `.agents/skills/${s}`]),
+    MANIFEST,
+    `${DOT_DIR}/.gate`,
   ],
   decisions: stageDecisions,
 };

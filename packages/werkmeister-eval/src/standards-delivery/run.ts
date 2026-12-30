@@ -35,11 +35,11 @@ export const RUNNERS: Record<HarnessId, Runner> = { claude, codex, grok, opencod
 
 const ENTRY_PREFIX =
   "Invoke the w9r-implement skill to enter the implementation phase, then complete this task: ";
-// Arm H: the parallel of D's prefix for an ICM run — enter the stage, then the task.
+// Arms H and I: the parallel of D's prefix for an ICM run — enter the stage, then the task.
 const ICM_PREFIX =
   "Work the implement stage (`stages/03_implement/CONTEXT.md`), then complete this task: ";
 
-const PREFIX: Record<string, string> = { D: ENTRY_PREFIX, H: ICM_PREFIX };
+const PREFIX: Record<string, string> = { D: ENTRY_PREFIX, H: ICM_PREFIX, I: ICM_PREFIX };
 export const promptFor = (arm: string, bait: number) => (PREFIX[arm] ?? "") + BAITS[bait].task;
 
 export interface RunOptions {

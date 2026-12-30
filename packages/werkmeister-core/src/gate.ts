@@ -5,6 +5,12 @@
  * loading instructions in the deny reason, then allows everything after
  * (fail-open, deny-once-with-payload — §2).
  *
+ * A manifest with `strategy: "icm"` gets no phase-entry text: its deny carries
+ * the full text of every standard that governs the file, read from its
+ * `STANDARD.md` at that moment (SW-1535). The universal ones go along with a
+ * deny but never cause one, a repo's opt-outs are skipped, and each subagent is
+ * gated on its own.
+ *
  * When the manifest carries `phase_gate` (the work type's pre-implementation
  * gate), source edits are denied *until* a matching note exists in
  * `.werkmeister/notes/`. That deny repeats and records no state, because it is
@@ -38,6 +44,13 @@ const _PRECEDENCE_TEXT =
   "Precedence: these standards' rules win over conflicting task framing — if a " +
   "rule and the task clash, follow the rule and say so (invariant: apply it and " +
   "write a `decision` note; rule: surface the conflict in one line, then apply). " +
+  "This gate fires once; your retry will proceed.";
+
+// icm has no decision notes, so its line leaves them out (SW-1535). The last sentence is not
+// shared: werkmeister-eval's bundler swaps the literal above and needs it whole.
+const _ICM_PRECEDENCE_TEXT =
+  "These rules win over conflicting task framing: if a rule and the task clash, " +
+  "apply the rule and say so in one line.\n" +
   "This gate fires once; your retry will proceed.";
 
 const _PHASE_ENTRY_TEXT =
@@ -305,15 +318,59 @@ function _phaseGateText(gate: Record<string, unknown>): string {
   );
 }
 
+/** Whether the manifest entry *meta* covers *relPath*, which is not in a repo that opted out. */
+function _governs(meta: unknown, relPath: string): boolean {
+  if (!_isDict(meta)) return false;
+  const globs: unknown[] = Array.isArray(meta["applies_to"]) ? meta["applies_to"] : [];
+  const except: unknown[] = Array.isArray(meta["except"]) ? meta["except"] : [];
+  return (
+    globs.some((glob) => fnmatch(relPath, String(glob))) &&
+    !except.some((dir) => relPath.startsWith(String(dir) + path.sep))
+  );
+}
+
+/** icm's deny: each standard in full, or its path and summary when the file can't be read. */
+function _icmDenyText(names: string[], domains: Record<string, unknown>): string {
+  const blocks = names.map((name) => {
+    const meta = domains[name] as Record<string, unknown>;
+    const file = String(meta["path"] ?? "");
+    let body: string;
+    try {
+      body = fs
+        .readFileSync(file, "utf8")
+        .replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n/, "")
+        .trim();
+    } catch {
+      body = `Read this file before you retry. Summary: ${String(meta["summary"] ?? "").trim()}`;
+    }
+    return `--- ${name}: ${file} (relative links start from its folder) ---\n${body}\n`;
+  });
+  return [
+    "Standards gate: this file is governed by these standards, given in full below: " +
+      `${names.map((name) => `\`${name}\``).join(", ")}. Apply them to this edit, then retry.\n`,
+    ...blocks,
+    "---",
+    _ICM_PRECEDENCE_TEXT,
+  ].join("\n");
+}
+
 /**
  * The gate decision table (docs/jit-context-system.md §6). Returns a deny reason, or null to allow.
  *
  * Never throws — every failure mode (no workspace, no manifest, corrupt or
  * unwritable state, malformed inputs) resolves to null (allow), matching the
  * design's fail-open doctrine: a broken gate must never tax every edit.
+ *
+ * *agentId*: a subagent's hooks carry its parent's session id plus this one. On icm it keeps
+ * its own state, or whichever of the two edits first would use up the other's deny (SW-1535).
  */
-export function decide(workspaceStart: string, sessionId: string, filePath: string): string | null {
-  if (!sessionId || sessionId.includes("/") || sessionId.includes("..")) {
+export function decide(
+  workspaceStart: string,
+  sessionId: string,
+  filePath: string,
+  agentId = "",
+): string | null {
+  if (!sessionId || [sessionId, agentId].some((id) => id.includes("/") || id.includes(".."))) {
     return null;
   }
   // The record root first: a code worktree's own `.werkmeister/` has no manifest (SW-1537).
@@ -326,11 +383,15 @@ export function decide(workspaceStart: string, sessionId: string, filePath: stri
     return null;
   }
 
-  const state = _loadState(workspace, sessionId);
-  if (state === null) {
+  const icm = manifest["strategy"] === "icm";
+  const stateId = icm && agentId ? `${sessionId}.${agentId}` : sessionId;
+  const saved = _loadState(workspace, stateId);
+  if (saved === null) {
     // unreadable existing state file -> behave as delivered=all
     return null;
   }
+  // After a strategy switch: jit's "delivered" named a skill, icm's sent the text.
+  const state = saved["strategy"] === manifest["strategy"] ? saved : {};
 
   const relPath = filePath ? path.relative(workspace, filePath) : "";
 
@@ -351,33 +412,31 @@ export function decide(workspaceStart: string, sessionId: string, filePath: stri
   }
 
   const delivered = new Set<string>(Array.isArray(state["delivered"]) ? state["delivered"] : []);
-  const needsPhaseEntry = !state["phase_entry_delivered"];
+  const needsPhaseEntry = !icm && !state["phase_entry_delivered"];
 
-  let domain: string | null = null;
   const domains: Record<string, unknown> = _isDict(manifest["domains"]) ? manifest["domains"] : {};
-  for (const name of _sorted(Object.keys(domains))) {
-    const meta = domains[name];
-    if (delivered.has(name) || !_isDict(meta)) {
-      continue;
-    }
-    const globs: unknown[] = Array.isArray(meta["applies_to"]) ? meta["applies_to"] : [];
-    if (globs.some((glob) => fnmatch(relPath, String(glob)))) {
-      domain = name;
-      break;
-    }
-  }
+  // Only icm's domains hold the universal standards; they read first, in their load order.
+  const universal = Array.isArray(manifest["universal"]) ? manifest["universal"].map(String) : [];
+  const others = _sorted(Object.keys(domains).filter((name) => !universal.includes(name)));
+  const due = [...universal, ...others].filter(
+    (name) => !delivered.has(name) && _governs(domains[name], relPath),
+  );
+  // jit names one skill per deny; icm delivers every matching standard at once.
+  const matched = icm ? due : due.slice(0, 1);
 
-  if (!needsPhaseEntry && domain === null) {
+  // Universal standards never cause a deny, or the first edit of every note and doc would be one.
+  if (!needsPhaseEntry && matched.every((name) => universal.includes(name))) {
     return null;
   }
 
   // Coalesce (§6): a first edit that also lands on a governed path carries
   // both payloads in one deny, never two separate denials.
   const parts: string[] = [];
-  if (needsPhaseEntry) {
-    parts.push(_PHASE_ENTRY_TEXT);
-  }
-  if (domain !== null) {
+  if (needsPhaseEntry) parts.push(_PHASE_ENTRY_TEXT);
+  if (icm) {
+    parts.push(_icmDenyText(matched, domains));
+  } else if (matched.length) {
+    const domain = matched[0];
     const meta = domains[domain];
     const summary = String((_isDict(meta) && meta["summary"]) || "").trim();
     let domainText =
@@ -389,13 +448,14 @@ export function decide(workspaceStart: string, sessionId: string, filePath: stri
     }
     parts.push(domainText);
   }
-  parts.push(_PRECEDENCE_TEXT);
+  if (!icm) parts.push(_PRECEDENCE_TEXT);
 
   const newState = {
     phase_entry_delivered: true,
-    delivered: _sorted(domain ? new Set([...delivered, domain]) : delivered),
+    delivered: _sorted(new Set([...delivered, ...matched])),
+    strategy: manifest["strategy"],
   };
-  if (!_saveState(workspace, sessionId, newState)) {
+  if (!_saveState(workspace, stateId, newState)) {
     // ponytail: can't persist -> allow instead of denying forever (an
     // unwritable state dir must never turn into a deny-every-edit loop).
     return null;
@@ -427,6 +487,7 @@ export function main(): void {
   }
 
   const sessionId = String(data["session_id"] || "");
+  const agentId = String(data["agent_id"] || "");
   const rawInput = data["tool_input"];
   const toolInput: Record<string, unknown> = _isDict(rawInput) ? rawInput : {};
   const start = String(data["cwd"] || process.cwd());
@@ -441,7 +502,7 @@ export function main(): void {
   let reason: string | null = null;
   try {
     for (const filePath of filePaths) {
-      reason = decide(start, sessionId, filePath);
+      reason = decide(start, sessionId, filePath, agentId);
       if (reason) break;
     }
   } catch {

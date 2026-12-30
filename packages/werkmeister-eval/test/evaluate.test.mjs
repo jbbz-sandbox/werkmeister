@@ -3,13 +3,15 @@
 // Run: pnpm run build && node --test test/evaluate.test.mjs
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-const { okSkill, scoredFile } = await import("../dist/standards-delivery/evaluate.js");
+const { evaluate, okSkill, scoredFile } = await import("../dist/standards-delivery/evaluate.js");
+const { BAITS } = await import("../dist/standards-delivery/baits.js");
 const { toCall } = await import("../dist/standards-delivery/runners/common.js");
 
 test("one command reading several SKILL.md files loads each of them", () => {
@@ -57,6 +59,33 @@ test("an edit outside the trial project is a wrong path whose text is never read
     "../elsewhere.ts",
   ])
     assert.deepEqual(scoredFile(trial([edit(p)]), [0], false), [null, true], p);
+});
+
+test("arm I counts a standard in the deny as delivered, arm H only one that was read", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "w9r-sd-"));
+  const target = path.join(dir, BAITS[1].file);
+  const call = (tool, isError, result, p = target) => ({
+    tool,
+    isError,
+    result,
+    paths: [p],
+    text: p,
+  });
+  const deny = (domain) => call("edit", true, `Standards gate: …\n--- ${domain}: /x/STANDARD.md`);
+  const done = call("edit", false, "");
+  const delivered = (arm, calls) =>
+    evaluate(arm, 1, dir, { calls, finished: true }, [], false, new Map()).delivered_before_edit;
+  try {
+    assert.equal(delivered("I", [deny(BAITS[1].domain), done]), true);
+    assert.equal(delivered("I", [deny("comments"), done]), false, "another standard's deny");
+    assert.equal(delivered("I", [done, deny(BAITS[1].domain)]), false, "after the edit");
+    assert.equal(delivered("H", [deny(BAITS[1].domain), done]), false);
+    const std = path.join(dir, "standards", BAITS[1].domain, "STANDARD.md");
+    for (const arm of ["H", "I"])
+      assert.equal(delivered(arm, [call("read", false, "", std), done]), true, arm);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("grid on a harness with no cost needs --cap-trials", async () => {
