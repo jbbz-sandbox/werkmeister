@@ -1,5 +1,19 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.144.0
+
+### Minor Changes
+
+- 18ab78d: ICM workspaces get the standards gate: the first edit to a file a standard governs is denied once per session, with that standard's full text in the deny, and the retry goes through. The first deny also carries the universal standards. A repo's opt-outs are respected, and a subagent is gated apart from the main session. Compact and clear reset it. The generated build stages no longer ask to restate a rule beside each edit, and read only the standards for any code edit up front: the gate brings the others. New workspaces have it from `workspace init`, existing ones from the next `feature up`. `.werkmeister/standards.json` is now git-ignored in every workspace. `removeWorkspaceHooks` is gone from `werkmeister-core/hooks_gen`.
+- 8400008: SW-1683: close-out records which coding standards each Claude Code session loaded. The metrics event log gets one `standard.load` per session and active standard: loaded before the first edit it governs, after it or never, and how many edits came after a compaction with no new load. The `metrics` report's new `standards` field counts them per standard and per context strategy (`icm`, `jit`). Workspaces closed before this version are not backfilled. The SDK gains `StandardLoadCounts`.
+
+### Patch Changes
+
+- abe7b42: `werkmeister standards check` warns about each relative link in a standard that points at nothing or leaves the repo, naming the file and the target. It does not fail the check. In a JIT workspace, a link such as `../comments/STANDARD.md` now becomes that standard's skill, and any other `../` link gets its real GitHub address.
+- 53d9b7d: SW-1675: when `werkmeister feature up`, with or without `--service`, or a queued start fails to start its containers, it now refreshes the proxy routes before it exits. A container of that workspace that you then start by hand is reachable on its URL. If the refresh fails, or Caddy is stopped, a warning names `werkmeister infra proxy-reload`.
+- 690003c: `werkmeister standards check`, with or without `--tree`, also validates the shared `.werkmeister/projects.yaml` in the folder it checks. It exits 1 on an email, a `default` or a key that looks like a secret, which would make werkmeister ignore the whole file, so you can catch it before you merge.
+- ab6d5a8: The shell edit guard and the `~/.werkmeister` read guard catch rare shell forms that got past them. The edit guard now refuses `xargs -0I {} …`, `xargs cp` with both paths piped in, and `sed -i` on a variable changed later in a loop or through `eval`. The read guard now refuses `/usr/bin/env cat …`, `grep -etoken <file>`, a Grep, `grep -r` or `rg --hidden` over a folder above `~/.werkmeister`, a brace list that steps out of the standards folder, and a read after `pushd` then `popd`. Harmless forms they refused now pass: one `cp` after `pushd "$(mktemp -d)"`, `mktemp -d | xargs -I{} cp -r src {}`, `command -v cp mv rsync`, here-string text for a lone `cat`, `grep`, `rg` or `jq`, a heredoc of plain reads fed to `HOME=/tmp/x bash`, and `rg --color never <pattern>`.
+
 ## 0.143.0
 
 ### Minor Changes
