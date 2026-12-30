@@ -108,6 +108,14 @@ const WORK_TYPE_SLICE = z.object({
   waits: WAITS,
   usage: USAGE_ROLLUP,
 });
+const STANDARD_LOADS = z.object({
+  sessions: z.number(),
+  before: z.number(),
+  after: z.number(),
+  never: z.number(),
+  compacted: z.number(),
+  noEdits: z.number(),
+});
 const METRICS_OUTPUT = {
   workType: z.string().nullable(),
   byWorkType: z.record(z.string(), WORK_TYPE_SLICE),
@@ -175,6 +183,10 @@ const METRICS_OUTPUT = {
     passed: z.number(),
     workspaces: z.number(),
   }),
+  standards: z.record(
+    z.string(),
+    STANDARD_LOADS.extend({ byStrategy: z.record(z.string(), STANDARD_LOADS) }),
+  ),
   timeline: z
     .array(
       z.object({
@@ -383,7 +395,9 @@ export function registerDaemonTools(server: McpServer): void {
         "time, turns and gate first-pass rate for workspaces closed in the range. With a workspace, also " +
         "that workspace's run as a timeline: stage.done, waits, gate runs, PR open, merge and release. With work_type, " +
         "only that type's runs. byWorkType has cycle and lead time, column p50/p90, waits and cost per work type, and " +
-        "a card is past p90 against its own type's column p90, the pooled one (p90Pooled) below 5 visits. Reads the metrics " +
+        "a card is past p90 against its own type's column p90, the pooled one (p90Pooled) below 5 visits. standards has, per coding " +
+        "standard and context strategy, how many sessions of closed workspaces loaded it before the first edit it governs, " +
+        "after it or never, and how many edited on after a compaction without loading it again. Reads the metrics " +
         "event log, workspace state and usage.json from the record branches on this machine.",
       inputSchema: {
         range: z

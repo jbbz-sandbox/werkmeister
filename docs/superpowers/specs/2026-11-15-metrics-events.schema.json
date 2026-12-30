@@ -48,8 +48,31 @@
         "session.start",
         "session.stop",
         "defect.escaped",
-        "test.run"
+        "test.run",
+        "standard.load"
       ]
+    },
+    "standard": {
+      "type": "string",
+      "description": "standard.load: the coding standard's domain, e.g. testing (SW-1683)"
+    },
+    "strategy": {
+      "enum": ["icm", "jit"],
+      "description": "standard.load: the workspace's context strategy (SW-1683)"
+    },
+    "loaded": {
+      "enum": ["before", "after", "never"],
+      "description": "standard.load: the first load against the session's first edit of a file the standard governs; with no such edit, before when it was loaded at all (SW-1683)"
+    },
+    "edits": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "standard.load: the session's tool calls that changed a file the standard governs (SW-1683)"
+    },
+    "stale_edits": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "standard.load: the edits made after a compaction that followed the last load (SW-1683)"
     },
     "result": {
       "enum": ["ok", "error"],
@@ -107,7 +130,10 @@
       "type": "string",
       "description": "defect.escaped: the bug linked to the shipped ticket; one line per bug (SW-1348)"
     },
-    "session": { "type": "string", "description": "Claude session id (ask, answer, session.*)" },
+    "session": {
+      "type": "string",
+      "description": "Claude session id (ask, answer, session.*, standard.load)"
+    },
     "version": {
       "type": "string",
       "description": "werkmeister version+commit that wrote the line, e.g. 0.91.3+1dbfac70"
@@ -349,6 +375,12 @@
     {
       "if": { "properties": { "event": { "const": "defect.escaped" } } },
       "then": { "required": ["ticket", "bug"] }
+    },
+    {
+      "if": { "properties": { "event": { "const": "standard.load" } } },
+      "then": {
+        "required": ["session", "strategy", "standard", "loaded", "edits", "stale_edits"]
+      }
     }
   ],
   "examples": [
@@ -576,6 +608,18 @@
       "workspace": "sw-753-incremental-tsc",
       "ticket": "SW-753",
       "bug": "SW-1201"
+    },
+    {
+      "v": 1,
+      "at": "2026-12-30T10:00:00.000Z",
+      "event": "standard.load",
+      "workspace": "sw-753-incremental-tsc",
+      "session": "14fe29e8-38ab-4c39-a88b-ed375cdcefb4",
+      "strategy": "icm",
+      "standard": "testing",
+      "loaded": "before",
+      "edits": 12,
+      "stale_edits": 4
     }
   ]
 }

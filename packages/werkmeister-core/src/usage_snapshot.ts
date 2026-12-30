@@ -15,6 +15,7 @@ import {
   usageAndTurnsForDir,
   type WorkspaceUsage,
 } from "./sandbox.js";
+import { recordStandardLoads } from "./standard_loads.js";
 import { runCapture } from "./tool_bins.js";
 import { isTrue } from "./workspace_prompts.js";
 
@@ -305,6 +306,7 @@ export async function writeUsageSnapshot(
       return "Usage: see usage.md";
     }
   }
+  await recordStandardLoads(ws);
   const snapshot = await buildUsageSnapshot(ws, name, cfg, outcome);
   fs.writeFileSync(path.join(ws, "usage.md"), renderUsageMd(snapshot));
   fs.writeFileSync(jsonFile, `${JSON.stringify(snapshot, null, 2)}\n`);

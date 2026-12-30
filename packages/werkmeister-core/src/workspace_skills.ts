@@ -38,7 +38,7 @@ import {
   buildStandardsManifest,
   loadStandardsModules,
   repoDirs,
-  resolveActiveStandards,
+  resolveStandards,
   writeStandardsManifest,
 } from "./standards.js";
 import { loadConfigFile, loadSandboxServiceConfigs, planFor } from "./workspace_prompts.js";
@@ -365,9 +365,13 @@ export function canonical(value: unknown): unknown {
  * sync`/`check` run standalone, without init's original CLI args. Null when
  * no standards modules exist (nothing to scope or check).
  */
-export function resolveWorkspaceActive(
-  workspace: string,
-): { active: string[]; modules: Record<string, Record<string, any>>; workType: string } | null {
+export function resolveWorkspaceActive(workspace: string): {
+  active: string[];
+  /** Active standard → the repos that opted out of it, as in `ResolvedStandards`. */
+  exceptRepos: Record<string, string[]>;
+  modules: Record<string, Record<string, any>>;
+  workType: string;
+} | null {
   const modules = loadStandardsModules(null, repoDirs(workspace));
   if (!Object.keys(modules).length) {
     return null;
@@ -382,7 +386,7 @@ export function resolveWorkspaceActive(
       .map((s: string) => s.trim())
       .filter((s: string) => s);
   }
-  const [active] = resolveActiveStandards(
+  const { active, exceptRepos } = resolveStandards(
     repoNames,
     servicesConfig,
     reposConfig,
@@ -390,7 +394,7 @@ export function resolveWorkspaceActive(
     modules,
     localServices,
   );
-  return { active, modules, workType: String(workspaceConfig["work_type"] ?? "") };
+  return { active, exceptRepos, modules, workType: String(workspaceConfig["work_type"] ?? "") };
 }
 
 /**

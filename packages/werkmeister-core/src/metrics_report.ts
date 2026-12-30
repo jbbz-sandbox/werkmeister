@@ -359,6 +359,32 @@ export interface WorkTypeSlice {
   usage: UsageRollup;
 }
 /**
+ * How often sessions loaded a standard before the first edit it governs (`SW-1683`).
+ *
+ * @example
+ * ```ts
+ * import { metricsReport, type StandardLoadCounts } from "werkmeister-core/sdk";
+ *
+ * const { standards } = await metricsReport({ range: "30d" });
+ * const testing: StandardLoadCounts | undefined = standards["testing"];
+ * if (testing) console.log(`${testing.before} of ${testing.sessions} in time`);
+ * ```
+ */
+export interface StandardLoadCounts {
+  /** Sessions that edited a file it governs: `before + after + never`. */
+  sessions: number;
+  /** Loaded before the first such edit: in time. */
+  before: number;
+  /** First loaded after it. */
+  after: number;
+  /** Not loaded at all. */
+  never: number;
+  /** Sessions with such an edit after a compaction that followed the last load. */
+  compacted: number;
+  /** Sessions with no such edit, in none of the other counts. */
+  noEdits: number;
+}
+/**
  * What {@link metricsReport} returns.
  *
  * @example
@@ -451,6 +477,14 @@ export interface MetricsReport {
     /** Workspaces with a finished run. */
     workspaces: number;
   };
+  /** Per coding standard, over the sessions of closed workspaces that ended in the range (`SW-1683`). */
+  standards: Record<
+    string,
+    StandardLoadCounts & {
+      /** The same counts per context strategy: `icm`, `jit`. */
+      byStrategy: Record<string, StandardLoadCounts>;
+    }
+  >;
 }
 
 /**
@@ -607,6 +641,20 @@ function modelRollup(rows: UsageRow[]): ModelRollup {
       if (m.estUsd != null) row.estUsd = (row.estUsd ?? 0) + m.estUsd;
     }
   return byModel;
+}
+
+/** Counts over `standard.load` *rows* of one standard. */
+function loadCounts(rows: Record<string, unknown>[]): StandardLoadCounts {
+  const edited = rows.filter((r) => Number(r["edits"]) > 0);
+  const count = (loaded: string) => edited.filter((r) => r["loaded"] === loaded).length;
+  return {
+    sessions: edited.length,
+    before: count("before"),
+    after: count("after"),
+    never: count("never"),
+    compacted: edited.filter((r) => Number(r["stale_edits"]) > 0).length,
+    noEdits: rows.length - edited.length,
+  };
 }
 
 /** The Monday (UTC) of *t*'s ISO week, as YYYY-MM-DD. */
@@ -1059,6 +1107,13 @@ function flowCore(
   );
   const passed = finished.filter((f) => f.exit === 0).length;
 
+  // The last line per session and standard: a close-out that failed before usage.json logs them again.
+  const loads = new Map<string, Record<string, unknown>>();
+  for (const e of events)
+    if (e["event"] === "standard.load" && inRange(String(e["at"])))
+      loads.set(`${e["session"]}|${e["standard"]}`, e);
+  const byStandard = [...groupBy([...loads.values()], (e) => String(e["standard"]))];
+
   // shortcut: a session crossing midnight counts on its start day; split activeSpans per day
   // if a day's bar needs to be exact.
   const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -1122,6 +1177,15 @@ function flowCore(
       passed,
       workspaces: finished.length,
     },
+    standards: Object.fromEntries(
+      byStandard
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([name, rows]) => {
+          const strategies = [...groupBy(rows, (e) => String(e["strategy"]))];
+          const byStrategy = Object.fromEntries(strategies.map(([s, own]) => [s, loadCounts(own)]));
+          return [name, { ...loadCounts(rows), byStrategy }];
+        }),
+    ),
     ...(workspace === undefined
       ? {}
       : {

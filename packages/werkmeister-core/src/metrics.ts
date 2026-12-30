@@ -16,6 +16,8 @@ import { currentStage } from "./icm_stage.js";
 import { currentLogger, machineLogPath, scrub, slowCallKind, workspaceLogPath } from "./logger.js";
 import type { PrStep } from "./pr_timeline.js";
 import { warn } from "./reporter.js";
+import type { StandardLoad } from "./standard_loads.js";
+import type { StrategyId } from "./strategies/types.js";
 
 export type TimedEvent =
   | "workspace.create"
@@ -143,6 +145,13 @@ type EventBody =
     }
   /** SW-1172: a Claude session in the workspace started (new, or resumed after it ended) or ended. */
   | { event: "session.start" | "session.stop"; workspace: string; session: string }
+  /** SW-1683: whether *session* loaded an active standard before the first edit it governs; written at close-out, at the session's last time. */
+  | ({
+      event: "standard.load";
+      workspace: string;
+      session: string;
+      strategy: StrategyId;
+    } & StandardLoad)
   /** One package's unit-test coverage for one run (SW-405); a CI row has no workspace. *version* is `<package version>+<short sha>`. */
   | {
       event: "coverage";
@@ -526,7 +535,7 @@ export function recordStageDone(ws: string): void {
 }
 
 /** Author time (ms) of the oldest commit on *ws*'s record branch that its base lacks; null with no base or no own commit. */
-function runStart(ws: string): number | null {
+export function runStart(ws: string): number | null {
   // Local refs only: this runs from the agent-state hook, which must not reach the network (baseRef can).
   const base = ["origin/HEAD", "origin/main", "origin/master"].find(
     (ref) => spawnSync("git", ["-C", ws, "rev-parse", "--verify", "--quiet", ref]).status === 0,

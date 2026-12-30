@@ -147,6 +147,7 @@ export {
   type ReworkTrend,
   type SlowTicket,
   type StageTrend,
+  type StandardLoadCounts,
   type SuiteTrend,
   type TicketCost,
   type TicketTimes,
