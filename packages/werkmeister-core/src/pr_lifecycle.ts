@@ -4763,6 +4763,8 @@ export interface PrView {
   }>;
   /** Every submitted review, oldest first. */
   reviews?: Array<{
+    /** GraphQL node id (`PRR_…`). */
+    id?: string;
     /** Who submitted it. */
     author?: {
       /** GitHub username. */
@@ -4777,6 +4779,8 @@ export interface PrView {
   }>;
   /** Conversation comments on the PR, oldest first (not line comments). */
   comments?: Array<{
+    /** GraphQL node id (`IC_…`). */
+    id?: string;
     /** Who wrote it. */
     author?: {
       /** GitHub username. */
@@ -4925,13 +4929,17 @@ export function wakeMessage(url: string, events: WakeEvent[]): string {
   return `${blocks.join("\n\n")}\n\nFollow the workspace router${toPush ? "; push the fix to the PR's branch" : ""}.`;
 }
 
-const quoteOf = (author: string | undefined, body: string, where = "") =>
-  `${author ?? "someone"}${where ? ` on ${where}` : ""}: ${body
-    .trim()
+/** The first lines of a comment; when that isn't all of it, says so with *full*, the command that prints it (SW-1691). */
+const quoteOf = (author: string | undefined, body: string, full: string, where = "") => {
+  const all = body.trim();
+  const shown = all
     .split("\n")
     .slice(0, 5)
     .map((l) => l.slice(0, 200))
-    .join("\n  ")}`;
+    .join("\n");
+  const note = shown === all ? "" : `\n(shortened; the full comment: ${full})`;
+  return `${author ?? "someone"}${where ? ` on ${where}` : ""}: ${(shown + note).replaceAll("\n", "\n  ")}`;
+};
 
 // ---- Review threads (SW-1458) ----------------------------------------------
 // main's ruleset requires every review thread resolved before the queue takes a PR.
@@ -5260,21 +5268,24 @@ async function wakeEvents(
   ]);
   if (inline.code !== 0)
     lines.push(`${f.stem}: inline review comments unread — ${inline.stderr.trim()}`);
+  const fullOf = (list: "reviews" | "comments", id = "") =>
+    `gh pr view ${f.fm["url"]} --json ${list} --jq '.${list}[] | select(.id == "${id}") | .body'`;
   const items = [
     ...(view.reviews ?? [])
       .filter((r) => r.state === "CHANGES_REQUESTED" || (r.state === "COMMENTED" && r.body?.trim()))
       .map((r) => ({
         at: r.submittedAt ?? "",
         body: r.body ?? "",
-        quote: quoteOf(r.author?.login, r.body || "requested changes"),
+        quote: quoteOf(r.author?.login, r.body || "requested changes", fullOf("reviews", r.id)),
       })),
     ...(view.comments ?? []).map((c) => ({
       at: c.createdAt ?? "",
       body: c.body ?? "",
-      quote: quoteOf(c.author?.login, c.body ?? ""),
+      quote: quoteOf(c.author?.login, c.body ?? "", fullOf("comments", c.id)),
     })),
     ...(inline.code === 0
       ? (JSON.parse(inline.stdout || "[]") as Array<{
+          id?: number;
           user?: { login?: string };
           body?: string;
           path?: string;
@@ -5285,7 +5296,12 @@ async function wakeEvents(
     ).map((c) => ({
       at: c.created_at ?? "",
       body: c.body ?? "",
-      quote: quoteOf(c.user?.login, c.body ?? "", `${c.path}${c.line ? `:${c.line}` : ""}`),
+      quote: quoteOf(
+        c.user?.login,
+        c.body ?? "",
+        `gh api repos/${repo}/pulls/comments/${c.id} --jq .body`,
+        `${c.path}${c.line ? `:${c.line}` : ""}`,
+      ),
     })),
   ]
     .filter((i) => i.at && !i.body.includes(OWN_FOOTER) && !i.body.startsWith(QUIET_MARKER))
