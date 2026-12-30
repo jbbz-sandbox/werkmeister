@@ -13,13 +13,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   AGENT_STATE_EVENTS,
   buildAgentStateEntry,
+  buildPreToolUseGateEntry,
   buildPrGuardEntry,
   buildSessionEndEntry,
   type HookEntry,
-  removeWorkspaceHooks,
+  ICM_SESSION_START_COMMAND,
   SESSION_START_COMMAND,
   writeAgentStateHooks,
   writeAutoStopHook,
+  writeIcmHooks,
   writePrGuardHook,
   writeWorkspaceHooks,
 } from "werkmeister-core/hooks_gen";
@@ -113,12 +115,22 @@ describe("writePrGuardHook", () => {
     expect(preToolUseOf(root)).toEqual([mine, buildPrGuardEntry()]);
   });
 
-  it("is part of the JIT set, and survives removeWorkspaceHooks", () => {
+  it("is part of both strategies' sets, and either set replaces the other", () => {
     const root = fs.mkdtempSync(path.join(tmp, "ws-"));
-    writeWorkspaceHooks(root);
-    expect(preToolUseOf(root)).toContainEqual(buildPrGuardEntry());
-    removeWorkspaceHooks(root);
-    expect(preToolUseOf(root)).toEqual([buildPrGuardEntry()]);
+    const sessionStart = () =>
+      JSON.parse(fs.readFileSync(path.join(root, ".claude", "settings.json"), "utf8")).hooks
+        .SessionStart;
+    const pre = [buildPreToolUseGateEntry(), buildPrGuardEntry()];
+    for (const [write, command] of [
+      [writeWorkspaceHooks, SESSION_START_COMMAND],
+      [writeIcmHooks, ICM_SESSION_START_COMMAND],
+      [writeWorkspaceHooks, SESSION_START_COMMAND],
+    ] as const) {
+      write(root);
+      expect(preToolUseOf(root)).toEqual(pre);
+      expect(sessionStart()).toEqual([{ hooks: [{ type: "command", command }] }]);
+    }
+    expect(ICM_SESSION_START_COMMAND).not.toContain("skills sync");
   });
 });
 

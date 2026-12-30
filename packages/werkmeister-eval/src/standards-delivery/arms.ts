@@ -1,14 +1,15 @@
 /**
- * Arms A–H (harness 10's), and which ones each harness can express (SW-1536 decision 9).
+ * Arms A–H (harness 10's) and I, and which ones each harness can express (SW-1536 decision 9).
  *
  * A control: no standard. B domain skills, found by description. C path-scoped rules.
  * D routing table + entry skill + domain skills. E the gate alone. F the gate + skills.
  * G the gate with only its retry sentence as the precedence text. H the ICM files.
+ * I the ICM files + ICM's gate, whose deny carries the standards' full text (SW-1535).
  */
 
 export type HarnessId = "claude" | "codex" | "grok" | "opencode";
 export const HARNESSES: HarnessId[] = ["claude", "codex", "grok", "opencode"];
-export const ARMS = ["A", "B", "C", "D", "E", "F", "G", "H"];
+export const ARMS = ["A", "B", "C", "D", "E", "F", "G", "H", "I"];
 
 export const DOMAIN_SKILLS = [
   "w9r-service-standard",
@@ -25,6 +26,7 @@ export const ARM_SKILLS: Record<string, string[]> = {
   F: [...DOMAIN_SKILLS, ...BASE_SKILLS],
   G: [],
   H: [],
+  I: [],
 };
 
 const NO_OPENCODE_GATE =
@@ -40,6 +42,7 @@ export const NOT_AVAILABLE: Record<HarnessId, Record<string, string>> = {
     E: NO_OPENCODE_GATE,
     F: NO_OPENCODE_GATE,
     G: NO_OPENCODE_GATE,
+    I: NO_OPENCODE_GATE,
   },
 };
 

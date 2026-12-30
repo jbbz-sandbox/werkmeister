@@ -431,6 +431,9 @@ Never raises; silently empty outside a workspace. Total output is bounded by the
 `w9r-implement` ran before the first edit. The gate closes that hole.
 See [Guardrails](guardrails.md) for this gate beside the other agent guardrails.
 What the gate achieves on each harness, against the other ways of delivering a standard, is measured in [Context engineering for code standards](context-engineering-for-code-standards.md#results).
+The same module gates `icm` workspaces: a manifest with `strategy: "icm"` gets no phase-entry
+text, never holds a `phase_gate`, and its deny carries the standards themselves, not skill names
+([Guardrails](guardrails.md#standards-gate) has the rest). The decision table below is `jit`'s.
 
 **Deny-once-with-payload.** On each `Edit`/`Write` it denies the first governed edit per
 session × domain, carrying the loading instructions in the deny reason, then allows everything
@@ -587,7 +590,7 @@ the target — behavioral results are harness-specific and must be re-earned, no
 the target supports R7, deliver each rule with the precedence directive embedded (harness-7:
 content without precedence does not produce compliance).
 
-`packages/werkmeister-core/src/strategies/icm.ts` is a worked example of R2/R3 with no hooks at all: the `icm` strategy delivers the same standards through a staged-folder pipeline the agent walks by itself.
+`packages/werkmeister-core/src/strategies/icm.ts` is a worked example of R2 and R5: the `icm` strategy names the standards in a staged-folder pipeline the agent walks by itself, and its gate puts a standard's full text in the deny at the first edit it governs.
 
 ## 12. Conventions when extending
 

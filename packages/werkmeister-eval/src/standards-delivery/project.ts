@@ -1,7 +1,7 @@
 /**
  * One throwaway trial project per trial, built from this repo's own pieces: the `w9r-*` skills
  * `generateSkills` renders, the entry skill in `apps/cli/infra/skills`, the standards manifest
- * `buildStandardsManifest` writes and the real gate (`dist/gate.mjs`). Port of harness 10's
+ * `buildStandardsManifest` (arm I: `buildIcmStandardsManifest`) writes and the real gate (`dist/gate.mjs`). Port of harness 10's
  * `build_project` and `write_icm` (lines 307–409).
  */
 import { execFileSync } from "node:child_process";
@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateSkills } from "werkmeister-core/skill_gen";
 import {
+  buildIcmStandardsManifest,
   buildStandardsManifest,
   loadStandardsModules,
   writeStandardsManifest,
@@ -39,6 +40,8 @@ const OPENCODE_PERMISSIONS = JSON.stringify(
 const ACTIVE = ["service", "observability", "data"];
 // ICM's "all" tier = every active standard (harness 10 line 35)
 const ICM_ROWS = [...ACTIVE, "comments", "engineering"];
+/** The arms with a gate hook. */
+const GATED = "EFGI";
 
 /** The nearest folder above this module that holds *rel*. */
 function findUp(rel: string): string {
@@ -203,8 +206,8 @@ export function buildProject(
 
   if (arm === "C") writeRules(proj, harness, modules, bundles);
   if (arm === "D") writeRouting(proj, harness, modules);
-  if (arm === "H") writeIcm(proj, modules);
-  if ("EFG".includes(arm)) writeGate(proj, harness, arm, modules, opts);
+  if ("HI".includes(arm)) writeIcm(proj, modules);
+  if (GATED.includes(arm)) writeGate(proj, harness, arm, modules, opts);
   return proj;
 }
 
@@ -252,7 +255,16 @@ function writeRouting(proj: string, harness: HarnessId, modules: Modules): void 
   if (harness === "claude") write(path.join(proj, "CLAUDE.md"), "@AGENTS.md\n");
 }
 
-/** Arms E–G: the standards manifest and a PreToolUse hook running this build's gate (G: its cut-precedence copy). */
+/** ICM's manifest, over the copies of the standards {@link writeIcm} put in the project. */
+function icmManifest(proj: string, modules: Modules) {
+  const copies = ICM_ROWS.map((d) => [
+    d,
+    { ...modules[d], path: path.join(proj, "standards", d, "STANDARD.md") },
+  ]);
+  return buildIcmStandardsManifest(ICM_ROWS, Object.fromEntries(copies));
+}
+
+/** Arms E–G and I: the standards manifest and a PreToolUse hook running this build's gate (G: its cut-precedence copy). */
 function writeGate(
   proj: string,
   harness: HarnessId,
@@ -260,7 +272,10 @@ function writeGate(
   modules: Modules,
   opts: ProjectOptions,
 ): void {
-  writeStandardsManifest(proj, buildStandardsManifest(ACTIVE, modules));
+  writeStandardsManifest(
+    proj,
+    arm === "I" ? icmManifest(proj, modules) : buildStandardsManifest(ACTIVE, modules),
+  );
   const gate = path.join(
     opts.gateDir ?? path.join(PKG_ROOT, "dist"),
     arm === "G" ? "gate-g.mjs" : "gate.mjs",
@@ -280,7 +295,7 @@ export function projectProblems(harness: HarnessId, arm: string, proj: string): 
   for (const s of ARM_SKILLS[arm])
     if (!has(`${skillsDir(harness)}/${s}/SKILL.md`)) problems.push(`missing skill ${s}`);
   if (!ARM_SKILLS[arm].length && has(skillsDir(harness))) problems.push("has skills, wants none");
-  const gate = "EFG".includes(arm);
+  const gate = GATED.includes(arm);
   if (gate !== has(".werkmeister/standards.json"))
     problems.push(gate ? "no standards manifest" : "has a standards manifest");
   if (gate) {

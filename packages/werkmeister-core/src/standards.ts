@@ -81,8 +81,17 @@ interface StandardsWorkspaceConfig {
 export type StandardsManifest = {
   generated_by: string;
   universal: string[];
-  domains: Record<string, { applies_to: string[]; summary: string }>;
+  /**
+   * icm only: `path` is the module's absolute path, whose text its gate puts in the deny;
+   * `except` the workspace-relative folders of the repos that opted out.
+   */
+  domains: Record<
+    string,
+    { applies_to: string[]; summary: string; path?: string; except?: string[] }
+  >;
   phase_gate?: PhaseGate;
+  /** Selects icm's deny in `gate.ts`; absent on jit (SW-1535). */
+  strategy?: "icm";
 };
 
 /**
@@ -917,6 +926,27 @@ export function buildStandardsManifest(
     manifest["phase_gate"] = { ...phaseGate };
   }
   return manifest;
+}
+
+/**
+ * icm's gate manifest (SW-1535). Its `domains` hold the universal standards too: they never
+ * trigger a deny, but go along with the first one (gate.ts). *except*: see {@link StandardsManifest}.
+ */
+export function buildIcmStandardsManifest(
+  active: string[],
+  modules: StandardModules,
+  except: Record<string, string[]> = {},
+): StandardsManifest {
+  const domains: StandardsManifest["domains"] = {};
+  for (const key of active) {
+    domains[key] = {
+      applies_to: [...(modules[key]["applies_to"] ?? [])],
+      summary: String(modules[key]["summary"] ?? "").trim(),
+      path: path.resolve(String(modules[key]["path"])),
+      ...(except[key] ? { except: except[key] } : {}),
+    };
+  }
+  return { ...buildStandardsManifest(active, modules), domains, strategy: "icm" };
 }
 
 /**

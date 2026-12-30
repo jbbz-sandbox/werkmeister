@@ -10,7 +10,10 @@ import { test } from "node:test";
 import { generatedFileCheck } from "../dist/generated_file_check.js";
 import { buildClaudeMd } from "../dist/harness/claude/claude_md.js";
 import {
+  buildPreToolUseGateEntry,
   buildPrGuardEntry,
+  buildSessionStartEntry,
+  ICM_SESSION_START_COMMAND,
   workspaceAllowRules,
   workspaceDenyRules,
 } from "../dist/harness/claude/hooks_gen.js";
@@ -150,11 +153,15 @@ test("init writes the icm layer and nothing of jit's", async () => {
     assert.deepEqual(
       JSON.parse(fs.readFileSync(path.join(root, ".claude", "settings.json"), "utf8")),
       {
-        hooks: await withAgentState({ PreToolUse: [buildPrGuardEntry()] }),
+        hooks: await withAgentState({
+          SessionStart: [buildSessionStartEntry(ICM_SESSION_START_COMMAND)],
+          PreToolUse: [buildPreToolUseGateEntry(), buildPrGuardEntry()],
+        }),
         permissions: { allow: workspaceAllowRules(root), deny: workspaceDenyRules(root) },
       },
     );
     assert.ok(!fs.existsSync(path.join(root, ".werkmeister", "notes")));
+    // The one standard that is not universal, ui, is not active here (SW-1535).
     assert.ok(!fs.existsSync(path.join(root, ".werkmeister", "standards.json")));
 
     assert.ok(fs.readFileSync(path.join(root, "BRIEF.md"), "utf8").endsWith(`\n${PROMPT}\n`));
@@ -575,11 +582,6 @@ test("templateFor falls back to feature for free text, and normalises case", () 
     templateFor("").map((s) => s.name),
     feature,
   );
-});
-
-test("sessionContext is null and gate is a no-op", () => {
-  assert.equal(icm.sessionContext("/nonexistent", {}), null);
-  assert.equal(icm.gate(), undefined);
 });
 
 const ISSUE = {

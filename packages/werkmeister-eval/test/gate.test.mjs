@@ -51,6 +51,21 @@ test("gate.mjs denies the first governed edit with the precedence sentence, then
   });
 });
 
+test("arm I's gate denies with the service standard's own text, then allows", async () => {
+  await inProject("claude", "I", async (proj) => {
+    const payload = {
+      session_id: "s1",
+      cwd: proj,
+      tool_name: "Edit",
+      tool_input: { file_path: path.join(proj, "src/products.controller.ts") },
+    };
+    const first = reason(await gate("gate.mjs", payload));
+    assert.ok(first.includes(`--- service: ${path.join(proj, "standards/service/STANDARD.md")} `));
+    assert.match(first, /Paginate with `\{ data, total, page, perPage \}`/);
+    assert.equal(await gate("gate.mjs", payload), "");
+  });
+});
+
 test("gate-g.mjs denies with harness 10's G sentence and no Precedence text", async () => {
   await inProject("claude", "G", async (proj) => {
     const payload = {

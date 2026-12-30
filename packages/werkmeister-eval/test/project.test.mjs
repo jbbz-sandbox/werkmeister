@@ -55,10 +55,24 @@ function assertSkills(harness, arm, proj, bundles) {
   }
 }
 
-/** Arms E–G: core's manifest for the active domains, and core's matcher running this build's gate. */
+/** Arms E–G and I: core's manifest for the active domains, and core's matcher running this build's gate. */
 function assertGate(harness, arm, proj, modules) {
   const manifest = JSON.parse(read(path.join(proj, ".werkmeister", "standards.json")));
-  assert.deepEqual(manifest, buildStandardsManifest(["service", "observability", "data"], modules));
+  if (arm === "I") {
+    assert.equal(manifest.strategy, "icm");
+    assert.deepEqual(manifest.universal, ["comments", "engineering"]);
+    assert.deepEqual(
+      Object.entries(manifest.domains).map(([d, m]) => [d, m.path]),
+      ["service", "observability", "data", "comments", "engineering"].map((d) => [
+        d,
+        path.join(proj, "standards", d, "STANDARD.md"),
+      ]),
+    );
+  } else
+    assert.deepEqual(
+      manifest,
+      buildStandardsManifest(["service", "observability", "data"], modules),
+    );
   const hooks = JSON.parse(read(path.join(proj, HOOK_FILE[harness])));
   const [entry] = hooks.hooks.PreToolUse;
   assert.equal(entry.matcher, buildPreToolUseGateEntry(harness === "codex").matcher);
@@ -77,7 +91,7 @@ for (const harness of HARNESSES) {
       withProject(harness, arm, (proj) => {
         assert.deepEqual(projectProblems(harness, arm, proj), [], `${harness} ${arm}`);
         assertSkills(harness, arm, proj, bundles);
-        if ("EFG".includes(arm)) assertGate(harness, arm, proj, modules);
+        if ("EFGI".includes(arm)) assertGate(harness, arm, proj, modules);
         if (arm === "A")
           assert.deepEqual(
             fs.readdirSync(proj).sort(),
@@ -88,7 +102,7 @@ for (const harness of HARNESSES) {
             { action: "shell", resource: "*", effect: "deny" },
             { action: "external_directory", resource: "*", effect: "deny" },
           ]);
-        if (arm === "H") assert.equal(read(path.join(proj, "CLAUDE.md")), "@AGENTS.md\n");
+        if ("HI".includes(arm)) assert.equal(read(path.join(proj, "CLAUDE.md")), "@AGENTS.md\n");
       });
     }
   });

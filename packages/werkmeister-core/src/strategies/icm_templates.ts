@@ -42,6 +42,8 @@ export interface IcmVars {
   questionTool?: string;
   /** `HarnessLayout.permissionProbe`: the host-script rule names claude-probe; absent → says there is none. */
   permissionProbe?: boolean;
+  /** The harness runs hooks, so the standards gate brings a file's standards; absent → the stage reads every row. */
+  gated?: boolean;
 }
 
 export interface Contract {
@@ -111,9 +113,12 @@ const PROBE_RULE =
 const EXERCISE_WORKAROUND =
   "A filter, workaround or special case the exercise needs before the change passes is a finding: write it into `exercise.md` as a `FAIL` row until the code is fixed, or until the row says why it reflects real use rather than a defect.";
 
-const IMPLEMENT_STEPS = [
-  "Invoke the `w9r-ponytail` skill (see `_shared/standards.md`), then read the standards rows above. Restate the rule you are applying beside each edit.",
-];
+// SW-1535: reading every row here too would put each standard's text in the context twice.
+const implementStep = ({ gated }: IcmVars) =>
+  "Invoke the `w9r-ponytail` skill (see `_shared/standards.md`), then read the standards rows above" +
+  (gated
+    ? " whose Applies-when is any code edit. Do not read the other rows up front: the standards gate gives you each one in full at your first edit of a file it governs. If such an edit goes through and you have not been given its standard, read that row before you go on."
+    : ".");
 
 // SW-1021: sw-1008's person asked "I don't see the logs from the running tests"; the agent's own `tail -f` never returns.
 // SW-1288: a `!` command's output enters the session, so `! tail -f` held the prompt and then dumped a 10–16 min gate log into it.
@@ -693,7 +698,7 @@ const feature: Stage[] = [
       ],
       doNotLoad: `\`BRIEF.md\` (\`decisions.md\` and \`spec.md\` carry the settled scope), \`inventory.md\`, \`.werkmeister/*.yml\`, \`${COMPOSE_FILE}\`, other stages.`,
       process: [
-        ...IMPLEMENT_STEPS,
+        implementStep(v),
         baseCheck("spec.md"),
         ...groupStep(v),
         "Make the changes `spec.md` lists, and only those. No new runtime dependency unless `decisions.md` justified one in a line.",
@@ -804,7 +809,7 @@ const bugfix: Stage[] = [
       doNotLoad:
         "`BRIEF.md` (`repro.md` carries the settled scope), `.werkmeister/*.yml`, other stages.",
       process: [
-        ...IMPLEMENT_STEPS,
+        implementStep(v),
         baseCheck("repro.md"),
         ...groupStep(v),
         "Apply the fix `repro.md` settled, at the root cause. Every caller `repro.md` lists gets the fix through the shared function — do not patch callers one by one. Produce each item in its `## Acceptance evidence` list, of the kind and in the file it names; an item only the exercise stage can produce is named as such in `fix.md`.",
@@ -926,7 +931,7 @@ const refactor: Stage[] = [
       doNotLoad:
         "`BRIEF.md` (`scope.md` carries the settled scope), `.werkmeister/*.yml`, other stages.",
       process: [
-        ...IMPLEMENT_STEPS,
+        implementStep(v),
         baseCheck("scope.md"),
         ...groupStep(v),
         "First add a test for each invariant gap `scope.md` named. They must pass before any code moves.",
@@ -1072,7 +1077,7 @@ const w9rExtension: Stage[] = [
       doNotLoad:
         "source trees outside the extension's own folder and its example, and the docs for kinds other than this one.",
       process: [
-        ...IMPLEMENT_STEPS,
+        implementStep(v),
         `Write the extension files at the home \`design.md\` names, in ${v.repos}. Copy the example's shape. Add only what the issue asks for.`,
         "If the change touches docs that list extensions of this kind (a skills index, a work-type table), update them in the same change.",
         "Run each proof from `design.md` exactly as written, through `../../.werkmeister/bin/with-fixture-workspace`. It uses a temporary HOME, never the real `~/.werkmeister`. It runs the werkmeister worktree's built CLI, which needs its `node_modules`, or the installed CLI when the workspace has no werkmeister worktree. Every file flag must point inside this workspace: a path relative to one of its worktrees or to the workspace folder (e.g. a file in this stage's `output/`), or an absolute one. For a skill, also run the repo's lint command, then ask the person to run the trigger prompt in a fresh session started with `claude --plugin-dir <werkmeister worktree>/plugins/werkmeister`, so it loads the worktree's copy and leaves the installed plugin alone, and paste the result.",

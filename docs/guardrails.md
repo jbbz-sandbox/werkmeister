@@ -49,11 +49,12 @@ Source: `packages/werkmeister-core/src/edit_guard.ts` and its tests (`edit-guard
 
 ## Standards gate
 
-- **Blocks / lets through.** Denies the first `Edit` or `Write` per session and domain once, with the loading instructions in the deny reason; the retry goes through. When the manifest carries a `phase_gate`, source edits are denied until a matching note exists in `.werkmeister/notes/`; that deny repeats and records no state. Edits under `.werkmeister/` are never gated.
-- **When it applies.** Where `.werkmeister/standards.json` exists, which the JIT strategy writes. An ICM workspace has none, so the gate lets everything through.
-- **Harnesses.** Claude Code (`Edit|Write`), Codex (`apply_patch`) and OpenCode. Not MCP.
-- **Known gaps.** It reads the path of an edit tool call, not a shell command (the [shell edit guard](#shell-edit-guard) refuses the common ones). It is deny-once, so after the first retry it steers nothing. Any error lets the edit through.
-- **Get past it.** Retry the edit after reading what the deny says. For a `phase_gate`, write the note it names (`NNN-<note>-<slug>.md` with the status it asks for).
+- **Blocks / lets through.** Denies the first `Edit` or `Write` per session and domain once; the retry goes through. Compact and clear reset it. On JIT the deny says which skill to load. When JIT's manifest carries a `phase_gate`, source edits are denied until a matching note exists in `.werkmeister/notes/`; that deny repeats, records no state and never covers edits under `.werkmeister/`.
+- **On ICM.** The deny carries the full text of every standard that governs the file, read from its `STANDARD.md` at that moment. The first one also carries the universal standards (such as `comments`), which never cause a deny themselves. A standard a repo opted out of is skipped for that repo's files. Each subagent is denied once per standard too, apart from the main session. So a build stage's contract reads only the standards for any code edit up front; on a harness with no hooks it reads every row.
+- **When it applies.** Where `.werkmeister/standards.json` exists. JIT writes it whenever the standards tree has a module. ICM writes it at `workspace init`, `feature up` and `skills sync`, when an active standard is not universal. Without the file the gate lets everything through.
+- **Harnesses.** Claude Code (`Edit|Write`), Codex (`apply_patch`) and OpenCode. Not MCP. ICM's gate on Codex is covered by tests, not by a run in Codex itself.
+- **Known gaps.** OpenCode does not tell the gate about a compaction, so a delivered standard is not sent again there. On ICM a file only universal standards govern, such as a stylesheet, is never denied. The gate reads the path of an edit tool call, not a shell command (the [shell edit guard](#shell-edit-guard) refuses the common ones). It is deny-once, so after the first retry it steers nothing. Any error lets the edit through.
+- **Get past it.** Apply what the deny says, then retry the edit. For a `phase_gate`, write the note it names (`NNN-<note>-<slug>.md` with the status it asks for).
 
 Detail: [JIT context system](jit-context-system.md), sections 2, 5.6 and 6.
 

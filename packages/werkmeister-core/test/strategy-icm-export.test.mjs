@@ -100,6 +100,7 @@ test("the export strips what werkmeister adds and restores the variables", async
     assert.match(yml, /^version: 1$/m);
     assert.match(yml, /grants:\n\s+- issue start\n\s+- issue view/);
     assert.match(yml, /gate: spec\.md/);
+    assert.match(yml, /- name: implement\n(?:\s+(?!- name:).*\n)*?\s+standards: all\n/);
     // The worktree paths and reload line are this workspace's; the template carries the variables.
     for (const f of fs.readdirSync(path.join(out, "stages")))
       assert.doesNotMatch(
