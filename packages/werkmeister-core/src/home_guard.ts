@@ -46,7 +46,7 @@ const GREP_VALUE_OPTION =
   /^(-[^-ABCDdefm]*[ABCm]|--(include|exclude|exclude-dir|max-count|((after|before)-)?context))$/;
 const RG_VALUE_OPTION =
   /^(-[^-ABCEMTdefgjmrt]*[ABCMTgjmrt]|--(type|type-not|i?glob|replace|sort|threads|colors?|max-(count|columns)|((after|before)-)?context))$/;
-const RECURSIVE = /^(-[A-Za-z]*[rR][A-Za-z]*|--recursive)$/;
+const RECURSIVE = /^(-[A-Za-z]*[rR][A-Za-z]*|--(dereference-)?rec[a-z]*)$/;
 const HOME_WORD = /^(~|\$HOME|\$\{HOME\})(?=\/|$)/;
 // These only print or search their stdin, so a here-string's text names no file to them.
 const TEXT_READER = /^(cat|grep|egrep|fgrep|rg|jq)$/;
@@ -161,7 +161,8 @@ function moved(name: string, args: string[], at: Place): Pick<Place, "cwd" | "st
     // An unknown folder gets a stand-in path, so that its `popd` still pairs up. It is no folder to resolve against.
     const unknown = "/unknown";
     const known = (a: string) => (resolveAt(a, at) ?? unknown).replaceAll("$", "_");
-    const to = (args.length || name !== "cd" ? args : ["~"]).map((a) =>
+    const dirs = args[0] === "--" ? args.slice(1) : args;
+    const to = (dirs.length || name !== "cd" ? dirs : ["~"]).map((a) =>
       /^[-+]/.test(a) ? a : known(a),
     );
     const next = changeDir(name, to, { cwd: at.cwd, stack: at.stack });

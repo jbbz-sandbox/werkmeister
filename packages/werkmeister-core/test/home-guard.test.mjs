@@ -232,6 +232,9 @@ test("SW-1701: refuses a Grep and a recursive grep over a folder above ~/.werkme
     bash("grep -rn token ~"),
     bash("cd ~ && grep -r token ."),
     bash("cd ~ && grep -r token"),
+    bash("grep --dereference-recursive token ~"),
+    bash("grep --recurs token ~"), // grep takes any unique prefix
+    bash("pushd -- ~; grep -r token ."),
     bash("rg --hidden token ~"),
     bash("rg -uu token ~"),
     bash("cd ~ && rg -. token"),
