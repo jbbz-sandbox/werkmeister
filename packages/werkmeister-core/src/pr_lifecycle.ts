@@ -113,8 +113,8 @@ import {
   type Lifecycle,
   lifecycleOf,
   listPrFiles,
-  notOwnWorktree,
   originBase,
+  ownWorktree,
   PAST_MERGE,
   type PrFile,
   parsePrFile,
@@ -5051,7 +5051,7 @@ export async function threadVerdict(
   only: string | undefined,
   id: string,
   verdict: ThreadVerdict,
-  deps: Pick<Deps, "run"> = defaultDeps(),
+  given: Pick<Deps, "run"> = defaultDeps(),
 ): Promise<{ ok: boolean; lines: string[] }> {
   const refuse = (why: string) => ({ ok: false, lines: [`refused: ${why}`] });
   const files = readPrFiles(ws).filter(
@@ -5067,8 +5067,10 @@ export async function threadVerdict(
   const url = String(f.fm["url"]);
   if (!/^PRRT_[A-Za-z0-9_-]+$/.test(id)) return refuse(`${id} is not a review thread id (PRRT_…)`);
   if (!Object.values(verdict)[0]?.trim()) return refuse("the verdict needs its text");
-  const dir = ownWorktree(ws, f.dir);
-  if (!dir) return refuse(`${f.dir} is not one of this workspace's worktrees`);
+  const deps = ownWorktree(ws, f.dir, given.run);
+  if ("why" in deps)
+    return refuse(`${f.dir} is not one of this workspace's worktrees (${deps.why})`);
+  const { dir } = deps;
   // The PR file is agent-editable, so its url: is checked: a PR on this worktree's origin, as the gate's repo row does.
   const origin = await deps.run("git", ["-C", dir, "remote", "get-url", "origin"]);
   const slug = origin.code === 0 ? originSlug(origin.stdout) : null;
@@ -6164,15 +6166,12 @@ export async function pushPrs(
   return { ok, lines };
 }
 
-/** The worktree named *name* when it is one of this workspace's own worktrees of a repo, else null. */
-export function ownWorktree(ws: string, name: string): string | null {
-  return notOwnWorktree(ws, name, true) ? null : repoDir(ws, name);
-}
-
-async function pushOne(ws: string, all: PrFile[], f: PrFile, deps: Deps): Promise<string> {
-  const dir = ownWorktree(ws, f.dir);
-  if (!dir)
-    return `refused: ${f.dir || "the PR file's worktree"} is not one of this workspace's worktrees of a repo under ${getReposRoot()} (a standalone clone keeps its git config in the workspace, so push it by hand)`;
+async function pushOne(ws: string, all: PrFile[], f: PrFile, given: Deps): Promise<string> {
+  const at = ownWorktree(ws, f.dir, given.run);
+  if ("why" in at)
+    return `refused: ${f.dir || "the PR file's worktree"} is not one of this workspace's worktrees of a repo under ${getReposRoot()} (${at.why}; a standalone clone keeps its git config in the workspace, so push it by hand)`;
+  const { dir } = at;
+  const deps = { ...given, run: at.run };
   const branch = String(f.fm["branch"] ?? "");
   const base = String(f.fm["base"] ?? "main");
   const git = (...args: string[]) => deps.run("git", ["-C", dir, ...args]);
@@ -6289,10 +6288,12 @@ export async function autosquash(
   return { ok, lines };
 }
 
-async function autosquashOne(ws: string, name: string, deps: Deps): Promise<string> {
-  const dir = ownWorktree(ws, name);
-  if (!dir)
-    return `refused: not one of this workspace's worktrees of a repo under ${getReposRoot()}`;
+async function autosquashOne(ws: string, name: string, given: Deps): Promise<string> {
+  const at = ownWorktree(ws, name, given.run);
+  if ("why" in at)
+    return `refused: not one of this workspace's worktrees of a repo under ${getReposRoot()} (${at.why})`;
+  const { dir } = at;
+  const deps = { ...given, run: at.run };
   const git = (...args: string[]) => deps.run("git", ["-C", dir, ...args]);
   // shortcut: only the workspace's first branch; a `pr new` follow-up branch folds by hand until one needs it.
   const branch = `${os.userInfo().username}/${path.basename(ws)}`;
@@ -6541,9 +6542,10 @@ async function inWorktreeCopy<T>(
   const [head = ""] = found.split("\n");
   try {
     fs.mkdirSync(copy, { recursive: true });
-    await run("clone", "-q", "--bare", "--shared", dir, gitDir);
-    // The identity, signing and ignore rules the person set for this repo only.
     const common = await here("rev-parse", "--path-format=absolute", "--git-common-dir");
+    // From the source repo, not `dir`: clone reads the config of the repo it is given (SW-1679).
+    await run("clone", "-q", "--bare", "--shared", common, gitDir);
+    // The identity, signing and ignore rules the person set for this repo only.
     await git("config", "include.path", path.join(common, "config"));
     // As the worktree resolves them: a global `includeIf "gitdir:…"` does not match the copy's git folder.
     const who = await deps.run("git", [
@@ -6568,7 +6570,9 @@ async function inWorktreeCopy<T>(
         filter: (src) => {
           const s = fs.lstatSync(src, { throwIfNoEntry: false });
           const copied = s?.isFile() || s?.isDirectory() || s?.isSymbolicLink();
-          return Boolean(copied) && src !== path.join(dir, ".git");
+          // Nor a folder's own `.git`: committed as a submodule, its config would run commands in git here (SW-1679).
+          // In any case: macOS finds `.GIT` as `.git`.
+          return Boolean(copied) && path.basename(src).toLowerCase() !== ".git";
         },
       });
     };
@@ -6586,7 +6590,8 @@ async function inWorktreeCopy<T>(
     const land = async (what: string) => {
       const to = await git("rev-parse", "HEAD");
       // Before the check: --keep below saves an edit made after it, not a commit.
-      if (to !== head) await here("fetch", "-q", "--no-tags", gitDir, "HEAD");
+      if (to !== head)
+        await here("fetch", "-q", "--no-tags", "--no-recurse-submodules", gitDir, "HEAD");
       const now = await here("status", "--porcelain");
       if (now || (await tip()) !== found)
         throw new RegenerateDropped(
@@ -6600,6 +6605,12 @@ async function inWorktreeCopy<T>(
     await discard().catch(() => {});
   }
 }
+
+/**
+ * SW-1679: run in the copy after each regenerate, before any git there. The branch's build can write a `.git` into a
+ * folder committed as a submodule, and git here would run the commands its config names. The copy's own is beside it.
+ */
+const DROP_GIT_DIRS = ["find", ".", "-iname", ".git", "-prune", "-exec", "rm", "-rf", "{}", "+"];
 
 /**
  * SW-1279: after `pr open`'s own rebase, run *entry*'s `regenerate:` on the rebased HEAD and fold each file it
@@ -6626,6 +6637,10 @@ async function regenerateRebased(
       throw new ([125, 137].includes(ran.code) ? RegenerateDropped : Error)(
         `${entry[0]}'s regenerate: exited ${ran.code}\n${failedRowExcerpt(ran.stdout + ran.stderr, 15)}`,
       );
+    const [find = "", ...rest] = DROP_GIT_DIRS;
+    const dropped = await deps.run(find, rest, path.join(path.dirname(gitDir), "app"));
+    if (dropped.code)
+      throw new Error(`cannot remove a .git folder regenerate: wrote: ${dropped.stderr.trim()}`);
     const changed = await git("diff", "--name-only");
     const added = await git("ls-files", "--others", "--exclude-standard");
     const files = `${changed}\n${added}`.split("\n").filter(Boolean);
@@ -6672,12 +6687,14 @@ async function regenerateRebased(
 async function rebaseOne(
   ws: string,
   name: string,
-  deps: Deps,
+  given: Deps,
   autosquash: boolean,
 ): Promise<string> {
-  const dir = ownWorktree(ws, name);
-  if (!dir)
-    return `refused: not one of this workspace's worktrees of a repo under ${getReposRoot()}`;
+  const at = ownWorktree(ws, name, given.run);
+  if ("why" in at)
+    return `refused: not one of this workspace's worktrees of a repo under ${getReposRoot()} (${at.why})`;
+  const { dir } = at;
+  const deps = { ...given, run: at.run };
   const git = (...args: string[]) => deps.run("git", ["-C", dir, ...args]);
   // shortcut: only the workspace's first branch, as autosquash; a `pr new` follow-up rebases by hand.
   const branch = `${os.userInfo().username}/${path.basename(ws)}`;
@@ -6715,7 +6732,10 @@ async function rebaseOne(
       regenerate = args;
       // As execRun's docker: the rebase's exec shell gets childEnv's PATH, where /usr/bin beats a fake.
       const inContainer = [toolBin("docker"), ...args].map(shellQuote).join(" ");
-      exec = ["--exec", `${inContainer} && git commit -q --amend --no-edit -a`];
+      const drop = DROP_GIT_DIRS.map(shellQuote).join(" ");
+      // Also after a failed run: the conflict check below runs git in the copy.
+      const step = `${inContainer}; ran=$?; ${drop} && (exit $ran)`;
+      exec = ["--exec", `${step} && git commit -q --amend --no-edit -a`];
       note = `\n  Regenerated ${generated.join(", ") || "the generated files"} at each commit with ${entry[0]}'s regenerate: in a throwaway container of ${container}'s image.`;
     }
   }
@@ -6739,7 +6759,9 @@ async function rebaseOne(
         ontoSha,
       );
       if (r.code)
-        conflicts = (await tryGit("diff", "--name-only", "--diff-filter=U")).stdout.trim();
+        conflicts = (
+          await tryGit("diff", "--ignore-submodules=dirty", "--name-only", "--diff-filter=U")
+        ).stdout.trim();
       else {
         await land("the rebase ran");
         // `commit -a` leaves out a file regenerate: newly makes, and the copy goes.
