@@ -316,6 +316,120 @@ test("SW-1655: follows pushd like cd", () =>
     assert.match(run("pushd code/app && echo x > y", ws) ?? "allowed", /shell redirect into `y`/);
   }));
 
+test("SW-1701: reads bundled xargs options and a wrapper named by its path", () =>
+  withWorkspace(({ tmp, run }) => {
+    const scratch = path.join(tmp, "scratch");
+    for (const cmd of [
+      `ls ${scratch} | xargs -0I {} cp {} src/`,
+      `ls ${scratch} | xargs -0rI % mv ${scratch}/% src/%`,
+      "ls src/*.ts | xargs -0I {} sed -i s/a/b/ {}",
+      "/usr/bin/env sed -i s/a/b/ src/a.ts",
+    ])
+      assert.match(run(cmd) ?? "allowed", /refused.*Edit or Write tool/, cmd);
+    assert.equal(run(`ls src | xargs -0I {} cp src/{} ${scratch}/`), null);
+  }));
+
+test("SW-1701: refuses xargs cp and mv with both paths piped in", () =>
+  withWorkspace(({ tmp, run }) => {
+    for (const cmd of [
+      `echo ${tmp}/scratch/a.ts src/a.ts | xargs cp`,
+      `echo ${tmp}/scratch/a.ts src/a.ts | xargs -n 2 mv -f`,
+    ])
+      assert.match(run(cmd) ?? "allowed", /can't be resolved/, cmd);
+    assert.equal(run(`ls src | xargs cp -t ${tmp}/scratch`), null);
+  }));
+
+test("SW-1701: a variable changed later in a loop or through eval is not its first value", () =>
+  withWorkspace(({ tmp, app, run }) => {
+    const out = `${tmp}/scratch/x.ts`;
+    for (const cmd of [
+      `F=${out}; for i in 1 2; do sed -i s/a/b/ $F; F=src/a.ts; done`,
+      `F=${out}; while read -r x; do\n  sed -i s/a/b/ $F\n  F=src/a.ts\ndone < list`,
+      `F=${out}; for i in 1 2; do for j in 1 2; do sed -i s/a/b/ $F; done; F=src/a.ts; done`,
+      "for i in 1 2; do cp x $F; F=src/a.ts; done",
+      `F=${out}; eval F=src/a.ts; sed -i s/a/b/ $F`,
+      `F=${out}; eval "F=src/a.ts"; perl -pi -e s/a/b/ $F`,
+      "eval F=src/a.ts; cp x $F",
+      // Refused before too: the later value may never be set.
+      `F=${app}/src/a.ts; for i in 1 2; do cp x $F; F=${out}; done`,
+      `F=${app}/src/a.ts; false && eval F=${out}; cp x $F`,
+      // Reading the body twice must not swap the folders twice for what follows.
+      `pushd ${tmp}/scratch; while read -r x; do pushd; done; cp x y`,
+    ])
+      assert.match(run(cmd) ?? "allowed", /refused/, cmd);
+    for (const cmd of [
+      `F=${out}; for i in 1 2; do sed -i s/a/b/ $F; done`,
+      `for i in 1 2; do F=${out}; sed -i s/a/b/ $F; done`,
+      `F=${out}; eval G=src/a.ts; sed -i s/a/b/ $F`,
+    ])
+      assert.equal(run(cmd), null, cmd);
+  }));
+
+test("SW-1701: a fresh `mktemp -d` folder is outside the worktree", () =>
+  withWorkspace(({ app, run }) => {
+    for (const cmd of [
+      `pushd "$(mktemp -d)" && cp -r ${app}/src .`,
+      `pushd $(mktemp -d) >/dev/null; cp ${app}/src/a.ts b.ts`,
+      "mktemp -d | xargs -I{} cp -r src {}",
+      "mktemp -d | xargs -I {} cp -r src {}/copy",
+    ])
+      assert.equal(run(cmd), null, cmd);
+    for (const cmd of [
+      `pushd "$(mktemp -d)"; cp x ${app}/src/a.ts`,
+      'pushd "$(mktemp -d)"; popd; cp x src/a.ts',
+      'pushd "$(git rev-parse --show-toplevel || mktemp -d)"; cp x src/a.ts',
+      'pushd "$(mktemp -d -p src)"; cp x a.ts',
+      "mktemp -d | xargs -I{} cp {}/x src/a.ts",
+      "mktemp -d | xargs -I{} cp x src/{}",
+      "(git ls-files; mktemp -d) | xargs -I{} cp x {}",
+      "mktemp -d; git ls-files | xargs -I{} cp x {}",
+      // Bypasses: the pushd never takes effect, the folder is in the worktree, or xargs runs something else.
+      'false && pushd "$(mktemp -d)"; cp x src/a.ts',
+      'if [ -n "$X" ]; then pushd "$(mktemp -d)"; fi; cp x src/a.ts',
+      'pushd "$(mktemp -d)" | cat; cp x src/a.ts',
+      'pushd "$(mktemp -d)" & cp x src/a.ts',
+      'export TMPDIR=$PWD/src; pushd "$(mktemp -d)"; cp x a.ts',
+      "export TMPDIR=$PWD/src; mktemp -d | xargs -I{} cp x {}",
+      "export TMPDIR=$PWD/src; bash -c 'mktemp -d | xargs -I{} cp x {}'",
+      'pushd "$(mktemp -d)" && true & cp x src/a.ts',
+      'pushd "$(mktemp -d)" && cp x y & cp x src/a.ts',
+      'pushd "$(mktemp -d)"; pushd +1; cp x src/a.ts',
+      'pushd "$(mktemp -d)"; popd +0; cp x src/a.ts',
+      'pushd "$(mktemp -d)"; cp x ~-/src/a.ts',
+      'pushd "$(mktemp -d)"; cp x ~1/src/a.ts',
+      'pushd "$(mktemp -d)"; cp x $OLDPWD/src/a.ts; cp x src/a.ts',
+      'pushd "$(mktemp -d)"; cd ~-; cp x src/a.ts',
+      // An option's value is not the destination.
+      `pushd "$(mktemp -d)"; cp /tmp/x ${app}/src/a.ts --sparse always`,
+      `pushd "$(mktemp -d)"; cp --target-dir ${app}/src ./x`,
+      `pushd "$(mktemp -d)"; cp -Zt${app}/src ./x ./y`,
+      "mktemp -d | xargs -I{} cp -r --target-dir src {}",
+      "mktemp -d | xargs -I{} cp -r -Ztsrc {} {}",
+      "mktemp -d | xargs -I{} cp -b x src/a.ts --suff {}",
+      "mktemp -d | xargs -I{} -t cp x src/a.ts",
+      "mktemp -d | xargs -I{} cd {}; cp x src/a.ts",
+    ])
+      assert.match(run(cmd) ?? "allowed", /refused/, cmd);
+  }));
+
+test("SW-1701: `command -v` only looks its names up", () =>
+  withWorkspace(({ run }) => {
+    assert.equal(run("command -v cp mv rsync"), null);
+    assert.equal(run("command -pv cp mv rsync"), null);
+    assert.equal(run("if command -v cp mv rsync; then ls; fi"), null);
+    for (const cmd of ["env -u command -v cp x src/a.ts", "xargs -a command -v cp x src/a.ts"])
+      assert.match(run(cmd) ?? "allowed", /refused/, cmd);
+    assert.match(run("command cp x src/a.ts") ?? "allowed", /refused/);
+    assert.match(run("command -p cp x src/a.ts") ?? "allowed", /refused/);
+  }));
+
+// Kept refused: the arguments come from the same command, so letting it through would open a miss.
+test('SW-1701: a hand-written "$@" destination stays refused', () =>
+  withWorkspace(({ run }) => {
+    for (const cmd of ['set -- src/a.ts; cp x "$@"', "ls src/*.ts | xargs sh -c 'cp x \"$@\"' _"])
+      assert.match(run(cmd) ?? "allowed", /can't be resolved/, cmd);
+  }));
+
 test("SW-1655: reads $'…' with an escaped apostrophe as one word", () =>
   withWorkspace(({ run }) => {
     const msg = "fix: don\\'t\\n\\nCo-Authored-By: A <a@b.c>\\nClaude-Session: x";

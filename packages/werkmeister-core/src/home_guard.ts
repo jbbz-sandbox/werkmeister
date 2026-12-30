@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { sandboxHome, standardsDirPath } from "./config.js";
-import { resolveWord } from "./edit_guard.js";
+import { changeDir, type Dirs, plainWrappers, resolveWord } from "./edit_guard.js";
 import { SHELL_TOOLS } from "./pr_guard.js";
 import {
   EXEC_OPTIONS,
@@ -33,14 +33,38 @@ const READERS = new Set([
 ]);
 // Options whose value is the next word, so that word is no operand. `-T` takes one in rg, not in grep. A letter
 // that takes a value ends a bundle: in `-tconfig` the value is attached.
-const VALUE_OPTION = /^(-[A-Za-z]*[ef]|--(regexp|expression|file))$/;
+const GREP_VALUED = "ABCDdefm";
+const VALUED = new Map([
+  ...["grep", "egrep", "fgrep"].map((name) => [name, GREP_VALUED] as const),
+  ["rg", "ABCEMTdefgjmrt"],
+  ["sed", "efil"],
+  ["gsed", "efil"],
+  ["awk", "Fefv"],
+  ["gawk", "Fefv"],
+]);
 const GREP_VALUE_OPTION =
   /^(-[^-ABCDdefm]*[ABCm]|--(include|exclude|exclude-dir|max-count|((after|before)-)?context))$/;
 const RG_VALUE_OPTION =
-  /^(-[^-ABCEMTdefgjmrt]*[ABCMTgjmrt]|--(type|type-not|i?glob|replace|sort|threads|max-(count|columns)|((after|before)-)?context))$/;
-const NO_PATTERN_OPERAND = /^(-[A-Za-z]*[ef]|--files|--(regexp|expression|file)(=[\s\S]*)?)$/;
+  /^(-[^-ABCEMTdefgjmrt]*[ABCMTgjmrt]|--(type|type-not|i?glob|replace|sort|threads|colors?|max-(count|columns)|((after|before)-)?context))$/;
 const RECURSIVE = /^(-[A-Za-z]*[rR][A-Za-z]*|--recursive)$/;
 const HOME_WORD = /^(~|\$HOME|\$\{HOME\})(?=\/|$)/;
+// These only print or search their stdin, so a here-string's text names no file to them.
+const TEXT_READER = /^(cat|grep|egrep|fgrep|rg|jq)$/;
+// Only as the whole line, so the HOME can't reach another command: `HOME=x bash <<'EOF'`, its body, `EOF`. Under /tmp,
+// since another path may name the person's folder (`/proc/self/root/…`), and not zsh, whose `${HOME::=x}` assigns.
+const HOME_HEREDOC =
+  /^\s*(HOME=\/tmp\/(?:(?!\.\.)[\w./-])+)\s+(?:ba|da)?sh\s*<<\s*(['"]?)(\w+)\2[ \t]*\n([\s\S]*?)\n\3\s*$/;
+
+// They neither change HOME nor start a shell without it. A list of the commands that do would never be complete.
+const KEEPS_HOME = /^(cat|grep|rg|jq|head|tail|wc|ls|cd|pwd|echo|mkdir|true|werkmeister|w9r)$/;
+// rg skips dot folders unless told not to.
+const RG_HIDDEN = /^(--hidden|-\w*(\.|uu)\w*)$/;
+
+/** Matches the option that gives *name* its pattern or script, up to a value attached to it (`-etoken`). */
+function scriptOption(name: string): RegExp {
+  const flag = `(?![${VALUED.get(name) ?? ""}])[A-Za-z0-9]`;
+  return new RegExp(`^(-(${flag})*[ef]|--(regexp|expression|file)(?==|$))`);
+}
 
 /** `find`'s paths: the words before its first test (`-name …`), after the options that may come first. */
 function findPaths(args: string[]): string[] {
@@ -58,13 +82,13 @@ function operands(name: string, args: string[]): string[] {
   let files = args.filter((a) => !a.startsWith("-"));
   if (name === "find") files = findPaths(args);
   else if (PATTERN_FIRST.has(name)) {
-    const options = [VALUE_OPTION];
-    if (grep) options.push(GREP_VALUE_OPTION);
-    if (name === "rg") options.push(RG_VALUE_OPTION);
-    files = args.filter(
-      (a, n) => !a.startsWith("-") && !options.some((o) => o.test(args[n - 1] ?? "")),
-    );
-    if (!args.some((a) => NO_PATTERN_OPERAND.test(a))) files = files.slice(1);
+    const script = scriptOption(name);
+    const takesNext = (a = "") =>
+      script.exec(a)?.[0] === a ||
+      (grep && GREP_VALUE_OPTION.test(a)) ||
+      (name === "rg" && RG_VALUE_OPTION.test(a));
+    files = args.filter((a, n) => !a.startsWith("-") && !takesNext(args[n - 1]));
+    if (!args.some((a) => a === "--files" || script.test(a))) files = files.slice(1);
   }
   const readsCwd =
     /^(ls|tree|find|rg)$/.test(name) || (grep && args.some((a) => RECURSIVE.test(a)));
@@ -73,10 +97,16 @@ function operands(name: string, args: string[]): string[] {
 
 const within = (dir: string, file: string) => path.relative(dir, file).split(path.sep)[0] !== "..";
 
+// The default folder too: a scratch WERKMEISTER_CONFIG_FILE leaves the person's secrets there.
+const homeDirs = () => [sandboxHome(), resolveWord("~/.werkmeister", null) ?? ""];
+
+/** Whether a search through all of *folder* reaches the home folder. */
+const holdsHome = (folder: string | null) =>
+  folder !== null && homeDirs().some((dir) => within(folder, dir));
+
 function inHome(file: string | null): boolean {
   if (!file) return false;
-  // The default folder too: a scratch WERKMEISTER_CONFIG_FILE leaves the person's secrets there.
-  return [sandboxHome(), resolveWord("~/.werkmeister", null) ?? ""].some((dir) => {
+  return homeDirs().some((dir) => {
     if (!within(dir, file)) return false;
     // A standards folder counts only below the home: one that holds it would excuse the secrets.
     const readable = [path.join(dir, "infra"), standardsDirPath()];
@@ -97,12 +127,47 @@ function inherited<T>(map: Map<Scope, T>, scope: Scope, start: T): T {
 interface Place {
   cwd: string | null;
   home: string | null;
+  /** The folders `pushd` left, or null for a walk that ignores `popd`. */
+  stack: Dirs["stack"] | null;
 }
 
 function resolveAt(word: string, { cwd, home }: Place): string | null {
   const ref = HOME_WORD.exec(word);
   if (ref) return home && path.join(home, word.slice(ref[0].length));
   return resolveWord(word, cwd);
+}
+
+/** The paths that *word*'s brace lists name (`a/{b,../c}`), and *word* itself. */
+function bracePaths(word: string): string[] {
+  const paths = [word];
+  // shortcut: a word of 4096 characters and 1000 paths, since each list multiplies them and a here-string can be a
+  // whole file; raise them if agents write longer lists.
+  for (let n = 0; n < paths.length && paths.length < 1000 && word.length <= 4096; n++) {
+    const [, before, list, after] = /^([\s\S]*?)\{([^{}]*,[^{}]*)\}([\s\S]*)$/.exec(paths[n]) ?? [];
+    for (const part of list?.split(",") ?? []) paths.push(before + part + after);
+  }
+  return paths;
+}
+
+/** Whether *word* names a path in the home folder or, for a search that goes *deep*, one that holds it. */
+const reachesHome = (word: string, at: Place, deep = false) =>
+  bracePaths(word)
+    .map((p) => resolveAt(p, at))
+    .some((file) => inHome(file) || (deep && holdsHome(file)));
+
+/** Where `cd`, `pushd` or `popd` with *args* goes from *at*. */
+function moved(name: string, args: string[], at: Place): Pick<Place, "cwd" | "stack"> {
+  if (at.stack) {
+    // An unknown folder gets a stand-in path, so that its `popd` still pairs up.
+    const known = (a: string) => (resolveAt(a, at) ?? "/unknown").replaceAll("$", "_");
+    const to = (args.length || name !== "cd" ? args : ["~"]).map((a) =>
+      /^[-+]/.test(a) ? a : known(a),
+    );
+    return changeDir(name, to, { cwd: at.cwd, stack: at.stack });
+  }
+  if (name === "popd") return at;
+  const to = args.find((a) => !/^-./.test(a)) ?? "~";
+  return { cwd: to === "-" ? null : resolveAt(to, at), stack: null };
 }
 
 /** The HOME that *words* assign, or *at*'s own. */
@@ -121,7 +186,8 @@ function nextHome(words: string[], k: number, at: Place): string | null {
 }
 
 /** The first path under `~/.werkmeister` that one command of the shell line *line* reads, or null. */
-function commandRead(words: string[], at: Place, depth: number, line: string): string | null {
+function commandRead(raw: string[], at: Place, depth: number, line: string): string | null {
+  const words = plainWrappers(raw);
   const k = programAt(words);
   if (k < 0 || depth > 4) return null;
   const name = path.posix.basename(words[k]);
@@ -136,8 +202,7 @@ function commandRead(words: string[], at: Place, depth: number, line: string): s
       home && !line.includes(`'${script}'`)
         ? script.replace(/\$HOME\b|\$\{HOME\}/g, () => home)
         : script;
-    const inner = { ...at, home: assignedHome(words.slice(0, k), at) };
-    return shellRead(filled, inner, depth + 1);
+    return shellRead(filled, newShell(words.slice(0, k), at), depth + 1);
   }
   if (name === "find") {
     for (const [x, arg] of args.entries()) {
@@ -147,24 +212,46 @@ function commandRead(words: string[], at: Place, depth: number, line: string): s
       if (hit) return hit;
     }
   }
-  return operands(name, args).find((w) => inHome(resolveAt(w, at))) ?? null;
+  const goesDeep = name === "rg" ? RG_HIDDEN : /grep$/.test(name) ? RECURSIVE : null;
+  const deep = args.some((a) => goesDeep?.test(a));
+  return operands(name, args).find((w) => reachesHome(w, at, deep)) ?? null;
 }
+
+/** The place of a shell that *prefix* (`HOME=x`) starts from *at*: it has a folder stack of its own. */
+const newShell = (prefix: string[], at: Place): Place => ({
+  ...at,
+  home: assignedHome(prefix, at),
+  stack: at.stack && [],
+});
 
 /** The first path under `~/.werkmeister` that the shell line *command* reads, or null. */
 function shellRead(command: string, start: Place, depth = 0): string | null {
+  const [, prefix, quote, delim, body] = HOME_HEREDOC.exec(command) ?? [];
+  // The outer shell fills in an unquoted body first, and a body that holds the delimiter ends early.
+  const wholeBody = prefix && (quote || !/[$`\\]/.test(body)) && !body.split("\n").includes(delim);
+  // `${NAME}` only reads; other `${…}` forms can assign, or run a command in this shell (`${ HOME=x; }`, bash 5.3).
+  // A backslash can split the `${` over two lines.
+  const plain = wholeBody && !/\\|\$\{(?!\w+\})/.test(body);
+  if (plain && simpleCommands(body).every(({ words }) => KEEPS_HOME.test(words[0] ?? "")))
+    return shellRead(body, newShell([prefix], start), depth + 1);
+  const commands = simpleCommands(command);
+  // Alone on the line: a pipe, a loop, xargs or `f=$(…)` could still open the file that the text names.
+  const isText =
+    depth === 0 &&
+    commands.length === 1 &&
+    TEXT_READER.test(commands[0].words[0]) &&
+    !command.replaceAll("<<<", "").includes("<");
   const places = new Map<Scope, Place>();
-  for (const { words, reads, scope } of simpleCommands(command)) {
+  for (const { words, reads, scope } of commands) {
     const at = inherited(places, scope, start);
     const hit =
-      reads.find((w) => inHome(resolveAt(w, at))) ?? commandRead(words, at, depth, command);
+      (isText ? undefined : reads.find((w) => reachesHome(w, at))) ??
+      commandRead(words, at, depth, command);
     if (hit) return hit;
     const k = programAt(words);
-    let cwd = at.cwd;
-    if (words[k] === "cd" || words[k] === "pushd") {
-      const to = words.slice(k + 1).find((a) => !/^-./.test(a)) ?? "~";
-      cwd = to === "-" ? null : resolveAt(to, at);
-    }
-    places.set(scope, { cwd, home: nextHome(words, k, at) });
+    const moves = /^(cd|pushd|popd)$/.test(words[k] ?? "");
+    const { cwd, stack } = moves ? moved(words[k], words.slice(k + 1), at) : at;
+    places.set(scope, { cwd, stack, home: nextHome(words, k, at) });
   }
   return null;
 }
@@ -177,9 +264,17 @@ function toolRead(tool: string, args: Record<string, unknown>, cwd: string): str
   const word = (key: string) => (typeof args[key] === "string" ? (args[key] as string) : "");
   const file = word("file_path") || word("filePath") || word("path");
   const base = file ? resolveWord(file, cwd) : cwd;
-  if (file && inHome(base)) return file;
+  if ((file && inHome(base)) || (kind === "grep" && holdsHome(base))) return file || cwd;
   const pattern = kind === "glob" ? word("pattern") : kind === "grep" ? word("glob") : "";
-  return pattern && inHome(resolveWord(pattern, base)) ? pattern : null;
+  const at = { cwd: base, home: os.homedir(), stack: null };
+  return pattern && reachesHome(pattern, at) ? pattern : null;
+}
+
+/** The path that the shell line *command*, run in *cwd*, reads under `~/.werkmeister`, or null. */
+function lineRead(command: string, cwd: string): string | null {
+  const at = { cwd, home: os.homedir() };
+  // Two walks: a `popd` that never runs (`false && popd`) must not hide the folder it would leave.
+  return shellRead(command, { ...at, stack: null }) ?? shellRead(command, { ...at, stack: [] });
 }
 
 /** Why this PreToolUse input is refused, or null to allow it. The caller has checked that it runs in a workspace. */
@@ -189,7 +284,7 @@ export function homeReadDeny(input: Record<string, any>): string | null {
   const tool = String(input["tool_name"] ?? "");
   const args = input["tool_input"] ?? {};
   const hit = SHELL_TOOLS.has(tool)
-    ? shellRead(String(args["command"] ?? ""), { cwd, home: os.homedir() })
+    ? lineRead(String(args["command"] ?? ""), cwd)
     : toolRead(tool, args, cwd);
   return (
     hit &&
