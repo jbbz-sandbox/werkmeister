@@ -94,6 +94,8 @@ hold: ""                # <reason> — pr open opens the PR as a draft, body sta
 
 ${approver} Tooling writes every other status.
 
+**Updating an open PR's text.** Change the PR file, write the text below its \`# <PR title>\` line to a file (a PR on \`hold:\` keeps its \`Don't merge until: <reason>\` first line), and send that with \`gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -F body=@<file>\`, not \`gh pr edit\`: it stops on GitHub's Projects (classic) error and changes nothing. Then read the text back with \`gh api repos/<owner>/<repo>/pulls/<n> --jq .body\`.
+
 ## Words
 
 | Term | Meaning |

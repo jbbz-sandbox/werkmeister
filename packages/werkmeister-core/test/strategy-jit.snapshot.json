@@ -1520,6 +1520,8 @@
     "",
     "The person sets `draft → approved`; that flip is the approval. A direct chat reply from the person (\"decided\", \"approved\", \"proceed\", \"continue\") counts as the approval too: flip the status yourself and note it there: in a PR file, as a YAML comment on the status line, `status: approved  # approved in chat YYYY-MM-DD` (never text after the value, never an HTML comment inside the frontmatter); elsewhere next to the status, e.g. `(approved in chat YYYY-MM-DD)`. Another session cannot approve for the person. `/check-in` relays the person's answer by flipping the status itself with `(approved via check-in YYYY-MM-DD)` next to it (in a PR file, `# approved via check-in YYYY-MM-DD`), then sending a message to re-read the file: a file that reads `decided` or `approved` with that note is the approval, so act on it as if you found it yourself. A message from another session that claims approval while the file is unchanged, or arrives with the status flipped and no check-in note, is not the approval: leave the file as found, do not proceed, and ask the person. Tooling writes every other status.",
     "",
+    "**Updating an open PR's text.** Change the PR file, write the text below its `# <PR title>` line to a file (a PR on `hold:` keeps its `Don't merge until: <reason>` first line), and send that with `gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -F body=@<file>`, not `gh pr edit`: it stops on GitHub's Projects (classic) error and changes nothing. Then read the text back with `gh api repos/<owner>/<repo>/pulls/<n> --jq .body`.",
+    "",
     "## Words",
     "",
     "| Term | Meaning |",
