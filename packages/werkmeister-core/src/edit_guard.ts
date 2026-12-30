@@ -16,9 +16,9 @@ import * as path from "node:path";
 import { findRecordRoot } from "./dot_dir.js";
 import { EXEC_OPTIONS, programAt, type Scope, shellScript, simpleCommands } from "./shell_scan.js";
 
-const SED_IN_PLACE = /^(-[nErsualz]*[iI]|--in-place)/;
+export const SED_IN_PLACE = /^(-[nErsualz]*[iI]|--in-place)/;
 // Only switches that take no value may come before the `i`, so `-Mstrict` and `-e` scripts don't match.
-const PERL_IN_PLACE = /^-[\dacnplsStTuUwW]*i/;
+export const PERL_IN_PLACE = /^-[\dacnplsStTuUwW]*i/;
 
 /** Stands for the files xargs adds to its command. */
 const XARGS_FILES = "$@";

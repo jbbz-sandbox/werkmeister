@@ -201,6 +201,35 @@ test("gate first-pass rate counts each workspace's first run that finished (exit
   });
 });
 
+test("standards counts, per standard and strategy, the sessions that loaded it in time (SW-1683)", () => {
+  const load = (session, standard, loaded, edits, stale_edits = 0, over = {}) =>
+    ev("2026-11-18T10:00:00Z", "standard.load", "ws-s", {
+      ...{ session, standard, strategy: "icm", loaded, edits, stale_edits },
+      ...over,
+    });
+  const events = [
+    load("s1", "testing", "before", 4, 2),
+    load("s2", "testing", "after", 1),
+    load("s3", "testing", "never", 1),
+    load("s4", "testing", "before", 3, 0, { strategy: "jit" }),
+    load("s5", "testing", "never", 0), // no edit it governs: neither in time nor late
+    load("s1", "cli", "never", 2),
+    load("s1", "cli", "never", 2), // a close-out retry can log the session again
+    load("s0", "cli", "before", 1, 0, { at: "2026-11-01T10:00:00Z" }), // outside 7d
+  ];
+  const input = { events, open: [], usages: [] };
+  const none = { sessions: 0, before: 0, after: 0, never: 0, compacted: 0, noEdits: 0 };
+  const jit = { ...none, sessions: 1, before: 1 };
+  const icm = { sessions: 3, before: 1, after: 1, never: 1, compacted: 1, noEdits: 1 };
+  const cli = { ...none, sessions: 1, never: 1 };
+  assert.deepEqual(flowMetrics(input, "7d", NOW).standards, {
+    cli: { ...cli, byStrategy: { icm: cli } },
+    testing: { ...icm, sessions: 4, before: 2, byStrategy: { icm, jit } },
+  });
+  assert.equal(flowMetrics(input, "30d", NOW).standards.cli.before, 1);
+  assert.deepEqual(report("7d").standards, {});
+});
+
 test("the board: four columns, age against each column's past p50/p90, one wait per card", () => {
   const r = report("7d");
   assert.deepEqual(

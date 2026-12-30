@@ -466,6 +466,17 @@ test("metrics and metrics-trends take a work_type filter; the report's per-type 
             },
             // SW-1348
             { event: "defect.escaped", workspace: "w", ticket: "SW-1", bug: "SW-2" },
+            // SW-1683
+            {
+              event: "standard.load",
+              workspace: "w",
+              session: "s",
+              strategy: "icm",
+              standard: "testing",
+              loaded: "before",
+              edits: 2,
+              stale_edits: 1,
+            },
           ]
             .map((e) => `${JSON.stringify({ v: 1, at, ...e })}\n`)
             .join(""),
@@ -490,6 +501,10 @@ test("metrics and metrics-trends take a work_type filter; the report's per-type 
           { step: "ci", count: 1, p50Minutes: 60, p90Minutes: 60 },
         ]);
         assert.equal(one.structuredContent.timelineSteps[0].step, "ci");
+        const loads = { sessions: 1, before: 1, after: 0, never: 0, compacted: 1, noEdits: 0 };
+        assert.deepEqual(one.structuredContent.standards, {
+          testing: { ...loads, byStrategy: { icm: loads } },
+        });
         const t = await client.callTool({
           name: "metrics-trends",
           arguments: { work_type: "bugfix" },
