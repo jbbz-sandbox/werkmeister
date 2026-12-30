@@ -94,6 +94,9 @@ Rebase this workspace's own clean branch onto origin/\e<base>, regenerating gene
 \fBpr thread\fR [repo] [thread]
 Reply to a review thread on this workspace's open PR and resolve it, or leave it open for the person
 .TP
+\fBpr hold\fR [repo] [reason]
+Show that this workspace's open PR is not ready to merge while you fix something, or lift that
+.TP
 \fBpr status\fR [repo]
 Record merged, shipped or closed for each PR file
 .TP
@@ -275,6 +278,7 @@ Restart the daemon, through launchd or systemd when one owns it
 \fBwerkmeister\-pr\-autosquash\fR(1),
 \fBwerkmeister\-pr\-rebase\fR(1),
 \fBwerkmeister\-pr\-thread\fR(1),
+\fBwerkmeister\-pr\-hold\fR(1),
 \fBwerkmeister\-pr\-status\fR(1),
 \fBwerkmeister\-pr\-adopt\fR(1),
 \fBwerkmeister\-pr\-watch\fR(1),

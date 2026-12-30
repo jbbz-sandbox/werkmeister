@@ -105,6 +105,7 @@ import {
 } from "./metrics.js";
 import { openDecisions } from "./notes.js";
 import { prRulesPath } from "./pr_guard.js";
+import { OWN_FOOTER, releaseHold } from "./pr_hold.js";
 import {
   abandonWorkspace,
   commitsAhead,
@@ -4001,6 +4002,11 @@ async function refreshPrStatusLocked(
         recordCiResult(ws, String(f.fm["url"]), view);
       }
       await recordPrSteps(ws, f, deps, token);
+      const fixing = reason(f.fm["fixing"]);
+      if (view.state === "OPEN" && fixing)
+        lines.push(
+          `${f.stem}: put on hold by pr hold: ${fixing} (lift it: werkmeister pr hold ${f.stem} --done)`,
+        );
       const ahead =
         view.state === "OPEN" ? await aheadOfPr(repoDir(ws, f.dir), f, view.headRefOid, deps) : 0;
       if (ahead)
@@ -4810,8 +4816,6 @@ export type WakeEvent =
 const FAILED_RUN = new Set(["FAILURE", "TIMED_OUT", "STARTUP_FAILURE"]);
 const FAILED_STATUS = new Set(["FAILURE", "ERROR"]);
 const PENDING_STATUS = new Set(["PENDING", "EXPECTED"]);
-// The session's own replies post as the same GitHub account; this footer is how they differ.
-const OWN_FOOTER = "Generated with [Claude Code]";
 // A CI report posted as a comment (ci.yml's coverage-comment job) starts with this: a table, not feedback.
 const QUIET_MARKER = "<!-- werkmeister:quiet";
 
@@ -4896,6 +4900,19 @@ const threadSteps = (e: Extract<WakeEvent, { kind: "review" }>) =>
       ].join("\n")
     : "";
 
+// SW-1696: PRs merged while the fix was still local, since nothing on them said it was coming.
+const holdSteps = (events: WakeEvent[]) => {
+  const repo = events.find((e) => e.kind === "review" && e.repo) as { repo?: string } | undefined;
+  const hold = `werkmeister pr hold ${repo?.repo ? `${repo.repo} ` : ""}`;
+  return [
+    "",
+    "  If it needs a code change, first show that the PR is not ready to merge, from the workspace root:",
+    `    ${hold}"<what you are fixing>"`,
+    `  werkmeister pr push marks it ready again; after a plain git push, or when nothing changes: ${hold}--done`,
+    "  A pr push for something else first (a rebase, a failed check) does too: then run pr hold again.",
+  ].join("\n");
+};
+
 /** One message for every new event on a PR; each block opens with SW-160's sentence. */
 export function wakeMessage(url: string, events: WakeEvent[]): string {
   const blocks = [
@@ -4908,7 +4925,9 @@ export function wakeMessage(url: string, events: WakeEvent[]): string {
       ? [
           `address the review on PR ${url}:\n${events
             .flatMap((e) => (e.kind === "review" ? [indent(e.quote)] : []))
-            .join("\n")}${events.map((e) => (e.kind === "review" ? threadSteps(e) : "")).join("")}`,
+            .join(
+              "\n",
+            )}${holdSteps(events)}${events.map((e) => (e.kind === "review" ? threadSteps(e) : "")).join("")}`,
         ]
       : []),
     ...events.flatMap((e) =>
@@ -5330,7 +5349,8 @@ async function wakeEvents(
     events.push({
       kind: "review",
       quote: shown.join("\n"),
-      ...(open.length && { repo: f.dir, threads: open }),
+      repo: f.dir,
+      ...(open.length && { threads: open }),
     });
     claim["notified_review"] = newest;
   }
@@ -5471,6 +5491,7 @@ export async function claimCallbacks(
                 notified_review: undefined,
                 notified_conflict: undefined,
                 notified_no_ci: undefined,
+                fixing: undefined,
                 conflict_head: undefined,
                 // A settled PR's open questions can no longer be acted on (SW-1458).
                 review_asks: undefined,
@@ -6181,6 +6202,17 @@ export async function pushPrs(
     const line = await pushOne(ws, all, f, deps);
     if (line.startsWith("refused") || line.startsWith("failed")) ok = false;
     lines.push(`${f.stem}: ${line}`);
+    const fixing = reason(f.fm["fixing"]);
+    if (!fixing) continue;
+    // SW-1696: only a push that moved the branch can have put the fix `pr hold` waits for on the PR.
+    if (line.startsWith("pushed")) {
+      const held = await releaseHold(ws, f, deps.run);
+      lines.push(`${f.stem}: ${held.line}`);
+      if (!held.ok) ok = false;
+    } else
+      lines.push(
+        `${f.stem}: still on hold: ${fixing} (if the fix is on the PR: werkmeister pr hold ${f.stem} --done)`,
+      );
   }
   return { ok, lines };
 }
@@ -6242,6 +6274,7 @@ async function pushOne(ws: string, all: PrFile[], f: PrFile, given: Deps): Promi
       return `refused: the rewrite drops or adds commits, or rewords or reorders them, relative to origin's ${branch} (${lease.slice(0, 12)}), so it is not a CI fix or rebase of the PR's own commits${odd ? `:\n${odd}` : ""}\npush new commits with \`git push\`; for anything else (an \`amend!\` reword too) ask the person`;
   }
   const pushed = (await git("rev-parse", "HEAD")).stdout.trim();
+  if (pushed === live) return `nothing to push: origin's ${branch} is already ${live.slice(0, 12)}`;
   const push = await git(
     "push",
     "--no-verify",

@@ -141,6 +141,14 @@ if [ "$tool" = gh ]; then
           [ "$(get prState OPEN)" = MERGED ] && merged='"2026-01-02T04:05:06Z"'
           out "{\\"data\\":{\\"resource\\":{\\"createdAt\\":\\"2026-01-02T03:04:05Z\\",\\"mergedAt\\":$merged,\\"timelineItems\\":{\\"nodes\\":$(get timeline.json '[]')}}}}"; exit 0 ;;
       esac
+      # \`pr hold\`'s read of the PR, and its way out of the queue (SW-1696); \`draft\` is there while the PR is one.
+      case "$*" in
+        *dequeuePullRequest*) rm -f "$dir/queuePosition"; out '{"data":{}}'; exit 0 ;;
+        *isInMergeQueue*)
+          draft=false; [ -f "$dir/draft" ] && draft=true
+          queued=false; [ -f "$dir/queuePosition" ] && queued=true
+          out "{\\"data\\":{\\"resource\\":{\\"id\\":\\"PR_1\\",\\"state\\":\\"$(get prState OPEN)\\",\\"isDraft\\":$draft,\\"isCrossRepository\\":false,\\"headRefName\\":\\"$(get headBranch me/demo)\\",\\"isInMergeQueue\\":$queued}}}"; exit 0 ;;
+      esac
       # The merge queue (SW-1507): the first PR asked about is at \`queuePosition\`, or in no queue.
       case "$*" in *mergeQueueEntry*) ;; *) fail "fake gh: unhandled: $*" ;; esac
       place=$(get queuePosition "")
@@ -149,7 +157,8 @@ if [ "$tool" = gh ]; then
       # The gate's merge row (SW-457), pr watch's inline comments (SW-1510): any other \`gh api\` path still falls through to unhandled.
       case "$2" in */rules/branches/*) show rules.json ;; repos/*/pulls/*/comments) out '[]' ;; *) fail "fake gh: unhandled: $*" ;; esac ;;
     "search prs"|"run list") out '[]' ;;
-    "pr list") ;;
+    "pr list"|"pr comment") ;;
+    "pr ready") if [ "$3" = --undo ]; then : > "$dir/draft"; else rm -f "$dir/draft"; fi ;;
     "pr create")
       [ "$(get prCreate 0)" = 0 ] || fail "fake gh: pr create failed (fixture)"
       out "$(get prUrl https://github.com/o/app/pull/1)" ;;

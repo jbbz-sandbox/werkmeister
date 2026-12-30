@@ -4,6 +4,7 @@
  * re-exporting pr_lifecycle.ts closed an import cycle (SW-411).
  */
 export * from "./check_in.js";
+export { holdPr } from "./pr_hold.js";
 export {
   adoptPr,
   autosquash,

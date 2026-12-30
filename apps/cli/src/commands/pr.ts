@@ -13,6 +13,7 @@
  *   push    force-push an open PR's rebased branch with a lease (rule 5, SW-717)
  *   rebase  rebase onto origin/<base>, running the registry's regenerate: at each commit (SW-1292)
  *   thread  reply to a review thread on the open PR and resolve it, or --ask and leave it open (SW-1458)
+ *   hold    show that the open PR is not ready to merge while a fix is on its way; --done lifts it (SW-1696)
  *   status  record merged / shipped / closed from GitHub and release tags; names unresolved review threads
  *   adopt   write the PR file for a fix that landed outside the workspace
  *   new     after a worktree's PR merged: cut a fresh branch from base and write a draft follow-up PR file
@@ -27,6 +28,7 @@ import {
   gatePrs,
   gateRevertOnly,
   gateTests,
+  holdPr,
   newPr,
   openPrs,
   pushPrs,
@@ -80,6 +82,16 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     }
     const verdict = { [kind]: args[kind] as string } as ThreadVerdict;
     return print(await threadVerdict(ws, repo, args.thread as string, verdict), args);
+  }
+  if (args.action === "hold") {
+    if (Boolean(args.done) === (typeof args.reason === "string")) {
+      error(
+        'Usage: werkmeister pr hold [repo] "<what you are fixing>" | werkmeister pr hold [repo] --done',
+      );
+      process.exit(1);
+    }
+    const ask = args.done ? ({ done: true } as const) : { reason: args.reason as string };
+    return print(await holdPr(ws, repo, ask), args);
   }
   if (args.action === "new" && !(repo && args.slug)) {
     error("Usage: werkmeister pr new <worktree> --slug <slug>");

@@ -107,6 +107,7 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `pr autosquash` | `autosquash` | |
 | `pr rebase` | `rebasePrs` | |
 | `pr thread` | | excluded: a woken workspace session's reply to one review thread on its own PR, run from the CLI the stage contracts pre-approve; not in the SDK |
+| `pr hold` | | excluded: as `pr thread`, a woken workspace session's own step on its own PR |
 | `pr status` | `refreshPrStatus` | |
 | `pr adopt` | `adoptPr` | |
 | `pr watch` | `watchPrs` | |

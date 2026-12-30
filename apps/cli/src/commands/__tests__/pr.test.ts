@@ -10,6 +10,7 @@ vi.mock("werkmeister-core", () => ({
   gatePrs: vi.fn(),
   gateRevertOnly: vi.fn(),
   gateTests: vi.fn(),
+  holdPr: vi.fn(),
   openPrs: vi.fn(),
   refreshPrStatus: vi.fn(),
   threadVerdict: vi.fn(),
@@ -22,6 +23,7 @@ import {
   gatePrs,
   gateRevertOnly,
   gateTests,
+  holdPr,
   openPrs,
   refreshPrStatus,
   threadVerdict,
@@ -120,6 +122,21 @@ it("thread goes to threadVerdict with the one verdict given, and refuses none or
   vi.mocked(threadVerdict).mockClear();
   await run({ ...base, fixed: "abc1234", declined: "x", outdated: null, ask: null });
   expect(exit).toHaveBeenCalledWith(1);
+});
+
+it("hold goes to holdPr with a reason or --done, and refuses neither or both (SW-1696)", async () => {
+  vi.mocked(holdPr).mockResolvedValue({ ok: true, lines: ["app: on hold"] });
+  const base = { action: "hold", repo: "app", reason: null, done: false, json: false };
+  await run({ ...base, reason: "the race" });
+  expect(holdPr).toHaveBeenLastCalledWith("/features/ws", "app", { reason: "the race" });
+  await run({ ...base, done: true });
+  expect(holdPr).toHaveBeenLastCalledWith("/features/ws", "app", { done: true });
+  expect(exit).not.toHaveBeenCalledWith(1);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await run(base);
+  expect(exit).toHaveBeenCalledTimes(1);
+  await run({ ...base, reason: "the race", done: true });
+  expect(exit).toHaveBeenCalledTimes(2);
 });
 
 it("adopt goes to adoptPr with the PR, or with --no-pr's reason", async () => {
