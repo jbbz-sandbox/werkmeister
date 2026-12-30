@@ -5,9 +5,11 @@ import { afterEach, expect, it, vi } from "vitest";
 
 // SW-1321: room frees between a poll's fit check and the why it prints. The stubs make that happen
 // on the second poll: its fitsNow reads full, then capacityWait's own read finds the room free.
-const s = vi.hoisted(() => ({ free: false, whys: 0 }));
+const s = vi.hoisted(() => ({ free: false, whys: 0, sessionsFill: false }));
 vi.mock("werkmeister-core/config", () => ({ resolveWorkspace: (f: string) => f }));
-vi.mock("werkmeister-core/budget_status", () => ({ sessionsFull: async () => null }));
+vi.mock("werkmeister-core/budget_status", () => ({
+  sessionsFull: async () => (s.sessionsFill && s.free ? { live: 4, limit: 4 } : null),
+}));
 vi.mock("../../lib/dotenv.js", () => ({ loadDotenv: () => ({ FEATURE: "sw-9-feature" }) }));
 vi.mock("werkmeister-core/lifecycle", () => ({
   runningLeases: () => [],
@@ -46,4 +48,18 @@ it("--wait never prints a second doesn't fit that shows the room free (SW-1321)"
   expect(out.match(/doesn't fit/g) ?? []).toHaveLength(1);
   expect(out).not.toMatch(/free 4\.0 GiB/);
   expect(out).toContain("fits: sw-9-feature");
+});
+
+it("a second check that fits, and so reserves room, is the answer even if sessions fill up then (SW-1485)", async () => {
+  Object.assign(s, { free: false, whys: 1, sessionsFill: true });
+  ws = fs.mkdtempSync(path.join(os.tmpdir(), "fits-race-"));
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation((code) => {
+    throw new Error(`exit ${code}`);
+  });
+  await run({ workspace: ws });
+  expect(s.whys).toBe(2);
+  expect(log.mock.calls.map((c) => String(c[0]))).toEqual([
+    expect.stringMatching(/^fits: sw-9-feature/),
+  ]);
 });

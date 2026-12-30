@@ -186,14 +186,19 @@ test("--cap replaces budget.sessions for the run, in budget fits too", async () 
   assert.ok(fs.readFileSync(log, "utf8").includes(`budget fits ${d} --wait --sessions 5\n`));
 });
 
-test("budget.sessions: 0 is no cap", async () => {
-  sessionLimit(0);
-  const running = ["sw-1", "sw-2", "sw-3", "sw-4", "sw-5"]; // past the default cap
-  fs.writeFileSync(live, `${running.join("\n")}\n`);
-  const { out } = await startRest([...running.map(ws), "--", ws("sw-6")]);
-  assert.doesNotMatch(out, /waiting:/);
-  assert.deepEqual(opened(), ["sw-6"]);
-});
+for (const [what, limit, flags] of [
+  ["budget.sessions: 0", 0, []],
+  ["--cap 0", 3, ["--cap", "0"]],
+])
+  test(`${what} is no cap`, async () => {
+    sessionLimit(limit);
+    const running = ["sw-1", "sw-2", "sw-3", "sw-4", "sw-5"]; // past the default cap
+    fs.writeFileSync(live, `${running.join("\n")}\n`);
+    const { out } = await startRest([...flags, ...running.map(ws), "--", ws("sw-6")]);
+    assert.doesNotMatch(out, /waiting:/);
+    assert.deepEqual(opened(), ["sw-6"]);
+    assert.equal(fs.readFileSync(log, "utf8").includes("--wait --sessions 0\n"), !!flags.length);
+  });
 
 test("a werkmeister whose budget status has no session limit: it says so and uses 4", async () => {
   fs.writeFileSync(path.join(t, "status.json"), JSON.stringify({ budget: {} }));
