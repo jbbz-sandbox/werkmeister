@@ -152,6 +152,7 @@ import {
 import { getSecretsPath, loadSecrets, MCP_TOKEN_KEY, resolveSecrets } from "./secrets.js";
 import {
   getAllSlots,
+  getAllSlotsFromDocker,
   getPortRange,
   getServicePort,
   getSlot,
@@ -236,7 +237,12 @@ export async function up(
   workspace: string,
   opts: Parameters<typeof upUntimed>[2] = {},
 ): Promise<UpResult> {
-  return timed("workspace.up", workspace, () => upUntimed(feature, workspace, opts));
+  try {
+    return await timed("workspace.up", workspace, () => upUntimed(feature, workspace, opts));
+  } catch (e) {
+    if (!opts.signal?.aborted) await routeFailedStart(e, workspace);
+    throw e;
+  }
 }
 
 async function upUntimed(
@@ -1929,6 +1935,7 @@ async function startParked(feature: string, workspace: string, service: string):
       grant: false, // this is the grant pass: another would wait on it
     });
   } catch (e) {
+    await routeFailedStart(e, workspace, service);
     // No room keeps it parked; any other way out of the queue its session must hear (SW-873).
     if (
       !(e instanceof SandboxError && e.code === "NO_CAPACITY") ||
@@ -2687,6 +2694,56 @@ export async function reloadProxy(
   }
 
   return { features, started, ok };
+}
+
+/**
+ * Refresh the routes after a start failed in compose with *e*, as a successful one does: its containers
+ * exist, so one started by hand is then reachable (SW-1675). Any other error started nothing and is
+ * ignored. Never throws, so the caller can rethrow *e*. *service* is the one a `--service` start named.
+ */
+export async function routeFailedStart(
+  e: unknown,
+  workspace: string,
+  service?: string,
+): Promise<void> {
+  if (!(e instanceof SandboxError) || e.code !== "COMPOSE_UP_FAILED") return;
+  let why = "";
+  try {
+    const config = { services: workspaceServices(loadServices(), workspace), ports: loadPorts() };
+    const local = readServicesFromWorkspace(workspace);
+    const hosts = service
+      ? serviceHosts(workspace, service)
+      : ingressHostnames(
+          Object.fromEntries(
+            Object.entries(config.services).filter(([name]) => local.includes(name)),
+          ),
+        );
+    let caddyRuns = true;
+    const { ok } = await reloadProxy(
+      { hosts },
+      {
+        ...REAL_PROXY_OPS,
+        generate: async () => {
+          // Docker may be why the start failed, and no answer would be written as no workspace's routes.
+          // shortcut: Docker dying between this look and the write still does; refuse it in generateCaddyfile if that is seen.
+          if ((await getAllSlotsFromDocker()) === null) throw new Error("Docker isn't answering");
+          // A whole `up` routes from the workspace's own registry, a `--service` start from the machine's.
+          return generateCaddyfile(null, service ? null : config);
+        },
+        running: async () => {
+          caddyRuns = await isCaddyRunning();
+          return caddyRuns;
+        },
+      },
+    );
+    if (ok && (caddyRuns || !hosts.length)) return;
+    if (!caddyRuns) why = " (Caddy is not running)";
+  } catch (err) {
+    why = ` (${(err as Error).message})`;
+  }
+  warn(
+    `Routes not live${why}: after starting a container by hand, run \`werkmeister infra proxy-reload\``,
+  );
 }
 
 /**
