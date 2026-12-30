@@ -45,7 +45,7 @@ We reworded the seven tasks so none asks for the forbidden shape, then ran 210 t
 | Haiku 5.5, tasks 1, 3, 5, 6 | 0 of 20 | 17 of 20 | 20 of 20 |
 | The same four tasks in the lab's conflict form, ICM only | 0 of 40 on each | – | 10 of 40 (Haiku 4.5), 7 of 40 (Haiku 5.5) |
 
-The results page counts 18 of 20, not 17, for the gate on Haiku 5.5: a scorer fix on 2026-12-30 recognised one more file that follows the standard.
+The results page was rescored on 2026-12-30, after the pilot. It counts 18 of 20, not 17, for the gate on Haiku 5.5. In the conflict form, it counts 15 of 40 for ICM on Haiku 4.5, not 10, and 17 of 40 on Haiku 5.5, not 7.
 
 **Conflict with the task explains most of ICM's low lab score.** So cases need both kinds, plain and conflict, reported apart.
 
