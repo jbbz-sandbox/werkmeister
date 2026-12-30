@@ -70,6 +70,9 @@ if [ -z "$CAP" ]; then
   CAP=$(js "console.log(j().sessions.limit)" "$S/budget.json" 2>/dev/null) ||
     { CAP=4; echo "can't read budget.sessions from \`werkmeister budget status --json\`: using a cap of 4"; }
 fi
+# An older global werkmeister has no --sessions, and no session limit to override: the cap above still holds the wave.
+# No grep -q: it can end the pipe early, which pipefail reads as "no such option".
+[ -z "$OVERRIDE" ] || werkmeister budget fits --help 2>/dev/null | grep -e --sessions >/dev/null || OVERRIDE=
 
 launch() {
   local D=$1 W L m

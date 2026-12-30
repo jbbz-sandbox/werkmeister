@@ -38,6 +38,8 @@ beforeEach(() => {
     `#!/bin/bash
 echo "werkmeister $*" >>"${log}"
 if [ "$1 $2" = "budget fits" ]; then
+  if [ -e "${t}/old-cli" ]; then case "$*" in *--sessions*) exit 1 ;; esac
+  elif [ "$3" = --help ]; then echo "  --sessions <n>  Check against this many sessions"; fi
   f="${fitsDir}/$(basename "$3")"; [ -s "$f" ] || exit 0
   code=$(head -1 "$f"); sed -i.bak 1d "$f"; exit "$code"
 fi
@@ -184,6 +186,18 @@ test("--cap replaces budget.sessions for the run, in budget fits too", async () 
   assert.doesNotMatch(out, /waiting:/);
   assert.deepEqual(opened(), ["sw-4"]);
   assert.ok(fs.readFileSync(log, "utf8").includes(`budget fits ${d} --wait --sessions 5\n`));
+});
+
+test("--cap with a werkmeister whose budget fits has no --sessions still caps the wave and starts", async () => {
+  fs.writeFileSync(path.join(t, "old-cli"), "");
+  const [a, b] = ["sw-1", "sw-2"].map(ws);
+  fs.writeFileSync(live, "sw-1\n");
+  const { out } = await startRest(["--cap", "1", a, "--", b], async (soFar) => {
+    await until(soFar, "waiting: 1 wave sessions running (cap 1)");
+    fs.writeFileSync(live, "");
+  });
+  assert.doesNotMatch(out, /skipped/);
+  assert.deepEqual(opened(), ["sw-2"]);
 });
 
 for (const [what, limit, flags] of [
