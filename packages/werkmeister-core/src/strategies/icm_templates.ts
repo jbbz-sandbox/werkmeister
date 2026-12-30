@@ -17,8 +17,10 @@ import { generatedFileCheck } from "../generated_file_check.js";
 import {
   APPROVAL_NOTE,
   CHAT_APPROVAL,
+  HOST_CODE_READS,
   HOST_SCRIPT_RULE,
   HOST_SCRIPT_RULE_NO_PROBE,
+  SAME_KIND_TWICE,
 } from "../pr_rules.js";
 import { warn } from "../reporter.js";
 import { findWorkflow, loadWorkflow, WorkflowError } from "./icm_external.js";
@@ -268,6 +270,8 @@ const reviewStep = (rerun: string, { group, questionTool }: IcmVars) =>
   "`review.md` names the route the review took: the skill, or the hand review. " +
   // SW-431: a diff-scoped review missed two trust-boundary holes in a newly pre-approved wrapper (sw-292).
   `If the change adds or widens an allow rule or another pre-approved command, add to the brief: "this change pre-approves a command: list every file, env var, network address or process it can reach from its arguments, and treat each that leaves the workspace or its temp HOME as Must fix. ${FILE_WRITE_REACH}". ` +
+  // SW-1688: sw-1641 reviewed deltas for nine rounds; round 10's comparison found 304 commands the changed guard newly let through.
+  'If the change alters a check that refuses things (a guard, a hook, a permission rule), add to the first round\'s brief: "compare the built check with the base build over many commands, and list what the base refuses and the branch allows". ' +
   // SW-479: an exercise script that could restart the host daemon was rated Should fix and left open (sw-439).
   'Always add: "any finding where the change can restart or write the host daemon, the real `~/.werkmeister` or another workspace, whether through an allow rule, a script or a test, is Must fix". ' +
   // SW-1188: sw-1158's reviewer read the real ~/.werkmeister metrics to size a finding; the brief only forbade writes.
@@ -284,6 +288,7 @@ const reviewStep = (rerun: string, { group, questionTool }: IcmVars) =>
   // SW-1498: sw-1222's session stopped after a round's fixes, before review.md existed; the next session reran the review and the gate.
   "Record each round in `output/review.md` as soon as that round's fixes land, before any gate or test run: append a `## Round N` section (a list, not a table) with, per worktree, the findings as the review grouped them, each marked `fixed` or `left: <why>`. Create the file with `status: proposed` as its first line on round 1; keep it `proposed` until the stage ends. " +
   "A session that finds a `review.md` with earlier rounds builds on them: it reviews only what changed since the last recorded round, and never discards or rewrites a recorded round. " +
+  `${SAME_KIND_TWICE} ` +
   "The PR gate refuses to open a PR while `review.md` is missing or has a row that is not `PASS`; a file of prose alone fails with `has no PASS row`. " +
   // SW-1662: mid-paragraph, "Leave Nice to have findings as they are" was missed by three runs, and one of their fixes was a bug.
   "What to do with each group of findings:" +
@@ -604,7 +609,7 @@ const feature: Stage[] = [
           PREAPPROVED_INPUT +
           UNATTENDED_PATH +
           BRANCH_CODE_GRANT +
-          " " +
+          ` ${HOST_CODE_READS} Record both in this stage's output. ` +
           CPU_PROFILE +
           " " +
           TIMING_CLAIM +
@@ -751,7 +756,7 @@ const bugfix: Stage[] = [
           GATE_ROUTES +
           SHARED_WRITER_CALLERS,
         // SW-442: sessionBusy had two true cases; stage 01 listed callers, so only review caught the second (sw-418).
-        `When the proposed fix branches on a predicate, list each condition that makes it true and give each one a test. ${DROPPED_ENV_READERS} ${PREAPPROVED_INPUT}${UNATTENDED_PATH}${BRANCH_CODE_GRANT}${STATE_CLEAR_POINTS}${HOLD_BOUND}${LOCAL_ENDPOINT}`,
+        `When the proposed fix branches on a predicate, list each condition that makes it true and give each one a test. ${DROPPED_ENV_READERS} ${PREAPPROVED_INPUT}${UNATTENDED_PATH}${BRANCH_CODE_GRANT} ${HOST_CODE_READS} Record both in this stage's output.${STATE_CLEAR_POINTS}${HOLD_BOUND}${LOCAL_ENDPOINT}`,
         NAME_HISTORY_STEP,
         // SW-564: sw-521's root cause was a permission rule; step 4 listed the callers of one builder and missed two other sources of a matching rule.
         "When the root cause is a permission rule (allow, deny, ask), step 4 lists every source of a matching rule: each builder, each rule derived from a registered command (its `&&` segments included), rules recorded in existing workspaces and how a refresh or migrate removes them, and the list a headless wake passes (`--allowedTools` / `--disallowedTools`). The failing test probes each source. Also `git grep -F` the exact old rule text across the whole repo, tests and `apps/` included, and list each hit as a site the fix must update (SW-820). " +
