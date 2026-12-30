@@ -1689,7 +1689,8 @@ export async function revertAloneCheck(
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   }
-  if (!failed.length) return [true, `each of ${shas.length} commits reverts alone`];
+  if (!failed.length)
+    return [true, `each of ${shas.length} commits reverts with no conflict (not built)`];
   const folds = await countFolds(dir, range.split("..")[0], deps);
   return [
     false,

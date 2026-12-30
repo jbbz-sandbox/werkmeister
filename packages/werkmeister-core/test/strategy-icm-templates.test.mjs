@@ -1063,7 +1063,7 @@ test("group renders per-ticket commits, a range review and kept commits; unset k
     assert.match(implement, /Commit order across tickets is free/);
     assert.match(
       implement,
-      /Commit each ticket as soon as its change, test and release entry pass, before starting the next; a later fix to an earlier ticket goes in as .*Never split a mixed diff afterwards by hunk \(`git apply --cached` with small context, `git add -p`\); if a split can.t be avoided, stage whole-file versions per commit\./,
+      /Commit each ticket as soon as its change, test and release entry pass, before starting the next; a later fix to an earlier ticket goes in as .*Never split a mixed diff afterwards by hunk \(`git apply --cached` with small context or `--unidiff-zero`, `git add -p`\); if a split can.t be avoided, stage whole-file versions per commit, then build each commit alone/,
     );
     assert.match(
       on.contracts[1],

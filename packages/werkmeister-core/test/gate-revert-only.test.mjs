@@ -101,7 +101,7 @@ test("tickets apart: passes with the default runner, which loads no machine regi
     commit(dir, "SW-2 second change", 6);
     const r = await gateRevertOnly(ws, "app");
     assert.equal(r.ok, true);
-    assert.match(r.lines.join("\n"), /✓ revert: each of 2 commits reverts alone/);
+    assert.match(r.lines.join("\n"), /✓ revert: each of 2 commits reverts with no conflict/);
   } finally {
     fs.rmSync(ws, { recursive: true, force: true });
   }
