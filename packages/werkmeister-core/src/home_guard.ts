@@ -158,12 +158,14 @@ const reachesHome = (word: string, at: Place, deep = false) =>
 /** Where `cd`, `pushd` or `popd` with *args* goes from *at*. */
 function moved(name: string, args: string[], at: Place): Pick<Place, "cwd" | "stack"> {
   if (at.stack) {
-    // An unknown folder gets a stand-in path, so that its `popd` still pairs up.
-    const known = (a: string) => (resolveAt(a, at) ?? "/unknown").replaceAll("$", "_");
+    // An unknown folder gets a stand-in path, so that its `popd` still pairs up. It is no folder to resolve against.
+    const unknown = "/unknown";
+    const known = (a: string) => (resolveAt(a, at) ?? unknown).replaceAll("$", "_");
     const to = (args.length || name !== "cd" ? args : ["~"]).map((a) =>
       /^[-+]/.test(a) ? a : known(a),
     );
-    return changeDir(name, to, { cwd: at.cwd, stack: at.stack });
+    const next = changeDir(name, to, { cwd: at.cwd, stack: at.stack });
+    return next.cwd === unknown ? { ...next, cwd: null } : next;
   }
   if (name === "popd") return at;
   const to = args.find((a) => !/^-./.test(a)) ?? "~";
@@ -213,7 +215,8 @@ function commandRead(raw: string[], at: Place, depth: number, line: string): str
     }
   }
   const goesDeep = name === "rg" ? RG_HIDDEN : /grep$/.test(name) ? RECURSIVE : null;
-  const deep = args.some((a) => goesDeep?.test(a));
+  // Not in the walk that ignores `popd`: it would search the wrong folder.
+  const deep = at.stack !== null && args.some((a) => goesDeep?.test(a));
   return operands(name, args).find((w) => reachesHome(w, at, deep)) ?? null;
 }
 
