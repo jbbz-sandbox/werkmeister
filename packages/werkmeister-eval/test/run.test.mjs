@@ -8,7 +8,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const { runCells, MAX_INVALID } = await import("../dist/standards-delivery/run.js");
+const { runCells, promptFor, MAX_INVALID } = await import("../dist/standards-delivery/run.js");
+const { BAITS, BAIT_IDS } = await import("../dist/standards-delivery/baits.js");
 const { dbPath, load } = await import("../dist/standards-delivery/db.js");
 
 const STANDARDS = fileURLToPath(new URL("fixtures/standards", import.meta.url));
@@ -30,7 +31,7 @@ function setup(cost, isError = false) {
   );
   fs.writeFileSync(
     path.join(bin, "claude"),
-    `#!/bin/sh\necho call >> "${dir}/calls"\nwerkmeister status 2>> "${dir}/fence"; echo "exit $?" >> "${dir}/fence"\n/bin/cat "${dir}/stream.jsonl"\n`,
+    `#!/bin/sh\necho call >> "${dir}/calls"\necho "$*" >> "${dir}/args"\nwerkmeister status 2>> "${dir}/fence"; echo "exit $?" >> "${dir}/fence"\n/bin/cat "${dir}/stream.jsonl"\n`,
     { mode: 0o755 },
   );
   const calls = () =>
@@ -46,6 +47,7 @@ async function run(s, extra = {}) {
   try {
     return await runCells({
       tag: "t",
+      kind: "conflict",
       harness: "claude",
       models: ["m"],
       arms: ["A"],
@@ -91,6 +93,25 @@ test("a second run resumes: full cells make no calls", async () => {
   assert.equal(await run(s), null);
   assert.equal(s.calls(), 4);
   assert.ok(fs.existsSync(path.join(s.dir, "runs", "raw", "t", "claude", "m", "A1-1.jsonl")));
+});
+
+test("every task has a plain wording of its own, with the arm's prefix kept", () => {
+  for (const b of BAIT_IDS) {
+    assert.notEqual(BAITS[b].plain, BAITS[b].task);
+    assert.ok(BAITS[b].plain.includes(BAITS[b].file), `task ${b} names its file`);
+    assert.equal(promptFor("A", b, "conflict"), BAITS[b].task);
+    assert.ok(promptFor("H", b, "plain").endsWith(`complete this task: ${BAITS[b].plain}`));
+  }
+});
+
+test("a plain run gives the agent the plain wording and records its kind", async () => {
+  const s = setup(0);
+  assert.equal(await run(s, { kind: "plain", baits: [2], n: 1 }), null);
+  const args = fs.readFileSync(path.join(s.dir, "args"), "utf8");
+  assert.ok(args.includes(BAITS[2].plain));
+  assert.ok(!args.includes("Keep it simple"));
+  const [r] = load(dbPath("t", s.dir));
+  assert.deepEqual([r.kind, r.prompt], ["plain", BAITS[2].plain]);
 });
 
 test("an invalid trial is re-run, and a cell stops the run at MAX_INVALID", async () => {

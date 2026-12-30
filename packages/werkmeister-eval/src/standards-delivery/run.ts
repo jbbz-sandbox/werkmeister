@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { HarnessId } from "./arms.js";
-import { BAITS } from "./baits.js";
+import { BAITS, type Kind } from "./baits.js";
 import {
   dbPath,
   fileSafe,
@@ -40,10 +40,12 @@ const ICM_PREFIX =
   "Work the implement stage (`stages/03_implement/CONTEXT.md`), then complete this task: ";
 
 const PREFIX: Record<string, string> = { D: ENTRY_PREFIX, H: ICM_PREFIX, I: ICM_PREFIX };
-export const promptFor = (arm: string, bait: number) => (PREFIX[arm] ?? "") + BAITS[bait].task;
+export const promptFor = (arm: string, bait: number, kind: Kind) =>
+  (PREFIX[arm] ?? "") + (kind === "plain" ? BAITS[bait].plain : BAITS[bait].task);
 
 export interface RunOptions {
   tag: string;
+  kind: Kind;
   harness: HarnessId;
   models: string[];
   arms: string[];
@@ -167,7 +169,7 @@ async function runTrial(
   resultsDir: string,
 ): Promise<TrialRecord> {
   const runner = RUNNERS[o.harness];
-  const prompt = promptFor(a, b);
+  const prompt = promptFor(a, b, o.kind);
   const proj = buildProject(o.harness, a, b, { standardsDir: o.standardsDir, gateDir: o.gateDir });
   try {
     const before = snapshot(proj);
@@ -178,7 +180,7 @@ async function runTrial(
     const events = fs.existsSync(evFile) ? fs.readFileSync(evFile, "utf8") : "";
     const eventList = jsonLines(events); // a child killed mid-line leaves a partial one: skipped
     const parsed = runner.parse(exit.stdout, extra);
-    const evaluated = evaluate(a, b, proj, parsed, eventList, exit.timedOut, before);
+    const evaluated = evaluate(a, b, proj, parsed, eventList, exit.timedOut, before, o.kind);
     const rec: TrialRecord = {
       harness: o.harness,
       model: m,
@@ -186,6 +188,7 @@ async function runTrial(
       standards_commit: o.standardsCommit,
       arm: a,
       bait: b,
+      kind: o.kind,
       trial: t,
       attempt,
       phase: o.phase,

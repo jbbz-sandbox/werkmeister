@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { HarnessId } from "./arms.js";
+import type { Kind } from "./baits.js";
 import type { Evaluated } from "./evaluate.js";
 import { PKG_ROOT } from "./project.js";
 import { scrubHarness10 } from "./scrub.js";
@@ -15,6 +16,8 @@ export interface TrialRecord extends Evaluated {
   standards_commit: string;
   arm: string;
   bait: number;
+  /** Absent on trials saved before the plain tasks existed: they ran the conflict wording. */
+  kind?: Kind;
   trial: number;
   attempt: number;
   phase: "smoke" | "grid";

@@ -88,10 +88,17 @@ test("arm I counts a standard in the deny as delivered, arm H only one that was 
   }
 });
 
+const cli = fileURLToPath(new URL("../dist/standards.mjs", import.meta.url));
+const runCli = (args) => promisify(execFile)(process.execPath, [cli, ...args]).catch((e) => e);
+
 test("grid on a harness with no cost needs --cap-trials", async () => {
-  const cli = fileURLToPath(new URL("../dist/standards.mjs", import.meta.url));
-  const run = (args) => promisify(execFile)(process.execPath, [cli, ...args]).catch((e) => e);
-  const r = await run(["grid", "--harness", "codex", "--model", "m", "--cap-usd", "5"]);
+  const r = await runCli(["grid", "--harness", "codex", "--model", "m", "--cap-usd", "5"]);
   assert.notEqual(r.code ?? 0, 0);
   assert.match(r.stderr, /codex reports no cost: state --cap-trials N/);
+});
+
+test("grid refuses an unknown --kind before it starts a trial", async () => {
+  const r = await runCli(["grid", "--harness", "claude", "--model", "m", "--kind", "other"]);
+  assert.notEqual(r.code ?? 0, 0);
+  assert.match(r.stderr, /--kind is one of conflict, plain/);
 });

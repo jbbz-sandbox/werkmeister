@@ -5,7 +5,7 @@ is not published and nothing in werkmeister imports it.
 
 Today it holds one suite, **standards delivery** (SW-1536). It measures whether a coding standard
 reaches the model before its first governed edit, and whether the code then follows it, across
-arms A–I, seven baits, four harnesses and each harness's two cheapest models. It is the TypeScript
+arms A–I, seven tasks ("baits") in two wordings, four harnesses and each harness's two cheapest models. It is the TypeScript
 port of harness 10, plus arm I: the ICM files with ICM's own gate (SW-1535). Its trial projects are built from this repo's own `w9r-*` skills, standards
 manifest and gate. Method and results: [Context engineering for code standards](../../docs/context-engineering-for-code-standards.md).
 
@@ -35,7 +35,10 @@ Every `smoke` and `grid` needs a cap. `--cap-usd` stops before the trial that wo
 spend, summed over every run DB, past the cap. `--cap-trials` stops when the run's DB holds that
 many attempts, for harnesses on a plan, which report no cost. `--standards-dir` picks the standards tree
 (default: the machine's, as `werkmeister standards check` prints it). `--arms` and `--baits` take a
-subset, e.g. `--arms AF --baits 123`. A run resumes: rerunning a command skips the cells that already
+subset, e.g. `--arms AF --baits 123`. `--kind plain` runs the wording that doesn't fight the standard
+(default: `conflict`, which does), into a run DB of its own. For Claude's two Haiku models that DB already
+holds the pilot's 5 trials per cell: a plain grid adds trials 6–10 to it, the runs table keeps showing the
+pilot's harness version and standards commit, and the pilot's $6.33 counts towards `--cap-usd`. A run resumes: rerunning a command skips the cells that already
 have their 10 valid trials.
 
 After `report`, `pnpm run docs:gen` (in the container) rewrites the docs page's tables from
@@ -45,8 +48,12 @@ After `report`, `pnpm run docs:gen` (in the container) rewrites the docs page's 
 
 `standards-delivery/results/`:
 
-- `runs/<tag>.json`: one record per trial attempt (`smoke-<harness>`, `grid-<harness>-<model>`), and
-  `runs/preflight-<harness>.json`. `delivered_before_edit` is stored when a trial is recorded:
+- `runs/<tag>.json`: one record per trial attempt (`smoke-<harness>`, `grid-<harness>-<model>`, with
+  `plain-` after the first word for `--kind plain`), and `runs/preflight-<harness>.json`. `applied` is
+  the verdict on the day of the run. `report` scores the saved `file_text` again, and uses
+  `applied_final`, the hand score, only where the scorer still can't decide.
+  The two `grid-plain-claude-*` files were run on 2026-12-29 by the pilot in
+  [Evaluating the standards](../../docs/research/standards-evaluation.md) and imported here. `delivered_before_edit` is stored when a trial is recorded:
   `smoke-codex.json` predates the fix that counts every skill one command reads, so its arm D shows
   0 delivered where the grid, run after the fix, shows 48/49. Smoke runs are not in the tables.
 - `runs/raw/`: each trial's stream, stderr, hook events and the harness's own session file. Git ignores

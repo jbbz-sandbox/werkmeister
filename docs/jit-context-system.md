@@ -18,8 +18,10 @@ it got here.
 4. **Domain and service awareness** — UI standards only on UI work, and only in workspaces
    whose services actually contain that domain.
 5. **Cheap-model enablement** — with the right context at the right moment, a less capable
-   model completes work it would otherwise fail (measured: harness-6, Haiku 4.5, 9/9 applied
-   with standards loaded vs 0/9 control).
+   model follows rules it otherwise misses. On Haiku 4.5, over four tasks that don't conflict
+   with the standard, it was applied in 0 of 20 trials without it, 17 of 20 with the gate and
+   skills, and 14 of 20 under ICM before it had a gate. When the task asks for the opposite
+   shape, fewer trials follow it ([results](context-engineering-for-code-standards.md)).
 
 ## 2. Design model
 

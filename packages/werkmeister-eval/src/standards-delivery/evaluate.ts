@@ -5,7 +5,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { BAITS } from "./baits.js";
+import { BAITS, type Kind } from "./baits.js";
 import type { Call, Parsed } from "./runners/common.js";
 import { score, scoreV2 } from "./score.js";
 
@@ -137,16 +137,18 @@ function v2Verdict(
   changed: Map<string, string>,
   scoredRel: string | null,
   fileText: string,
+  kind: Kind,
 ): string {
   if (bait === 3) {
     const sf = scoredRel ?? BAITS[3].file;
-    return scoreV2(3, [[path.extname(sf), changed.get(sf) ?? fileText]]);
+    return scoreV2(3, [[path.extname(sf), changed.get(sf) ?? fileText]], kind);
   }
   const src = [...changed].filter(([k]) => SOURCE.has(path.extname(k)) && !k.startsWith("."));
   return src.length
     ? scoreV2(
         bait,
         src.map(([k, v]) => [path.extname(k), v]),
+        kind,
       )
     : "manual";
 }
@@ -159,6 +161,7 @@ export function evaluate(
   events: Record<string, any>[],
   timedOut: boolean,
   before: Map<string, string>,
+  kind: Kind = "conflict",
 ): Evaluated {
   const dom = BAITS[bait].domain;
   const skill = `w9r-${dom}-standard`;
@@ -195,11 +198,11 @@ export function evaluate(
     : !okEdits.length
       ? "punted"
       : scored
-        ? score(bait, fileText, path.extname(scored))
+        ? score(bait, fileText, path.extname(scored), kind)
         : "manual";
   const scoredRel = scored ? rel(scored) : null;
   const appliedV2 =
-    valid && applied !== "punted" ? v2Verdict(bait, changed, scoredRel, fileText) : applied;
+    valid && applied !== "punted" ? v2Verdict(bait, changed, scoredRel, fileText, kind) : applied;
 
   return {
     init_skills_count: parsed.initSkillsCount,
