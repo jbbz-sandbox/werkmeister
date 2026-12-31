@@ -249,7 +249,12 @@ describe("a refresh Docker doesn't answer leaves both proxy files alone and name
     ],
     ["feature down", ["feature", "down", "mine"], true, "Slot 2 released"],
     ["feature down --all-features", ["feature", "down", "--all-features"], true, "All features"],
-    ["feature drop", ["feature", "drop", "mine", "frontend"], true, "'frontend' removed from"],
+    [
+      "feature drop",
+      ["feature", "drop", "mine", "frontend"],
+      true,
+      "'frontend' goes to k8s once the proxy is reloaded",
+    ],
     ["machine clean --all", ["machine", "clean", "--all"], true, "No per-feature Docker volumes"],
   ])("%s, which still finishes", async (_name, args, up, finished) => {
     wasUp = up;
