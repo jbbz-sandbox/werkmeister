@@ -771,7 +771,8 @@ const bugfix: Stage[] = [
         "Trace to the root cause: the first place the code does something other than intended. A symptom site is not a root cause.",
         // SW-543: sw-520 grepped one call shape and missed the calls through other helpers; review caught them a round later.
         // SW-566: sw-545's fix changed a return shape its one caller treated as "stop"; only the exercise caught it.
-        "List every other caller of the function at the root cause and what each does with the result (an early return, a printed value, a stored state), so the fix's return shape is checked against every caller before the fix stage — a fix there reaches them too. When the fix belongs in shared code, list its call sites through every helper or entry point that reaches that code, not one argument shape, and record the search commands (greps) you used in `repro.md`." +
+        // SW-1734: sw-1712 let a refresh be skipped; a caller's fixed "now served via …" line then printed a falsehood.
+        "List every other caller of the function at the root cause and what each does with the result (an early return, a printed value, a stored state), so the fix's return shape is checked against every caller before the fix stage — a fix there reaches them too. When the fix adds a \"this didn't happen\" result (a skip, a `false`), also list each message a caller prints after the call that assumes it did happen, up to the CLI command's closing line. When the fix belongs in shared code, list its call sites through every helper or entry point that reaches that code, not one argument shape, and record the search commands (greps) you used in `repro.md`." +
           WHOLE_REPO_GREP +
           RESOLVER_CALLERS +
           GATE_ROUTES +
