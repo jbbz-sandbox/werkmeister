@@ -1,5 +1,16 @@
 # vscode-plugin
 
+## 0.148.0
+
+### Minor Changes
+
+- a0ceb9b: The link `vscode://jbbz.werkmeister-vscode/focus?workspace=<name>` brings a workspace's session terminal forward in VS Code. **Continue**, **Open terminal** and `claude-resume` now show the terminal a session is running in instead of starting a second one, open a new terminal when the session in the old one has ended, and warn when it is running in another window or app (SW-496).
+
+### Patch Changes
+
+- werkmeister-core@0.148.0
+- werkmeister-ui@0.7.180
+
 ## 0.147.0
 
 ### Patch Changes
