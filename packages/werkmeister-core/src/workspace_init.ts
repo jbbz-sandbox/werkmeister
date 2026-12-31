@@ -288,6 +288,31 @@ function hasWorkspaceConfig(workspaceRoot: string, override: string | null): boo
   return _WORKSPACE_CONFIG_NAMES.some((name) => fs.existsSync(path.join(dir, name)));
 }
 
+/**
+ * SW-1730: stop on `env_vars` in a config file that is not the workspace's own. It can hold a secret and
+ * workspace.yml is committed and pushed, so it is neither copied there nor dropped unsaid. Names no value.
+ */
+function refuseGivenEnvVars(
+  workspaceRoot: string,
+  override: string | null,
+  given: Record<string, unknown>,
+): void {
+  if (Object.keys(Object(given["env_vars"])).length === 0) return;
+  const file = [override, envVar("WORKSPACE_CONFIG")]
+    .flatMap((p) => (p ? [expandUserPath(p)] : []))
+    .find((p) => fs.existsSync(p));
+  const own = _WORKSPACE_CONFIG_NAMES
+    .map((name) => path.join(dotDir(workspaceRoot), name))
+    .filter((p) => fs.existsSync(p));
+  if (!file || own.some((p) => fs.realpathSync(p) === fs.realpathSync(file))) return;
+  fail(
+    `${file} sets env_vars, which init does not copy into the workspace. Take it out of that file, then: ` +
+      "put a secret in ~/.werkmeister/secrets.env, which is never committed (a service gets the keys its registry " +
+      "entry lists under secrets:). A value that is not secret can go under env_vars: in the workspace's " +
+      ".werkmeister/workspace.yml, but that file is committed and pushed.",
+  );
+}
+
 // No schema modeline or `$schema` key: the repo is private, so a GitHub URL
 // 404s in the editor, and either one outranks the local `yaml.schemas`
 // mapping `werkmeister machine setup` writes (machine_setup.ts :: syncEditorSchemas).
@@ -319,7 +344,11 @@ const _WORKSPACE_CONFIG_HEADER =
 export function writeWorkspaceConfig(
   workspaceRoot: string,
   resolved: Record<string, string>,
-  { runId = false, standardsOverride }: { runId?: boolean; standardsOverride?: unknown } = {},
+  {
+    runId = false,
+    standardsOverride,
+    devLinks,
+  }: { runId?: boolean; standardsOverride?: unknown; devLinks?: unknown } = {},
 ): void {
   if (Object.keys(resolved).length === 0) {
     return;
@@ -365,6 +394,7 @@ export function writeWorkspaceConfig(
   // from migrate, which writes other workspaces' files: theirs come from their own next init.
   if (runId) merged["run_id"] ??= randomUUID();
   if (standardsOverride !== undefined) merged["standards_override"] = standardsOverride;
+  if (devLinks !== undefined) merged["dev_links"] = devLinks;
   const body = YAML.stringify(merged, { sortMapEntries: true, blockQuote: "literal" });
   const serialized = _WORKSPACE_CONFIG_HEADER + body;
   if (fs.existsSync(target) && fs.readFileSync(target, "utf8") === serialized) {
@@ -861,6 +891,10 @@ async function initWorkspaceUntimed(
     );
   }
 
+  const override = (args["config_file"] as string | null) ?? null;
+  const given = loadConfigFile(workspaceRoot, override, true);
+  refuseGivenEnvVars(workspaceRoot, override, given);
+
   // SW-577: say which model a new workspace, or an old one that recorded none, now runs.
   resolveModelInput(inputs);
   if (inputs["model"] && !readModel(workspaceRoot)) {
@@ -874,13 +908,12 @@ async function initWorkspaceUntimed(
   }
   // 2a. Persist resolved inputs to .werkmeister/workspace.yml BEFORE writing any
   // other file — the durable source of truth. A no-op when unchanged.
-  // SW-1711: every reader of the override, this run's context layer included, takes it from the saved file, so one
-  // given in --config or WERKMEISTER_WORKSPACE_CONFIG is saved too. Not `env_vars`: it can hold secrets, and the
-  // file is committed.
-  const given = loadConfigFile(workspaceRoot, (args["config_file"] as string | null) ?? null, true);
+  // SW-1711, SW-1730: every reader of these two, this run's context layer and compose.yml included, takes them from
+  // the saved file, so ones given in --config or WERKMEISTER_WORKSPACE_CONFIG are saved too.
   writeWorkspaceConfig(workspaceRoot, inputs, {
     runId: true,
     standardsOverride: given["standards_override"],
+    devLinks: given["dev_links"] ?? undefined, // an empty `dev_links:` line is null
   });
 
   // 2b. The issue copy (.werkmeister/issue.md): handed over at creation, refreshed on request, else read back.
