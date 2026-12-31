@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 
+import { FIXTURE_RECORD_BRANCH } from "../dist/fixture_workspace.js";
 import { defaultDeps, openPrs } from "../dist/pr_lifecycle.js";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { initWorkspace } from "../dist/workspace_init.js";
@@ -65,7 +66,7 @@ test("a fixture with a local origin pushes there and opens through the fake gh",
     assert.match(lines.join("\n"), /^pr watch: (scheduled|NOT scheduled)/m);
     // The record (the opened PR file) is committed and pushed to the workspace's own origin.
     assert.equal(
-      git(`${fx.root}/remotes/o/ws.git`, "log", "-1", "--format=%s", "me/demo"),
+      git(`${fx.root}/remotes/o/ws.git`, "log", "-1", "--format=%s", FIXTURE_RECORD_BRANCH),
       "chore: record opened PR(s)",
     );
   });

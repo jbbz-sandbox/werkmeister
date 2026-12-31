@@ -10,6 +10,7 @@ import { test } from "node:test";
 
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { commitAndPush, removeWorkspace } from "../dist/sandbox.js";
+import { asRecordWorktree } from "./fixtures.mjs";
 
 const ident = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"];
 const git = (cwd, ...args) =>
@@ -84,7 +85,10 @@ test("removeWorkspace --abandon: closeout.md rides the record branch; a handoff-
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-rm-"));
   const home = path.join(tmp, "home");
   fs.mkdirSync(home);
-  fs.writeFileSync(path.join(home, "config.yaml"), `paths: { workspaces_root: ${tmp}/ws }\n`);
+  fs.writeFileSync(
+    path.join(home, "config.yaml"),
+    `paths: { workspaces_root: ${tmp}/ws, repos_root: ${tmp}/repos }\n`,
+  );
   const env = process.env.WERKMEISTER_CONFIG_FILE;
   process.env.WERKMEISTER_CONFIG_FILE = path.join(home, "config.yaml");
   try {
@@ -97,6 +101,7 @@ test("removeWorkspace --abandon: closeout.md rides the record branch; a handoff-
     fs.writeFileSync(path.join(ws, ".gitignore"), "/sandbox/\n");
     git(ws, "add", ".gitignore");
     git(ws, "commit", "-qm", "init record");
+    asRecordWorktree(ws, path.join(tmp, "repos"));
     fs.writeFileSync(path.join(ws, "closeout.md"), "# Close-out\n");
     fs.writeFileSync(path.join(ws, "note.md"), "never added");
 
@@ -107,7 +112,8 @@ test("removeWorkspace --abandon: closeout.md rides the record branch; a handoff-
       removeWorkspace("fx", { closedOut: true, abandon: "throwaway" }),
     );
 
-    assert.deepEqual(git(recordOrigin, "show", "--name-only", "--format=", "u/fx").split("\n"), [
+    const own = `${os.userInfo().username}/fx`;
+    assert.deepEqual(git(recordOrigin, "show", "--name-only", "--format=", own).split("\n"), [
       "closeout.md",
     ]);
     assert.equal(

@@ -115,18 +115,19 @@ function fixtureStub(bin: string): string {
 /**
  * Run a binary, capturing stdout/stderr, with stdin CLOSED so `claude -p`
  * doesn't stall 3s waiting for piped input. Rejects on spawn error or timeout.
- * `"gh"` and `"docker"` resolve through {@link toolBin}.
+ * `"gh"` and `"docker"` resolve through {@link toolBin}. *pin* is record_git.ts's.
  */
 export function runCapture(
   bin: string,
   args: string[],
   cwd: string = os.homedir(),
+  pin: Record<string, string> = {},
 ): Promise<{ stdout: string; stderr: string; code: number | null }> {
   const start = Date.now();
   return new Promise((resolve, reject) => {
     const child = spawn(toolBin(bin), args, {
       cwd,
-      env: childEnv(),
+      env: { ...childEnv(), ...pin },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";

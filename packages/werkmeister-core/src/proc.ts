@@ -19,8 +19,8 @@ export { gitEnv };
 
 const spawnEnv = (
   cmd: string[],
-  env: NodeJS.ProcessEnv | undefined,
-): NodeJS.ProcessEnv | undefined => (cmd[0] === "git" ? gitEnv(env) : env);
+  { env, pin }: Pick<RunOptions, "env" | "pin">,
+): NodeJS.ProcessEnv | undefined => (cmd[0] === "git" ? { ...gitEnv(env), ...pin } : env);
 
 export const timeoutMs = (seconds: number): number =>
   seconds * Number(process.env["WERKMEISTER_TIMEOUT_SCALE"] || 1) * 1000;
@@ -32,12 +32,16 @@ export interface RunOptions {
   capture?: boolean;
   cwd?: string;
   env?: NodeJS.ProcessEnv;
+  /** record_git.ts's `GIT_DIR` and the like, which a git call otherwise drops from *env*. */
+  pin?: Record<string, string>;
   /** Text piped to stdin. */
   input?: string;
   /** Explicit inherit — same as omitting `capture`; kept for readable call sites. */
   stdio?: "inherit";
   /** Timeout in seconds. */
   timeout?: number;
+  /** The most bytes of captured output before `run` fails. Default: Node's 1 MiB. `runAsync` has no limit. */
+  maxBuffer?: number;
 }
 
 /**
@@ -110,9 +114,10 @@ function runSync(cmd: string[], opts: RunOptions): RunResult {
 
   const res = spawnSync(toolBin(cmd[0]), cmd.slice(1), {
     cwd: opts.cwd,
-    env: spawnEnv(cmd, opts.env),
+    env: spawnEnv(cmd, opts),
     input: opts.input,
     timeout: opts.timeout !== undefined ? timeoutMs(opts.timeout) : undefined,
+    ...(opts.maxBuffer && { maxBuffer: opts.maxBuffer }),
     encoding: "utf8",
     stdio,
   });
@@ -197,7 +202,7 @@ export function runAsync(cmd: string[], opts: AsyncRunOptions = {}): Promise<Run
 
     const child = spawn(toolBin(cmd[0]), cmd.slice(1), {
       cwd: opts.cwd,
-      env: spawnEnv(cmd, opts.env),
+      env: spawnEnv(cmd, opts),
       stdio,
       signal: opts.signal,
     });

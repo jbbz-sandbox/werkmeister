@@ -10,6 +10,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 
+import { asRecordWorktree } from "./fixtures.mjs";
+
 const { migrate } = await import("../dist/migrate.js");
 const { installPrWatchSchedule } = await import("../dist/machine_setup.js");
 
@@ -672,6 +674,7 @@ test("SW-1560: migrate removes and commits a stale claude-probe on codex, with n
     git(ws, "commit", "-qm", "run");
     return ws;
   });
+  asRecordWorktree(cx, path.join(home, "repos"));
 
   const checked = (await run({ checkOnly: true })).find((s) => s.label === "claude-probe");
   assert.match(checked.detail, /^would remove it from 1 .*: codex$/);

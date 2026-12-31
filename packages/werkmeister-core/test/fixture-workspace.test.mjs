@@ -263,7 +263,12 @@ test("in-process, HOME is the fixture's, so anything written under ~ stays in it
 
 test("the workspace folder is a git repo with a local origin, its code clone ignored", async () => {
   await withFixtureWorkspace(async (fx) => {
-    assert.equal(git(fx.workspace, "branch", "--show-current"), "me/demo");
+    // As `workspace new` makes it: a worktree of the record clone on its own branch (SW-1731).
+    assert.ok(fs.statSync(path.join(fx.workspace, ".git")).isFile());
+    assert.equal(
+      git(fx.workspace, "branch", "--show-current"),
+      `${os.userInfo().username}/${path.basename(fx.workspace)}`,
+    );
     assert.equal(git(fx.workspace, "status", "--porcelain"), "");
     assert.equal(git(fx.workspace, "rev-parse", "@{u}"), git(fx.workspace, "rev-parse", "HEAD"));
     assert.equal(

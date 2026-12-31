@@ -254,6 +254,41 @@ export async function withSandboxHome(
 }
 
 /**
+ * Make *ws*, a plain repo with a commit, what `workspace new` makes: a worktree of `<repos>/record` on the
+ * workspace's own branch. Record commits run in no other (SW-1731).
+ */
+export function asRecordWorktree(ws, repos) {
+  const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" });
+  const record = path.join(repos, "record");
+  const branch = `${os.userInfo().username}/${path.basename(ws)}`;
+  fs.mkdirSync(record, { recursive: true });
+  fs.renameSync(path.join(ws, ".git"), path.join(record, ".git"));
+  git(record, "checkout", "-q", "--detach");
+  git(record, "branch", "-f", branch);
+  // `worktree add` takes no folder with files in it: add an empty one, then move its `.git` here.
+  const empty = path.join(repos, "..", "record-worktree", path.basename(ws));
+  git(record, "worktree", "add", "-q", "--no-checkout", empty, branch);
+  fs.renameSync(path.join(empty, ".git"), path.join(ws, ".git"));
+  fs.rmSync(path.dirname(empty), { recursive: true });
+  git(record, "worktree", "repair", ws);
+  git(ws, "reset", "-q");
+}
+
+/** Run *fn* with *ws* made a record worktree, on a machine whose workspaces root is the folder it is in. */
+export async function withRecordWorktree(ws, fn) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "record-repos-"));
+  const repos = path.join(tmp, "repos");
+  try {
+    asRecordWorktree(ws, repos);
+    return await withSandboxHome(fn, {
+      config: `paths:\n  workspaces_root: ${path.dirname(ws)}\n  repos_root: ${repos}\n`,
+    });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/**
  * True when a real Docker daemon answers.
  *
  * Tests that need live containers use this to skip rather than fail: CI has no

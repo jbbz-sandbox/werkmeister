@@ -14,7 +14,7 @@ import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { strategyById } from "../dist/strategies/index.js";
 import { initWorkspace } from "../dist/workspace_init.js";
 import { ensureGeneratedIgnored, writeWorkspaceGitignore } from "../dist/worktrees.js";
-import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+import { pinWerkmeisterRoot, withRecordWorktree, withSandboxHome } from "./fixtures.mjs";
 
 pinWerkmeisterRoot();
 
@@ -118,7 +118,7 @@ test("a record commit never takes a held wake, so the next one shows no deletion
   }
 });
 
-test("an older workspace with a committed held wake has it untracked on up (SW-476)", () => {
+test("an older workspace with a committed held wake has it untracked on up (SW-476)", async () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), "record-wake-old-"));
   const git = (...a) => execFileSync("git", ["-C", ws, ...a], { encoding: "utf8" });
   try {
@@ -129,18 +129,20 @@ test("an older workspace with a committed held wake has it untracked on up (SW-4
     fs.writeFileSync(path.join(ws, ".werkmeister/workspace.yml"), "name: x\n");
     git("add", "-A");
     git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "old init");
-    ensureGeneratedIgnored(ws);
-    assert.equal(
-      git("status", "--short"),
-      "D  .werkmeister/wake-nudge-s-1.json\nD  .werkmeister/wake-nudge.json\n?? .gitignore\n",
-    );
+    await withRecordWorktree(ws, () => {
+      ensureGeneratedIgnored(ws);
+      assert.equal(
+        git("status", "--short"),
+        "D  .werkmeister/wake-nudge-s-1.json\nD  .werkmeister/wake-nudge.json\n?? .gitignore\n",
+      );
+    });
     assert.ok(fs.existsSync(path.join(ws, ".werkmeister/wake-nudge-s-1.json")), "kept on disk");
   } finally {
     fs.rmSync(ws, { recursive: true, force: true });
   }
 });
 
-test("an older workspace gets the rules on up, and compose.yml is untracked", () => {
+test("an older workspace gets the rules on up, and compose.yml is untracked", async () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), "record-old-"));
   const git = (...a) => execFileSync("git", ["-C", ws, ...a], { encoding: "utf8" });
   try {
@@ -149,12 +151,14 @@ test("an older workspace gets the rules on up, and compose.yml is untracked", ()
     fs.writeFileSync(path.join(ws, "compose.yml"), "services: {}\n");
     git("add", "-A");
     git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "old init");
-    ensureGeneratedIgnored(ws);
-    assert.equal(git("status", "--short"), " M .gitignore\nD  compose.yml\n");
-    assert.ok(fs.existsSync(path.join(ws, "compose.yml")), "kept on disk");
-    const gitignore = fs.readFileSync(path.join(ws, ".gitignore"), "utf8");
-    ensureGeneratedIgnored(ws);
-    assert.equal(fs.readFileSync(path.join(ws, ".gitignore"), "utf8"), gitignore, "idempotent");
+    await withRecordWorktree(ws, () => {
+      ensureGeneratedIgnored(ws);
+      assert.equal(git("status", "--short"), " M .gitignore\nD  compose.yml\n");
+      assert.ok(fs.existsSync(path.join(ws, "compose.yml")), "kept on disk");
+      const gitignore = fs.readFileSync(path.join(ws, ".gitignore"), "utf8");
+      ensureGeneratedIgnored(ws);
+      assert.equal(fs.readFileSync(path.join(ws, ".gitignore"), "utf8"), gitignore, "idempotent");
+    });
   } finally {
     fs.rmSync(ws, { recursive: true, force: true });
   }
@@ -208,12 +212,14 @@ test("rules added since init are committed on up, not left dirty", async () => {
     fs.writeFileSync(path.join(root, ".claude", "settings.json"), "{}\n");
     git("add", "-A");
     git("commit", "-qm", "old init");
-    withReporter(collectingReporter(), () => refreshWorkspaceSettings(root));
-    assert.equal(git("status", "--porcelain"), "");
-    assert.equal(
-      git("show", "--name-only", "--format=", "HEAD"),
-      ".claude/settings.json\n.werkmeister/claude-permissions.json\n",
-    );
+    await withRecordWorktree(root, () => {
+      withReporter(collectingReporter(), () => refreshWorkspaceSettings(root));
+      assert.equal(git("status", "--porcelain"), "");
+      assert.equal(
+        git("show", "--name-only", "--format=", "HEAD"),
+        ".claude/settings.json\n.werkmeister/claude-permissions.json\n",
+      );
+    });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

@@ -58,6 +58,7 @@ import { up } from "werkmeister-core/lifecycle";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const quiet: Reporter = { passthrough: false, emit: () => {} };
+let base: string;
 let root: string;
 let contextFile: string;
 const savedConfigFile = process.env.WERKMEISTER_CONFIG_FILE;
@@ -65,12 +66,15 @@ const savedConfigFile = process.env.WERKMEISTER_CONFIG_FILE;
 const setDomain = (domain: string) =>
   fs.writeFileSync(
     process.env.WERKMEISTER_CONFIG_FILE as string,
-    `version: 1\ningress:\n  local_domain: ${domain}\n`,
+    `version: 1\ningress:\n  local_domain: ${domain}\n` +
+      `paths:\n  workspaces_root: ${base}\n  repos_root: ${base}/repos\n`,
   );
 
 beforeEach(async () => {
   process.env.WERKMEISTER_ROOT = repoRoot;
-  root = fs.mkdtempSync(path.join(os.tmpdir(), "up-context-"));
+  base = fs.mkdtempSync(path.join(os.tmpdir(), "up-context-"));
+  root = path.join(base, "demo");
+  fs.mkdirSync(root);
   // up() writes the scheduler queue under ~/.werkmeister; CI runs with the real HOME (SW-1131).
   vi.stubEnv("HOME", path.join(root, "home"));
   process.env.WERKMEISTER_CONFIG_FILE = path.join(root, "config.yaml");
@@ -90,7 +94,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   if (savedConfigFile === undefined) delete process.env.WERKMEISTER_CONFIG_FILE;
   else process.env.WERKMEISTER_CONFIG_FILE = savedConfigFile;
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(base, { recursive: true, force: true });
 });
 
 describe("lifecycle.up after ingress.local_domain changes", () => {
@@ -111,7 +115,16 @@ describe("lifecycle.up after ingress.local_domain changes", () => {
       vi.stubEnv(`GIT_${k}_NAME`, "t");
       vi.stubEnv(`GIT_${k}_EMAIL`, "t@example.test");
     }
-    git("init", "-q");
+    // Record commits run only in the workspace's own worktree (SW-1731). `worktree add` takes no folder with
+    // files in it, so add an empty one and move its `.git` here.
+    const record = path.join(base, "repos", "record");
+    const empty = path.join(base, "empty", path.basename(root));
+    const own = `${os.userInfo().username}/${path.basename(root)}`;
+    git("init", "-q", record);
+    git("-C", record, "commit", "-q", "--allow-empty", "-m", "base");
+    git("-C", record, "worktree", "add", "-q", "-b", own, empty);
+    fs.renameSync(path.join(empty, ".git"), path.join(root, ".git"));
+    git("-C", record, "worktree", "repair", root);
     git("add", ".werkmeister/werkmeister-context.md");
     git("commit", "-qm", "init");
     setDomain("new.example.test");

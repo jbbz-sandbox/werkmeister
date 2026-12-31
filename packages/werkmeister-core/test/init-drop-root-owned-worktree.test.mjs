@@ -9,6 +9,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import { readLastStop } from "../dist/agent_state.js";
+import { FIXTURE_RECORD_BRANCH } from "../dist/fixture_workspace.js";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { initWorkspace } from "../dist/workspace_init.js";
 import { pinWerkmeisterRoot, withFixtureWorkspace } from "./fixtures.mjs";
@@ -190,7 +191,9 @@ test("a Docker that is down runs nothing, so the worktree goes", async () => {
 function failSecondCreate(fx, dir) {
   for (const r of ["b", "c"])
     git(path.join(fx.root, "repos", r), "worktree", "remove", "--force", dir(r));
-  git(path.join(fx.root, "repos", "c"), "push", "-q", "origin", "HEAD:refs/heads/me/demo");
+  const c = path.join(fx.root, "repos", "c");
+  git(c, "push", "-q", "origin", `HEAD:refs/heads/${FIXTURE_RECORD_BRANCH}`);
+  git(c, "branch", "-q", "-D", FIXTURE_RECORD_BRANCH);
 }
 
 test("the rollback of a failed create removes a worktree that holds a container's files", {

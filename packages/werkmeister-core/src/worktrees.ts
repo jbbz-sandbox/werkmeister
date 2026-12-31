@@ -12,6 +12,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { ProcError, run } from "./proc.js";
+import { recordGit } from "./record_git.js";
 import { info, warn } from "./reporter.js";
 import { REPOS_DIR, repoDirs, repoRel, usesCodeDir } from "./workspace_layout.js";
 
@@ -77,8 +78,10 @@ const _GITIGNORE_GENERATED = [
 
 /** An ignore rule does not untrack a file an older init committed (compose.yml was). */
 function untrackRuntimeFiles(workspaceDir: string): void {
+  const git = recordGit(workspaceDir);
+  if (!git || "why" in git) return; // the record commit that follows says why
   const untrack = ["rm", "--cached", "--quiet", "--ignore-unmatch", "--", ...RUNTIME_FILES];
-  run(["git", "-C", workspaceDir, ...untrack], { capture: true });
+  run(["git", "-C", workspaceDir, ...untrack, ...git.skip], { capture: true, pin: git.pin });
 }
 
 /**
@@ -476,23 +479,25 @@ export function worktreeIsDirty(dest: string): boolean {
 
 /**
  * Commit *paths* in the workspace at *dir* (every change when empty), on the record
- * branch. True when a commit was made. A plain-directory workspace (no `.git`) and a
- * git failure both commit nothing; the failure is warned, never thrown, because the
- * caller's own job (init, up) has already succeeded.
+ * branch. True when a commit was made. A plain-directory workspace (no `.git`), a `.git`
+ * that isn't the workspace's own and a git failure all commit nothing; the last two are
+ * warned, never thrown, because the caller's own job (init, up) has already succeeded.
  */
 export function commitRecord(dir: string, message: string, paths: string[] = []): boolean {
-  if (!fs.existsSync(path.join(dir, ".git"))) return false;
   const only = paths.length ? ["--", ...paths] : [];
   try {
-    run(["git", "-C", dir, "add", "-A", ...only], { capture: true, check: true });
-    const staged = run(["git", "-C", dir, "diff", "--cached", "--quiet", ...only], {
-      capture: true,
-    });
-    if (staged.status === 0) return false;
-    run(["git", "-C", dir, "commit", "-q", "-m", message, ...only], { capture: true, check: true });
+    const own = recordGit(dir);
+    if (!own) return false;
+    if ("why" in own) throw new Error(own.why);
+    const git = (args: string[], check = true) =>
+      run(["git", "-C", dir, ...args], { capture: true, check, pin: own.pin });
+    git(["add", "-A", "--", ...(paths.length ? paths : ["."]), ...own.skip]);
+    if (git(["diff", "--cached", "--quiet", ...only], false).status === 0) return false;
+    // --allow-empty: a commit that finds no change prints a status, which runs git in each submodule (SW-1731).
+    git(["commit", "-q", "--allow-empty", "-m", message, ...only]);
     return true;
   } catch (exc) {
-    warn(`Could not commit ${message}: ${(exc as Error).message}`);
+    warn(`Could not commit ${message} in ${dir}: ${(exc as Error).message}`);
     return false;
   }
 }
