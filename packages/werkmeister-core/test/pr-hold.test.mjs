@@ -7,6 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
+import { slotFreedBy } from "../dist/check_in.js";
 import { getReposRoot } from "../dist/config.js";
 import { holdPr } from "../dist/pr_hold.js";
 import {
@@ -138,10 +139,12 @@ test("pr hold --done marks the PR ready and drops the hold; a second hold works 
   const w = world();
   try {
     await holdPr(w.ws, "app", { reason: WHY }, w.d);
+    assert.equal(await slotFreedBy(w.ws), null, "SW-1726: the fix uses a session slot");
     const r = await holdPr(w.ws, "app", { done: true }, w.d);
     assert.equal(r.ok, true, r.lines.join("\n"));
     assert.equal(w.state.isDraft, false);
     assert.equal(w.fm().fixing, undefined);
+    assert.equal(await slotFreedBy(w.ws), "pr-open");
     assert.equal((await holdPr(w.ws, "app", { reason: "again" }, w.d)).ok, true);
     assert.deepEqual([w.state.isDraft, w.fm().fixing], [true, "again"]);
   } finally {
@@ -373,6 +376,7 @@ test("pr push marks a held PR ready again after the push, and touches no other P
       assert.match(early.lines.join("\n"), /nothing to push.*still on hold.*pr hold app --done/s);
       assert.deepEqual(ready(), [`pr ready --undo ${url}`]);
       assert.equal(readPrFiles(fx.workspace)[0].fm.fixing, WHY);
+      assert.equal(await slotFreedBy(fx.workspace), null, "SW-1726: the fix uses a session slot");
       amend("3\n");
       git(fx.repo, "commit", "-q", "--amend", "--no-edit");
       const push = await pushPrs(fx.workspace);
@@ -380,6 +384,7 @@ test("pr push marks a held PR ready again after the push, and touches no other P
       assert.match(push.lines.join("\n"), /ready to merge again/);
       assert.deepEqual(ready(), [`pr ready --undo ${url}`, `pr ready ${url}`]);
       assert.equal(readPrFiles(fx.workspace)[0].fm.fixing, undefined);
+      assert.equal(await slotFreedBy(fx.workspace), "pr-open");
 
       // A refused push leaves the PR on hold.
       await holdPr(fx.workspace, undefined, { reason: WHY });

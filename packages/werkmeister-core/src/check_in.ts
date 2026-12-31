@@ -8,7 +8,14 @@ import path from "node:path";
 
 import { queuePositions } from "./merge_queue.js";
 import { type Deps, defaultDeps, shipMerged } from "./pr_lifecycle.js";
-import { type Lifecycle, lifecycleOf, listPrFiles, type PrFile, statusOf } from "./pr_state.js";
+import {
+  type Lifecycle,
+  lifecycleOf,
+  listPrFiles,
+  type PrFile,
+  reason,
+  statusOf,
+} from "./pr_state.js";
 import {
   type CiStatus,
   ciOf,
@@ -191,7 +198,8 @@ export async function slotFreedBy(ws: string): Promise<Lifecycle | null> {
     // `pr adopt --no-pr` writes `closed` with no url: that repo needs no PR. Any other closed one was not merged.
     if (status === "closed") return (Boolean(f.fm["adopted"]) && !f.fm["url"]) || replaced(f);
     // `pr open` opens a PR with any `hold:` value, quoted or not, as a GitHub draft (SW-461).
-    if (status === "open") return !String(f.fm["hold"] ?? "").trim();
+    // `fixing:` is `pr hold`'s draft: the session is still working on it (SW-1726).
+    if (status === "open") return !String(f.fm["hold"] ?? "").trim() && !reason(f.fm["fixing"]);
     return ["merged", "shipped", "abandoned"].includes(status);
   });
   // An unpublished standards edit is a PR still to open, with no PR file. Once published, draft or not, it isn't tracked.
