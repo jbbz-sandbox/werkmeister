@@ -19,7 +19,9 @@ import {
   configPath,
   envVar,
   expandUser,
+  type GlobalConfig,
   hostSessionSkipReason,
+  parseConfigFile,
   sandboxHome,
   servicesLocalYamlPath,
   servicesYamlPath,
@@ -187,7 +189,7 @@ function workspaceDirs(root: string): string[] {
 function workspacesRootBeforeMove(legacy: string): string {
   const file = path.join(legacy, "config.yaml");
   const configured = fs.existsSync(file)
-    ? parseYaml(fs.readFileSync(file, "utf8"))?.paths?.workspaces_root
+    ? (parseConfigFile(file) as GlobalConfig | null)?.paths?.workspaces_root
     : undefined;
   return configured ? path.resolve(expandUser(String(configured))) : workspacesRoot();
 }
