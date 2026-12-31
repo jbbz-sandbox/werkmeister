@@ -22,9 +22,10 @@ export async function run(_args: Record<string, unknown>): Promise<void> {
     success("Proxy configuration updated");
   } else {
     error(
-      "Failed to update proxy -- see route-count/adapt errors above " +
-        "and inspect ~/.werkmeister/infra/proxy/Caddyfile.",
+      "Failed to update proxy -- see the messages above. " +
+        "The config is ~/.werkmeister/infra/proxy/Caddyfile.",
     );
+    process.exitCode = 1;
   }
 
   console.log();

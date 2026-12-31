@@ -164,7 +164,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   }
 
   const { slot } = await teardown(feature, removeVolumes);
-  await reloadProxy();
+  const { ok } = await reloadProxy();
 
   console.log(
     `\n${Colors.GREEN}${Colors.BOLD}=== Feature '${feature}' stopped ===${Colors.RESET}\n`,
@@ -172,7 +172,9 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   if (slot) {
     console.log(`  ${Colors.DIM}Slot ${slot} released${Colors.RESET}`);
   }
-  console.log(`  ${Colors.DIM}Containers removed, proxy updated${Colors.RESET}`);
+  console.log(
+    `  ${Colors.DIM}Containers removed, proxy ${ok ? "updated" : "not updated"}${Colors.RESET}`,
+  );
   if (removeVolumes) {
     console.log(`  ${Colors.DIM}Per-feature Docker volumes removed${Colors.RESET}`);
   } else {

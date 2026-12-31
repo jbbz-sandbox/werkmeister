@@ -40,7 +40,9 @@ const { connectK8s, ensureProxyFiles, startSharedInfra } = await import("../dist
 const { collectingReporter, withReporter } = await import("../dist/reporter.js");
 
 let forwarder;
+let silent = false;
 const server = http.createServer((req, res) => {
+  if (silent) return req.socket.destroy();
   const url = new URL(req.url, "http://engine");
   req.resume();
   const json = (status, body) =>
@@ -154,6 +156,26 @@ test("the kubeconfig is refreshed only when there is a forward", async () => {
   assert.equal(await kubectlCalls(), 0);
   fs.writeFileSync(path.join(dir, "services.yaml"), `services: {}\n${FORWARD}`);
   assert.equal(await kubectlCalls(), 1);
+});
+
+test("SW-1712: with Docker silent, `infra up` keeps a Caddyfile's routes, and writes one only when there is none", async () => {
+  const caddyfile = path.join(dir, ".werkmeister", "infra", "proxy", "Caddyfile");
+  const prepare = async () => {
+    const out = collectingReporter();
+    await withReporter(out, () => ensureProxyFiles());
+    assert.match(out.text(), /routes were not refreshed.*`werkmeister infra proxy-reload`/);
+  };
+  silent = true;
+  try {
+    fs.writeFileSync(caddyfile, "# another workspace's routes\n");
+    await prepare();
+    assert.equal(fs.readFileSync(caddyfile, "utf8"), "# another workspace's routes\n");
+    fs.rmSync(caddyfile);
+    await prepare();
+    assert.match(fs.readFileSync(caddyfile, "utf8"), /Auto-generated Caddyfile/);
+  } finally {
+    silent = false;
+  }
 });
 
 test("connectK8s with no forward succeeds, says so, and runs neither kubectl nor docker", async () => {
