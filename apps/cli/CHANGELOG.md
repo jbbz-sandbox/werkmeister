@@ -1,5 +1,22 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.145.1
+
+### Patch Changes
+
+- 3f3ed4c: ICM contracts: when a change writes text that tells an agent to run a command or use a tool, the feature research and bugfix reproduce stages now check that it works on each harness that gets the text. The text also says what the agent does where it doesn't.
+- d88891d: `werkmeister pr push`, `pr autosquash`, `pr rebase` and `pr thread` refuse a folder that is not a workspace directly in the workspaces root, so a made-up one can't act on another workspace's PR. `pr push`, `pr hold` and `pr thread --ask` no longer write a PR file that is a symlink out of the workspace or a hard link, `pr autosquash` and a rebase that regenerates nothing work in a private temporary folder instead of `.werkmeister/.gate`, and one that regenerates stops when a folder there links elsewhere. `pr thread` now accepts a `<user>/<workspace>-<slug>` branch only once the workspace's first PR has settled, as `pr push` does, and all three refuse it when it carries the name of another workspace on this machine; `pr new` refuses to make such a branch. After a conflict fix, `pr push` no longer commits the PR file on the record branch itself: it prints which file to commit.
+- 54633ed: `werkmeister workspace init --config <file>` saves a `standards_override` set in that file (or in the one `WERKMEISTER_WORKSPACE_CONFIG` names) to `workspace.yml`. It was ignored before: the standards table, the standards gate and `skills check` all missed it.
+- decf461: SW-1712: a proxy refresh while Docker isn't answering no longer writes a Caddyfile and `features.json` with no workspace routes, which took every workspace's URL down. `feature up`, `feature down`, `feature drop`, `infra up`, `machine clean --all` and `infra proxy-reload` now leave both files as they were, say the routes were not refreshed, and name `werkmeister infra proxy-reload`. `infra proxy-reload` exits 1 when it could not refresh the routes or Caddy rejected the config; it exited 0 before.
+- 3c4b22d: PR rules: a code fix made while a PR is open now gets a short review of its own diff, by a fresh subagent, before it is pushed. A rebase with no conflict, or a fix that only rewords text, needs none.
+- 0eccfdd: `werkmeister pr watch` no longer wakes a session to address a review when the review bot graphify-labs only posted that its free reviews are used up. Its real reviews still do.
+- 593a76c: ICM contracts: every file, stage outputs included, is now written with Write or Edit, never a shell heredoc. An ask or deny rule can match a command that a heredoc's text only quotes, and an unattended run then waits at the prompt.
+- dab25e2: ICM contracts: when a `!` command is for the person to run in the same session, the agent gives it, says what it should print and ends the turn with no question box. It checks the result itself once the person replies. The plugin's Stop guard now says to leave a proposed item alone while such a command is pending.
+- 4097bf7: SW-1726: a session that is fixing an open PR on hold (`werkmeister pr hold`) counts toward `budget.sessions` until `pr push` or `pr hold --done` lifts the hold. Before, `werkmeister budget status`, `budget fits`, the SDK's `sessionsFull` and `/next-wave`'s launcher left it out, so one session more than the limit could start for each such PR.
+- cbd6c84: ICM review step: a finding with a concrete case where the change's own new code does or prints the wrong thing is now fixed as a Should fix, with a test that fails first. It could be rated Nice to have and left in.
+- 1a27137: ICM review step: a finding that something which worked before the change now fails, with an older installed CLI included, is now at least a Should fix and counts as a correctness defect.
+- c47823c: PR rules: after a push to an open PR, the session waits for the automated review of that commit before it reruns the gate's tests, so a finding no longer wastes a full run. When the PR gets no automated review it runs them right after the push. `pr push`, `pr autosquash`, `pr rebase` and the conflict wake say the same. When a review hasn't arrived after 20 minutes, it runs them anyway.
+
 ## 0.145.0
 
 ### Minor Changes

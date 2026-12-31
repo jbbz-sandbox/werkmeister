@@ -1,5 +1,13 @@
 # sandbox-core
 
+## 0.145.1
+
+### Patch Changes
+
+- decf461: SW-1712: a proxy refresh while Docker isn't answering no longer writes a Caddyfile and `features.json` with no workspace routes, which took every workspace's URL down. `feature up`, `feature down`, `feature drop`, `infra up`, `machine clean --all` and `infra proxy-reload` now leave both files as they were, say the routes were not refreshed, and name `werkmeister infra proxy-reload`. `infra proxy-reload` exits 1 when it could not refresh the routes or Caddy rejected the config; it exited 0 before.
+- a2c0677: SW-1722: `werkmeister machine migrate` reports a pre-rename `config.yaml` that isn't valid YAML by its path, line and column, and changes nothing. It no longer prints the bad line, or a parser warning about a value that starts with `!`: either can hold a secret.
+- 4097bf7: SW-1726: a session that is fixing an open PR on hold (`werkmeister pr hold`) counts toward `budget.sessions` until `pr push` or `pr hold --done` lifts the hold. Before, `werkmeister budget status`, `budget fits`, the SDK's `sessionsFull` and `/next-wave`'s launcher left it out, so one session more than the limit could start for each such PR.
+
 ## 0.145.0
 
 ### Minor Changes
