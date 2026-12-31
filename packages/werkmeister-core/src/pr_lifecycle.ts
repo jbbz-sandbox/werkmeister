@@ -4824,6 +4824,8 @@ const PENDING_STATUS = new Set(["PENDING", "EXPECTED"]);
 // How a comment that asks for nothing starts: a CI report (ci.yml's coverage-comment job), and the review bot
 // graphify-labs' notice that its free reviews are used up (SW-1718). At the start only: a real review can carry the notice.
 const QUIET_MARKERS = ["<!-- werkmeister:quiet", "<!-- graphify-review-cap-notice"];
+// SW-1729: each message that names a push says when the gate follows it, as rule 5 does.
+const AFTER_REVIEW = "once its automated review is in (rule 5)";
 
 /** The first error lines of `gh run view --job <id> --log-failed`: `<job>\t<step>\t<time> <text>` per line. */
 export function failureExcerpt(log: string): string {
@@ -4874,7 +4876,7 @@ const conflictSteps = (e: Extract<WakeEvent, { kind: "conflict" }>) =>
     `    werkmeister pr push ${path.basename(e.dir)}`,
     // SW-1225: an allow rule matches only when every segment does; any other segment sends the line to the classifier.
     "  Run it exactly like that, from the workspace root: no cd && or pipe. Any extra segment sends the line to auto mode's classifier, which can refuse it as a force-push.",
-    "  and rerun the gate's tests.",
+    `  and, ${AFTER_REVIEW}, rerun the gate's tests.`,
   ].join("\n");
 
 const startCiSteps = (e: Extract<WakeEvent, { kind: "no-ci" }>) => {
@@ -6306,7 +6308,7 @@ async function pushOne(ws: string, all: PrFile[], f: PrFile, given: Deps): Promi
   );
   if (push.code) return `failed: ${(push.stderr || push.stdout).trim()}`;
   if (check)
-    return `pushed ${branch} (lease ${lease.slice(0, 12)}); rerun the gate's tests (rule 5)`;
+    return `pushed ${branch} (lease ${lease.slice(0, 12)}); ${AFTER_REVIEW}, rerun the gate's tests`;
   const swapped = strayFile(ws, f);
   if (swapped)
     return `failed: pushed ${branch}, but its conflict_head: is not recorded: ${swapped}`;
@@ -6314,7 +6316,7 @@ async function pushOne(ws: string, all: PrFile[], f: PrFile, given: Deps): Promi
   writePrFields(f, { conflict_head: pushed });
   // Not committed here: an agent can point the workspace folder's own `.git` at another workspace's, or at a git
   // config that runs commands (SW-1709).
-  return `pushed ${branch} (lease ${lease.slice(0, 12)}); rerun the gate's tests (rule 5)\ncommit ${path.relative(ws, f.path)} on the record branch: it holds the pushed head`;
+  return `pushed ${branch} (lease ${lease.slice(0, 12)}); ${AFTER_REVIEW}, rerun the gate's tests\ncommit ${path.relative(ws, f.path)} on the record branch: it holds the pushed head`;
 }
 
 /**
@@ -6426,7 +6428,7 @@ async function autosquashOne(ws: string, name: string, given: Deps): Promise<str
   const pushed = (
     await git("rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}`)
   ).stdout.trim();
-  return `folded ${n} commit(s), tree unchanged:\n${log}${pushed ? `\n  Next: werkmeister pr push ${name} (the branch is on origin), then werkmeister pr gate --tests.` : ""}`;
+  return `folded ${n} commit(s), tree unchanged:\n${log}${pushed ? `\n  Next: werkmeister pr push ${name} (the branch is on origin), then, ${AFTER_REVIEW}, werkmeister pr gate --tests.` : ""}`;
 }
 
 // SW-1292: a rebase left union-merged snapshots stale under each commit; Q4 keeps regenerate: registry-only.
@@ -6904,7 +6906,7 @@ async function rebaseOne(
     await git("rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}`)
   ).stdout.trim();
   const log = (await git("log", "--oneline", `${onto}..HEAD`)).stdout.trimEnd();
-  return `rebased onto ${onto}:\n${log}${note}\n  Next: ${pushed ? `werkmeister pr push ${name}, then ` : ""}werkmeister pr gate --tests.`;
+  return `rebased onto ${onto}:\n${log}${note}\n  Next: ${pushed ? `werkmeister pr push ${name}, then, ${AFTER_REVIEW}, ` : ""}werkmeister pr gate --tests.`;
 }
 
 /**

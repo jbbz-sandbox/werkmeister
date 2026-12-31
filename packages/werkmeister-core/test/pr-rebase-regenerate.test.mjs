@@ -92,8 +92,9 @@ const commits = (wt) =>
       want: String(git(wt, "ls-tree", "--name-only", `${c}:src`).split("\n").length),
     }));
 
-async function run(services, mount) {
+async function run(services, mount, pushed) {
   const fx = setup();
+  if (pushed) git(fx.wt, "push", "-q", "origin", "HEAD");
   if (mount) fs.writeFileSync(path.join(fx.bin, "mount"), mount);
   try {
     return await withSandboxHome(
@@ -123,6 +124,18 @@ test("pr rebase regenerates a generated file at each rebased commit", async () =
     ["SW-1 adds a", "SW-2 adds b"],
   );
   for (const c of after) assert.equal(c.gen, c.want, c.subject);
+});
+
+// SW-1729: the gate waits for the review of the push, as rule 5 says; a branch never pushed has none to wait for.
+test("pr rebase names the push and its review before the gate only on a pushed branch", async () => {
+  const services = { api: { repo: "app", regenerate: REGEN } };
+  const { result: pushed } = await run(services, undefined, true);
+  assert.match(
+    pushed.lines[0],
+    /Next: werkmeister pr push app, then, once its automated review is in \(rule 5\), werkmeister pr gate --tests\./,
+  );
+  const { result: local } = await run(services);
+  assert.match(local.lines[0], /Next: werkmeister pr gate --tests\./);
 });
 
 test("with no regenerate: in the registry it rebases, leaves the stale file and says so", async () => {
