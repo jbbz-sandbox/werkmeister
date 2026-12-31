@@ -76,7 +76,12 @@ test("prepare: temp HOME, workspaces root and VS Code dirs, a folder per row, an
       .sort(),
   );
   execFileSync(run.env.WERKMEISTER_BIN, ["feature", "down", "sw-101-login"]);
-  assert.equal(readFileSync(run.log, "utf8"), "werkmeister feature down sw-101-login\n");
+  // SW-496: a harness stub stays open in a terminal only; without one it must end, or a headless call hangs.
+  execFileSync(join(run.dirs.bin, "claude"), ["--continue"], { input: "", timeout: 10_000 });
+  assert.equal(
+    readFileSync(run.log, "utf8"),
+    "werkmeister feature down sw-101-login\nclaude --continue\n",
+  );
 });
 
 test("the fixture outlives a reload: its window counts as open until the renderer is gone", async (t) => {

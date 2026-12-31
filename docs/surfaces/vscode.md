@@ -18,6 +18,22 @@ each run as the CLI in a terminal named after the workspace; open the feature,
 the PR or the issue in the browser; refresh PRs; close out or abandon a
 workspace; switch to it or open it in a new window.
 
+## Bring a workspace's terminal forward
+
+**Open terminal** and **Continue** on a card show the terminal the workspace's session is running in, and never start a second session beside it. A link does the same from anywhere on your machine:
+
+```text
+vscode://jbbz.werkmeister-vscode/focus?workspace=<workspace name>
+```
+
+- The session runs in a terminal of this window: that terminal comes forward, even if you opened or renamed it yourself.
+- The session has ended, or there is none: a new terminal continues the last one.
+- The session runs in another VS Code window or another app: a warning says so, and nothing starts. An extension can only see its own window's terminals.
+
+Resuming a workspace from an agent (`claude-resume`) follows the same rules. If it carries a message and the session is already running, the message is not sent; a warning lets you copy it.
+
+**New Session** and **Start work** always open a new terminal.
+
 ## Review a branch commit by commit
 
 You can review a workspace's branch before it has a PR, one commit and one file at a time. Nothing is fetched or pushed, and the workspace's folder does not have to be open.
