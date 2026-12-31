@@ -195,11 +195,10 @@ for (const autosquash of [false, true])
     // Run by a user who isn't root, the copy's cleanup is a call of its own.
     const regens = calls.filter((c) => !c.includes("--entrypoint chown "));
     assert.ok(regens.length >= 1, "the regenerate step ran through docker");
-    // SW-1570: a copy of the worktree, never the person's own.
-    const copy = path.join(fx.ws, ".werkmeister", ".gate", "regenerate-app", "app");
+    // SW-1570: a copy of the worktree, never the person's own; SW-1732: in a folder no workspace owns.
     for (const c of regens) {
       assert.match(c, /^run --rm /, c);
-      assert.ok(c.includes(`-v ${copy}:/app `), c);
+      assert.match(c, / -v \/\S+\/werkmeister-home-\w+\/regenerate-demo\+app\/app:\/app /, c);
       assert.ok(c.includes("-v demo-node-modules:/app/node_modules "), c);
       assert.ok(c.includes("-v demo-tools:/opt/werkmeister-tools "), c);
       assert.ok(c.includes("-e PATH=/opt/werkmeister-tools/bin:/usr/bin:/bin "), c);

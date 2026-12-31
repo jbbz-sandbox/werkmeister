@@ -6509,12 +6509,23 @@ const regenerateRoot = (ws: string, dir: string) =>
   path.join(dotDir(ws), ".gate", `regenerate-${path.basename(dir)}`);
 
 /**
- * The `docker` arguments that run *entry*'s `regenerate:` on `inWorktreeCopy`'s copy of worktree *dir*, or the
- * line that says why it can't.
+ * For `pr rebase`, which runs every commit's build in one git step: a folder no workspace owns (SW-1732).
+ * shortcut: a killed run's folder stays until the next `pr rebase` of that worktree; sweep them if they pile up.
+ */
+const rebaseRoot = (ws: string, dir: string) =>
+  path.join(sandboxHome(), `regenerate-${path.basename(ws)}+${path.basename(dir)}`);
+
+/** The folders of `inWorktreeCopy`'s copy under *root*: the files, and beside them its git folder. */
+const copyFolders = (root: string) => [root, path.join(root, "app"), path.join(root, "git")];
+
+/**
+ * The `docker` arguments that run *entry*'s `regenerate:` on `inWorktreeCopy`'s copy, under *root*, of worktree
+ * *dir*, or the line that says why it can't.
  */
 async function regenerateArgs(
   ws: string,
   dir: string,
+  root: string,
   container: string,
   entry: RegenerateEntry,
   deps: Deps,
@@ -6541,7 +6552,7 @@ async function regenerateArgs(
     "run",
     "--rm",
     "-v",
-    `${path.join(regenerateRoot(ws, dir), "app")}:/app`,
+    `${path.join(root, "app")}:/app`,
     ...own.flatMap((m) => ["-v", `${m.Name}:${m.Destination}`]),
     ...env.flatMap((e) => ["-e", e]),
     ...(WorkingDir ? ["-w", WorkingDir] : []),
@@ -6566,6 +6577,12 @@ async function regenerateArgs(
 /** The regenerate stopped on something a rerun may not meet: a changed worktree, a failed copy, a killed container. */
 class RegenerateDropped extends Error {}
 
+/** The docker arguments that regenerate a copy, and the folder it is made in. */
+interface Regenerate {
+  args: string[];
+  root: string;
+}
+
 /** A copy of a worktree, as `inWorktreeCopy` hands it out. */
 interface WorktreeCopy {
   /** Git in the copy, on a detached HEAD at the branch's tip. Throws when it fails. */
@@ -6581,13 +6598,13 @@ interface WorktreeCopy {
 
 /**
  * Run *use* in a copy of worktree *dir*, so an edit made in the worktree meanwhile is neither committed nor lost
- * (SW-1558, SW-1570): only `land` touches the worktree. *regenerate*: the docker arguments *use* will run on the
- * copy, which then holds the ignored files too; without them it is a checkout of HEAD.
+ * (SW-1558, SW-1570): only `land` touches the worktree. *regenerate*: what *use* will run on the copy, which then
+ * holds the ignored files too; without it the copy is a checkout of HEAD.
  */
 async function inWorktreeCopy<T>(
   ws: string,
   dir: string,
-  regenerate: string[] | undefined,
+  regenerate: Regenerate | undefined,
   deps: Deps,
   use: (copy: WorktreeCopy) => Promise<T>,
 ): Promise<T> {
@@ -6603,21 +6620,21 @@ async function inWorktreeCopy<T>(
   };
   const here = (...args: string[]) => run("-C", dir, ...args);
   // Out of the workspace, where an agent could make it a link to a folder the steps below then delete and write in
-  // (SW-1709). Only a regenerate's copy stays inside: its container can't see any other folder.
-  const tmp = regenerate
-    ? regenerateRoot(ws, dir)
-    : fs.mkdtempSync(path.join(os.tmpdir(), "werkmeister-rebase-"));
-  const copy = path.join(tmp, "app");
-  // Beside the copy, not in it: the branch's own build must not reach the git config used here.
-  const gitDir = path.join(tmp, "git");
+  // (SW-1709). Only `pr open`'s regenerate stays inside: its container can't see any other folder.
+  const tmp = regenerate?.root ?? fs.mkdtempSync(path.join(os.tmpdir(), "werkmeister-rebase-"));
+  const folders = copyFolders(tmp);
+  // The git folder is beside the copy, not in it: the branch's own build must not reach the git config used here.
+  const [, copy, gitDir] = folders as [string, string, string];
   const real = fs.realpathSync(ws);
-  // shortcut: a swap between this check and its step still gets through, and `pr rebase`'s regenerate at each commit
-  // is one long step (SW-1732): give the regenerate a copy outside the workspace there.
+  const inside = tmp.startsWith(dotDir(ws) + path.sep);
+  // shortcut: a swap between this check and its step still gets through; run git in a container too if that matters.
   const stay = () => {
     if (!regenerate) return;
-    const out = [dotDir(ws), path.dirname(tmp), tmp, copy, gitDir].find((at) =>
+    const way = inside ? [dotDir(ws), path.dirname(tmp)] : [];
+    const out = [...way, ...folders].find((at) =>
       fs.lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink(),
     );
+    if (out && !inside) throw new Error(`${out} is now a link to another folder: remove the link`);
     if (out || fs.realpathSync(ws) !== real)
       throw new Error(`${out ?? ws} links out of the workspace`);
   };
@@ -6626,7 +6643,7 @@ async function inWorktreeCopy<T>(
     stay();
     return run(...inCopy, ...args);
   };
-  const image = regenerate?.[regenerate.indexOf("--entrypoint") + 2];
+  const image = regenerate?.args[regenerate.args.indexOf("--entrypoint") + 2];
   const discard = async () => {
     stay();
     const [uid, gid] = [process.getuid?.() ?? 0, process.getgid?.() ?? 0];
@@ -6651,7 +6668,10 @@ async function inWorktreeCopy<T>(
     const [head = ""] = found.split("\n");
     const common = await here("rev-parse", "--path-format=absolute", "--git-common-dir");
     stay();
-    fs.mkdirSync(copy, { recursive: true });
+    fs.mkdirSync(path.dirname(tmp), { recursive: true });
+    // Not recursive: it fails on a folder or a link someone put there after the discard.
+    if (regenerate) fs.mkdirSync(tmp, { mode: 0o700 });
+    fs.mkdirSync(copy);
     // From the source repo, not `dir`: clone reads the config of the repo it is given (SW-1679).
     await run("clone", "-q", "--bare", "--shared", common, gitDir);
     // The identity, signing and ignore rules the person set for this repo only.
@@ -6741,12 +6761,13 @@ async function regenerateRebased(
   entry: RegenerateEntry,
   deps: Deps,
 ): Promise<string[]> {
-  const args = await regenerateArgs(ws, dir, container, entry, deps);
+  const root = regenerateRoot(ws, dir);
+  const args = await regenerateArgs(ws, dir, root, container, entry, deps);
   if (typeof args === "string") throw new Error(args);
   const refs = await deps.run("git", ["-C", dir, "rev-parse", onto, "ORIG_HEAD"]);
   if (refs.code) throw new Error(`git rev-parse ${onto} ORIG_HEAD: ${refs.stderr.trim()}`);
   const [base, before] = refs.stdout.trim().split("\n") as [string, string];
-  return inWorktreeCopy(ws, dir, args, deps, async ({ git, gitDir, stay, land }) => {
+  return inWorktreeCopy(ws, dir, { args, root }, deps, async ({ git, gitDir, stay, land }) => {
     const ran = await deps.run("docker", args);
     // docker's own failure, and a kill for lack of memory, may pass on a rerun.
     if (ran.code)
@@ -6837,7 +6858,7 @@ async function rebaseOne(
       return `nothing to rebase: HEAD already holds ${onto} (fetch it first: git -C ${repoRel(ws, name)} fetch origin ${base})`;
   }
   const { generated, entry } = await regenerateNeed(dir, name, onto, deps);
-  let regenerate: string[] | undefined;
+  let regenerate: Regenerate | undefined;
   let exec: string[] = [];
   let note = "";
   if (generated.length || (entry && autosquash && (await hasEmptyFold(dir, onto, deps)))) {
@@ -6846,15 +6867,20 @@ async function rebaseOne(
     } else {
       const feature = String(loadConfigFile(ws, null)["feature"] ?? readEnv(ws, "FEATURE")).trim();
       const container = containerOf(feature, entry[0]);
-      const args = await regenerateArgs(ws, dir, container, entry, deps);
+      const root = rebaseRoot(ws, dir);
+      const args = await regenerateArgs(ws, dir, root, container, entry, deps);
       if (typeof args === "string") return args;
-      regenerate = args;
+      regenerate = { args, root };
       // As execRun's docker: the rebase's exec shell gets childEnv's PATH, where /usr/bin beats a fake.
       const inContainer = [toolBin("docker"), ...args].map(shellQuote).join(" ");
       const drop = DROP_GIT_DIRS.map(shellQuote).join(" ");
+      // `stay`, between the steps git runs by itself: a build can take minutes, and a link would lead the next one out.
+      const folders = copyFolders(root).map(shellQuote).join(" ");
+      // It kills the git that runs it: told that the step failed, that git would write its stopped rebase through the link.
+      const noLink = `for at in ${folders}; do [ ! -L "$at" ] || kill -KILL $PPID $$; done`;
       // Also after a failed run: the conflict check below runs git in the copy.
-      const step = `${inContainer}; ran=$?; ${drop} && (exit $ran)`;
-      exec = ["--exec", `${step} && git commit -q --amend --no-edit -a`];
+      const step = `${noLink}; ${inContainer}; ran=$?; ${drop} && (exit $ran)`;
+      exec = ["--exec", `${step} && { ${noLink}; } && git commit -q --amend --no-edit -a`];
       note = `\n  Regenerated ${generated.join(", ") || "the generated files"} at each commit with ${entry[0]}'s regenerate: in a throwaway container of ${container}'s image.`;
     }
   }
