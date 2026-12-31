@@ -69,6 +69,9 @@ Rules:
   shared workspace `.env` holds no secrets. An `env_vars:` value also sits in that shared
   `.env`, so every service sees it, and `env_vars:` keys are never namespaced. Namespaced
   keys no service declares (e.g. test logins for agents) reach no container.
+  `workspace.yml` is committed to the workspace's record branch and pushed, so keep a secret in
+  `secrets.env`. For the same reason `werkmeister workspace init` refuses `env_vars:` in a file
+  given with `--config` or `WERKMEISTER_WORKSPACE_CONFIG`; it saves that file's `dev_links:`.
 - `unattended_start: <reason>`: an autonomous run gets no pre-approved start or restart
   (`feature up`, `feature up --service`, `docker restart`) for a service whose `extra_volumes` give it the
   docker socket or the werkmeister home, since its `command:` often runs a script the agent can edit. This
