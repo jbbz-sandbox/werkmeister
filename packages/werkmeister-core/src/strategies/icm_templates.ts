@@ -404,7 +404,9 @@ const DROPPED_ENV_READERS =
 
 // SW-960: sw-891 gated on CLAUDECODE; the daemon behind the workspace-pr MCP tool and the pane ran the same gate without it.
 const GATE_ROUTES =
-  " For a change that gates or refuses a command, every route that runs it is a caller to check: the CLI, daemon or MCP tools, the pane, headless wakes, and other harnesses. When the change writes text that tells the agent to run a command or use a tool, check that it works on each harness that gets the text, and say in the text what the agent does where it doesn't.";
+  " For a change that gates or refuses a command, every route that runs it is a caller to check: the CLI, daemon or MCP tools, the pane, headless wakes, and other harnesses. When the change writes text that tells the agent to run a command or use a tool, check that it works on each harness that gets the text, and say in the text what the agent does where it doesn't." +
+  // SW-1737: sw-1715 changed one hand-off line; three other generated lines still said the opposite.
+  " When the change adds or edits an instruction for agents, search all generated text and hook messages for what the instruction is about, not for one sentence, and list each line that says the opposite and each case the new text matches or leaves out.";
 
 // SW-931: sw-909's admit reservation file named one clear point; startService never cleared it.
 // SW-1584: sw-1556's hold clock listed both but was shared by all items, so it carried over to a later one; three extra review rounds.
