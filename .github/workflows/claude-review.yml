@@ -104,10 +104,20 @@ jobs:
         # A review stopped by its time limit leaves no result file; the comment then says "no result".
         # The action leaves the job's token in .git/config. Claude is denied .git; the last filter is a second guard.
         run: |
-          jq -rn '[inputs[] | select(.type == "result")] | last // {is_error: true, result: "no result"}
-            | "## Claude review\n\n"
+          # Found by its marker (SW-1738): as github-actions' last comment it could be the coverage table.
+          marker='<!-- claude-review -->'
+          jq -rn --arg marker "$marker" '[inputs[] | select(.type == "result")] | last // {is_error: true, result: "no result"}
+            | "\($marker)\n## Claude review\n\n"
               + (if .is_error then "The review stopped before it finished: \(.result // .subtype). See the workflow run." else .result end)
               + "\n\n<sub>Commit \(env.HEAD_SHA[0:8]), \(.num_turns // 0) turns, $\((.total_cost_usd // 0) * 100 | round / 100) at API prices</sub>"
             | split(env.GH_TOKEN) | join("***")' \
             "${RESULT:-/dev/null}" > "$RUNNER_TEMP/summary.md"
-          gh pr comment "$PR" --repo "$REPO" --edit-last --create-if-none --body-file "$RUNNER_TEMP/summary.md"
+          # On its own, with no pipe: a list that fails must stop the step, not post a second summary.
+          ids=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
+          id=$(tail -1 <<< "$ids")
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/summary.md" --silent
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/summary.md" --silent
+          fi
