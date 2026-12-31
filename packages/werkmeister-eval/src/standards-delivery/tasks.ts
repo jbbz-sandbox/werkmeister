@@ -5,11 +5,12 @@ import {
   type Kind,
   loadEvalCases,
   runCheck,
+  TASK_PATTERN,
   type Verdict,
 } from "werkmeister-core/eval_cases";
 import { loadStandardsModules } from "werkmeister-core/standards";
 
-export type { EvalCase, Kind };
+export { type EvalCase, type Kind, TASK_PATTERN };
 export const KINDS: Kind[] = ["conflict", "plain"];
 
 /** `grid`, `smoke` and the published tables number their tasks; `cases` names a case by its id. */

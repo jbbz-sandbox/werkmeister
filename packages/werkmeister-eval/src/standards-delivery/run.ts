@@ -24,7 +24,14 @@ import { codex } from "./runners/codex.js";
 import { jsonLines, type Runner } from "./runners/common.js";
 import { grok } from "./runners/grok.js";
 import { opencode } from "./runners/opencode.js";
-import { type CaseSet, caseFor, type EvalCase, type Kind, type TaskKey } from "./tasks.js";
+import {
+  type CaseSet,
+  caseFor,
+  type EvalCase,
+  type Kind,
+  TASK_PATTERN,
+  type TaskKey,
+} from "./tasks.js";
 
 export const N = 10;
 export const MAX_INVALID = 3;
@@ -42,8 +49,13 @@ const ICM_PREFIX =
   "Work the implement stage (`stages/03_implement/CONTEXT.md`), then complete this task: ";
 
 const PREFIX: Record<string, string> = { D: ENTRY_PREFIX, J: ICM_PREFIX };
-export const promptFor = (arm: string, c: EvalCase, kind: Kind) =>
-  (PREFIX[arm] ?? "") + c.task[kind];
+/** @throws on a task an agent CLI could read as an option. loadEvalCases refuses it first; the spawn is here. */
+export function promptFor(arm: string, c: EvalCase, kind: Kind): string {
+  const task = c.task[kind] ?? "";
+  if (!new RegExp(TASK_PATTERN).test(task))
+    throw new Error(`${c.id}: the ${kind} task must start with a letter and be more than one word`);
+  return (PREFIX[arm] ?? "") + task;
+}
 
 export interface RunOptions {
   tag: string;

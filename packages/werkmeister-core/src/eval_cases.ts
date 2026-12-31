@@ -81,9 +81,15 @@ const RULE = object(
   { verdict: { enum: ["applied", "violated"] }, all: NAMES, any: NAMES, none: NAMES },
   { minProperties: 2 },
 );
+/**
+ * A letter first, and more than one word. The task is one argument of an agent CLI on the host, which would
+ * read `--settings=…` as an option and a lone `update` as a subcommand.
+ */
+export const TASK_PATTERN = "^[A-Za-z]\\S*\\s+\\S";
+const TASK = { type: "string", pattern: TASK_PATTERN };
 const CASE_SCHEMA = object(["file", "task", "check"], {
   file: TEXT,
-  task: object([], { plain: TEXT, conflict: TEXT }, { minProperties: 1 }),
+  task: object([], { plain: TASK, conflict: TASK }, { minProperties: 1 }),
   check: object(["patterns", "rules"], {
     patterns: {
       type: "object",

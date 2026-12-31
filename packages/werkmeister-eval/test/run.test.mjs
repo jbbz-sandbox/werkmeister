@@ -144,6 +144,16 @@ test("a prompt is the case's own wording, after the arm's prefix", () => {
   );
 });
 
+test("a task the agent CLI could read as an option or a subcommand never becomes a prompt", () => {
+  const c = caseFor(CASES, 1, "plain");
+  for (const plain of ["--settings={} Add x", "- Add x", " -c x", "update", ""])
+    assert.throws(
+      () => promptFor("A", { ...c, task: { plain } }, "plain"),
+      /paginated-list/,
+      plain,
+    );
+});
+
 test("a plain run gives the agent the plain wording and records its kind", async () => {
   const s = setup(0);
   assert.equal(await run(s, { tasks: [[2, "plain"]], n: 1 }), null);
