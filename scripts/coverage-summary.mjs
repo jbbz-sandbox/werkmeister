@@ -5,7 +5,7 @@
  *
  *   node scripts/coverage-summary.mjs [--base <summary.json>] [--markdown] [--max-drop <points> [--fail]]
  *
- * --base adds the change per metric against an earlier summary (CI: the last merge-queue run);
+ * --base adds the change per metric against an earlier summary (CI: the merge-queue run of the PR's base);
  * --markdown also prints summary.md, for $GITHUB_STEP_SUMMARY. --max-drop (SW-1129) prints a GitHub
  * warning per package whose lines % fell more than that many points against --base; --fail makes
  * it an error and exits 1.
