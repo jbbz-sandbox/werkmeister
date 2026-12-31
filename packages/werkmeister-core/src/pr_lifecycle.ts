@@ -4821,8 +4821,9 @@ export type WakeEvent =
 const FAILED_RUN = new Set(["FAILURE", "TIMED_OUT", "STARTUP_FAILURE"]);
 const FAILED_STATUS = new Set(["FAILURE", "ERROR"]);
 const PENDING_STATUS = new Set(["PENDING", "EXPECTED"]);
-// A CI report posted as a comment (ci.yml's coverage-comment job) starts with this: a table, not feedback.
-const QUIET_MARKER = "<!-- werkmeister:quiet";
+// How a comment that asks for nothing starts: a CI report (ci.yml's coverage-comment job), and the review bot
+// graphify-labs' notice that its free reviews are used up (SW-1718). At the start only: a real review can carry the notice.
+const QUIET_MARKERS = ["<!-- werkmeister:quiet", "<!-- graphify-review-cap-notice"];
 
 /** The first error lines of `gh run view --job <id> --log-failed`: `<job>\t<step>\t<time> <text>` per line. */
 export function failureExcerpt(log: string): string {
@@ -5338,7 +5339,12 @@ async function wakeEvents(
       ),
     })),
   ]
-    .filter((i) => i.at && !i.body.includes(OWN_FOOTER) && !i.body.startsWith(QUIET_MARKER))
+    .filter(
+      (i) =>
+        i.at &&
+        !i.body.includes(OWN_FOOTER) &&
+        !QUIET_MARKERS.some((marker) => i.body.startsWith(marker)),
+    )
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const newest = items.at(-1)?.at;
   const since = reason(f.fm["notified_review"]);
