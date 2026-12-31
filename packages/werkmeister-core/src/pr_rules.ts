@@ -37,7 +37,7 @@ export const STOP_PATCHING =
   "When two review rounds in a row find the same kind of problem in the same code, stop patching and ask the person whether to keep, change or remove that part.";
 // SW-1715: fixes for review comments on PRs #1423 and #1428 went out unreviewed, and each added a bug.
 // Rule 5 reads this name, so the text changes here and not on rule 5's one long line, which other tickets edit.
-const SAME_KIND_TWICE = `Before you push a code fix on an open PR, have a fresh subagent review that fix's diff only (the uncommitted change, or its \`fixup!\` commit before you fold it), and fix what it shows to be wrong. With no subagents on your harness, review that diff yourself, and say so where the run records its review. A rebase with no conflict, or a fix that only rewords text, needs no review. ${STOP_PATCHING}`;
+const SAME_KIND_TWICE = `Before you push a code fix on an open PR, have a fresh subagent review that fix's diff only (the uncommitted change, or its \`fixup!\` commit before you fold it), and fix what it shows to be wrong. With no subagents on your harness, review that diff yourself, and say so where the run records its review. A rebase with no conflict, or a fix that only rewords text, needs no review. An automated review skipped on a PR that is no longer a draft does not count as "no automated review": start it with \`werkmeister pr hold [repo] "<why>"\`, then \`werkmeister pr hold [repo] --done\`, and wait for it. ${STOP_PATCHING}`;
 
 export function buildPrRulesMd(prFileDir: string, autonomous = false): string {
   const approver = autonomous

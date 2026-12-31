@@ -4,6 +4,7 @@
  * shortcut: an agent can write `fixing:` by hand and mark its own PR ready; ask GitHub who drafted it if that matters.
  */
 
+import { setTimeout as delay } from "node:timers/promises";
 import { WorkspaceError } from "./errors.js";
 import {
   execRun,
@@ -32,9 +33,14 @@ interface LivePr {
   isCrossRepository: boolean;
   headRefName: string;
   isInMergeQueue: boolean;
+  headRefOid: string;
 }
 
-const FIELDS = "id state isDraft isCrossRepository headRefName isInMergeQueue";
+const FIELDS = "id state isDraft isCrossRepository headRefName isInMergeQueue headRefOid";
+
+// GitHub shows a push on the PR a moment later. Marked ready before that, the review of the fix is skipped (SW-1736).
+const HEAD_POLL_MS = 2_000;
+const HEAD_WAIT_MS = 60_000;
 
 /** Write *f*'s `fixing:`, checked again right before: a gh call can sit between the last read and this. */
 function setFixing(ws: string, f: PrFile, fixing: string | undefined): void {
@@ -75,19 +81,53 @@ async function readPr(ws: string, f: PrFile, run: Run): Promise<LivePr | string>
   return pr;
 }
 
+/** The commit *f*'s branch is at on origin ("" when it isn't there), or why that can't be read. */
+async function originTip(
+  ws: string,
+  f: PrFile,
+  run: Run,
+): Promise<{ sha: string } | { why: string }> {
+  const at = ownWorktree(ws, f.dir, run);
+  if ("why" in at) return at;
+  const branch = String(f.fm["branch"] ?? "");
+  const r = await at.run("git", ["-C", at.dir, "ls-remote", "origin", `refs/heads/${branch}`]);
+  return r.code
+    ? { why: `cannot read ${branch} on origin: ${r.stderr.trim()}` }
+    : { sha: r.stdout.split(/\s/)[0] ?? "" };
+}
+
 /**
  * Lift *f*'s hold: mark the PR ready, unless `hold:` keeps it a draft for another reason. `pr push` calls it after a
- * push, `pr hold --done` when there was none. *line* says what the PR is now.
+ * push, with the *sha* it pushed; `pr hold --done` has none, so origin's is read. *line* says what the PR is now.
  */
 export async function releaseHold(
   ws: string,
   f: PrFile,
   run: Run,
+  { sha, sleep }: { sha?: string; sleep: (ms: number) => Promise<void> },
 ): Promise<{ ok: boolean; line: string }> {
-  const pr = await readPr(ws, f, run);
-  if (typeof pr === "string") return { ok: false, line: `still on hold: ${pr}` };
   const url = String(f.fm["url"]);
   const other = reason(f.fm["hold"]);
+  let pushed = sha;
+  let pr = await readPr(ws, f, run);
+  for (let waited = 0; ; waited += HEAD_POLL_MS) {
+    if (typeof pr === "string") return { ok: false, line: `still on hold: ${pr}` };
+    const marksReady = pr.state === "OPEN" && pr.isDraft && !other;
+    if (!marksReady) break;
+    if (pushed === undefined) {
+      const tip = await originTip(ws, f, run);
+      if ("why" in tip) return { ok: false, line: `still on hold: ${tip.why}` };
+      pushed = tip.sha;
+    }
+    if (!pushed || pr.headRefOid === pushed) break;
+    if (waited >= HEAD_WAIT_MS)
+      return {
+        ok: false,
+        line: `still on hold: after ${HEAD_WAIT_MS / 1000} s GitHub shows ${pr.headRefOid} on ${url}, not the pushed ${pushed}. In a moment, run werkmeister pr hold ${f.stem} --done`,
+      };
+    await sleep(HEAD_POLL_MS);
+    pr = await readPr(ws, f, run);
+  }
   if (pr.state === "OPEN" && pr.isDraft && !other) {
     const ready = await run("gh", ["pr", "ready", url]);
     if (ready.code)
@@ -140,9 +180,9 @@ export async function holdPr(
   ws: string,
   only: string | undefined,
   ask: { reason: string } | { done: true },
-  deps: { run: Run } = { run: execRun },
+  deps: { run: Run; sleep?: (ms: number) => Promise<void> } = { run: execRun },
 ): Promise<{ ok: boolean; lines: string[] }> {
-  const { run } = deps;
+  const { run, sleep = (ms) => delay(ms) } = deps;
   const refuse = (why: string) => ({ ok: false, lines: [`refused: ${why}`] });
   const all = readPrFiles(ws);
   const files = all.filter(
@@ -157,7 +197,7 @@ export async function holdPr(
     return refuse(`${files.length} open PRs; name one: ${files.map((x) => x.stem).join(", ")}`);
   if ("done" in ask) {
     if (!reason(f.fm["fixing"])) return refuse(`${f.stem} is not on hold`);
-    const { ok, line } = await releaseHold(ws, f, run);
+    const { ok, line } = await releaseHold(ws, f, run, { sleep });
     return { ok, lines: [`${f.stem}: ${line}`] };
   }
   // One line, and no `---`: updateNoteStatus ends the frontmatter at the first `---` anywhere.

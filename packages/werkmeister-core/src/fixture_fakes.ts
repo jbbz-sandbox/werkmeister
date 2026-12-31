@@ -147,7 +147,9 @@ if [ "$tool" = gh ]; then
         *isInMergeQueue*)
           draft=false; [ -f "$dir/draft" ] && draft=true
           queued=false; [ -f "$dir/queuePosition" ] && queued=true
-          out "{\\"data\\":{\\"resource\\":{\\"id\\":\\"PR_1\\",\\"state\\":\\"$(get prState OPEN)\\",\\"isDraft\\":$draft,\\"isCrossRepository\\":false,\\"headRefName\\":\\"$(get headBranch me/demo)\\",\\"isInMergeQueue\\":$queued}}}"; exit 0 ;;
+          head=$(get headRefOid "")
+          [ -f "$dir/headGitDir" ] && head=$(git -C "$(get headGitDir)" rev-parse --verify -q "refs/heads/$(get headBranch)")
+          out "{\\"data\\":{\\"resource\\":{\\"id\\":\\"PR_1\\",\\"headRefOid\\":\\"$head\\",\\"state\\":\\"$(get prState OPEN)\\",\\"isDraft\\":$draft,\\"isCrossRepository\\":false,\\"headRefName\\":\\"$(get headBranch me/demo)\\",\\"isInMergeQueue\\":$queued}}}"; exit 0 ;;
       esac
       # The merge queue (SW-1507): the first PR asked about is at \`queuePosition\`, or in no queue.
       case "$*" in *mergeQueueEntry*) ;; *) fail "fake gh: unhandled: $*" ;; esac
