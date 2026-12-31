@@ -10,6 +10,8 @@ Print JSON
 .SH DESCRIPTION
 .PP
 Prints how full each session's context window got in the workspace you are in: its peak tokens and peak %, when it compacted, what filled it, and its size at each stage's end. It is what \fBwerkmeister workspace close\fR writes to \fBcontext.md\fR, read before close\-out and written to no file, so the post\-mortem can use it. It reads the workspace's Claude Code transcripts and runs \fBclaude \-p /context\fR once per model for the window size, which takes no model turn. When that read fails, the peak % shows as \fB—\fR and a note says why. \fB\-\-json\fR prints the same as JSON.
+.PP
+Each session's "Starting context" splits its first turn into memory, other tools, skills and plugins, Claude Code's own instructions and project files, and lists the largest items. The total is measured. The parts are estimates from text length (characters / 3), so compare them between runs rather than reading them as exact. "Not recorded" is the total minus the estimates: the account memory text, which the transcript leaves out, and the estimate error. \fB\-\-json\fR lists every skill, tool and instruction file under \fBstartingContext\fR. The section holds names and sizes, never the text. When the transcript lacks the records or their format has changed, it says "breakdown unavailable" (\fBnull\fR in the JSON).
 .SH EXAMPLES
 .PP
 .nf

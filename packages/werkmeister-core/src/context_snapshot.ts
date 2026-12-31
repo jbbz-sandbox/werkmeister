@@ -9,6 +9,7 @@ import { resolveClaudeBin } from "./harness/claude/cli.js";
 import { findClaudeProjectDir, listSessionFiles } from "./harness/claude/transcript.js";
 import { reduceSession } from "./harness/claude/usage.js";
 import { issueIdOf } from "./issue_tracker.js";
+import { type RequestRecord, type StartingContext, startingContext } from "./starting_context.js";
 import { runCapture } from "./tool_bins.js";
 import { formatTokens, type StageTiming, stageTimings } from "./usage_snapshot.js";
 import { readWorkspaceField } from "./workspace_fields.js";
@@ -40,6 +41,8 @@ export interface SessionContext {
   window: number | null;
   peak: { tokens: number; pct: number | null; turn: number; at: string | null };
   baseline: { tokens: number; at: string | null };
+  /** What `baseline.tokens` is made of (SW-1747); null when the transcript doesn't tell. */
+  startingContext: StartingContext | null;
   compactions: Compaction[];
   toolResults: Array<{ tool: string; count: number; estTokens: number }>;
   largestResults: Array<{
@@ -174,6 +177,7 @@ export function reduceSessionContext(
   const uses = new Map<string, { name: string; input?: Record<string, unknown> }>();
   const byTool = new Map<string, { count: number; estTokens: number }>();
   const results: SessionContext["largestResults"] = [];
+  const requestRecords: RequestRecord[] = [];
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let e: {
@@ -190,6 +194,8 @@ export function reduceSessionContext(
     }
     const at = typeof e.timestamp === "string" ? e.timestamp : null;
     const parts = Array.isArray(e.message?.content) ? (e.message.content as Part[]) : [];
+    if (String(e.type).startsWith("api-request") && !turns.some((t) => t.tokens))
+      requestRecords.push(e as RequestRecord);
     if (e.type === "assistant") {
       for (const p of parts)
         if (p?.type === "tool_use" && p.id)
@@ -229,7 +235,8 @@ export function reduceSessionContext(
       }
     }
   }
-  const first = turns[0];
+  // A call that failed leaves a turn of 0 tokens.
+  const first = turns.find((t) => t.tokens) ?? turns[0];
   if (!first) return null;
   let peak = 0;
   turns.forEach((t, i) => {
@@ -255,6 +262,7 @@ export function reduceSessionContext(
       at: turns[peak]?.at ?? null,
     },
     baseline: { tokens: first.tokens, at: first.at },
+    startingContext: startingContext(requestRecords, first.tokens),
     compactions,
     toolResults: [...byTool]
       .map(([tool, t]) => ({ tool, ...t }))
@@ -417,10 +425,46 @@ export function renderContextMd(s: ContextSnapshot): string {
       ),
     ),
   ];
+  const startingContextRows = ({ baseline, startingContext: c }: SessionContext): string[] => {
+    const measured = `First turn: ${n(baseline.tokens)} tokens (measured)`;
+    if (!c) return ["### Starting context", "", `${measured}; breakdown unavailable.`, ""];
+    const items = c.groups.flatMap((g) =>
+      g.parts.flatMap((p) => p.items.map((i) => ({ ...i, part: `${g.name}: ${p.name}` }))),
+    );
+    const omitted = c.accountMemoryOmitted
+      ? "account memory text, which the transcript leaves out, and "
+      : "";
+    return [
+      "### Starting context",
+      "",
+      `${measured}. The parts are estimates: ${c.method}.`,
+      "",
+      ...table("| part | est. tokens |\n|---|---|", [
+        ...c.groups.flatMap((g) => [
+          `| **${g.name}** | ${n(g.estTokens)} |`,
+          ...g.parts.map((p) => `| ${g.name}: ${cell(p.name)} | ${n(p.estTokens)} |`),
+        ]),
+        `| **Not recorded** | ${n(c.notRecorded)} |`,
+        `| **Total (measured)** | ${n(baseline.tokens)} |`,
+      ]),
+      `Not recorded is the total minus the estimates: ${omitted}the estimate error.${c.notRecorded < 0 ? " The estimates exceed the total." : ""}`,
+      "",
+      "### Largest starting items",
+      "",
+      ...table(
+        "| item | part | est. tokens |\n|---|---|---|",
+        items
+          .sort((a, b) => b.estTokens - a.estTokens)
+          .slice(0, LARGEST)
+          .map((i) => `| ${cell(i.name)} | ${cell(i.part)} | ${n(i.estTokens)} |`),
+      ),
+    ];
+  };
   for (const x of s.sessions)
     out.push(
       `## Session ${x.sessionId}`,
       "",
+      ...startingContextRows(x),
       "### Compactions",
       "",
       ...table(
