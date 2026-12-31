@@ -243,6 +243,7 @@ export function notOwnWorktree(ws: string, name: string): string | null {
  * its `.git` must be a file pointing into a repo under the repos root, since a clone keeps its git config in the
  * workspace (SW-717). A workspace can rewrite that file, and its containers the git folder's `commondir`, after the
  * check, so git is told both folders and reads its config from the source repo (SW-1679).
+ * *unset*: it is one, refused only for a git option, and this turns that off (SW-1751).
  * shortcut: git still finds refs through `commondir`, so it can be shown wrong branches, but runs nothing from there;
  * revisit when a git version takes refs from GIT_COMMON_DIR too.
  */
@@ -250,7 +251,7 @@ export function ownWorktree(
   ws: string,
   name: string,
   run: Run,
-): { dir: string; run: Run } | { why: string } {
+): { dir: string; run: Run } | { why: string; unset?: string } {
   const bad = notOwnWorktree(ws, name);
   if (bad) return { why: bad };
   const dir = repoDir(ws, name);
@@ -259,8 +260,13 @@ export function ownWorktree(
   const common = path.resolve(git.gitdir, "../..");
   const config = path.join(common, "config");
   // With it on, git also reads `config.worktree` from the git folder the containers can write.
-  if (fs.existsSync(config) && mayUseWorktreeConfig(fs.readFileSync(config, "utf8")))
-    return { why: `${config} sets extensions.worktreeConfig, which this command does not support` };
+  if (fs.existsSync(config) && mayUseWorktreeConfig(fs.readFileSync(config, "utf8"))) {
+    const unset = `check first that no config.worktree file is in use, then run git -C ${path.dirname(common)} config --unset extensions.worktreeConfig`;
+    return {
+      why: `${config} sets extensions.worktreeConfig, which this command does not support: ${unset}`,
+      unset,
+    };
+  }
   const pin = { GIT_DIR: git.gitdir, GIT_COMMON_DIR: common, GIT_WORK_TREE: dir };
   return {
     dir,

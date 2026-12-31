@@ -1199,6 +1199,14 @@ export async function runGate(
       leftUp,
     );
     result.checks.unshift(snapshot);
+    // SW-1751: said here, since the commands that refuse are first needed when an open PR has a finding to fix.
+    const own = ownWorktree(ws, file.dir, deps.run);
+    if ("why" in own && own.unset)
+      result.checks.push({
+        name: "git config",
+        ok: true,
+        detail: `warning: pr hold, pr push and pr thread refuse while extensions.worktreeConfig is on: ${own.unset}`,
+      });
   } finally {
     clearInterval(beat);
     // A pass whose files changed while the rows ran tested neither version: it neither writes nor drops the record.
@@ -5113,7 +5121,9 @@ export async function threadVerdict(
   const own = ownBranch(ws);
   const deps = ownWorktree(ws, f.dir, given.run);
   if ("why" in deps)
-    return refuse(`${f.dir} is not one of this workspace's worktrees (${deps.why})`);
+    return refuse(
+      deps.unset ? deps.why : `${f.dir} is not one of this workspace's worktrees (${deps.why})`,
+    );
   const { dir } = deps;
   // The PR file is agent-editable, so its url: is checked: a PR on this worktree's origin, as the gate's repo row does.
   const origin = await deps.run("git", ["-C", dir, "remote", "get-url", "origin"]);
@@ -6261,6 +6271,7 @@ async function pushOne(
   const stray = strayFile(ws, f);
   if (stray) return `refused: ${stray}`;
   const at = ownWorktree(ws, f.dir, given.run);
+  if ("why" in at && at.unset) return `refused: ${at.why}`;
   if ("why" in at)
     return `refused: ${f.dir || "the PR file's worktree"} is not one of this workspace's worktrees of a repo under ${getReposRoot()} (${at.why}; a standalone clone keeps its git config in the workspace, so push it by hand)`;
   const { dir } = at;
@@ -6385,7 +6396,7 @@ async function autosquashOne(ws: string, name: string, given: Deps): Promise<str
   if (stray) return `refused: ${stray}`;
   const at = ownWorktree(ws, name, given.run);
   if ("why" in at)
-    return `refused: not one of this workspace's worktrees of a repo under ${getReposRoot()} (${at.why})`;
+    return `refused: ${at.unset ? at.why : `not one of this workspace's worktrees of a repo under ${getReposRoot()} (${at.why})`}`;
   const { dir } = at;
   const deps = { ...given, run: at.run };
   const git = (...args: string[]) => deps.run("git", ["-C", dir, ...args]);
@@ -6837,7 +6848,7 @@ async function rebaseOne(
   if (stray) return `refused: ${stray}`;
   const at = ownWorktree(ws, name, given.run);
   if ("why" in at)
-    return `refused: not one of this workspace's worktrees of a repo under ${getReposRoot()} (${at.why})`;
+    return `refused: ${at.unset ? at.why : `not one of this workspace's worktrees of a repo under ${getReposRoot()} (${at.why})`}`;
   const { dir } = at;
   const deps = { ...given, run: at.run };
   const git = (...args: string[]) => deps.run("git", ["-C", dir, ...args]);
