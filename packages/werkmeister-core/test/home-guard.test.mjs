@@ -365,6 +365,59 @@ test("SW-1701: rg's --color takes its value from the next word", () =>
     ["rg --color never '~/.werkmeister' docs", "rg --color=never '~/.werkmeister' docs"],
   ));
 
+test("SW-1719: reads rg's short options as a whole, up to an attached value", () =>
+  checkLines(
+    [
+      "rg -u -u token ~",
+      "rg -uu token ~",
+      "rg -u -nu token ~",
+      "rg -u --unrestricted token ~",
+      "rg -.etoken ~",
+      "rg -.e token ~",
+      "rg -uuetoken ~",
+    ],
+    [
+      "rg -g.env token ~",
+      "rg -ng.env token ~",
+      "rg -u token ~", // still skips dot folders
+      "rg -u -tuu token ~", // the type is `uu`
+      "rg -etoken.uu ~",
+    ],
+  ));
+
+test("SW-1719: every operand of jq and yq may be a file", () =>
+  checkLines(
+    [
+      "jq . -e ~/.werkmeister/services.json",
+      "jq -r . -e ~/.werkmeister/services.json",
+      "yq . -e ~/.werkmeister/services.yaml",
+      "jq -f prog.jq ~/.werkmeister/services.json",
+      // The first word can be the file.
+      "yq ~/.werkmeister/services.yaml",
+      "yq ~/.werkmeister/services.yaml -e",
+      "yq --expression=.a ~/.werkmeister/services.yaml",
+      "jq ~/.werkmeister/a.json -f prog.jq",
+      "jq -n -f ~/.werkmeister/a.json",
+    ],
+    ["jq -e '.a' docs/a.json", "jq '.a' -e docs/a.json"],
+  ));
+
+test("SW-1719: a heredoc that lost its excuse is judged with the HOME it gets too", () =>
+  checkLines(
+    [
+      `HOME=/tmp/x bash <<'EOF'\ntest 1\ncat ~/../..${real}/secrets.env\nEOF`,
+      `HOME=${home}/features bash <<'EOF'\ntest 1\ncat ~/../.werkmeister/secrets.env\nEOF`,
+      `cd docs; HOME=${home}/features bash <<'EOF'\ncat ~/../.werkmeister/secrets.env\nEOF`,
+      `env HOME=${home}/features sh <<'EOF'\n(cat ~/../.werkmeister/secrets.env)\nEOF`,
+      `bash -c "HOME=${home}/features sh <<'EOF'\ntest 1\ncat ~/../.werkmeister/secrets.env\nEOF"`,
+      "HOME=/tmp/x bash <<'EOF'\ntest 1\ncat ~/.werkmeister/secrets.env\nEOF", // the person's own
+    ],
+    [
+      "HOME=/tmp/x bash <<'EOF'\ntest 1\ncat ~/../y/a.md\nEOF",
+      "HOME=/tmp/x bash <<'EOF'\ncat ~/.werkmeister/secrets.env\nEOF",
+    ],
+  ));
+
 test("follows a relocated config folder", () => {
   const prev = process.env.WERKMEISTER_CONFIG_FILE;
   process.env.WERKMEISTER_CONFIG_FILE = path.join(tmp, "moved", "config.yaml");

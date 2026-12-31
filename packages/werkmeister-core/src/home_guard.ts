@@ -23,11 +23,11 @@ import {
   simpleCommands,
 } from "./shell_scan.js";
 
-// Their first operand is a pattern or a script, not a file.
-const PATTERN_FIRST = new Set("grep egrep fgrep rg sed gsed awk gawk jq yq".split(" "));
+// Their first operand is a pattern or a script, not a file. Not jq and yq: `yq <file>` and `jq <program file> -f`.
+const PATTERN_FIRST = new Set("grep egrep fgrep rg sed gsed awk gawk".split(" "));
 const READERS = new Set([
   ...PATTERN_FIRST,
-  ..."cat bat head tail less more nl tac ls tree find stat file wc diff cmp sort uniq cut cp rsync".split(
+  ..."jq yq cat bat head tail less more nl tac ls tree find stat file wc diff cmp sort uniq cut cp rsync".split(
     " ",
   ),
 ]);
@@ -57,12 +57,19 @@ const HOME_HEREDOC =
 
 // They neither change HOME nor start a shell without it. A list of the commands that do would never be complete.
 const KEEPS_HOME = /^(cat|grep|rg|jq|head|tail|wc|ls|cd|pwd|echo|mkdir|true|werkmeister|w9r)$/;
-// rg skips dot folders unless told not to.
-const RG_HIDDEN = /^(--hidden|-\w*(\.|uu)\w*)$/;
+const RG_SHORT = new RegExp(`^-([^-${VALUED.get("rg")}][^${VALUED.get("rg")}]*)`);
+
+/** Whether rg searches dot folders, which it skips unless told not to: by `-.`, or by `-u` twice in any words. */
+function rgHidden(args: string[]): boolean {
+  const flags = args
+    .map((a) => (a === "--unrestricted" ? "u" : (RG_SHORT.exec(a)?.[1] ?? "")))
+    .join("");
+  return args.includes("--hidden") || /\.|u.*u/.test(flags);
+}
 
 /** Matches the option that gives *name* its pattern or script, up to a value attached to it (`-etoken`). */
 function scriptOption(name: string): RegExp {
-  const flag = `(?![${VALUED.get(name) ?? ""}])[A-Za-z0-9]`;
+  const flag = `(?![${VALUED.get(name) ?? ""}])[A-Za-z0-9.]`;
   return new RegExp(`^(-(${flag})*[ef]|--(regexp|expression|file)(?==|$))`);
 }
 
@@ -114,21 +121,14 @@ function inHome(file: string | null): boolean {
   });
 }
 
-/** *scope*'s value in *map*, else the nearest parent's, else *start*. */
-function inherited<T>(map: Map<Scope, T>, scope: Scope, start: T): T {
-  for (let s: Scope | undefined = scope; s; s = s.parent) {
-    const value = map.get(s);
-    if (value !== undefined) return value;
-  }
-  return start;
-}
-
 /** Where a command runs and what its `~` stands for; null when the line doesn't say. */
 interface Place {
   cwd: string | null;
   home: string | null;
   /** The folders `pushd` left, or null for a walk that ignores `popd`. */
   stack: Dirs["stack"] | null;
+  /** Whether a heredoc fed to `HOME=x bash` runs with that HOME in this walk, or with the outer shell's. */
+  fedHome?: boolean;
 }
 
 function resolveAt(word: string, { cwd, home }: Place): string | null {
@@ -215,9 +215,10 @@ function commandRead(raw: string[], at: Place, depth: number, line: string): str
       if (hit) return hit;
     }
   }
-  const goesDeep = name === "rg" ? RG_HIDDEN : /grep$/.test(name) ? RECURSIVE : null;
+  const goesDeep =
+    name === "rg" ? rgHidden(args) : /grep$/.test(name) && args.some((a) => RECURSIVE.test(a));
   // Not in the walk that ignores `popd`: it would search the wrong folder.
-  const deep = at.stack !== null && args.some((a) => goesDeep?.test(a));
+  const deep = at.stack !== null && goesDeep;
   return operands(name, args).find((w) => reachesHome(w, at, deep)) ?? null;
 }
 
@@ -246,8 +247,16 @@ function shellRead(command: string, start: Place, depth = 0): string | null {
     TEXT_READER.test(commands[0].words[0]) &&
     !command.replaceAll("<<<", "").includes("<");
   const places = new Map<Scope, Place>();
+  const placeOf = (scope?: Scope): Place => {
+    if (!scope) return start;
+    const known = places.get(scope);
+    if (known) return known;
+    const at = placeOf(scope.parent);
+    const shell = at.fedHome && scope.fedTo;
+    return shell ? newShell(shell.slice(0, programAt(shell)), at) : at;
+  };
   for (const { words, reads, scope } of commands) {
-    const at = inherited(places, scope, start);
+    const at = placeOf(scope);
     const hit =
       (isText ? undefined : reads.find((w) => reachesHome(w, at))) ??
       commandRead(words, at, depth, command);
@@ -255,7 +264,7 @@ function shellRead(command: string, start: Place, depth = 0): string | null {
     const k = programAt(words);
     const moves = /^(cd|pushd|popd)$/.test(words[k] ?? "");
     const { cwd, stack } = moves ? moved(words[k], words.slice(k + 1), at) : at;
-    places.set(scope, { cwd, stack, home: nextHome(words, k, at) });
+    places.set(scope, { ...at, cwd, stack, home: nextHome(words, k, at) });
   }
   return null;
 }
@@ -277,8 +286,14 @@ function toolRead(tool: string, args: Record<string, unknown>, cwd: string): str
 /** The path that the shell line *command*, run in *cwd*, reads under `~/.werkmeister`, or null. */
 function lineRead(command: string, cwd: string): string | null {
   const at = { cwd, home: os.homedir() };
-  // Two walks: a `popd` that never runs (`false && popd`) must not hide the folder it would leave.
-  return shellRead(command, { ...at, stack: null }) ?? shellRead(command, { ...at, stack: [] });
+  // With and without `popd`: one that never runs (`false && popd`) must not hide the folder it would leave. With
+  // each HOME that a heredoc's body may run with: a body that changes HOME can bring the person's own back.
+  for (const stack of [null, []])
+    for (const fedHome of command.includes("<<") ? [false, true] : [false]) {
+      const hit = shellRead(command, { ...at, stack, fedHome });
+      if (hit) return hit;
+    }
+  return null;
 }
 
 /** Why this PreToolUse input is refused, or null to allow it. The caller has checked that it runs in a workspace. */
