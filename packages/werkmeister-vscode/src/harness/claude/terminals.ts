@@ -11,7 +11,7 @@ import {
   startArgs,
   tmuxAttachCommand,
 } from "werkmeister-core";
-import { sessionHolder } from "werkmeister-core/agent_state";
+import { readSessions, sessionHolder } from "werkmeister-core/agent_state";
 import { sessionsFull } from "werkmeister-core/budget_status";
 import { harness } from "werkmeister-core/harness";
 import { harnessFor, harnessIdOf } from "werkmeister-core/harness_layout";
@@ -77,7 +77,10 @@ export function registerClaudeUriHandler(): vscode.Disposable {
           openClaudeTerminal(ws, launch.command);
           return;
         }
-        if (await focusSessionTerminal(ws, launch.command)) await warnNotRun(ws, q);
+        const session = q.get("mode") === "resume" ? q.get("session") : null;
+        const found = await focusSessionTerminal(ws, launch.command, session);
+        if (found !== "started")
+          await warnNotRun(ws.name, found === "other" ? session : null, q.get("prompt"));
       } catch (e) {
         void vscode.window.showErrorMessage(`werkmeister: ${(e as Error).message}`);
       }
@@ -86,18 +89,14 @@ export function registerClaudeUriHandler(): vscode.Disposable {
 }
 
 /** Say what a resume link asked for and did not get, because a session was already running. */
-async function warnNotRun(ws: { name: string; path: string }, q: URLSearchParams): Promise<void> {
-  const session = q.get("mode") === "resume" ? q.get("session") : null;
-  const prompt = q.get("prompt");
+async function warnNotRun(ws: string, session: string | null, prompt: string | null) {
   const missed: string[] = [];
-  // OpenCode and Grok record no running session: with none known, it may well be the one asked for.
-  const running = sessionHolder(ws.path, null)?.id;
-  if (session && running && session !== running) missed.push(`session ${session} was not opened`);
+  if (session) missed.push(`session ${session} was not opened`);
   if (prompt) missed.push("the message was not sent");
   if (!missed.length) return;
   const copy = "Copy message";
   const pick = await vscode.window.showWarningMessage(
-    `werkmeister: ${ws.name} already has a session running, so ${missed.join(" and ")}.`,
+    `werkmeister: ${ws} already has a session running, so ${missed.join(" and ")}.`,
     ...(prompt ? [copy] : []),
   );
   if (prompt && pick === copy) await vscode.env.clipboard.writeText(prompt);
@@ -129,14 +128,17 @@ async function processes(): Promise<{ pid: number; ppid: number; args: string }[
 /**
  * Continue, the card's Open terminal, and the focus and resume links (SW-496): the terminal the workspace's session
  * runs in if this window has it, else a new one attached to its tmux session (SW-1609), else a warning when it runs
- * outside this window, else *command* (Continue) in a new one. True when a session was running, so *command* was not run.
+ * outside this window, else *command* (Continue) in a new one. With *session*, that session's terminal comes first.
+ * "started": *command* was run. Otherwise a session was already running: "other" when it is known not to be *session*.
  */
 export async function focusSessionTerminal(
   ws: { name: string; path: string },
   command = sessionCommand(ws, "continue"),
-): Promise<boolean> {
+  session: string | null = null,
+): Promise<"started" | "running" | "other"> {
   const attach = await tmuxAttachCommand(ws.name);
   const holder = sessionHolder(ws.path, null);
+  const askedPid = session ? readSessions(ws.path)[session]?.pid : undefined;
   // shortcut: core's `ps` and `lsof` may hang for minutes, so past 5 s a session with no record counts as none;
   // give the search its own timeout in core if a second session ever starts that way.
   const live =
@@ -166,8 +168,11 @@ export async function focusSessionTerminal(
     Date.now() - (launchedAt.get(t) ?? 0) > LAUNCH_MS &&
     !ps.some((p) => SESSION_PROGRAM.test(p.args) && runsIn(t, p.pid));
   const all = vscode.window.terminals;
+  const asked = all.find((t) => askedPid && runsIn(t, askedPid));
+  const held = all.find((t) => holder && runsIn(t, holder.pid));
   const open =
-    all.find((t) => holder && runsIn(t, holder.pid)) ??
+    asked ??
+    held ??
     liveSessionTerminal(all, ws.name, harnessIdOf(ws.path), idle) ??
     // A session whose hook recorded no pid; the cwd needs shell integration.
     (live && !holder
@@ -181,9 +186,12 @@ export async function focusSessionTerminal(
     );
   else {
     openClaudeTerminal(ws, command);
-    return false;
+    return "started";
   }
-  return true;
+  if (!session || !holder || holder.id === session || asked) return "running";
+  // A tab found by name or folder may run *session*, and so may tmux or another window while its process lives.
+  const other = open ? open === held : !askedPid || !parents.has(askedPid);
+  return other ? "other" : "running";
 }
 
 /**
