@@ -175,7 +175,7 @@ import { repoDirs } from "./standards.js";
 import { standardsEditBlocker } from "./standards_pr.js";
 import { STDIN_GUARD, TEMP_HOME_SCRIPT } from "./temp_home.js";
 import { readTurboTasks, recordTestRuns } from "./test_runs.js";
-import { childEnv, shellQuote, toolBin } from "./tool_bins.js";
+import { childEnv, shellQuote, stripAnsi, toolBin } from "./tool_bins.js";
 import { writeUsageSnapshot } from "./usage_snapshot.js";
 import { versionOnly } from "./version_bump.js";
 import { repoDir, repoRel } from "./workspace_layout.js";
@@ -4835,15 +4835,41 @@ const QUIET_MARKERS = ["<!-- werkmeister:quiet", "<!-- graphify-review-cap-notic
 // SW-1729: each message that names a push says when the gate follows it, as rule 5 does.
 const AFTER_REVIEW = "once its automated review is in (rule 5)";
 
-/** The first error lines of `gh run view --job <id> --log-failed`: `<job>\t<step>\t<time> <text>` per line. */
+const LOG_TIME = /^\d{4}-\d\d-\d\dT[\d:.]+Z ?/;
+// By line shape, as FAILING_TEST: a passing or skipped test's name can hold "fail" or "error" (SW-1746).
+const PASSING_TEST = /^\s*(?:\S+:\s+)?(?:ok \d+\b|[✓✔﹣] |# Subtest:|[#ℹ] fail 0\b)/;
+
+/** *lines* from the output of the step that failed first: a whole job's log starts with the steps that passed. */
+function fromFailedStep(lines: string[]): string[] {
+  const failedAt = lines.findIndex((l) => l.startsWith("##[error]"));
+  if (failedAt < 0) return lines;
+  let step = failedAt;
+  while (step >= 0 && !lines[step]?.startsWith("##[group]Run ")) step--;
+  // The group holds the step's own script and env, which can name errors too.
+  const output = step < 0 ? -1 : lines.indexOf("##[endgroup]", step);
+  return output < 0 || output > failedAt ? lines : lines.slice(output + 1);
+}
+
+/**
+ * The failed tests, the failed step's error lines, then the others, 20 at most, of a job's log: `gh run view --log-failed`'s
+ * `<job>\t<step>\t<time> <text>` per line, or the API's `<time> <text>`.
+ */
 export function failureExcerpt(log: string): string {
-  const text = log
-    .split("\n")
-    .map((l) => l.split("\t").slice(2).join("\t") || l)
-    .map((l) => l.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/, "").replace(/^##\[error\]/, "error: "))
-    .filter((l) => l.trim() && !/\bwarn(ing)?\b/i.test(l) && !/^##\[(end)?group\]/.test(l));
-  const errors = text.filter((l) => /error|fail|✖|not ok|assert/i.test(l));
-  return (errors.length ? errors.slice(0, 20) : text.slice(-20)).join("\n");
+  const lines = stripAnsi(log)
+    .split(/\r?\n/)
+    .map((l) => (LOG_TIME.test(l) ? l : l.split("\t").slice(2).join("\t") || l))
+    .map((l) => l.replace(LOG_TIME, ""));
+  const plain = (from: string[]) => from.map((l) => l.replace(/^##\[error\]/, "error: "));
+  const text = (from: string[]) =>
+    plain(from)
+      .filter((l) => l.trim() && !/\bwarn(ing)?\b/i.test(l) && !/^##\[(end)?group\]/.test(l))
+      .filter((l) => !PASSING_TEST.test(l));
+  const errorsIn = (from: string[]) =>
+    text(from).filter((l) => !FAILING_TEST.test(l) && /error|fail|✖|not ok|assert/i.test(l));
+  const failed = plain(lines).filter((l) => FAILING_TEST.test(l));
+  // The rest stays, after the failed step's own errors: the cause can be above that step (SW-1746).
+  const found = [...new Set([...failed, ...errorsIn(fromFailedStep(lines)), ...errorsIn(lines)])];
+  return (found.length ? found.slice(0, 20) : text(lines).slice(-20)).join("\n");
 }
 
 const indent = (s: string) =>
@@ -5255,10 +5281,17 @@ async function wakeEvents(
     announced.add(name);
     const link = c.detailsUrl ?? c.targetUrl ?? "";
     const job = /\/actions\/runs\/\d+\/job\/(\d+)/.exec(link)?.[1];
-    const log = job
-      ? await deps.run("gh", ["run", "view", "--job", job, "--log-failed", "--repo", repo])
-      : null;
-    const cause = log?.code === 0 ? failureExcerpt(log.stdout) : "";
+    // The second: while other jobs of the run still go, `run view` has no log, but the finished job's own is there (SW-1746).
+    const reads = [
+      ["run", "view", "--job", job ?? "", "--log-failed", "--repo", repo],
+      ["api", `repos/${repo}/actions/jobs/${job}/logs`],
+    ];
+    let cause = "";
+    for (const read of job ? reads : []) {
+      const log = await deps.run("gh", read);
+      cause = log.code === 0 ? failureExcerpt(log.stdout) : "";
+      if (cause) break;
+    }
     events.push({ kind: "check", name, cause: cause || `see ${link}` });
   }
   if (events.length) claim["notified_checks"] = `${head}: ${[...announced].sort().join(", ")}`;
