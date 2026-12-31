@@ -154,8 +154,8 @@ jobs:
 
   # SW-405: coverage for every package, as a job summary and artifacts. On a PR, SW-1129's drop check fails
   # the job when a package's lines % falls more than 1 point (SW-1152); it is not a required
-  # check. Main pushes skip it like `test`; the merge-queue run of that commit is main's baseline, the one a
-  # PR's summary compares against.
+  # check. Main pushes skip it like `test`; the merge-queue run of that commit is main's baseline, the one
+  # the summary of a PR merged into it compares against.
   coverage:
     needs: queued
     if: ${{ !cancelled() && github.event_name != 'push' && github.head_ref != 'changeset-release/main' }}
@@ -174,13 +174,28 @@ jobs:
       - run: pnpm turbo run build test:coverage --continue
       - run: sh scripts/require-clean-home.sh
         if: ${{ !cancelled() }}
-      - name: Baseline from the last merge-queue run
+      # SW-1716: the newest run can be for a main commit this job's code doesn't have, and its extra
+      # coverage then reads as a drop. Only ancestors of the tested commit are candidates.
+      - name: Baseline from the merge-queue run of the commit this was merged into
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          id=$(gh run list --workflow ci.yml --event merge_group --status success -L1 --json databaseId --jq '.[0].databaseId') &&
-            gh run download "$id" -n coverage-summary -D base || echo "no baseline"
+          # Not HEAD^: the checkout is one commit deep, so only the commit object still names its parents.
+          base=$(git cat-file commit HEAD | sed -n 's/^parent //p' | head -1)
+          shas=$(gh api "repos/$GITHUB_REPOSITORY/commits?sha=$base&per_page=100" --jq '.[].sha') || shas=
+          id=
+          for sha in $shas; do
+            # A PR's earlier commits have no run of their own. A failed lookup ends the search: an older baseline could be wrong.
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$sha&event=merge_group&status=success" \
+              --jq '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml")][0].id // empty') || { id=; break; }
+            [ -z "$id" ] || break
+          done
+          if [ -n "$id" ] && gh run download "$id" -n coverage-summary -D base; then
+            echo "baseline: run $id of $sha (merged into $base)"
+          else
+            echo "no baseline for $base"
+          fi
       - name: Job summary
         if: ${{ !cancelled() }}
         env:
