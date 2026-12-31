@@ -4993,7 +4993,7 @@ export interface ReviewThread {
 }
 
 const THREADS_QUERY =
-  "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){headRefOid headRefName reviewThreads(first:100){nodes{id isResolved isOutdated viewerCanResolve path comments(first:1){nodes{url diffHunk}}}}}}}";
+  "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){headRefOid headRefName isCrossRepository reviewThreads(first:100){nodes{id isResolved isOutdated viewerCanResolve path comments(first:1){nodes{url diffHunk}}}}}}}";
 
 /** *url*'s `owner/name` and PR number, or null when it is not a PR URL. */
 function prOfUrl(url: string): { repo: string; n: number } | null {
@@ -5006,7 +5006,7 @@ function prOfUrl(url: string): { repo: string; n: number } | null {
 export async function reviewThreads(
   url: string,
   deps: Pick<Deps, "run">,
-): Promise<{ head: string; branch: string; threads: ReviewThread[] } | string> {
+): Promise<{ head: string; branch: string; fork: boolean; threads: ReviewThread[] } | string> {
   const pr = prOfUrl(url);
   if (!pr) return `not a GitHub PR URL: ${url}`;
   const [o, r] = pr.repo.split("/") as [string, string];
@@ -5037,6 +5037,7 @@ export async function reviewThreads(
     return {
       head: String(p.headRefOid ?? ""),
       branch: String(p.headRefName ?? ""),
+      fork: Boolean(p.isCrossRepository),
       threads: nodes.map((t) => ({
         id: t.id,
         isResolved: t.isResolved,
@@ -5121,10 +5122,14 @@ export async function threadVerdict(
     return refuse(`${url} is not a PR on ${f.dir}'s origin (${slug ?? "origin unreadable"})`);
   const read = await reviewThreads(url, deps);
   if (typeof read === "string") return refuse(`review threads unread: ${read}`);
-  // ...and from the workspace's own branch.
-  if (read.branch !== String(f.fm["branch"] ?? "") || !isOwnBranch(read.branch, own, all))
+  // ...and from the workspace's own branch: a fork can have one of the same name (SW-1733).
+  const ours =
+    read.branch === String(f.fm["branch"] ?? "") &&
+    isOwnBranch(read.branch, own, all) &&
+    !read.fork;
+  if (!ours)
     return refuse(
-      `${url} is on ${read.branch || "no branch"}, not this workspace's own ${own} branch`,
+      `${url} is on ${read.fork ? "a fork's " : ""}${read.branch || "no branch"}, not this workspace's own ${own} branch`,
     );
   const t = read.threads.find((x) => x.id === id);
   if (!t) return refuse(`${id} is not a review thread on ${url}`);
