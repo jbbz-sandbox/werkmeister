@@ -204,11 +204,29 @@ test("SW-1742: a file that ends while the run isn't reading still reports every 
 });
 
 test("SW-1742: a file whose last tests are lost fails the run and is named", async (t) => {
-  const repo = fixtureRepo(t);
-  // Without the blocking writes, so the tail is lost as it was.
-  repo.put("scripts/blocking-stdout.cjs", "");
-  const { code, out } = await repo.run("isolated", stalledParent(repo));
-  assert.doesNotMatch(out, /^(#|ℹ) tests 400$/m, "the fixture lost no test");
+  const { put, run, putTest } = fixtureRepo(t);
+  // Drops what the file writes after its tenth result. A stalled parent loses the tail only when the pipe is full at the exit,
+  // which depends on the host and node version.
+  put(
+    "scripts/blocking-stdout.cjs",
+    `const { write } = process.stdout;
+let results = 0;
+if (process.env.NODE_TEST_CONTEXT)
+  process.stdout.write = (chunk, ...rest) => {
+    if (chunk.includes("test:pass")) results++;
+    return results > 10 || write.call(process.stdout, chunk, ...rest);
+  };
+`,
+  );
+  putTest(
+    "isolated",
+    `import { test } from "node:test";
+for (let i = 0; i < 100; i++) test("t" + i, () => {});
+`,
+  );
+  const { code, out } = await run("isolated");
+  const reported = Number(/^(?:#|ℹ) tests (\d+)$/m.exec(out)?.[1]);
+  assert.ok(reported > 1 && reported < 100, `${reported} of 100 tests reported`);
   assert.equal(code, 1, out.slice(-600));
   assert.match(out, /isolated\.test\.mjs: ended before reporting all its tests/);
 });
