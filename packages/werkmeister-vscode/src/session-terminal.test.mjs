@@ -329,7 +329,8 @@ test("a session running outside this window's terminals: a warning, and nothing 
 });
 
 test("resume link with the session running: its tab is shown, and the unsent message can be copied", async () => {
-  fakePs([200, SHELL, "claude"]);
+  recordSession();
+  fakePs([process.pid, SHELL, "claude"]);
   const tab = openTab();
   await vscodeWindow.open(resumeLink);
   assert.equal(tab.shown, 1);
@@ -337,6 +338,52 @@ test("resume link with the session running: its tab is shown, and the unsent mes
   await vscodeWindow.open(`${resumeLink}&prompt=go+on`);
   assert.equal(tab.shown, 2);
   assert.deepEqual(sent(), [[]]);
+  assert.match(vscodeWindow.warnings.join(), /running, so the message was not sent/);
+  assert.equal(globalThis.copied, "go on");
+});
+
+test("resume link for another session than the running one: its tab is shown, and a warning says so", async () => {
+  recordSession();
+  fakePs([process.pid, SHELL, "claude"]);
+  const tab = openTab();
+  await vscodeWindow.open(resumeLink.replace("s-1", "s-2"));
+  assert.equal(tab.shown, 1);
+  assert.deepEqual(sent(), [[]]);
+  assert.match(vscodeWindow.warnings.join(), /so session s-2 was not opened\./);
+  assert.equal(globalThis.copied, undefined);
+});
+
+test("resume link while a session of unknown id runs: it may be that one, so nothing says it was not opened", async () => {
+  fakePs([200, SHELL, "opencode"]);
+  const tab = openTab();
+  await vscodeWindow.open(resumeLink);
+  assert.equal(tab.shown, 1);
+  assert.deepEqual(vscodeWindow.warnings, []);
+});
+
+test("a session with no recorded pid and no tab of its own: a warning, and nothing starts", async () => {
+  globalThis.unrecorded = async () => "running";
+  fakePs([200, 999, "claude"]);
+  await focusSessionTerminal(ws);
+  assert.deepEqual(sent(), []);
+  assert.match(vscodeWindow.warnings.join(), /running outside/);
+});
+
+test("resume link with a message, the session outside this window: nothing starts, and it can be copied", async () => {
+  recordSession();
+  fakePs([process.pid, 999, "claude"]);
+  await vscodeWindow.open(`${resumeLink}&prompt=go+on`);
+  assert.deepEqual(sent(), []);
+  assert.match(vscodeWindow.warnings.join(), /running outside.*the message was not sent/);
+  assert.equal(globalThis.copied, "go on");
+});
+
+test("resume link with a message, the session in tmux: a tab attaches, and the message can be copied", async () => {
+  fakeTmux("sw-1_my_ws");
+  recordSession();
+  fakePs([process.pid, 999, "claude"]);
+  await vscodeWindow.open(`${resumeLink}&prompt=go+on`);
+  assert.deepEqual(sent(), [["tmux attach -t '=sw-1_my_ws'"]]);
   assert.match(vscodeWindow.warnings.join(), /the message was not sent/);
   assert.equal(globalThis.copied, "go on");
 });
