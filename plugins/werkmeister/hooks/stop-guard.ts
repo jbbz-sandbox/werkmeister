@@ -76,8 +76,9 @@ export async function stopGuard(
   const where = `${p} proposed item${p === 1 ? "" : "s"} in ${hits.map(([f]) => f).join(", ")}: `;
   // An autonomous run's self-check flips its own outputs; only a stop point's question goes to the person.
   const yml = await $.fs.read(`${root}/.werkmeister/workspace.yml`).catch(() => "");
+  // SW-1724: asked while a `!` command was pending, the agent opened a question over the prompt it is typed into.
   const parked =
-    "If the person parked this or left the review for later, leave it proposed and stop again.";
+    "If the person parked this, left the review for later or still has to run a `!` command whose result you need, leave it proposed and stop again.";
   const proposed = !p
     ? ""
     : /^autonomous:\s*true\b/m.test(yml)
@@ -85,7 +86,7 @@ export async function stopGuard(
       : `${where}walk them with AskUserQuestion (batches of 4, recommended first), then flip each to decided with the approved-in-chat note. ${parked}`;
   // The PR file's approval is the person's in every workspace, so it is never self-flipped.
   const draft = drafts.length
-    ? `Draft PR file ${drafts.join(", ")}: ask its approval with AskUserQuestion now, even while \`pr gate --tests\` still runs (say so in the question; \`pr open\` runs the gate again), then set status: approved.`
+    ? `Draft PR file ${drafts.join(", ")}: ask its approval with AskUserQuestion now, even while \`pr gate --tests\` still runs (say so in the question; \`pr open\` runs the gate again), then set status: approved. If the person still has to run a \`!\` command whose result you need, leave it draft and stop again.`
     : "";
   return [proposed, draft].filter(Boolean).join(" ");
 }

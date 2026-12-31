@@ -1003,7 +1003,7 @@ test("human checks ask through the harness's question tool, or a numbered block 
     dirs.push(bugRoot, bugStd);
     // SW-1371: a hand-off a decision rests on goes first, alone; its dependent decisions wait for its result.
     const handoffFirst = (call) =>
-      `When a decision rests on a hand-off, ask that hand-off first, alone, ${call} that gives the exact command or check, and ask the decisions that depend on it only after its result is in; the other decisions may stay in one batch.`;
+      `When a decision rests on a hand-off, do that hand-off first, alone: a same-session \`!\` command as above, with no question, any other ${call} that gives the exact command or check. Ask the decisions that depend on it only after its result is in; the other decisions may stay in one batch.`;
     assert.match(claude.contracts[0], /^# 01_research/);
     // SW-1240: the PR file's approval is asked in the turn it is written, even while the gate runs.
     assert.match(

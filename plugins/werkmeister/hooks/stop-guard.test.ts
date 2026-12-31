@@ -44,7 +44,7 @@ test("a proposed item blocks the stop (SW-1157)", async ($, on) => {
   seed(on, PROPOSED);
   const r = await $.classic.Stop({ stop_hook_active: false, cwd: WS });
   expect(r.block).toBe(
-    "1 proposed item in stages/01_research/output/decisions.md: walk them with AskUserQuestion (batches of 4, recommended first), then flip each to decided with the approved-in-chat note. If the person parked this or left the review for later, leave it proposed and stop again.",
+    "1 proposed item in stages/01_research/output/decisions.md: walk them with AskUserQuestion (batches of 4, recommended first), then flip each to decided with the approved-in-chat note. If the person parked this, left the review for later or still has to run a `!` command whose result you need, leave it proposed and stop again.",
   );
 });
 
@@ -147,6 +147,10 @@ test("a draft PR file blocks the stop and the message names it (SW-1240)", async
     new RegExp(`^Draft PR file ${PR_REL}: ask its approval with AskUserQuestion`),
   );
   expect(r.block).toContain("even while `pr gate --tests` still runs");
+  // SW-1724: a question would open over the prompt the command is typed into.
+  expect(r.block).toContain(
+    "If the person still has to run a `!` command whose result you need, leave it draft and stop again.",
+  );
 });
 
 test("once the question is answered and the file reads approved, the stop goes through (SW-1240)", async ($, on) => {
@@ -237,6 +241,6 @@ for (const yml of ["", "autonomous: true\n"])
   test(`the ask says to leave a parked review proposed (${yml.trim() || "interactive"}, SW-1556)`, async ($, on) => {
     seed(on, PROPOSED, yml);
     expect((await $.classic.Stop({ stop_hook_active: false, cwd: WS })).block).toContain(
-      "If the person parked this or left the review for later, leave it proposed and stop again.",
+      "If the person parked this, left the review for later or still has to run a `!` command whose result you need, leave it proposed and stop again.",
     );
   });

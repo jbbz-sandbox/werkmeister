@@ -921,6 +921,28 @@ test("SW-807: each bugfix contract lists its own pre-approved commands and steer
   );
 });
 
+// SW-1724: a finished contract also says to ask before ending the turn, so it must say which line wins.
+test("SW-1724: a pending same-session ! command wins over a contract's ask-before-ending lines", async () => {
+  await withIcmWorkspace(
+    async (root, ctx) => {
+      icm.init(ctx);
+      const contract = (d) => fs.readFileSync(path.join(root, "stages", d, "CONTEXT.md"), "utf8");
+      assert.match(contract("03_exercise"), /Before ending the turn, `grep -l "status: proposed"/);
+      assert.match(
+        contract("04_propose"),
+        /never end the turn on a draft PR file|Before ending the turn/,
+      );
+      for (const d of ["01_reproduce", "02_fix", "03_exercise", "04_propose"])
+        assert.match(
+          contract(d),
+          /A `!` command for this same session: .* end the turn with no question, .* This wins over every line that says to ask before ending the turn, in this file or another\./,
+          d,
+        );
+    },
+    { inputs: { work_type: "bugfix" } },
+  );
+});
+
 // SW-1145: a `!` command left mid-reply read as Idle; a hand-off asked through the tool reads Needs you.
 for (const autonomous of ["true", "false"])
   test(`SW-1145: every stage contract routes a hand-off to the person through the question tool (autonomous: ${autonomous})`, async () => {
@@ -930,7 +952,7 @@ for (const autonomous of ["true", "false"])
         for (const d of ["01_reproduce", "02_fix", "03_exercise", "04_propose"])
           assert.match(
             fs.readFileSync(path.join(root, "stages", d, "CONTEXT.md"), "utf8"),
-            /^- A step only the person can take \(a manual step, a `!` command for them to run, a browser or host check you can't run\) is a hand-off: put each `!` or terminal command on its own line in your reply first, for copying, then ask for its result through `AskUserQuestion`; the question must repeat the exact, complete command, .* and say where to run it \(which machine, which terminal\), but never carries it alone\. When the command writes a log, .* a missing log means it did not run \(SW-1566\)\. A sentence in a reply, without the question, is not a hand-off\. When a decision rests on a hand-off, .* the other decisions may stay in one batch\.$/m,
+            /^- A step only the person can take \(a manual step, a `!` command for them to run, a browser or host check you can't run\) is a hand-off: put each `!` or terminal command on its own line in your reply first, for copying, .* Any other hand-off \(a command for another terminal or machine, a manual step, or a browser, device or host check with no `!` command\): ask for its result through `AskUserQuestion`; the question must repeat the exact, complete command, .* and say where to run it \(which machine, which terminal\), but never carries it alone\. When the command writes a log, .* a missing log means it did not run \(SW-1566\)\. In this second case a sentence in a reply, without the question, is not a hand-off\. When a decision rests on a hand-off, .* the other decisions may stay in one batch\.$/m,
             d,
           );
       },
