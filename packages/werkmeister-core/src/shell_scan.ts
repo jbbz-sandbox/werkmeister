@@ -39,6 +39,8 @@ export const EXEC_OPTIONS = new Map([
 /** A shell or subshell: a `cd` holds for the commands of its own scope and the scopes inside it. */
 export interface Scope {
   parent?: Scope;
+  /** For a heredoc's body, the words of the command whose shell runs it (`HOME=x bash`). */
+  fedTo?: string[];
 }
 
 export interface SimpleCommand {
@@ -91,7 +93,7 @@ class Scan {
   private writes: string[] = [];
   private word: string | null = null;
   private redirect: "" | "in" | "out" = "";
-  private heredocs: { delim: string; tabs: boolean; code: boolean }[] = [];
+  private heredocs: { delim: string; tabs: boolean; fedTo: string[] | null }[] = [];
 
   constructor(
     private readonly s: string,
@@ -250,11 +252,11 @@ class Scan {
     const { words } = this;
     const k = programAt(words);
     const code = k >= 0 && SHELLS.has(path.posix.basename(words[k])) && !words.includes("-c");
-    this.heredocs.push({ delim: m[2], tabs, code });
+    this.heredocs.push({ delim: m[2], tabs, fedTo: code ? words : null });
     this.i += m[0].length;
   }
 
-  private heredocBody(h: { delim: string; tabs: boolean; code: boolean }): void {
+  private heredocBody(h: { delim: string; tabs: boolean; fedTo: string[] | null }): void {
     const body: string[] = [];
     while (this.i < this.s.length) {
       const end = this.lineEnd();
@@ -263,6 +265,7 @@ class Scan {
       if ((h.tabs ? line.replace(/^\t+/, "") : line) === h.delim) break;
       body.push(line);
     }
-    if (h.code) new Scan(body.join("\n"), 0, "", this.out, { parent: this.scope }).run();
+    const { fedTo } = h;
+    if (fedTo) new Scan(body.join("\n"), 0, "", this.out, { parent: this.scope, fedTo }).run();
   }
 }
