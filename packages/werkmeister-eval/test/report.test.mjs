@@ -139,6 +139,29 @@ test("a trial with no scored file stays undecided, also when a rule only asks wh
   assert.deepEqual([f.applied, f.undecided], [[0, 3], 3]);
 });
 
+test("caseRows: each arm's applied of valid trials, and a note when the row can't show an effect", () => {
+  const id = "service/missing-record";
+  const trials = (arm, applied, extra) => cell(arm, id, applied, { kind: "plain", n: 4, ...extra });
+  const rows = (...cells) => report.caseRows(CASES, [[id, "plain"]], cells.flat());
+
+  const invalid = trials("F", 4, { valid: false });
+  const otherKind = trials("F", 4, { kind: "conflict" });
+  assert.deepEqual(rows(trials("A", 1), trials("F", 3), trials("J", 4), invalid, otherKind), [
+    { case: id, kind: "plain", arms: { A: [1, 4], F: [3, 4], J: [4, 4] }, note: "" },
+  ]);
+  assert.match(rows(trials("A", 2), trials("F", 4))[0].note, /^can't show an effect/);
+  assert.equal(rows(trials("F", 4))[0].note, "no control result");
+  assert.throws(
+    () =>
+      report.caseRows(
+        CASES,
+        [],
+        trials("A", 1).map((r) => ({ ...r, bait: "service/nope" })),
+      ),
+    /needs the case service\/nope with a plain task/,
+  );
+});
+
 test("task 3 is scored by the wording its trial ran", () => {
   const now = {
     n: 1,

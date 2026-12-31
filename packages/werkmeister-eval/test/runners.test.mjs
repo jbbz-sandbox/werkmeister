@@ -3,6 +3,8 @@
 // Run: pnpm run build && node --test test/runners.test.mjs
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 
 const { claude } = await import("../dist/standards-delivery/runners/claude.js");
@@ -40,6 +42,36 @@ test("codex: calls from the session file, where the stream leaves out the blocke
     [],
     "the stream alone has no calls",
   );
+});
+
+test("codex: the session file is found by its thread id, and a missing one is no calls", async () => {
+  const before = process.env.CODEX_HOME;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "w9r-sd-codex-"));
+  process.env.CODEX_HOME = home;
+  try {
+    assert.equal(await codex.collect(stream("codex.jsonl"), "/proj"), "", "no sessions folder");
+    const day = path.join(home, "sessions", "2026", "12", "24");
+    fs.mkdirSync(day, { recursive: true });
+    fs.writeFileSync(path.join(day, "rollout-other.jsonl"), "other");
+    assert.equal(await codex.collect(stream("codex.jsonl"), "/proj"), "", "another thread's file");
+    const thread = "01a2a8f7-9b0f-79b1-a5e6-83e7891051ab";
+    fs.writeFileSync(path.join(day, `rollout-${thread}.jsonl`), stream("codex.rollout.jsonl"));
+    const found = await codex.collect(stream("codex.jsonl"), "/proj");
+    assert.equal(codex.parse(stream("codex.jsonl"), found).calls.length, 2);
+    assert.equal(await codex.collect("", "/proj"), "", "a run that never started");
+  } finally {
+    if (before === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = before;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("codex: a trial can write only in its project and reaches none of the person's MCP servers", () => {
+  const argv = codex.command("the task", "m", "/proj");
+  const after = (flag) => argv[argv.indexOf(flag) + 1];
+  assert.deepEqual([after("-s"), after("-C"), after("-m")], ["workspace-write", "/proj", "m"]);
+  assert.equal(after("-c"), "mcp_servers={}");
+  assert.equal(argv.at(-1), "the task");
 });
 
 test("grok: the denied write and the retry", () => {
