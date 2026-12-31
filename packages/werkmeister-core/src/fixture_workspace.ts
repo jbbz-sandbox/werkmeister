@@ -206,6 +206,8 @@ export interface Fixture {
 
 export const FIXTURE_FEATURE = "demo";
 export const FIXTURE_BRANCH = "me/demo";
+/** The workspace folder's own branch, as `workspace new` names it: no other counts as its record (SW-1731). */
+export const FIXTURE_RECORD_BRANCH = `${os.userInfo().username}/${FIXTURE_FEATURE}`;
 export const FIXTURE_REPO_SLUG = "o/app";
 /** The `session` option's Claude Code session id. */
 export const FIXTURE_SESSION = "00000000-0000-4000-8000-000000000922";
@@ -590,7 +592,7 @@ ${standardsDir ? `  standards_dir: ${JSON.stringify(standardsDir)}\n` : ""}${YAM
   let applyFragmentChange: (() => void) | undefined;
   let release: { mergeSha: string; head: string; files: string[] } | undefined;
   // pr push takes only the workspace's own <os user>/<workspace> branch (pushOne); the clone keeps me/demo.
-  const branch = opts.worktrees ? `${os.userInfo().username}/${FIXTURE_FEATURE}` : FIXTURE_BRANCH;
+  const branch = opts.worktrees ? FIXTURE_RECORD_BRANCH : FIXTURE_BRANCH;
   for (const { name, change, conflict } of repos) {
     // Ends in owner/repo.git so originSlug matches the PR file's repo: (SW-381).
     const remote = path.join(root, "remotes", "o", `${name}.git`);
@@ -698,16 +700,23 @@ ${standardsDir ? `  standards_dir: ${JSON.stringify(standardsDir)}\n` : ""}${YAM
     path.join(workspace, ".gitignore"),
     opts.codeDir ? `/${REPOS_DIR}/\n` : repos.map((r) => `/${r.name}/\n`).join(""),
   );
-  git(workspace, "init", "-q", "-b", FIXTURE_BRANCH);
+  // Its first commit is `main`, for the clone's origin/HEAD: a create cuts the new record branch from it.
+  git(workspace, "init", "-q", "-b", "main");
   git(workspace, "add", "-A");
   git(workspace, "commit", "-q", "-m", "record");
-  git(workspace, "remote", "add", "origin", record);
-  git(workspace, "push", "-q", "-u", "origin", FIXTURE_BRANCH);
-  if (opts.workspaceRepo !== false) {
-    // A `main` for the clone's origin/HEAD: a create cuts the new record branch from it.
-    git(workspace, "push", "-q", "origin", `${FIXTURE_BRANCH}:main`);
-    git(root, "clone", "-q", record, path.join(root, "repos", "ws"));
-  }
+  git(workspace, "push", "-q", record, "main");
+  // `record` is no name `workspace new` looks for, so it finds no clone.
+  const clone = path.join(root, "repos", opts.workspaceRepo === false ? "record" : "ws");
+  git(root, "clone", "-q", record, clone);
+  // `worktree add` takes no folder with files in it: add an empty one, then move its `.git` here.
+  const empty = path.join(root, "record-worktree", FIXTURE_FEATURE);
+  git(clone, "worktree", "add", "-q", "--no-checkout", "-b", FIXTURE_RECORD_BRANCH, empty);
+  fs.rmSync(path.join(workspace, ".git"), { recursive: true });
+  fs.renameSync(path.join(empty, ".git"), path.join(workspace, ".git"));
+  fs.rmSync(path.dirname(empty), { recursive: true });
+  git(clone, "worktree", "repair", workspace);
+  git(workspace, "reset", "-q");
+  git(workspace, "push", "-q", "-u", "origin", FIXTURE_RECORD_BRANCH);
 
   const leases: Record<string, { slot: number; workspace: string }> = {};
   if (opts.slotsFull) {

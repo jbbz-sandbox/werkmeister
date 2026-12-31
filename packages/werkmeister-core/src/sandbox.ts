@@ -165,6 +165,7 @@ import {
   originBase,
   removalBlockers,
 } from "./pr_state.js";
+import { type RecordGit, recordGit } from "./record_git.js";
 import { workspaceServices } from "./registry_sync.js";
 import { collectingReporter, info, warn, withReporter } from "./reporter.js";
 import { DAEMON_SUPERVISOR_ENV, DASHBOARD, status as webStatus } from "./web_servers.js";
@@ -3064,6 +3065,11 @@ function gitErrorLine(text: string): string {
     .replace(/\s+/g, " ");
 }
 
+const noRepository = (dir: string) => ({
+  ok: false,
+  message: `${path.basename(dir)}: no git repository (no .git in ${dir}), so nothing here can be committed or pushed`,
+});
+
 /**
  * Hand a worktree's branch off to the remote: commit tracked changes, then push
  * the branch (set upstream). This is the "handoff" — after it nothing is lost
@@ -3078,23 +3084,21 @@ export async function commitAndPush(
   message = `chore: handoff ${path.basename(dir)} before workspace teardown`,
   // Only these paths (relative to *dir*), e.g. the PR files a record commit is about; default: every tracked change.
   paths: string[] = [],
-  opts: { keepDir?: string; push?: boolean } = {},
+  opts: { keepDir?: string; push?: boolean; record?: RecordGit } = {},
 ): Promise<{ ok: boolean; message: string }> {
   const label = path.basename(dir);
+  const git = (...args: string[]) =>
+    runCapture("git", ["-C", dir, ...args], undefined, opts.record?.pin);
   // SW-1309: a plain folder (no clone at create) read as a detached HEAD. Its own .git, not a parent's.
-  if (!existsSync(path.join(dir, ".git")))
-    return {
-      ok: false,
-      message: `${label}: no git repository (no .git in ${dir}), so nothing here can be committed or pushed`,
-    };
-  const br = await runCapture("git", ["-C", dir, "rev-parse", "--abbrev-ref", "HEAD"]).catch(
-    () => null,
-  );
+  if (!existsSync(path.join(dir, ".git"))) return noRepository(dir);
+  const br = await git("rev-parse", "--abbrev-ref", "HEAD").catch(() => null);
   const branch = br && br.code === 0 ? stripAnsi(br.stdout).trim() : null;
+  if (opts.record && (!branch || branch === "HEAD"))
+    return { ok: false, message: `${label}: no branch to push (its HEAD changed meanwhile)` };
   if (!branch || branch === "HEAD") {
     // SW-372: after a merge a code worktree can be left detached at the base with its
     // branch deleted. Clean and already on origin it has nothing to lose: pass it.
-    const st = await runCapture("git", ["-C", dir, "status", "--porcelain"]).catch(() => null);
+    const st = await git("status", "--porcelain").catch(() => null);
     const base = await originBase(dir);
     const ahead = await commitsAhead(dir, base);
     if (st?.code === 0 && !st.stdout.trim() && ahead === 0)
@@ -3117,21 +3121,14 @@ export async function commitAndPush(
   // `-f`: a pre-SW-401 .gitignore still ignores the named gate logs, and git refuses the whole add (SW-407).
   // Commit only if something is staged (`diff --cached --quiet` exits 1 when there is).
   const only = paths.length ? ["--", ...paths] : [];
-  await runCapture("git", [
-    "-C",
-    dir,
-    "add",
-    ...(paths.length ? ["-A", "-f", ...only] : ["-u"]),
-  ]).catch(() => {});
-  const staged = await runCapture("git", ["-C", dir, "diff", "--cached", "--quiet", ...only]).catch(
-    () => null,
-  );
+  const add = paths.length ? ["-A", "-f", ...only] : ["-u", "--", "."];
+  await git("add", ...add, ...(opts.record?.skip ?? [])).catch(() => {});
+  const staged = await git("diff", "--cached", "--quiet", ...only).catch(() => null);
   const lines: string[] = [];
   const committed = staged?.code === 1;
   if (committed) {
-    const c = await runCapture("git", ["-C", dir, "commit", "-m", message, ...only]).catch(
-      () => null,
-    );
+    // --allow-empty: a commit that finds no change prints a status, which runs git in each submodule (SW-1731).
+    const c = await git("commit", "--allow-empty", "-m", message, ...only).catch(() => null);
     if (c?.code !== 0) {
       return {
         ok: false,
@@ -3139,7 +3136,7 @@ export async function commitAndPush(
       };
     }
     if (!paths.length) {
-      const stat = await runCapture("git", ["-C", dir, "show", "--stat", "--format=", "HEAD"]);
+      const stat = await git("show", "--stat", "--format=", "HEAD");
       lines.push(
         `  committed ${message}:`,
         ...stripAnsi(stat.stdout)
@@ -3151,7 +3148,7 @@ export async function commitAndPush(
   }
   const keepDir = opts.keepDir ?? path.join(sandboxHome(), "handoff");
   if (!paths.length) {
-    const kept = await keepUntracked(dir, path.join(keepDir, `${label}.tgz`));
+    const kept = await keepUntracked(dir, path.join(keepDir, `${label}.tgz`), git);
     if (typeof kept === "string") return { ok: false, message: `${label}: ${kept}` };
     if (kept.length)
       lines.push(
@@ -3167,7 +3164,7 @@ export async function commitAndPush(
   if (opts.push === false) {
     if (!committed) return status("nothing to hand off (not pushed)");
     const patch = path.join(keepDir, `${label}.patch`);
-    const fp = await runCapture("git", ["-C", dir, "format-patch", "-1", "--binary", "--stdout"]);
+    const fp = await git("format-patch", "-1", "--binary", "--stdout");
     try {
       if (fp.code !== 0) throw new Error(gitErrorLine(fp.stderr));
       await fs.mkdir(keepDir, { recursive: true });
@@ -3188,25 +3185,18 @@ export async function commitAndPush(
   // lacks commits we hold, so genuinely un-pushed work still blocks deletion.
   const remoteRef = `origin/${branch}`;
   const hasRemote =
-    (
-      await runCapture("git", ["-C", dir, "rev-parse", "--verify", "--quiet", remoteRef]).catch(
-        () => null,
-      )
-    )?.code === 0;
+    (await git("rev-parse", "--verify", "--quiet", remoteRef).catch(() => null))?.code === 0;
   if (hasRemote) {
-    const ahead = await runCapture("git", [
-      "-C",
-      dir,
-      "rev-list",
-      "--count",
-      `${remoteRef}..HEAD`,
-    ]).catch(() => null);
+    const ahead = await git("rev-list", "--count", `${remoteRef}..HEAD`).catch(() => null);
     if (ahead && ahead.code === 0 && stripAnsi(ahead.stdout).trim() === "0") {
       return status(`nothing to hand off (${branch} already on origin)`);
     }
   }
 
-  const p = await runCapture("git", ["-C", dir, "push", "-u", "origin", branch]).catch(() => null);
+  // The owner's config can make a push run git in each submodule, whose config the workspace writes (SW-1731).
+  // Only for the record: in a code worktree that setting keeps close-out from deleting unpushed submodule commits.
+  const alone = opts.record ? ["--no-recurse-submodules"] : [];
+  const p = await git("push", ...alone, "-u", "origin", branch).catch(() => null);
   if (p?.code !== 0) {
     return {
       ok: false,
@@ -3216,19 +3206,30 @@ export async function commitAndPush(
   return status(`pushed ${branch}`);
 }
 
+/** {@link commitAndPush} for a workspace's own folder: refused, with no git run, when its `.git` was swapped (SW-1731). */
+export async function commitAndPushRecord(
+  ws: string,
+  message?: string,
+  paths?: string[],
+  opts: { keepDir?: string; push?: boolean } = {},
+): Promise<{ ok: boolean; message: string }> {
+  const record = recordGit(ws);
+  // Not left to commitAndPush, which looks again: a `.git` put there meanwhile would run unchecked.
+  if (!record) return noRepository(ws);
+  if ("why" in record) return { ok: false, message: `${path.basename(ws)}: ${record.why}` };
+  return commitAndPush(ws, message, paths, { ...opts, record });
+}
+
 /**
  * Tar *dir*'s untracked, non-ignored files to *tarball* so the teardown that
  * follows can't lose them. Returns the files kept, or why it failed.
  */
-async function keepUntracked(dir: string, tarball: string): Promise<string[] | string> {
-  const ls = await runCapture("git", [
-    "-C",
-    dir,
-    "ls-files",
-    "--others",
-    "--exclude-standard",
-    "-z",
-  ]);
+async function keepUntracked(
+  dir: string,
+  tarball: string,
+  git: (...args: string[]) => ReturnType<typeof runCapture>,
+): Promise<string[] | string> {
+  const ls = await git("ls-files", "--others", "--exclude-standard", "-z");
   if (ls.code !== 0) return `could not list untracked files — ${gitErrorLine(ls.stderr)}`;
   const files = ls.stdout.split("\0").filter(Boolean);
   if (!files.length) return [];
@@ -3267,6 +3268,9 @@ export async function removeWorkspace(
   opts: { abandon?: string; closedOut?: boolean } = {},
 ): Promise<{ command: string; output: string; path: string }> {
   const target = await resolveWorkspaceDir(name);
+  const record = recordGit(target);
+  if (record && "why" in record)
+    throw new WorkspaceError(`Workspace '${name}' NOT deleted — ${target}: ${record.why}`);
   if (!opts.closedOut) {
     const blockers = await removalBlockers(target, await listRepoWorktrees(target));
     if (blockers.length && !opts.abandon?.trim()) {
@@ -3290,7 +3294,7 @@ export async function removeWorkspace(
   // close-out writes closeout.md and the usage (SW-206), context (SW-318) and coverage (SW-405) snapshots just before
   // this, and postmortem.md (SW-108) may be uncommitted; all belong on the record branch, but the
   // handoff only commits tracked changes, so stage them by name (docs/workspace-lifecycle.md).
-  for (const record of [
+  for (const file of [
     "closeout.md",
     "postmortem.md",
     "usage.md",
@@ -3301,11 +3305,20 @@ export async function removeWorkspace(
     "logs/werkmeister.jsonl",
     "coverage.json",
   ])
-    if (existsSync(path.join(target, record)))
-      await runCapture("git", ["-C", target, "add", "--", record]).catch(() => {});
+    if (record && existsSync(path.join(target, file)))
+      await runCapture(
+        "git",
+        ["-C", target, "add", "--", file, ...record.skip],
+        undefined,
+        record.pin,
+      ).catch(() => {});
   const pushes = [];
   for (const wt of worktrees) {
-    const push = !(abandoned && wt !== target && (await commitsAhead(wt)) === 0);
+    if (wt === target) {
+      pushes.push(await commitAndPushRecord(wt, undefined, [], { keepDir }));
+      continue;
+    }
+    const push = !(abandoned && (await commitsAhead(wt)) === 0);
     pushes.push(await commitAndPush(wt, undefined, [], { keepDir, push }));
   }
   parts.push(...pushes.map((p) => p.message));

@@ -4138,6 +4138,7 @@ const inWorkspacesRoot = (ws, fn) =>
 test("removeWorkspace refuses while a PR is open, before touching anything", async () => {
   const ws = icmWorkspace({ files: { app: prFile({ status: "open", extra: "url: u\n" }) } });
   fs.mkdirSync(path.join(ws, "app", ".git"), { recursive: true });
+  fs.rmdirSync(path.join(ws, ".git")); // the helper's empty one is refused first (SW-1731)
   try {
     const err = await inWorkspacesRoot(ws, (name) =>
       removeWorkspace(name).then(

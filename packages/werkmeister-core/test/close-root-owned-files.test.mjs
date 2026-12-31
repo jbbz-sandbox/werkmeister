@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import { collectingReporter, withReporter } from "../dist/reporter.js";
-import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+import { asRecordWorktree, pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
 
 pinWerkmeisterRoot();
 Object.assign(process.env, {
@@ -45,6 +45,7 @@ async function close({ foreign, runExit = 0 }) {
   git(ws, "remote", "add", "origin", path.join(tmp, "record.git"));
   git(ws, "add", "compose.yml");
   git(ws, "commit", "-qm", "record");
+  asRecordWorktree(ws, path.join(tmp, "repos"));
   fs.writeFileSync(
     path.join(bin, "docker"),
     [

@@ -7,7 +7,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { FIXTURE_BRANCH, FIXTURE_SESSION, fixturePreset } from "../dist/fixture_workspace.js";
+import {
+  FIXTURE_RECORD_BRANCH,
+  FIXTURE_SESSION,
+  fixturePreset,
+} from "../dist/fixture_workspace.js";
 import { startIssue } from "../dist/issue_status.js";
 import { createLogger, machineLogPath } from "../dist/logger.js";
 import { metricsPath, recordEvent, runTag } from "../dist/metrics.js";
@@ -339,7 +343,7 @@ test("close-out pushes this workspace's metrics slice on the record branch to it
       recordEvent({ event: "issue.start", workspace: "other", ticket: "SW-3" });
       await closeOut("demo", { abandon: "fixture probe" });
       const origin = path.join(fx.root, "remotes", "o", "ws.git");
-      const pushed = git(origin, "show", `${FIXTURE_BRANCH}:metrics.jsonl`).split("\n");
+      const pushed = git(origin, "show", `${FIXTURE_RECORD_BRANCH}:metrics.jsonl`).split("\n");
       // The slice also holds init's own timing (SW-404); the point here is which workspace's events.
       assert.deepEqual(
         pushed.map((l) => [JSON.parse(l).workspace, JSON.parse(l).event]),
@@ -386,7 +390,7 @@ test("close-out pushes this run's log as logs/werkmeister.jsonl, scrubbed, on th
       );
       await closeOut("demo", { abandon: "fixture probe" });
       const origin = path.join(fx.root, "remotes", "o", "ws.git");
-      const pushed = git(origin, "show", `${FIXTURE_BRANCH}:logs/werkmeister.jsonl`);
+      const pushed = git(origin, "show", `${FIXTURE_RECORD_BRANCH}:logs/werkmeister.jsonl`);
       const msgs = pushed
         .split("\n")
         .filter(Boolean)

@@ -146,7 +146,7 @@ import {
 import { info, warn } from "./reporter.js";
 import { loadNote } from "./resources.js";
 import {
-  commitAndPush,
+  commitAndPushRecord,
   listRepoWorktrees,
   listWorkspaces,
   removeWorkspace,
@@ -383,7 +383,7 @@ export function defaultDeps(opts: { detached?: boolean } = {}): Deps {
     services: loadServices(),
     archetypes: loadArchetypes(),
     repos: loadReposConfig(),
-    commitRecord: commitAndPush,
+    commitRecord: commitAndPushRecord,
     remove: (name, abandoned) =>
       removeWorkspace(name, {
         closedOut: true,
