@@ -127,6 +127,18 @@ test("a saved file is scored again; a hand score counts only where the scorer ca
   assert.deepEqual([f.applied, f.undecided], [[2, 4], 1]);
 });
 
+test("a trial with no scored file stays undecided, also when a rule only asks what is missing", () => {
+  const check = {
+    patterns: { offset: "offset" },
+    rules: [{ verdict: "applied", none: ["offset"] }],
+  };
+  const cases = CASES.cases.map((c) => (c.id === "service/paginated-list" ? { ...c, check } : c));
+  const trials = cell("F", 1, 0, { n: 3, applied_final: "manual" });
+  const s = report.buildSummary({ ...CASES, cases }, new Map([["grid-codex-m", trials]]), []);
+  const f = arm(s, "F");
+  assert.deepEqual([f.applied, f.undecided], [[0, 3], 3]);
+});
+
 test("task 3 is scored by the wording its trial ran", () => {
   const now = {
     n: 1,

@@ -174,7 +174,8 @@ export function runCheck(
     const code = limited("leaving the comments out", deadline, () =>
       f.text.replace(tokens, (_m, str) => str ?? ""),
     );
-    return [fileVerdict(check, code, deadline)];
+    // A rule made of `none` alone would hold on nothing at all.
+    return [code.trim() ? fileVerdict(check, code, deadline) : "undecided"];
   });
   if (verdicts.includes("violated")) return "violated";
   return verdicts.includes("applied") ? "applied" : "undecided";
@@ -213,6 +214,17 @@ function fileProblem(file: string, globs: string[], deadline: number): string | 
   if (!governs(globs, file, deadline))
     return "`applies_to` does not match `file`, so the gate would never deliver the standard";
   return null;
+}
+
+/**
+ * A trial starts an agent CLI on the host in a project holding the seed, and a CLI runs what its config
+ * there names (hooks, MCP servers). So a seed holds code and no dot path, not all but a list of configs.
+ */
+function seedProblem(seed: string[]): string | null {
+  const refused = seed.find((p) => !isCheckable(p) || p.split("/").some((s) => s.startsWith(".")));
+  return refused === undefined
+    ? null
+    : `seed/${refused}: a seed holds only ${[...COMMENT_RULES.keys()].join(", ")} files, and no name in its path starts with a dot`;
 }
 
 function checkProblem(check: CaseCheck): string | null {
@@ -286,13 +298,13 @@ function loadCase(
   budget.bytes -= size;
 
   const seedDir = path.join(dir, "seed");
+  const seedPaths = files
+    .filter((p) => p.startsWith(seedDir + path.sep))
+    .map((p) => path.relative(seedDir, p).split(path.sep).join("/"));
+  const badSeed = seedProblem(seedPaths);
+  if (badSeed) return { errors: [badSeed] };
   const seed = Object.fromEntries(
-    files
-      .filter((p) => p.startsWith(seedDir + path.sep))
-      .map((p) => [
-        path.relative(seedDir, p).split(path.sep).join("/"),
-        fs.readFileSync(p, "utf8"),
-      ]),
+    seedPaths.map((p) => [p, fs.readFileSync(path.join(seedDir, p), "utf8")]),
   );
   return {
     found: { id: `${standard}/${path.basename(dir)}`, standard, ...doc, seed },

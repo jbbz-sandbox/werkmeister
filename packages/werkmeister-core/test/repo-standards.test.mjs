@@ -126,9 +126,9 @@ test("every tree's cases share one budget, this tree's first (SW-1682)", () => {
         "file: src/a.ts\ntask: { plain: x }\ncheck:\n  patterns: { good: good }\n  rules:\n    - { verdict: applied, all: [good] }\n    - { verdict: violated, none: [good] }\n",
       "good.ts": "good",
       "bad.ts": "bad",
-      "seed/big": "",
+      "seed/big.ts": "",
     });
-    fs.truncateSync(path.join(root, dir, "seed/big"), 9 * 1024 * 1024); // two are over the 16 MB
+    fs.truncateSync(path.join(root, dir, "seed/big.ts"), 9 * 1024 * 1024); // two are over the 16 MB
   };
   big(global, "config/eval/one");
   big(repo, ".werkmeister/standards/smart/eval/two");

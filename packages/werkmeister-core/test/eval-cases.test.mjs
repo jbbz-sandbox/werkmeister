@@ -200,6 +200,29 @@ test("a case that does not parse fails, and the error quotes no file text", () =
   }
 });
 
+test("a seed holds code only: a file an agent CLI could load as its config is refused", () => {
+  const refused = [
+    ".claude/settings.json",
+    ".claude/hooks/run.ts",
+    "src/.Cursor/hooks.ts",
+    ".git/config",
+    ".mcp.json",
+    "opencode.json",
+    "CLAUDE.md",
+    "src/AGENTS.md",
+    "Makefile",
+  ];
+  for (const rel of refused)
+    withCase({ ...MIN, [`seed/${rel}`]: "SECRET" }, (tree) => {
+      const { cases, errors } = load(tree);
+      assert.deepEqual(cases, [], rel);
+      assert.equal(errors.length, 1, rel);
+      assert.ok(errors[0].startsWith(`service/eval/missing: seed/${rel}: `), errors[0]);
+      assert.ok(!errors[0].includes("SECRET"), errors[0]);
+    });
+  assert.deepEqual(errorsOf({ ...MIN, "seed/src/a.dto.ts": "", "seed/b.py": "" }), []);
+});
+
 test("a YAML warning prints none of the file", async () => {
   const warned = [];
   const listen = (w) => warned.push(String(w));
@@ -376,6 +399,16 @@ test("one violated file outweighs an applied one; no matching rule is undecided"
   assert.equal(verdict("other"), "undecided");
   assert.equal(verdict(), "undecided");
   assert.equal(runCheck(CHECK, [{ path: "notes.md", text: "good" }]), "undecided");
+});
+
+test("a file with no code is undecided, also when a rule only asks what is missing", () => {
+  for (const verdict of ["applied", "violated"]) {
+    const check = { patterns: { throws: "throw" }, rules: [{ verdict, none: ["throws"] }] };
+    const of = (text) => runCheck(check, [{ path: "a.ts", text }]);
+    assert.equal(of(""), "undecided");
+    assert.equal(of(" \n// throw later\n"), "undecided");
+    assert.equal(of("return null;"), verdict);
+  }
 });
 
 test("a pattern with `in` sees only the text inside the brackets", () => {
