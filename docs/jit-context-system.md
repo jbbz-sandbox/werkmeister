@@ -546,7 +546,7 @@ Harness 10's TypeScript successor runs on every harness: [Context engineering fo
 | 6 | Loaded→applied baseline | 9/9 applied vs 0/9 control across 3 standards (Haiku) |
 | 7 | Post-compaction re-inject | summary-only re-anchor fails under conflicting task nudge (0/3 even enriched); precedence directive is the required ingredient |
 | 9 | Gate deny-payload efficacy | ungated floor 0/3; the deny payload (summary + precedence, **no standard body**) reached 7/9 vs harness-6's 9/9 loaded ceiling, and 8/9 with the full body added — a real lift on every bait, short of the ceiling on the one bait whose numeric idiom the summary never names |
-| 10 | Eight delivery mechanisms, one task set | the gate's summary alone applied 0/70 on Haiku and on Sonnet, against row 9's 7/9; gate + installed skills 47/70 Haiku, 54/70 Sonnet; Sonnet loaded skills from descriptions in 62/70, against row 2 |
+| 10 | Eight delivery mechanisms, one task set | the gate's summary alone applied 7/70 on Haiku and 1/70 on Sonnet, all on task 3, against row 9's 7/9; gate + installed skills 56/70 Haiku, 62/70 Sonnet; Sonnet loaded skills from descriptions in 62/70, against row 2 ([rescored 2026-12-30](context-engineering-for-code-standards.md#harness-10-claude-code-december-2026)) |
 | 11 | Rules plus a gate (Haiku) | pointing at a rule already loaded adds nothing (10/30, same as rules alone); full body in the deny 16/30, with 5 trials unscored |
 
 Known-unmeasured: whether agents invoke `w9r-implement` unprompted in production sessions;
