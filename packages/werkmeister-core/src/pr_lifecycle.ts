@@ -105,7 +105,7 @@ import {
 } from "./metrics.js";
 import { openDecisions } from "./notes.js";
 import { prRulesPath } from "./pr_guard.js";
-import { OWN_FOOTER, releaseHold } from "./pr_hold.js";
+import { OWN_FOOTER, readyAgain, releaseHold } from "./pr_hold.js";
 import {
   abandonWorkspace,
   branchTakenBy,
@@ -4919,13 +4919,12 @@ const threadSteps = (e: Extract<WakeEvent, { kind: "review" }>) =>
 // SW-1696: PRs merged while the fix was still local, since nothing on them said it was coming.
 const holdSteps = (events: WakeEvent[]) => {
   const repo = events.find((e) => e.kind === "review" && e.repo) as { repo?: string } | undefined;
-  const hold = `werkmeister pr hold ${repo?.repo ? `${repo.repo} ` : ""}`;
   return [
     "",
     "  If it needs a code change, first show that the PR is not ready to merge, from the workspace root:",
-    `    ${hold}"<what you are fixing>"`,
-    `  werkmeister pr push marks it ready again; after a plain git push, or when nothing changes: ${hold}--done`,
-    "  A pr push for something else first (a rebase, a failed check) does too: then run pr hold again.",
+    `    werkmeister pr hold ${repo?.repo ? `${repo.repo} ` : ""}"<what you are fixing>"`,
+    readyAgain(repo?.repo),
+    "  A pr push for something else first (a rebase, a failed check) also marks it ready: then run pr hold again.",
   ].join("\n");
 };
 

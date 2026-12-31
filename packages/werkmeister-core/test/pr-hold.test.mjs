@@ -158,7 +158,7 @@ test("a draft someone else made, or a `hold:` PR, never becomes ready through pr
     const r = await holdPr(theirs.ws, "app", { reason: WHY }, theirs.d);
     assert.equal(r.ok, true, r.lines.join("\n"));
     assert.match(r.lines.join("\n"), /already a draft, so it stays one/);
-    assert.doesNotMatch(r.lines.join("\n"), /marks it ready again/);
+    assert.doesNotMatch(r.lines.join("\n"), /ready again/);
     assert.equal(theirs.fm().fixing, undefined);
     await holdPr(theirs.ws, "app", { done: true }, theirs.d);
     assert.equal(theirs.state.isDraft, true);
