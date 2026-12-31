@@ -32,7 +32,7 @@ repo:
   # SW-1269: lint:workflows is actionlint (WASM, pinned in package.json) on .github/workflows; .github runs no service tests, so this is its only check.
   lint: pnpm run licenses && pnpm exec biome ci --diagnostic-level=error . && pnpm run lint:workflows && pnpm --filter werkmeister-core run docs:links && pnpm --filter werkmeister-core run docs:sdk && pnpm turbo run build --filter=werkmeister && pnpm run docs:check && pnpm run name:check
   # Changes here touch no service, so the gate runs no service tests for them.
-  # scripts/: its tests and checks all run in the lint row above (licenses, docs:check, name:check); SW-563.
+  # scripts/: its tests and checks run in the lint row above (licenses, docs:check, name:check), except the files path_mappings names; SW-563.
   # biome.jsonc: only the lint row reads it (SW-1489).
   # Anything else outside a service's `path` still touches every service, and the gate's tests row names it.
   no_service_paths: [.changeset, .gitignore, README.md, .github, .vscode, .claude, scripts, bin, LICENSE, NOTICE, .git-blame-ignore-revs, biome.jsonc]
@@ -41,6 +41,9 @@ repo:
     apps/cli: werkmeister-core # core is bundled into the CLI, so one row tests both; core's `test:` has the filters
     apps/werkmeister-mcp: werkmeister-core # ships inside the CLI (dist/mcp.js)
     .gitattributes: werkmeister-core # SW-1489: core's snapshot-merge tests read it
+    # SW-1742: core's force-exit.test.mjs is their only test.
+    scripts/blocking-stdout.cjs: werkmeister-core
+    scripts/complete-files-reporter.mjs: werkmeister-core
     docs: docs-site # SW-644: the site builds from docs/, so a docs change runs its build and dead-link check
     plugins: werkmeister-core # plugin tests live in core; core's row also runs the plugin's typecheck + test (SW-580)
     # SW-1087: its importers; the MCP app and the plugin's copy are tested in core's row.

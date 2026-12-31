@@ -347,6 +347,12 @@ test("docs/ maps to docs-site and is not a no-service path (SW-644)", () => {
   assert.ok(!fragment.repo.no_service_paths.includes("docs"));
 });
 
+// SW-1742: scripts/ is a no-service path, but only core's force-exit.test.mjs tests these two.
+test("the scripts run-tests.sh loads into node map to core's row (SW-1742)", () => {
+  for (const script of ["scripts/blocking-stdout.cjs", "scripts/complete-files-reporter.mjs"])
+    assert.equal(fragment.repo.path_mappings[script], "werkmeister-core", script);
+});
+
 // SW-1083: in the container a host absolute path is not under /app, so the text says to pass it relative.
 test("core validate says the fixture's file flags take a path relative to the worktree (SW-1083)", () => {
   assert.match(
