@@ -113,6 +113,7 @@ import {
   _INPUT_FIELDS,
   _WORKSPACE_CONFIG_NAMES,
   expandUserPath,
+  loadConfigFile,
   loadSandboxServiceConfigs,
   loadWorkspaceConfig,
   readModel,
@@ -318,7 +319,7 @@ const _WORKSPACE_CONFIG_HEADER =
 export function writeWorkspaceConfig(
   workspaceRoot: string,
   resolved: Record<string, string>,
-  { runId = false }: { runId?: boolean } = {},
+  { runId = false, standardsOverride }: { runId?: boolean; standardsOverride?: unknown } = {},
 ): void {
   if (Object.keys(resolved).length === 0) {
     return;
@@ -363,6 +364,7 @@ export function writeWorkspaceConfig(
   // The run's id on its metrics events (SW-1140): made once by init, kept by every rerun. Not
   // from migrate, which writes other workspaces' files: theirs come from their own next init.
   if (runId) merged["run_id"] ??= randomUUID();
+  if (standardsOverride !== undefined) merged["standards_override"] = standardsOverride;
   const body = YAML.stringify(merged, { sortMapEntries: true, blockQuote: "literal" });
   const serialized = _WORKSPACE_CONFIG_HEADER + body;
   if (fs.existsSync(target) && fs.readFileSync(target, "utf8") === serialized) {
@@ -872,7 +874,14 @@ async function initWorkspaceUntimed(
   }
   // 2a. Persist resolved inputs to .werkmeister/workspace.yml BEFORE writing any
   // other file — the durable source of truth. A no-op when unchanged.
-  writeWorkspaceConfig(workspaceRoot, inputs, { runId: true });
+  // SW-1711: every reader of the override, this run's context layer included, takes it from the saved file, so one
+  // given in --config or WERKMEISTER_WORKSPACE_CONFIG is saved too. Not `env_vars`: it can hold secrets, and the
+  // file is committed.
+  const given = loadConfigFile(workspaceRoot, (args["config_file"] as string | null) ?? null, true);
+  writeWorkspaceConfig(workspaceRoot, inputs, {
+    runId: true,
+    standardsOverride: given["standards_override"],
+  });
 
   // 2b. The issue copy (.werkmeister/issue.md): handed over at creation, refreshed on request, else read back.
   const project = inputs["project"] ?? "";
