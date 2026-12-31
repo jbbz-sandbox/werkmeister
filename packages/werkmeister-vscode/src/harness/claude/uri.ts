@@ -1,6 +1,6 @@
 /**
  * Parse `vscode://jbbz.werkmeister-vscode/<claude|reconcile>?…` (SW-195), the
- * URI werkmeister-core's `launcher.ts` builds. No `vscode` import, so `node --test`
+ * URI werkmeister-core's `launcher.ts` builds, and `/focus?workspace=…` (SW-496). No `vscode` import, so `node --test`
  * covers it. A URI is untrusted input (any app or page can open one): only a
  * workspace *name* and a reconcile *slug* are accepted, never a path or a command.
  * The Remote Control name is the matched workspace's, never the query's (SW-499).
@@ -16,18 +16,18 @@ export function sessionTabName(workspace: string): string {
 }
 
 /**
- * The workspace's session terminal in this window, or undefined. An exited one doesn't count, so
- * Continue opens a new one (SW-693). The second name is the one tabs had before SW-864.
- * shortcut: found by name, so a renamed terminal, or one whose session exited to a shell, isn't
- * told apart; track pids if that is ever seen.
+ * The workspace's session terminal in this window by its name, or undefined. An exited one doesn't
+ * count, so Continue opens a new one (SW-693), nor does an *idle* one, whose session exited to its
+ * shell (SW-496). The second name is the one tabs had before SW-864.
  */
 export function liveSessionTerminal<T extends { name: string; exitStatus: unknown }>(
   terminals: readonly T[],
   workspace: string,
   harness: string,
+  idle: (terminal: T) => boolean,
 ): T | undefined {
   const names = [sessionTabName(workspace), `${harness} ${workspace}`];
-  return terminals.find((t) => t.exitStatus === undefined && names.includes(t.name));
+  return terminals.find((t) => t.exitStatus === undefined && names.includes(t.name) && !idle(t));
 }
 
 /** POSIX single-quote escaping — the integrated terminal is a shell, not execFile. */
@@ -37,6 +37,7 @@ export function shellQuote(s: string): string {
 
 export type Launch =
   | { kind: "claude"; workspace: string; command: string }
+  | { kind: "focus"; workspace: string }
   | { kind: "reconcile"; slug: string };
 
 const SESSION_RE = /^[\w-]+$/;
@@ -71,9 +72,11 @@ export function parseLaunchUri(
     if (!SLUG_RE.test(slug)) throw new Error(`Bad reconcile slug: ${JSON.stringify(slug)}`);
     return { kind: "reconcile", slug };
   }
-  if (uriPath !== "/claude") throw new Error(`Unknown werkmeister URI path: ${uriPath}`);
+  if (uriPath !== "/claude" && uriPath !== "/focus")
+    throw new Error(`Unknown werkmeister URI path: ${uriPath}`);
   const workspace = q.get("workspace") ?? "";
   if (!workspace) throw new Error("Missing workspace name");
+  if (uriPath === "/focus") return { kind: "focus", workspace };
   const mode = q.get("mode");
   const session = q.get("session") ?? "";
   if (mode !== "new" && mode !== "continue" && mode !== "resume")

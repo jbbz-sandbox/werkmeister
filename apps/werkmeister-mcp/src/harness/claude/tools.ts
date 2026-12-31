@@ -261,7 +261,11 @@ export function registerClaudeTools(
         prompt: z
           .string()
           .optional()
-          .describe("Text sent as the first message of the opened session."),
+          .describe(
+            "Text sent as the first message of the opened session. When it opens in VS Code and the " +
+              "workspace's session is already running, there or elsewhere, the text is not sent: " +
+              "the person gets a warning instead.",
+          ),
       },
       annotations: { readOnlyHint: false },
       outputSchema: z.object({

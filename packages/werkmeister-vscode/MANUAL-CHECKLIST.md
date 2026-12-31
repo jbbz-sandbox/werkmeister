@@ -250,7 +250,10 @@ status and progress bar: click it to see the rest.
   `claude --continue`, its tab named `SW-864 · vscode-ui-revamp` (issue key first). Click it again: the
   same terminal takes focus, no second one opens. A `claude <workspace>` tab left open from before
   SW-864 is focused too. With the workspace's tmux session running, as `/next-wave` starts it on Linux, the
-  new terminal runs `tmux attach` instead and shows that session (SW-1609). A Needs-you card's button is the primary-coloured **Answer in terminal**.
+  new terminal runs `tmux attach` instead and shows that session (SW-1609). Quit Claude in the tab, leaving its
+  shell open, wait 15 seconds and click again: a new tab opens, since the old one runs no session (SW-496). With
+  the session running in another window or app, a warning says so and nothing opens. The link
+  `vscode://jbbz.werkmeister-vscode/focus?workspace=<name>` does the same as the button. A Needs-you card's button is the primary-coloured **Answer in terminal**.
 - **Start work / Pause / Resume.** These act on the run, not on containers. A workspace nobody has
   started has only ▶ Start work, no Open terminal (SW-1052): click it and a `claude <workspace>` terminal opens
   with the starting prompt already sent. A live run has ⏸ Pause, which holds the session and freezes

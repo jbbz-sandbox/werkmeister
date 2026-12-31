@@ -119,13 +119,27 @@ test("liveSessionTerminal: the workspace's open session terminal, never an exite
   const live = { name, exitStatus: undefined };
   const exited = { name, exitStatus: { code: 0 } };
   const other = { name: sessionTabName("sw-1-other"), exitStatus: undefined };
-  assert.equal(liveSessionTerminal([other, live], "sw-693-continue", "claude"), live);
-  assert.equal(liveSessionTerminal([other], "sw-693-continue", "claude"), undefined);
-  assert.equal(liveSessionTerminal([exited], "sw-693-continue", "claude"), undefined);
+  const busy = () => false;
+  assert.equal(liveSessionTerminal([other, live], "sw-693-continue", "claude", busy), live);
+  assert.equal(liveSessionTerminal([other], "sw-693-continue", "claude", busy), undefined);
+  assert.equal(liveSessionTerminal([exited], "sw-693-continue", "claude", busy), undefined);
   const old = { name: "codex sw-693-continue", exitStatus: undefined };
   assert.equal(
-    liveSessionTerminal([old], "sw-693-continue", "codex"),
+    liveSessionTerminal([old], "sw-693-continue", "codex", busy),
     old,
     "a pre-SW-864 tab name",
   );
+  // SW-496: the shell is open but its session has ended; a second tab of the name still runs one.
+  const idle = { name, exitStatus: undefined };
+  const isIdle = (term) => term === idle;
+  assert.equal(liveSessionTerminal([idle], "sw-693-continue", "claude", isIdle), undefined);
+  assert.equal(liveSessionTerminal([idle, live], "sw-693-continue", "claude", isIdle), live);
+});
+
+test("SW-496: /focus takes a workspace name and nothing else", () => {
+  assert.deepEqual(parse("/focus", "workspace=ws&prompt=hi&mode=new"), {
+    kind: "focus",
+    workspace: "ws",
+  });
+  assert.throws(() => parse("/focus", ""), /Missing workspace/);
 });

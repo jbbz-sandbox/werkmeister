@@ -1,8 +1,17 @@
 /** A workspace session in a VS Code terminal (SW-187; every harness through its adapter since SW-1465): Continue, New Session and the URI handler. */
+import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
 import * as vscode from "vscode";
-import { listWorkspaces, reconcileLaunch, startArgs, tmuxAttachCommand } from "werkmeister-core";
+import {
+  listWorkspaces,
+  reconcileLaunch,
+  sessionLive,
+  startArgs,
+  tmuxAttachCommand,
+} from "werkmeister-core";
+import { sessionHolder } from "werkmeister-core/agent_state";
 import { sessionsFull } from "werkmeister-core/budget_status";
 import { harness } from "werkmeister-core/harness";
 import { harnessFor, harnessIdOf } from "werkmeister-core/harness_layout";
@@ -21,9 +30,14 @@ export function openClaudeTerminal(ws: { name: string; path: string }, command: 
     iconPath: new vscode.ThemeIcon("terminal"),
   });
   trackSessionTerminal(term, ws.path);
+  launchedAt.set(term, Date.now());
   term.sendText(command, true);
   term.show();
 }
+
+/** When each session terminal was opened: until its shell has started the command, it looks like one whose session exited. */
+const launchedAt = new WeakMap<vscode.Terminal, number>();
+const LAUNCH_MS = 15_000;
 
 /** `vscode://jbbz.werkmeister-vscode/…` from werkmeister-core's claude-resume / pr-reconcile (SW-195). */
 export function registerClaudeUriHandler(): vscode.Disposable {
@@ -54,7 +68,24 @@ export function registerClaudeUriHandler(): vscode.Disposable {
           return;
         }
         if (!ws) throw new Error(`No workspace named ${JSON.stringify(launch.workspace)}`);
-        openClaudeTerminal({ name: ws.name, path: ws.path }, launch.command);
+        if (launch.kind === "focus") {
+          await focusSessionTerminal(ws);
+          return;
+        }
+        const q = new URLSearchParams(uri.query);
+        if (q.get("mode") === "new") {
+          openClaudeTerminal(ws, launch.command);
+          return;
+        }
+        const prompt = q.get("prompt");
+        if ((await focusSessionTerminal(ws, launch.command)) && prompt) {
+          const copy = "Copy message";
+          const pick = await vscode.window.showWarningMessage(
+            `werkmeister: ${ws.name}'s session is already running, so the message was not sent to it.`,
+            copy,
+          );
+          if (pick === copy) await vscode.env.clipboard.writeText(prompt);
+        }
       } catch (e) {
         void vscode.window.showErrorMessage(`werkmeister: ${(e as Error).message}`);
       }
@@ -63,16 +94,86 @@ export function registerClaudeUriHandler(): vscode.Disposable {
 }
 
 /**
- * Continue and the card's Open terminal: the workspace's live session terminal if this window has one, else a new one
- * attached to its tmux session (SW-1609), else Continue in a new one.
+ * What runs in a session terminal: a harness, or tmux showing one.
+ * shortcut: a list, as no adapter names its program; add a new harness's here, or its tabs read as ended.
  */
-export async function focusSessionTerminal(ws: { name: string; path: string }): Promise<void> {
-  // Before the terminals are read: a second press during this wait must find the first one's terminal.
+const SESSION_PROGRAM = /(^|[\s/])(claude|codex|opencode|grok|tmux)(\s|$)/;
+
+/** Every process, or null when `ps` fails: that is "unknown", not "none running". */
+async function processes(): Promise<{ pid: number; ppid: number; args: string }[] | null> {
+  try {
+    const { stdout } = await promisify(execFile)("ps", ["-axo", "pid=,ppid=,args="], {
+      timeout: 2_000,
+      maxBuffer: 16 * 1024 * 1024, // args hold whole starting prompts
+    });
+    return [...stdout.matchAll(/^\s*(\d+)\s+(\d+)\s+(.*)$/gm)].map((m) => ({
+      pid: Number(m[1]),
+      ppid: Number(m[2]),
+      args: m[3],
+    }));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Continue, the card's Open terminal, and the focus and resume links (SW-496): the terminal the workspace's session
+ * runs in if this window has it, else a new one attached to its tmux session (SW-1609), else a warning when it runs
+ * outside this window, else *command* (Continue) in a new one. True when a session was running, so *command* was not run.
+ */
+export async function focusSessionTerminal(
+  ws: { name: string; path: string },
+  command = sessionCommand(ws, "continue"),
+): Promise<boolean> {
   const attach = await tmuxAttachCommand(ws.name);
-  const open = liveSessionTerminal(vscode.window.terminals, ws.name, harnessIdOf(ws.path));
+  const holder = sessionHolder(ws.path, null);
+  // shortcut: core's `ps` and `lsof` may hang for minutes, so past 5 s a session with no record counts as none;
+  // give the search its own timeout in core if a second session ever starts that way.
+  const live =
+    holder !== null || (await Promise.race([sessionLive(ws.path), delay(5_000, null)])) !== null;
+  const ps = await processes();
+  const shells = new Map(
+    await Promise.all(
+      vscode.window.terminals.map(
+        // A terminal whose shell never started may never report a pid.
+        async (t) => [t, await Promise.race([t.processId, delay(1_000, undefined)])] as const,
+      ),
+    ),
+  );
+
+  // No await from here on: a second press must find the terminal the first one opened.
+  const parents = new Map(ps?.map((p) => [p.pid, p.ppid]));
+  // Any depth: `exec claude` is the tab's own process, and npm's `codex` runs under `node` under the shell.
+  const runsIn = (t: vscode.Terminal, pid: number) => {
+    const shell = shells.get(t);
+    for (let p: number | undefined = pid; p && shell; p = parents.get(p))
+      if (p === shell) return true;
+    return false;
+  };
+  const idle = (t: vscode.Terminal) =>
+    ps !== null &&
+    shells.get(t) !== undefined &&
+    Date.now() - (launchedAt.get(t) ?? 0) > LAUNCH_MS &&
+    !ps.some((p) => SESSION_PROGRAM.test(p.args) && runsIn(t, p.pid));
+  const all = vscode.window.terminals;
+  const open =
+    all.find((t) => holder && runsIn(t, holder.pid)) ??
+    liveSessionTerminal(all, ws.name, harnessIdOf(ws.path), idle) ??
+    // A session whose hook recorded no pid; the cwd needs shell integration.
+    (live && !holder
+      ? all.find((t) => t.shellIntegration?.cwd?.fsPath === ws.path && !idle(t))
+      : undefined);
   if (open) open.show();
   else if (attach) openClaudeTerminal(ws, attach);
-  else openSessionTerminal(ws, "continue");
+  else if (live)
+    void vscode.window.showWarningMessage(
+      `werkmeister: ${ws.name} already has a session running outside this window's terminals.`,
+    );
+  else {
+    openClaudeTerminal(ws, command);
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -126,8 +227,8 @@ export function openSessionTerminal(
   ws: { name: string; path: string },
   mode: Exclude<SessionMode, "resume">,
 ): void {
-  const command = harnessFor(ws.path).resumeCommand(null, null, undefined, {
-    last: mode === "continue",
-  });
-  openClaudeTerminal(ws, command);
+  openClaudeTerminal(ws, sessionCommand(ws, mode));
 }
+
+const sessionCommand = (ws: { path: string }, mode: Exclude<SessionMode, "resume">) =>
+  harnessFor(ws.path).resumeCommand(null, null, undefined, { last: mode === "continue" });

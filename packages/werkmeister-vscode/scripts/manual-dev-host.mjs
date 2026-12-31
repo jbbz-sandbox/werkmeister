@@ -5,7 +5,7 @@
 // - WERKMEISTER_HOST is a fake daemon on 127.0.0.1 that answers status, resources, intercepts and the
 //   event stream from the fixture and 501s every other tool. Without it a temp HOME still reaches the real daemon's 127.0.0.1:3002.
 // - WERKMEISTER_BIN (and `werkmeister`, `w9r`, `claude`, `codex`, `opencode` on PATH) are stubs that log
-//   their argv and exit 0, so Up, Stop, Restart, Close out and session terminals reach nothing real.
+//   their argv and exit 0 (a harness in a terminal: once you press Ctrl-C or Ctrl-D), so Up, Stop, Restart, Close out and session terminals reach nothing real.
 // - HOME, WERKMEISTER_WORKSPACES_ROOT (one folder per fixture row, holding its stage outputs and, on
 //   some, git repos with a branch to review; the path is printed), --user-data-dir and --extensions-dir are
 //   temp; every inherited WERKMEISTER_* is dropped and WERKMEISTER_FIXTURE=1 is set.
@@ -115,7 +115,9 @@ export function prepare(kind, daemonUrl, base = tmpdir()) {
   writeFileSync(log, "");
   for (const name of ["werkmeister", "w9r", "claude", "codex", "opencode"]) {
     const stub = join(dirs.bin, name);
-    writeFileSync(stub, `#!/bin/sh\nprintf '%s %s\\n' ${name} "$*" >> '${log}'\n`);
+    // A harness runs until it is quit (Ctrl-C or Ctrl-D): a terminal whose session has ended is not reused (SW-496).
+    const stay = name === "werkmeister" || name === "w9r" ? "" : "[ ! -t 0 ] || cat\n";
+    writeFileSync(stub, `#!/bin/sh\nprintf '%s %s\\n' ${name} "$*" >> '${log}'\n${stay}`);
     chmodSync(stub, 0o755);
   }
   // None of the caller's WERKMEISTER_* gets through: an exported WERKMEISTER_WORKSPACES_ROOT or
