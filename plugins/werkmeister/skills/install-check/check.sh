@@ -85,6 +85,7 @@ if [ ! -f "$CLI/dist/main.js" ] || [ -n "$newer" ] || [ $moved = 1 ]; then
     if out="$(cd "$REPO" && corepack pnpm install --frozen-lockfile 2>&1 && $build 2>&1)"; then
       echo "FIX   corepack pnpm install --frozen-lockfile && $build"
     else
+      build_failed=1
       echo "ERROR rebuild failed: $(grep -m3 -iE 'error' <<<"$out" | tr '\n' ' ')"
     fi
   fi
@@ -128,19 +129,42 @@ else ok "no marketplace werkmeister plugin installed"; fi
 cmd="$(node -e 'console.log(require(process.argv[1]).mcpServers.werkmeister.command)' "$PLUGIN/.mcp.json" 2>/dev/null)"
 [ "$cmd" = werkmeister ] && ok "plugin MCP runs '$cmd mcp' from PATH" || bad "plugin MCP command is '$cmd' (expected werkmeister)"
 
-# 6. VS Code extension is not older than its source. --fix only reports;
-# --pull, the person's own rebuild, reinstalls it.
-ext="$(ls -td "$HOME"/.vscode/extensions/jbbz.werkmeister-vscode-* 2>/dev/null | head -1)"
-if [ -n "$ext" ]; then
-  newer="$(find "$REPO/packages/werkmeister-vscode/src" -type f -newer "$ext" 2>/dev/null | head -1)"
+# 6. VS Code extension is not older than its source, or that of the packages its esbuild.mjs bundles
+# in. VS Code Remote installs to ~/.vscode-server (SW-1720). --fix only reports; --pull, the
+# person's own rebuild, reinstalls it.
+ext_dirs=("$HOME/.vscode/extensions" "$HOME/.vscode-server/extensions")
+ext_install="corepack pnpm --filter werkmeister-vscode install:local"
+# By hand, core's dist may be old too: build first, but never the CLI or MCP server a wave is running on.
+ext_run="cd $REPO && corepack pnpm turbo run build --filter=werkmeister-vscode && $ext_install"
+# Sets ext, the newest install in $1, and newer, a source file changed since.
+ext_state() {
+  ext="$(ls -td "$1"/jbbz.werkmeister-vscode-* 2>/dev/null | head -1)"; newer=""
+  [ -z "$ext" ] || newer="$(find "$REPO"/packages/werkmeister-{vscode,core,ui}/src -type f -newer "$ext" 2>/dev/null | head -1)"
+}
+ext_found=0; stale=()
+for d in "${ext_dirs[@]}"; do
+  ext_state "$d"
+  [ -n "$ext" ] || continue
+  ext_found=1
   if [ -n "$newer" ]; then
-    bad "VS Code extension ${ext##*/} is older than $newer (run: pnpm --filter werkmeister-vscode install:local)"
-    if [ $PULL = 1 ]; then
-      if out="$(cd "$REPO" && corepack pnpm --filter werkmeister-vscode install:local 2>&1)"; then
-        echo "FIX   corepack pnpm --filter werkmeister-vscode install:local (reload the VS Code window to load it)"
-      else echo "ERROR VS Code extension install failed: $(grep -m3 -iE 'error' <<<"$out" | tr '\n' ' ')"; fi
-    fi
-  else ok "VS Code extension ${ext##*/} is up to date"; fi
+    stale+=("$d")
+    bad "VS Code extension ${ext##*/} in $d is older than $newer (run: $ext_run)"
+  else ok "VS Code extension ${ext##*/} in $d is up to date"; fi
+done
+[ $ext_found = 1 ] || ok "no VS Code extension installed, so none checked (looked in ${ext_dirs[0]} and ${ext_dirs[1]})"
+if [ $PULL = 1 ] && [ ${#stale[@]} -gt 0 ]; then
+  # An install now would bundle the old packages and still look new to the next check.
+  if [ "${build_failed:-0}" = 1 ]; then echo "ERROR VS Code extension not reinstalled: the rebuild failed"
+  # Outside a VS Code terminal, VS Code Remote's `code` only prints that it can't run, and exits 0.
+  elif ! [[ "$(code --version 2>/dev/null)" =~ ^[0-9] ]]; then
+    echo "ERROR VS Code extension not reinstalled: \`code\` isn't usable from this shell; in VS Code's own terminal, run: $ext_run"
+  elif out="$(cd "$REPO" && $ext_install 2>&1)"; then
+    for d in "${stale[@]}"; do
+      ext_state "$d"
+      if [ -z "$newer" ]; then echo "FIX   $ext_install, into $d (reload the VS Code window to load it)"
+      else echo "ERROR VS Code extension in $d is still old: \`code\` here installs elsewhere; in the terminal of the VS Code that uses it, run: $ext_run"; fi
+    done
+  else echo "ERROR VS Code extension install failed: $(grep -m3 -iE 'error' <<<"$out" | tr '\n' ' ')(in VS Code's own terminal, run: $ext_run)"; fi
 fi
 
 # 7. --pull: regenerate the registry from the repos' fragments, then restart the daemon on the new build.

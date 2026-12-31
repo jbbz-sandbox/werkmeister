@@ -125,4 +125,4 @@ Then tell the person to:
 - open a new shell
 - not run `npm i -g werkmeister` or `npx werkmeister machine setup` on this machine: either one replaces the link
 
-To update later, run `check.sh --pull` with no feature workspace mid-run, then step 7 again if the extension changed.
+To update later, run `check.sh --pull` with no feature workspace mid-run. It also reinstalls a stale VS Code extension, or prints the command to run in VS Code's own terminal.

@@ -139,8 +139,9 @@ bash plugins/werkmeister/skills/install-check/check.sh --pull
 ```
 
 Run it between waves of work, because it changes the CLI under running
-workspaces. On a remote machine, repeat step 5 as well: the script only finds an
-extension under `~/.vscode`.
+workspaces. On a remote machine, run it in VS Code's own terminal, so that it can
+also reinstall the VS Code extension. Anywhere else, it prints the command to run
+there.
 
 After a pull without a rebuild, the CLI keeps running the old bundle. It prints a
 one-line warning on stderr that names both commits and the rebuild command,

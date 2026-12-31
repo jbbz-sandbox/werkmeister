@@ -30,7 +30,7 @@ Run the check first and show the person its output. If it finds drift, ask befor
 | `CLAUDE_CODE_PLUGIN_DIRS` in `~/.claude/settings.json` includes `plugins/werkmeister` | adds it, and sets `CLAUDE_CODE_PLUGIN_DIR_WATCH=1` |
 | No marketplace `werkmeister@…` plugin installed | reports only: `claude plugin uninstall werkmeister` (ask the person first) |
 | Plugin `.mcp.json` runs `werkmeister` from PATH | reports only |
-| No file in `packages/werkmeister-vscode/src` is newer than the installed `~/.vscode/extensions/jbbz.werkmeister-vscode-*` | reports only; `--pull` runs `corepack pnpm --filter werkmeister-vscode install:local` (reload the VS Code window after) |
+| No file in the `src` of `packages/werkmeister-vscode`, or of the `werkmeister-core` and `werkmeister-ui` it bundles, is newer than the `jbbz.werkmeister-vscode-*` installed in `~/.vscode/extensions` or `~/.vscode-server/extensions` (VS Code Remote). Each folder that has it is checked; when neither does, an `OK` line says so | reports only; `--pull` runs `corepack pnpm --filter werkmeister-vscode install:local` (reload the VS Code window after). When `code` isn't usable from the shell (VS Code Remote's works only in VS Code's own terminal), or it updated another folder, an `ERROR` line gives the command to run there |
 
 `--pull` then runs `werkmeister registry sync` (a pull can change a repo's `.werkmeister/services.yaml` fragment) and `werkmeister daemon restart`, so the daemon serves the new build without waiting to go idle. A restart while features wait in the queue can race a queue start (SW-1110). Each prints `OK` or `ERROR`.
 
