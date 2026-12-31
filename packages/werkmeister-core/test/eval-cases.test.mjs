@@ -138,6 +138,18 @@ const BROKEN = {
     edited("check:", "check: [SECRET"),
     /case\.yaml is not valid YAML \([A-Z_]+, line \d+\)/,
   ],
+  "a task an agent CLI would read as an option": [
+    edited("plain: Add", "plain: --settings=SECRET Add"),
+    /\/task\/plain: must match pattern/,
+  ],
+  "a task written as a bullet": [
+    edited("plain: Add GET /categories/:id.", "plain: '- Add GET /categories/:id.'"),
+    /\/task\/plain: must match pattern/,
+  ],
+  "a task an agent CLI would read as a subcommand": [
+    edited("plain: Add GET /categories/:id.", "conflict: update"),
+    /\/task\/conflict: must match pattern/,
+  ],
   "a missing key": [edited("file: src/categories.controller.ts\n", ""), /required property 'file'/],
   "an unknown key": [edited("check:", "extra: SECRET\ncheck:"), /additional properties \(extra\)/],
   "an unknown verdict": [edited("verdict: applied", "verdict: SECRET"), /rules\/0\/verdict/],
@@ -254,9 +266,9 @@ test("a case declares plain, conflict or both; none or another kind is an error"
       const { cases, errors } = load(tree);
       return errors.length ? errors[0] : Object.keys(cases[0].task);
     });
-  assert.deepEqual(kinds("  plain: a\n"), ["plain"]);
-  assert.deepEqual(kinds("  conflict: a\n"), ["conflict"]);
-  assert.deepEqual(kinds("  plain: a\n  conflict: b\n"), ["plain", "conflict"]);
+  assert.deepEqual(kinds("  plain: Do a.\n"), ["plain"]);
+  assert.deepEqual(kinds("  conflict: Do a.\n"), ["conflict"]);
+  assert.deepEqual(kinds("  plain: Do a.\n  conflict: Do b.\n"), ["plain", "conflict"]);
   assert.match(kinds("  {}\n"), /\/task: must NOT have fewer than 1 properties/);
   assert.match(kinds("  other: a\n"), /\/task: .*additional properties \(other\)/);
 });

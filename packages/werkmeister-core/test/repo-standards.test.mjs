@@ -123,7 +123,7 @@ test("every tree's cases share one budget, this tree's first (SW-1682)", () => {
   const big = (root, dir) => {
     write(path.join(root, dir), {
       "case.yaml":
-        "file: src/a.ts\ntask: { plain: x }\ncheck:\n  patterns: { good: good }\n  rules:\n    - { verdict: applied, all: [good] }\n    - { verdict: violated, none: [good] }\n",
+        "file: src/a.ts\ntask: { plain: Do x. }\ncheck:\n  patterns: { good: good }\n  rules:\n    - { verdict: applied, all: [good] }\n    - { verdict: violated, none: [good] }\n",
       "good.ts": "good",
       "bad.ts": "bad",
       "seed/big.ts": "",
