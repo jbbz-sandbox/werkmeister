@@ -25,6 +25,13 @@ import { originSlug } from "./repo_origin.js";
 /** A session's own PR comments post as the person's GitHub account; this footer is how `pr watch` tells them apart. */
 export const OWN_FOOTER = "Generated with [Claude Code]";
 
+/** How a hold ends, a new commit first: it is the usual fix, and `pr push` refuses one (SW-1745). */
+export const readyAgain = (repo = "") => {
+  const cmd = (sub: string, flag = "") =>
+    ["werkmeister pr", sub, repo, flag].filter(Boolean).join(" ");
+  return `  To mark it ready again: for a new commit, git push, then ${cmd("hold", "--done")}; for a rewrite (an amend, a fold, a rebase), ${cmd("push")}; with nothing to push, only the --done`;
+};
+
 /** What `pr hold` reads of a PR on GitHub. */
 interface LivePr {
   id: string;
@@ -239,7 +246,7 @@ export async function holdPr(
     `${f.stem}: on hold, a draft on GitHub: ${why}`,
     ...(queue ? [`  ${queue.line}`] : []),
     mine
-      ? `  werkmeister pr push marks it ready again; after a plain git push, or with nothing to push: werkmeister pr hold ${f.stem} --done`
+      ? readyAgain(f.stem)
       : "  it was already a draft, so it stays one: the person marks it ready",
   ];
   if (comment.code) lines.push(`  the reason is not on the PR: ${comment.stderr.trim()}`);
