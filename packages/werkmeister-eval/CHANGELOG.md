@@ -1,5 +1,14 @@
 # werkmeister-eval
 
+## 0.0.24
+
+### Patch Changes
+
+- Updated dependencies [decf461]
+- Updated dependencies [a2c0677]
+- Updated dependencies [4097bf7]
+  - werkmeister-core@0.145.1
+
 ## 0.0.23
 
 ### Patch Changes
