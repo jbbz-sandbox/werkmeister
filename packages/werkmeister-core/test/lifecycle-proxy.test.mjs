@@ -125,6 +125,13 @@ test("a Caddy that rejects the config reports ok: false, not a throw", async () 
   assert.equal(result.started, false);
 });
 
+test("a Caddyfile that can't be written throws: only an unanswered Docker is a warning (SW-1712)", async () => {
+  const generate = async () => {
+    throw new Error("EACCES");
+  };
+  await assert.rejects(transcript(undefined, { ...fakeOps(), generate }), /EACCES/);
+});
+
 test("a failed start reports ok: false and still counts as started", async () => {
   const { result } = await transcript({ start: true }, fakeOps({ running: false, start: false }));
   assert.equal(result.ok, false);

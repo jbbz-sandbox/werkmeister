@@ -46,6 +46,7 @@ import {
   sourceInfraRoot,
   stateInfraRoot,
 } from "./config.js";
+import { SandboxError } from "./errors.js";
 import { loadFeatureRouters } from "./feature_routing.js";
 import { loadIngress, refuseInsideContainer } from "./global_config.js";
 import { buildSandboxContextMd } from "./harness/claude/claude_md.js";
@@ -55,7 +56,7 @@ import { info, success, warn } from "./reporter.js";
 import { getSecretsPath, loadSecrets, resolveSecrets } from "./secrets.js";
 import {
   allocateSlot,
-  getAllSlots,
+  getAllSlotsFromDocker,
   getPortRange,
   getServicePort,
   type SlotEntry,
@@ -1567,7 +1568,8 @@ export function generateSupergraphConfig(
  * config
  *     Merged config dict.
  *
- * Returns the path to the generated Caddyfile.
+ * Returns the path to the generated Caddyfile. Throws `ROUTES_UNREAD`, with nothing
+ * written, when it has to read the features and Docker gives no answer.
  */
 export async function generateCaddyfile(
   allFeatures: Record<string, SlotEntry> | null = null,
@@ -1586,7 +1588,15 @@ export async function generateCaddyfile(
   // slots inside the lock so we always see the latest committed state.
   return sandboxLock("caddyfile", async () => {
     if (allFeatures === null || allFeatures === undefined) {
-      allFeatures = await getAllSlots();
+      allFeatures = await getAllSlotsFromDocker();
+      // No answer is not "no features": writing that would drop every workspace's routes (SW-1712).
+      if (allFeatures === null) {
+        throw new SandboxError(
+          "Docker isn't answering, so the proxy routes were not refreshed and stay as they were. " +
+            "Once it answers, run `werkmeister infra proxy-reload`",
+          "ROUTES_UNREAD",
+        );
+      }
     }
 
     // Write features.json for the feature selector UI. shared-infra.yml
@@ -1612,6 +1622,21 @@ export async function generateCaddyfile(
       outPath,
     );
   });
+}
+
+/**
+ * Run *write*, a {@link generateCaddyfile} call, for a command with other work to finish: when Docker
+ * gave no answer it warns and returns false. Any other error is thrown.
+ */
+export async function routesWritten(write: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await write();
+    return true;
+  } catch (e) {
+    if (!(e instanceof SandboxError && e.code === "ROUTES_UNREAD")) throw e;
+    warn(e.message);
+    return false;
+  }
 }
 
 /**

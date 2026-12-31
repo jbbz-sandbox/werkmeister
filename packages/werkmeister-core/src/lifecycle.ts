@@ -104,6 +104,7 @@ import {
   onDemandServices,
   type RegistryConfig,
   refreshWorkspaceContext,
+  routesWritten,
   writeServiceSecretEnvs,
 } from "./generate.js";
 import { load as loadGlobalConfig } from "./global_config.js";
@@ -152,7 +153,6 @@ import {
 import { getSecretsPath, loadSecrets, MCP_TOKEN_KEY, resolveSecrets } from "./secrets.js";
 import {
   getAllSlots,
-  getAllSlotsFromDocker,
   getPortRange,
   getServicePort,
   getSlot,
@@ -200,7 +200,7 @@ export interface UpResult {
   /** The compose file predated the current template or registry, so it was rewritten. */
   staleCompose: boolean;
   containersStarted: boolean;
-  /** "skipped": Caddy was stopped and nothing in this workspace is routed (SW-42). */
+  /** "skipped": Caddy was stopped and nothing in this workspace is routed (SW-42), or Docker didn't answer (SW-1712). */
   caddy: "reloaded" | "started" | "skipped";
   /** Queue position when the budget had no room: nothing was started (SW-181). */
   waiting?: number;
@@ -421,15 +421,16 @@ async function upUntimed(
   }
 
   const branchCli = proxyLeftToInstalledCli();
+  let caddySkip = branchCli ? "branch-cli" : sharedProxySkipReason();
   if (!branchCli) {
     info("Configuring reverse proxy...");
-    await generateCaddyfile(null, config);
+    if (!(await routesWritten(() => generateCaddyfile(null, config))))
+      caddySkip = "routes not refreshed";
   }
   // Not gated on the Caddy skip below: the resolver is this machine's whichever Caddy serves (SW-341).
   await warnUnresolvedHosts(ingressHostnames(servicesConfig));
 
   let caddy: UpResult["caddy"];
-  const caddySkip = branchCli ? "branch-cli" : sharedProxySkipReason();
   if (caddySkip) {
     info(`Caddy skipped (${caddySkip})`);
     caddy = "skipped";
@@ -2389,7 +2390,7 @@ export interface RemoveResult {
   remaining: string[];
   /** True when nothing local was left, so the containers were stopped rather than restarted. */
   containersStopped: boolean;
-  /** False when Caddy was not running, so only the Caddyfile was rewritten. */
+  /** False when Caddy was not running, so only the Caddyfile was rewritten, or when Docker gave no answer, so it was left as it was. */
   proxyReloaded: boolean;
 }
 
@@ -2463,9 +2464,8 @@ export async function removeService(feature: string, service: string): Promise<R
   }
 
   info("Updating reverse proxy...");
-  await generateCaddyfile(null, config);
   let proxyReloaded = false;
-  if (await isCaddyRunning()) {
+  if ((await routesWritten(() => generateCaddyfile(null, config))) && (await isCaddyRunning())) {
     await reloadCaddy();
     proxyReloaded = true;
   }
@@ -2505,7 +2505,7 @@ export interface ProxyReloadResult {
   }[];
   /** True when Caddy was down and `start` was set, so it was started rather than reloaded. */
   started: boolean;
-  /** False when Caddy rejected the config, or failed to start. */
+  /** False when Caddy rejected the config or failed to start, or Docker gave no answer, so nothing was written. */
   ok: boolean;
 }
 
@@ -2632,8 +2632,8 @@ function proxyLeftToInstalledCli(): boolean {
  * @param ops - The side effects to use. Leave it out for the real Caddyfile,
  *   Docker and Caddy; see {@link ProxyOps}.
  * @returns The features written and whether Caddy took the config; see
- *   {@link ProxyReloadResult}. A rejected config gives `ok: false` rather than
- *   throwing.
+ *   {@link ProxyReloadResult}. A rejected config, or no answer from Docker, gives
+ *   `ok: false` rather than throwing.
  *
  * @example
  * ```ts
@@ -2650,7 +2650,7 @@ export async function reloadProxy(
 ): Promise<ProxyReloadResult> {
   if (proxyLeftToInstalledCli()) return { features: [], started: false, ok: true };
   info(start ? "Regenerating Caddyfile..." : "Updating reverse proxy configuration...");
-  await ops.generate();
+  if (!(await routesWritten(ops.generate))) return { features: [], started: false, ok: false };
   await warnUnresolvedHosts(hosts ?? ops.hosts(), ops.lookup);
 
   const allFeatures = await ops.slots();
@@ -2723,13 +2723,8 @@ export async function routeFailedStart(
       { hosts },
       {
         ...REAL_PROXY_OPS,
-        generate: async () => {
-          // Docker may be why the start failed, and no answer would be written as no workspace's routes.
-          // shortcut: Docker dying between this look and the write still does; refuse it in generateCaddyfile if that is seen.
-          if ((await getAllSlotsFromDocker()) === null) throw new Error("Docker isn't answering");
-          // A whole `up` routes from the workspace's own registry, a `--service` start from the machine's.
-          return generateCaddyfile(null, service ? null : config);
-        },
+        // A whole `up` routes from the workspace's own registry, a `--service` start from the machine's.
+        generate: () => generateCaddyfile(null, service ? null : config),
         running: async () => {
           caddyRuns = await isCaddyRunning();
           return caddyRuns;
@@ -2994,8 +2989,7 @@ export async function runClean({
       await releaseSlot(feature);
     }
     if (!dryRun) {
-      await generateCaddyfile();
-      if (await isCaddyRunning()) {
+      if ((await routesWritten(() => generateCaddyfile())) && (await isCaddyRunning())) {
         await reloadCaddy();
       }
     }

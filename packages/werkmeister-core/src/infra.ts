@@ -34,9 +34,14 @@ import {
   recreatePlan,
   staleInfraContainers,
 } from "./compose_infra.js";
-import { hostSessionSkipReason, sandboxHome, sharedProxySkipReason } from "./config.js";
+import {
+  hostSessionSkipReason,
+  sandboxHome,
+  sharedProxySkipReason,
+  stateInfraRoot,
+} from "./config.js";
 import { dockerDropAdvice, execCapture, projectContainers } from "./docker.js";
-import { generateCaddyfile } from "./generate.js";
+import { generateCaddyfile, routesWritten } from "./generate.js";
 import { configureGitHooksPath } from "./git_hooks.js";
 import { checkPortForwardHealth, ensurePortForwardsHealthy, refreshKubeconfig } from "./k8s.js";
 import { forwardSpecs, generateK8sForwards, NO_FORWARDS } from "./k8s_forwards.js";
@@ -133,7 +138,13 @@ export async function ensureProxyFiles(): Promise<void> {
   // active feature's routes) before Caddy loads it. generateCaddyfile() also
   // clears a directory Docker may have left at the path.
   info("Generating proxy/Caddyfile...");
-  await generateCaddyfile();
+  // A first run has no routes to keep, and Docker makes a folder of a missing bind source.
+  if (
+    !(await routesWritten(() => generateCaddyfile())) &&
+    !fs.existsSync(path.join(stateInfraRoot(), "proxy", "Caddyfile"))
+  ) {
+    await generateCaddyfile({});
+  }
 
   // Generate the k8s forward table from services.yaml into the file the
   // k8s-forwards container reads (k8s-port-forward/forwards) and the compose
