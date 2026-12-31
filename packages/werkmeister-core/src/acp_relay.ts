@@ -2,7 +2,8 @@
  * The ACP relay (spike): `werkmeister internal acp` sits between an ACP client (Zed,
  * Multicoder in VS Code) and an ACP agent (`claude-agent-acp` by default). It passes
  * every byte through untouched, so the person's editor still owns the session, and
- * reads a copy of the stream for one-line activity the daemon pushes to the UIs.
+ * reads a copy of the stream for one-line activity the daemon pushes to the UIs, and for the
+ * conversation it keeps in memory (SW-1644).
  *
  * ACP is newline-delimited JSON-RPC over stdio (agentclientprotocol.com, protocol v1).
  * The reader only ever watches; it never writes to either side.
@@ -10,6 +11,8 @@
 
 import { spawn } from "node:child_process";
 import * as path from "node:path";
+import type { AcpEntry } from "./acp_conversation.js";
+import { ConversationReader, type Fields, key, type Rpc, str } from "./acp_conversation_reader.js";
 import { findWorkspaceRoot } from "./gate.js";
 
 export type AcpActivityKind =
@@ -63,6 +66,8 @@ export interface AcpReaderOptions {
   /** Where the relay runs: the cwd of a session whose session/new names none. */
   cwd: string;
   emit: (activity: AcpActivity) => void;
+  /** Takes the conversation of sessions in a workspace; left out, it is not read. */
+  emitEntry?: (entry: AcpEntry) => void;
   now?: () => number;
   workspaceOf?: (dir: string) => string | null;
 }
@@ -73,16 +78,6 @@ export interface AcpReader {
   /** One line the agent sent the client. */
   agent(line: string): void;
 }
-
-type Rpc = {
-  id?: string | number | null;
-  method?: string;
-  params?: Record<string, unknown>;
-  result?: Record<string, unknown>;
-  error?: unknown;
-};
-
-const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 
 function oneLine(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -98,10 +93,6 @@ function parse(line: string): Rpc | null {
     return null;
   }
 }
-
-type Fields = Record<string, unknown>;
-
-const key = (id: Rpc["id"]) => (id === undefined || id === null ? null : String(id));
 
 /** `Plan 2 of 5 · Write the test`; null for an empty plan. */
 function planLine(entries: unknown): string | null {
@@ -140,15 +131,35 @@ class AcpStreamReader implements AcpReader {
   private readonly workspaces = new Map<string, string | null>();
   private readonly now: () => number;
   private readonly workspaceOf: (dir: string) => string | null;
+  private readonly conversation: ConversationReader | undefined;
 
   constructor(private readonly opts: AcpReaderOptions) {
     this.now = opts.now ?? Date.now;
     this.workspaceOf = opts.workspaceOf ?? workspaceNameOf;
+    const { emitEntry } = opts;
+    if (emitEntry)
+      this.conversation = new ConversationReader((sessionId, body) => {
+        const workspace = this.workspaceFor(sessionId);
+        if (workspace) emitEntry({ workspace, sessionId, at: this.now(), ...body });
+      });
   }
 
   client(line: string): void {
     const msg = parse(line);
     if (!msg) return;
+    // First: it learns the cwd a loaded session's entries take their workspace from.
+    this.clientActivity(msg);
+    this.conversation?.client(msg);
+  }
+
+  agent(line: string): void {
+    const msg = parse(line);
+    if (!msg) return;
+    this.agentActivity(msg);
+    this.conversation?.agent(msg);
+  }
+
+  private clientActivity(msg: Rpc): void {
     const id = key(msg.id);
     if (msg.method === undefined) {
       if (id) this.permissionAnswered(id);
@@ -166,9 +177,7 @@ class AcpStreamReader implements AcpReader {
     }
   }
 
-  agent(line: string): void {
-    const msg = parse(line);
-    if (!msg) return;
+  private agentActivity(msg: Rpc): void {
     const id = key(msg.id);
     const params = msg.params ?? {};
     const sessionId = str(params["sessionId"]);
@@ -331,19 +340,22 @@ export interface AcpRelayOptions {
   errorOut?: { write(text: string): unknown };
   env?: NodeJS.ProcessEnv;
   emit: (activity: AcpActivity) => void;
+  /** As {@link AcpReaderOptions.emitEntry}. */
+  emitEntry?: (entry: AcpEntry) => void;
   workspaceOf?: (dir: string) => string | null;
 }
 
 /**
  * Runs the agent and relays both directions byte for byte, reading a copy of each. Resolves
  * with the agent's exit code (127 when it could not start). The reader can never break the
- * relay: a line it cannot read is skipped, and a throw from *emit* is swallowed.
+ * relay: a line it cannot read is skipped, and a throw from *emit* or *emitEntry* is swallowed.
  */
 export function runAcpRelay(opts: AcpRelayOptions): Promise<number> {
   const errorOut = opts.errorOut ?? process.stderr;
   const reader = createAcpReader({
     cwd: opts.cwd,
     workspaceOf: opts.workspaceOf,
+    emitEntry: opts.emitEntry,
     emit: (a) => {
       try {
         opts.emit(a);

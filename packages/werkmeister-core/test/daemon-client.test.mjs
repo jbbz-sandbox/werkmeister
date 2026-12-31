@@ -89,6 +89,162 @@ test("daemonToken: env, then the workspace's own token, then the machine token",
   }
 });
 
+/** Runs *fn* with a sender whose daemon is *handler*; restores the shared one. */
+async function withAcpDaemon(handler, fn) {
+  const server = http.createServer(handler);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const shared = process.env.WERKMEISTER_HOST;
+  process.env.WERKMEISTER_HOST = `http://127.0.0.1:${server.address().port}`;
+  try {
+    await fn(client.acpActivitySender({ token: "t" }));
+  } finally {
+    process.env.WERKMEISTER_HOST = shared;
+    server.closeAllConnections();
+    server.close();
+  }
+}
+const acpChunk = (text, id = "m1") => ({
+  workspace: "a",
+  sessionId: "s1",
+  id,
+  at: 1,
+  type: "message",
+  role: "assistant",
+  text,
+});
+
+test("acpActivitySender: a long reply reaches a slow daemon whole, in bodies under its 100 kB limit (SW-1644)", async () => {
+  const bodies = [];
+  await withAcpDaemon(
+    async (req, res) => {
+      req.setEncoding("utf8");
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      bodies.push(body);
+      setTimeout(() => res.writeHead(204).end(), 50);
+    },
+    async (sender) => {
+      const chunks = Array.from({ length: 500 }, (_, i) => `${i}:${"é".repeat(300)} `);
+      for (const c of chunks.slice(0, 100)) sender.sendEntry(acpChunk(c));
+      void sender.flush();
+      for (const c of chunks.slice(100)) sender.sendEntry(acpChunk(c));
+      sender.send({ workspace: "a", sessionId: "s1", kind: "message", text: "line", at: 1 });
+      await sender.flush();
+      const posts = bodies.map((b) => JSON.parse(b));
+      assert.equal(
+        posts
+          .flatMap((p) => p.entries ?? [])
+          .map((e) => e.text)
+          .join(""),
+        chunks.join(""),
+      );
+      assert.deepEqual(
+        posts.flatMap((p) => p.events ?? []).map((a) => a.text),
+        ["line"],
+      );
+      assert.ok(bodies.length > 3);
+      assert.ok(bodies.every((b) => Buffer.byteLength(b) < 100 * 1024));
+    },
+  );
+});
+
+test("acpActivitySender: a flush gives up at the first post that fails (SW-1644)", async () => {
+  let posts = 0;
+  await withAcpDaemon(
+    (req) => {
+      posts++;
+      req.socket.destroy();
+    },
+    async (sender) => {
+      for (let i = 0; i < 40; i++) sender.sendEntry(acpChunk("x".repeat(8000), `m${i}`));
+      await sender.flush();
+      assert.equal(posts, 1);
+      sender.sendEntry(acpChunk("next"));
+      await sender.flush();
+      assert.equal(posts, 2);
+    },
+  );
+});
+
+test("acpActivitySender: flushes behind a hung daemon become one, which stops at its failed lines (SW-1644)", async () => {
+  let posts = 0;
+  let arrived;
+  const first = new Promise((resolve) => {
+    arrived = resolve;
+  });
+  await withAcpDaemon(
+    (req) => {
+      posts++;
+      if (posts === 1) arrived(req);
+      else req.socket.destroy();
+    },
+    async (sender) => {
+      sender.sendEntry(acpChunk("first"));
+      void sender.flush();
+      const held = await first;
+      sender.send({ workspace: "a", sessionId: "s1", kind: "message", text: "line", at: 1 });
+      let last;
+      for (let i = 0; i < 5; i++) {
+        sender.sendEntry(acpChunk("more", `m${i}`));
+        last = sender.flush();
+      }
+      held.socket.destroy();
+      await last;
+      assert.equal(posts, 2);
+    },
+  );
+});
+
+test("acpActivitySender: a reset outlives a failed post and a replay over the limit, and goes first, once (SW-1644)", async () => {
+  const got = [];
+  let failing = true;
+  const reset = { workspace: "a", sessionId: "s1", id: "r1", at: 1, type: "reset" };
+  await withAcpDaemon(
+    async (req, res) => {
+      if (failing) return req.socket.destroy();
+      req.setEncoding("utf8");
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      got.push(...JSON.parse(body).entries);
+      res.writeHead(204).end();
+    },
+    async (sender) => {
+      sender.sendEntry(acpChunk("before the load"));
+      sender.sendEntry(reset);
+      await sender.flush();
+      failing = false;
+      for (let i = 0; i < 100; i++) sender.sendEntry(acpChunk("x".repeat(8000), `m${i}`));
+      await sender.flush();
+      assert.deepEqual(got[0], reset);
+      assert.equal(got.at(-1).id, "m99");
+      sender.sendEntry(acpChunk("next"));
+      await sender.flush();
+      assert.equal(got.filter((e) => e.type === "reset").length, 1);
+    },
+  );
+});
+
+test("acpActivitySender: a second reset outlives the first one's post, and a post the daemon refuses (SW-1644)", async () => {
+  const got = [];
+  const reset = (id) => ({ workspace: "a", sessionId: "s1", id, at: 1, type: "reset" });
+  let sender;
+  await withAcpDaemon(
+    async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      got.push(...JSON.parse(body).entries.map((e) => e.id));
+      if (got.length === 1) sender.sendEntry(reset("r2"));
+      res.writeHead(got.length === 2 ? 500 : 204).end();
+    },
+    async (s) => {
+      sender = s;
+      sender.sendEntry(reset("r1"));
+      for (let i = 0; i < 4; i++) await sender.flush();
+      assert.deepEqual(got, ["r1", "r2", "r2"]);
+    },
+  );
+});
+
 test("daemonPort: WERKMEISTER_MCP_PORT, else 3002", () => {
   assert.equal(client.daemonPort(), 3002);
   process.env.WERKMEISTER_MCP_PORT = "4555";

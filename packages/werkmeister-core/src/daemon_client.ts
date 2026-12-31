@@ -8,6 +8,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { type AcpEntry, AcpHistory, acpEntryBytes } from "./acp_conversation.js";
 import type { AcpActivity } from "./acp_relay.js";
 import type { LogTail } from "./compose.js";
 import { envVar, sandboxHome } from "./config.js";
@@ -472,48 +473,91 @@ function parseEvent(block: string): { name: string; data: string } {
 
 /** How often {@link acpActivitySender} posts what it has queued. */
 const ACP_FLUSH_MS = 250;
-/** The most it queues while the daemon is slow or down; the oldest go first. */
+/** The most activity lines it queues while the daemon is slow or down; the oldest go first. */
 const ACP_QUEUE_MAX = 100;
+/** The daemon's app parses every body at Express's default limit, 100 kB, before any route's own. */
+const ACP_BODY_MAX = 90_000;
+
+function* acpBatches(entries: readonly AcpEntry[]): Generator<AcpEntry[]> {
+  let batch: AcpEntry[] = [];
+  let bytes = 0;
+  for (const entry of entries) {
+    const size = acpEntryBytes(entry) + 1;
+    if (batch.length && bytes + size > ACP_BODY_MAX) {
+      yield batch;
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(entry);
+    bytes += size;
+  }
+  if (batch.length) yield batch;
+}
 
 /**
  * A fire-and-forget sender for the ACP relay (`werkmeister internal acp`): queues each
- * {@link AcpActivity} and posts the batch to the daemon's `POST /api/acp/events` every 250 ms.
- * It never retries and never throws: a daemon that is down just means the UIs miss those lines,
- * and the relayed session carries on. `flush()` sends what is left, for the relay's exit.
+ * {@link AcpActivity} and {@link AcpEntry} and posts them to the daemon's `POST /api/acp/events`
+ * every 250 ms. It retries only a reset and never throws: a daemon that is down just means the UIs miss
+ * those, and the relayed session carries on. `flush()` sends what is left, for the relay's exit.
  */
 export function acpActivitySender(opts: { token?: string | null } = {}): {
   send: (activity: AcpActivity) => void;
+  sendEntry: (entry: AcpEntry) => void;
   flush: () => Promise<void>;
 } {
   let queue: AcpActivity[] = [];
+  let waiting = new AcpHistory();
+  // Session → its reset, kept until a post delivers it: without it a replay would double the history.
+  const resets = new Map<string, AcpEntry>();
   let timer: NodeJS.Timeout | undefined;
   let inFlight: Promise<void> = Promise.resolve();
-  const post = async (events: AcpActivity[]) => {
+  const post = async (body: { events: AcpActivity[] } | { entries: AcpEntry[] }) => {
     try {
-      await fetch(`${daemonUrl()}/api/acp/events`, {
+      const res = await fetch(`${daemonUrl()}/api/acp/events`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...headers(opts.token) },
-        body: JSON.stringify({ events }),
+        body: JSON.stringify(body),
         signal: AbortSignal.timeout(2000),
       });
+      return res.ok;
     } catch {
       // Best-effort by design: see above.
+      return false;
+    }
+  };
+  const drain = async () => {
+    const events = queue;
+    const entries = [...resets.values(), ...waiting.entries];
+    queue = [];
+    waiting = new AcpHistory();
+    if (events.length && !(await post({ events }))) return;
+    for (const batch of acpBatches(entries)) {
+      // Stops at the first failure: the relay's exit waits for this.
+      if (!(await post({ entries: batch }))) return;
+      for (const e of batch) if (resets.get(e.sessionId) === e) resets.delete(e.sessionId);
     }
   };
   const flush = () => {
     if (timer) clearTimeout(timer);
     timer = undefined;
-    const events = queue;
-    queue = [];
-    if (events.length) inFlight = inFlight.then(() => post(events));
+    // drain takes the queue when its turn comes, so batches never pile up behind a hung daemon.
+    inFlight = inFlight.then(drain);
     return inFlight;
+  };
+  const flushSoon = () => {
+    // unref: a pending flush must never keep the relay's process alive.
+    timer ??= setTimeout(() => void flush(), ACP_FLUSH_MS).unref();
   };
   return {
     send(activity) {
       queue.push(activity);
       if (queue.length > ACP_QUEUE_MAX) queue = queue.slice(-ACP_QUEUE_MAX);
-      // unref: a pending flush must never keep the relay's process alive.
-      timer ??= setTimeout(() => void flush(), ACP_FLUSH_MS).unref();
+      flushSoon();
+    },
+    sendEntry(entry) {
+      if (entry.type === "reset") resets.set(entry.sessionId, entry);
+      waiting.add(entry);
+      flushSoon();
     },
     flush,
   };

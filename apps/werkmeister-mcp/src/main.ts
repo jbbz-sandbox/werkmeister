@@ -43,7 +43,7 @@ import { watchPrs } from "werkmeister-core/pr_lifecycle";
 import { ownScheduler } from "werkmeister-core/scheduler_client";
 import { readQueue } from "werkmeister-core/scheduler_state";
 import { DAEMON_LABEL, DAEMON_SUPERVISOR_ENV } from "werkmeister-core/web_servers";
-import { activitiesOf, createAcpHub } from "./acp_hub.js";
+import { activitiesOf, createAcpHub, entriesOf } from "./acp_hub.js";
 import { createEventHub } from "./event_hub.js";
 import { sqsBrokerSource, sqsSource, startGithubIngest } from "./github_ingest.js";
 import { resolveFeature, SCOPE_HEADER } from "./lib/feature.js";
@@ -68,6 +68,8 @@ function pkgVersion(): string | undefined {
 const scopeOfReq = (res: Response): Scope => res.locals["scope"] as Scope;
 // Test knob; the default stays well under undici's 300 s bodyTimeout.
 const HEARTBEAT_MS = Number(process.env.WERKMEISTER_DAEMON_HEARTBEAT_MS) || 60_000;
+// Twice what the hub keeps, so a full first snapshot never trips it. Test knob.
+const ACP_BACKLOG_MAX = Number(process.env.WERKMEISTER_DAEMON_ACP_BACKLOG) || 64 * 1024 * 1024;
 
 /**
  * Replace whatever scope header the client sent with the daemon's own. Both
@@ -326,9 +328,11 @@ async function startHttp(): Promise<void> {
   const acp = createAcpHub();
   const acpVisible = (scope: Scope, workspace: string | null) =>
     scope.scope === "machine" || workspace === scope.name;
-  app.post("/api/acp/events", express.json({ limit: "256kb" }), (req: Request, res: Response) => {
+  // The app has parsed the body already, at Express's default limit of 100 kB.
+  app.post("/api/acp/events", (req: Request, res: Response) => {
     const scope = scopeOfReq(res);
     for (const a of activitiesOf(req.body)) if (acpVisible(scope, a.workspace)) acp.publish(a);
+    for (const e of entriesOf(req.body)) if (acpVisible(scope, e.workspace)) acp.publishEntry(e);
     res.status(204).end();
   });
   app.get("/api/acp/stream", (req: Request, res: Response) => {
@@ -346,6 +350,35 @@ async function startHttp(): Promise<void> {
     for (const a of acp.snapshot()) write(a);
     const leave = acp.subscribe(write);
     // A comment line: keeps undici's body timeout and any proxy from closing a quiet stream.
+    const beat = setInterval(() => res.write(": keep-alive\n\n"), HEARTBEAT_MS);
+    req.on("close", () => {
+      clearInterval(beat);
+      leave();
+    });
+  });
+
+  // What each session said (SW-1644): a `session` event per history kept, then an `entry` per
+  // change, which the client folds in with AcpHistory. Apart from /api/acp/stream, whose clients
+  // show whatever comes last.
+  app.get("/api/acp/conversation", (req: Request, res: Response) => {
+    const scope = scopeOfReq(res);
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+    });
+    res.flushHeaders?.();
+    untilClosed(res);
+    const write = (name: string, data: { workspace: string }) => {
+      if (acpVisible(scope, data.workspace))
+        res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    for (const c of acp.conversations()) write("session", c);
+    const leave = acp.subscribeEntries((e) => {
+      // A stuck client would buffer text past the hub's own limit; it reconnects to a fresh history.
+      if (res.writableLength > ACP_BACKLOG_MAX) res.destroy();
+      else write("entry", e);
+    });
     const beat = setInterval(() => res.write(": keep-alive\n\n"), HEARTBEAT_MS);
     req.on("close", () => {
       clearInterval(beat);
@@ -413,6 +446,20 @@ async function startHttp(): Promise<void> {
       }
     }
   });
+
+  // Express's own handler logs a body that is not JSON by quoting it, and quotes it back (SW-1644).
+  // `type` is set only on body-parser's errors.
+  app.use(
+    (
+      err: Error & { type?: string; status?: number },
+      _req: Request,
+      res: Response,
+      next: NextFunction,
+    ) => {
+      if (err.type && err.status) res.status(err.status).end();
+      else next(err);
+    },
+  );
 
   // Node's listening callback takes no arguments -- a bind failure
   // (EADDRINUSE, etc.) arrives as an "error" event on the server instead, so
