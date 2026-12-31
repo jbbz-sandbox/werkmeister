@@ -138,7 +138,8 @@ export async function focusSessionTerminal(
 ): Promise<"started" | "running" | "other"> {
   const attach = await tmuxAttachCommand(ws.name);
   const holder = sessionHolder(ws.path, null);
-  const askedPid = session ? readSessions(ws.path)[session]?.pid : undefined;
+  const records = readSessions(ws.path);
+  const askedPid = session ? records[session]?.pid : undefined;
   // shortcut: core's `ps` and `lsof` may hang for minutes, so past 5 s a session with no record counts as none;
   // give the search its own timeout in core if a second session ever starts that way.
   const live =
@@ -168,7 +169,9 @@ export async function focusSessionTerminal(
     Date.now() - (launchedAt.get(t) ?? 0) > LAUNCH_MS &&
     !ps.some((p) => SESSION_PROGRAM.test(p.args) && runsIn(t, p.pid));
   const all = vscode.window.terminals;
-  const asked = all.find((t) => askedPid && runsIn(t, askedPid));
+  // A crashed session's pid may belong to another program by now. Undefined when `ps` failed.
+  const askedRuns = ps?.some((p) => p.pid === askedPid && SESSION_PROGRAM.test(p.args));
+  const asked = all.find((t) => askedPid && askedRuns && runsIn(t, askedPid));
   const held = all.find((t) => holder && runsIn(t, holder.pid));
   const open =
     asked ??
@@ -188,9 +191,11 @@ export async function focusSessionTerminal(
     openClaudeTerminal(ws, command);
     return "started";
   }
-  if (!session || !holder || holder.id === session || asked) return "running";
-  // A tab found by name or folder may run *session*, and so may tmux or another window while its process lives.
-  const other = open ? open === held : !askedPid || !parents.has(askedPid);
+  if (!session || asked) return "running";
+  // Only what is known: a tab with no recorded session may run *session*, and so may tmux or another window.
+  const other = open
+    ? Object.entries(records).some(([id, r]) => id !== session && r.pid && runsIn(open, r.pid))
+    : holder && holder.id !== session && (!askedPid || askedRuns === false);
   return other ? "other" : "running";
 }
 
