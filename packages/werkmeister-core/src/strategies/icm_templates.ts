@@ -672,6 +672,8 @@ const feature: Stage[] = [
         "In `spec.md`, answer: how does an existing user turn this on? Name the setup or config path (a setup command, a config key or file) and the doc that describes it, or say none is needed. Map the answer to a criterion as in step 3; a missing answer is a defect in this stage.",
         LITERAL_VALUES_AT_SOURCE,
         `Settle stored state in \`spec.md\`, or say the change adds none; a missing answer is a defect in this stage.${STATE_CLEAR_POINTS}`,
+        // SW-1750: sw-496's spec missed unknown and second sessions; one warning was then found wrong four times.
+        "When the change looks something up and acts on the answer, list in `spec.md` what the lookup can return: none, one, the one asked for, another one, several, and unknown because it failed or was not recorded. Give the result and a test for each, and name each situation you leave out as out of scope.",
         PREAPPROVED_IN_STAGE,
       ],
       outputs: [`\`output/spec.md\`${FIRST_LINE}`, "Any artifact from step 2, in the repo"],
