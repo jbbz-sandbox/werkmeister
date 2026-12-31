@@ -340,7 +340,7 @@ function renderContract(
     ...(stage.grants ?? []).map((g) =>
       g.endsWith(":*") ? `- \`werkmeister ${g.slice(0, -2)} …\`` : `- \`werkmeister ${g}\``,
     ),
-    "- Every other command asks. Read and edit files with Read, Edit and Write, never a `python3` heredoc or `python3 -c`, which no run pre-approves (SW-807). Edit code with Edit or Write, never a `perl -pi` or `sed -i` substitution (a `|` delimiter or a `$` in a shell-quoted replacement mangles the file, SW-1278); sed only for a one-line literal edit of a non-code file outside the code worktrees. A hook refuses `sed -i`, `perl -pi`, `cp`, `mv` and shell redirects into a code worktree (SW-1357). `git -c …` is denied (in an interactive workspace it asks): run plain `git -C <worktree> …`.",
+    "- Every other command asks. Read files with Read, and write every file, stage outputs included, with Write or Edit, never `cat >` or any heredoc: an ask or deny rule can match a command the text only quotes, and an unattended run then waits (SW-1721); never a `python3` heredoc or `python3 -c`, which no run pre-approves (SW-807). Edit code with Edit or Write, never a `perl -pi` or `sed -i` substitution (a `|` delimiter or a `$` in a shell-quoted replacement mangles the file, SW-1278); sed only for a one-line literal edit of a non-code file outside the code worktrees. A hook refuses `sed -i`, `perl -pi`, `cp`, `mv` and shell redirects into a code worktree (SW-1357). `git -c …` is denied (in an interactive workspace it asks): run plain `git -C <worktree> …`.",
     `- ${handoffLine(v.questionTool)}`,
     "",
     ...(v.autonomous
