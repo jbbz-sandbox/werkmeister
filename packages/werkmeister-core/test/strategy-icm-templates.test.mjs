@@ -682,7 +682,13 @@ test("each template renders with no undefined and a route per stage", async () =
           // SW-431: the brief asks what a newly pre-approved command can reach, in generic text (SW-143).
           assert.match(
             c,
-            /If the change adds or widens an allow rule or another pre-approved command, add to the brief: "this change pre-approves a command/,
+            /If the change adds or widens an allow rule or another pre-approved command, or passes files or text from another repo, a workspace or a config file to a program or agent on the host, add to the brief each of these that applies: "this change pre-approves a command: list every file, env var, network address or process it can reach from its arguments/,
+            `${wt}/${d}`,
+          );
+          // SW-1743: the same condition covers what outside content can control in a host program.
+          assert.match(
+            c,
+            /"this change hands outside files or text to a program or agent on the host: list each value and what it can control there \(a file the program loads by itself, such as settings, hooks or instructions; the start of an argument; a path; an environment variable\), and treat each one that is not refused as Must fix"/,
             `${wt}/${d}`,
           );
           assert.doesNotMatch(c, /buildAllowRules|\.werkmeister\/bin\/\*/, `${wt}/${d}`);
