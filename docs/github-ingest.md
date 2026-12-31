@@ -35,7 +35,15 @@ The broker lets in anyone who can read at least one repo that the App is install
 
 ### 1. AWS: deploy the stack (owner)
 
-You need the AWS CLI with credentials for the account (`aws configure`), and a fresh worktree install (`pnpm install --frozen-lockfile` at the repo root).
+You need the AWS CLI and a login for the account. Check the login first:
+
+```sh
+aws sts get-caller-identity       # if this fails, run: aws login
+```
+
+Without a working login, `cdk` stops with `Unable to resolve AWS account to use`.
+
+Deploy from a fresh clone, or from a checkout that the global `werkmeister` CLI doesn't run from. Changing branches or reinstalling in the CLI's own checkout changes the CLI under your open workspaces. Run `pnpm install --frozen-lockfile` at the root of the checkout you deploy from.
 
 ```sh
 # export AWS_REGION=us-east-2     # only to leave your profile's region; bootstrap and deploy must match
@@ -46,6 +54,20 @@ pnpm exec cdk deploy --parameters WebhookSecret=$SECRET --parameters AllowedOwne
 ```
 
 `cdk deploy` prints `FunctionUrl`, `BrokerUrl`, `QueueUrl`, `DlqUrl`, `PollerUser` and `SubscriptionsTable`. The stack goes to your AWS profile's region, or `AWS_REGION` when set, and to `us-east-1` when neither is set. Setting `CDK_DEFAULT_REGION` has no effect, because the CDK CLI overwrites it. `QueueUrl` and `PollerUser` belong to the [older key-pair setup](#older-setup-one-queue-and-a-key-pair), which stays until every machine has moved.
+
+#### Redeploy after a change
+
+A merged PR that changes `apps/github-ingest/src` or `apps/github-ingest/lambda` isn't live until the owner deploys it. A [workflow](../.github/workflows/ingest-redeploy.yml) comments on that PR and mentions the owner, whose GitHub login is set in the workflow. Check the login as above, bring your checkout up to date with main, then run at its root:
+
+```sh
+pnpm install --frozen-lockfile
+cd apps/github-ingest
+export AWS_REGION=<the stack's region>
+pnpm exec cdk diff
+pnpm exec cdk deploy
+```
+
+`cdk diff` prints `Could not create a change set, will base the diff on template differences`. That is expected. The diff doesn't reuse the parameter values already on the stack, so it has no value for `WebhookSecret`. `cdk deploy` does reuse them: the secret and `AllowedOwners` stay as they are unless you pass new ones.
 
 **Upgrading a stack that used `AllowedUserIds`:** that list is gone. From an up-to-date checkout, deploy once with the owners instead, in the stack's own region. CloudFormation keeps the webhook secret you don't pass. A deploy without `AllowedOwners` fails and changes nothing.
 
