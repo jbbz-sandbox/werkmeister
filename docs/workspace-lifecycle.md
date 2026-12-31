@@ -241,6 +241,8 @@ A repo's `main` ruleset can require conversation resolution (`required_review_th
 | `--outdated "<what changed>"` | `Outdated: <what changed>`, after it re-checks that GitHub marks the thread outdated and the line it pointed at is gone from that file at the PR head (refused while the line is still there: use `--fixed` or `--declined`) | resolved |
 | `--ask "<question>"` | the question | left open, listed in the PR file's `review_asks:` and shown at `/check-in` as a `review-question`; the session resolves it with `--fixed` or `--declined` once the person answers |
 
+Before the session pushes any code fix on an open PR, for a thread or a failed check, a fresh subagent reviews that fix's diff. On a harness with no subagents, the session reviews it itself and records that. A rebase with no conflict, or a fix that only rewords text, needs no review.
+
 It acts only on a thread of the workspace's own open PR, and every reply carries the Claude Code footer, so it doesn't wake the session again. ICM workspaces pre-approve it (`pr thread:*`). `pr status`, `pr open` on a PR that was already open, and the install-check skill's `queue-pr.sh` name the unresolved threads as `<n> unresolved review threads: <links>`; `queue-pr.sh` refuses to queue until there are none. The Changesets version PR gets no review threads, so the daily `queue-version-pr.yml` is unaffected.
 
 **Token scope.** `pr thread` replies and resolves with your own `gh` login. A classic token needs the `repo` scope (`gh auth refresh -s repo`); a fine-grained one needs Pull requests: Read and write on the repo. Without it, the resolve fails and `pr thread` prints that fix.

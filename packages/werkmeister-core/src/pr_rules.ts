@@ -33,8 +33,11 @@ export const CHAT_APPROVAL = `A direct chat reply from the person ("decided", "a
 // Shared by rule 5 and the ICM design and review steps.
 export const HOST_CODE_READS =
   "When host code (the CLI, a daemon, a launcher, a hook) reads or runs anything in a folder a workspace or its containers can write, first list what they control there (file contents, symlinks, the `.git` file, git config and refs: `git` runs commands its config names), then look for a way that runs nothing in it.";
-export const SAME_KIND_TWICE =
+export const STOP_PATCHING =
   "When two review rounds in a row find the same kind of problem in the same code, stop patching and ask the person whether to keep, change or remove that part.";
+// SW-1715: fixes for review comments on PRs #1423 and #1428 went out unreviewed, and each added a bug.
+// Rule 5 reads this name, so the text changes here and not on rule 5's one long line, which other tickets edit.
+const SAME_KIND_TWICE = `Before you push a code fix on an open PR, have a fresh subagent review that fix's diff only (the uncommitted change, or its \`fixup!\` commit before you fold it), and fix what it shows to be wrong. With no subagents on your harness, review that diff yourself, and say so where the run records its review. A rebase with no conflict, or a fix that only rewords text, needs no review. ${STOP_PATCHING}`;
 
 export function buildPrRulesMd(prFileDir: string, autonomous = false): string {
   const approver = autonomous
