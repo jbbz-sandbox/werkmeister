@@ -20,7 +20,7 @@ import {
   HOST_CODE_READS,
   HOST_SCRIPT_RULE,
   HOST_SCRIPT_RULE_NO_PROBE,
-  SAME_KIND_TWICE,
+  STOP_PATCHING,
 } from "../pr_rules.js";
 import { warn } from "../reporter.js";
 import { findWorkflow, loadWorkflow, WorkflowError } from "./icm_external.js";
@@ -297,7 +297,7 @@ const reviewStep = (rerun: string, { group, questionTool }: IcmVars) =>
   // SW-1498: sw-1222's session stopped after a round's fixes, before review.md existed; the next session reran the review and the gate.
   "Record each round in `output/review.md` as soon as that round's fixes land, before any gate or test run: append a `## Round N` section (a list, not a table) with, per worktree, the findings as the review grouped them, each marked `fixed` or `left: <why>`. Create the file with `status: proposed` as its first line on round 1; keep it `proposed` until the stage ends. " +
   "A session that finds a `review.md` with earlier rounds builds on them: it reviews only what changed since the last recorded round, and never discards or rewrites a recorded round. " +
-  `${SAME_KIND_TWICE} ` +
+  `${STOP_PATCHING} ` +
   "The PR gate refuses to open a PR while `review.md` is missing or has a row that is not `PASS`; a file of prose alone fails with `has no PASS row`. " +
   // SW-1662: mid-paragraph, "Leave Nice to have findings as they are" was missed by three runs, and one of their fixes was a bug.
   "What to do with each group of findings:" +
