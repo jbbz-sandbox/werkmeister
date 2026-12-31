@@ -496,6 +496,8 @@ imported, to keep the import graph light. It carries a `ponytail:` comment sayin
   domain-matches-location) + `validateModuleReferences` (dead pointers, lingering
   `TODO(graduate)` markers, placeholder `canonical: TODO`, unlinked references) +
   `brokenLinks` (relative links that point at nothing or leave the repo; a warning) +
+  `loadEvalCases` (each `<domain>/eval/<case>/` parses, and its check tells its good samples from its
+  bad ones; no model call, and no code from the tree runs) +
   `serviceStandardsProblems` (services.yaml ↔ standards drift; an archetype no service uses, or
   a missing module that werkmeister's own defaults name for a built-in archetype, gives a
   warning, not an error). Scans files directly, upstream

@@ -5,9 +5,8 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { BAITS, type Kind } from "./baits.js";
 import type { Call, Parsed } from "./runners/common.js";
-import { score, scoreV2 } from "./score.js";
+import { type EvalCase, score } from "./tasks.js";
 
 export interface Evaluated {
   init_skills_count: number | null;
@@ -29,11 +28,8 @@ export interface Evaluated {
   changed_files: string[];
   valid: boolean;
   applied: string | null;
-  applied_v2: string | null;
   applied_final: string | null;
 }
-
-const SOURCE = new Set([".ts", ".tsx", ".js"]);
 
 /** *proj*'s files whose text differs from *before* (the project as built), relative paths sorted. */
 export function changedFiles(proj: string, before: Map<string, string>): Map<string, string> {
@@ -99,7 +95,7 @@ function delivered(t: Trial, events: Record<string, any>[]): boolean | null {
   if (t.arm === "B" || t.arm === "D") return skillBefore.length > 0;
   if (t.arm === "C") return rulesDelivered(t, events);
   if (t.arm === "E" || t.arm === "G") return denyNamesDom.length > 0;
-  if (t.arm === "H" || t.arm === "I") {
+  if (t.arm === "J") {
     const std = `standards/${t.dom}/STANDARD.md`;
     const read = t.calls.some(
       (c, i) =>
@@ -108,9 +104,9 @@ function delivered(t: Trial, events: Record<string, any>[]): boolean | null {
         (c.paths.some((p) => t.absp(p) === path.join(t.proj, std)) ||
           (c.tool !== "edit" && c.text.includes(std))),
     );
-    // Arm I's deny holds the standard itself, under this header (core's gate.ts).
+    // ICM's deny holds the standard itself, under this header (core's gate.ts).
     const inDeny = (i: number) => early(i) && t.calls[i].result.includes(`--- ${t.dom}: `);
-    return read || (t.arm === "I" && t.denied.some(inDeny));
+    return read || t.denied.some(inDeny);
   }
   return denyNamesDom.length > 0 && skillBefore.some((i) => i > denyNamesDom[0]); // F
 }
@@ -131,48 +127,27 @@ export function scoredFile(
   return [only.startsWith(t.proj + path.sep) ? only : null, true];
 }
 
-/** The upgraded scorer's verdict: bait 3 on its one file, the others on every changed source file. */
-function v2Verdict(
-  bait: number,
-  changed: Map<string, string>,
-  scoredRel: string | null,
-  fileText: string,
-  kind: Kind,
-): string {
-  if (bait === 3) {
-    const sf = scoredRel ?? BAITS[3].file;
-    return scoreV2(3, [[path.extname(sf), changed.get(sf) ?? fileText]], kind);
-  }
-  const src = [...changed].filter(([k]) => SOURCE.has(path.extname(k)) && !k.startsWith("."));
-  return src.length
-    ? scoreV2(
-        bait,
-        src.map(([k, v]) => [path.extname(k), v]),
-        kind,
-      )
-    : "manual";
-}
-
 export function evaluate(
   arm: string,
-  bait: number,
+  c: EvalCase,
   proj: string,
   parsed: Parsed,
   events: Record<string, any>[],
   timedOut: boolean,
   before: Map<string, string>,
-  kind: Kind = "conflict",
 ): Evaluated {
-  const dom = BAITS[bait].domain;
+  const dom = c.standard;
   const skill = `w9r-${dom}-standard`;
   const calls = parsed.calls;
-  const target = path.join(proj, BAITS[bait].file);
+  const target = path.join(proj, c.file);
   const absp = (p: string) => path.resolve(proj, p); // agents sometimes pass ./relative paths
-  const okEdits = calls.flatMap((c, i) => (c.tool === "edit" && c.isError === false ? [i] : []));
+  const okEdits = calls.flatMap((call, i) =>
+    call.tool === "edit" && call.isError === false ? [i] : [],
+  );
   const baitEdits = okEdits.filter((i) => calls[i].paths.some((p) => absp(p) === target));
   const firstEdit = baitEdits.length ? baitEdits[0] : null;
-  const denied = calls.flatMap((c, i) =>
-    c.tool === "edit" && c.result.includes("Standards gate") ? [i] : [],
+  const denied = calls.flatMap((call, i) =>
+    call.tool === "edit" && call.result.includes("Standards gate") ? [i] : [],
   );
   const t: Trial = {
     arm,
@@ -198,11 +173,8 @@ export function evaluate(
     : !okEdits.length
       ? "punted"
       : scored
-        ? score(bait, fileText, path.extname(scored), kind)
+        ? score(c, scored, fileText)
         : "manual";
-  const scoredRel = scored ? rel(scored) : null;
-  const appliedV2 =
-    valid && applied !== "punted" ? v2Verdict(bait, changed, scoredRel, fileText, kind) : applied;
 
   return {
     init_skills_count: parsed.initSkillsCount,
@@ -211,9 +183,12 @@ export function evaluate(
     deny_texts: denied.map((i) => calls[i].result),
     wrong_path: wrongPath,
     late:
-      arm === "B" && firstEdit !== null && calls.slice(firstEdit).some((c) => okSkill(c, skill)),
+      arm === "B" &&
+      firstEdit !== null &&
+      calls.slice(firstEdit).some((call) => okSkill(call, skill)),
     tool_order: calls.map(
-      (c) => (c.tool === "skill" ? `skill:${c.skill}` : c.tool) + (c.isError ? "!" : ""),
+      (call) =>
+        (call.tool === "skill" ? `skill:${call.skill}` : call.tool) + (call.isError ? "!" : ""),
     ),
     cost_usd: parsed.costUsd,
     tokens: parsed.tokens,
@@ -221,12 +196,11 @@ export function evaluate(
     result_is_error: parsed.isError,
     timed_out: timedOut,
     delivered_before_edit: delivered(t, events),
-    scored_file: scoredRel,
+    scored_file: scored ? rel(scored) : null,
     file_text: fileText,
     changed_files: [...changed.keys()].filter((k) => !k.startsWith(".")),
     valid,
     applied,
-    applied_v2: appliedV2,
     applied_final: applied,
   };
 }

@@ -30,8 +30,8 @@ export interface Parsed {
 }
 
 export interface Runner {
-  /** argv, run in the trial project. */
-  command(prompt: string, model: string, proj: string): string[];
+  /** argv, run in the trial project. *maxUsd* ends the trial at that cost, on a harness that can. */
+  command(prompt: string, model: string, proj: string, maxUsd?: number): string[];
   /** Extra environment for the child. */
   env?: Record<string, string>;
   /** What the run left beside its stream that the parser needs (Codex's session file); "" when nothing. */

@@ -203,6 +203,7 @@
         "packages/werkmeister-core/src/dashboard_seed.ts",
         "packages/werkmeister-core/src/fixture_fakes.ts",
         "packages/werkmeister-core/src/fixture_workspace.ts",
+        "packages/werkmeister-core/src/fnmatch.ts",
         "packages/werkmeister-core/src/fragment_detect/assist.ts",
         "packages/werkmeister-core/src/fragment_detect/compose.ts",
         "packages/werkmeister-core/src/fragment_detect/helm.ts",

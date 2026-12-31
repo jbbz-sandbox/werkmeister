@@ -35,6 +35,8 @@ import {
   type ReposConfig,
   type ServicesConfig,
 } from "./config.js";
+import { caseBudget, loadEvalCases } from "./eval_cases.js";
+import { escapeRegex, fnmatch } from "./fnmatch.js";
 import { loadManifest } from "./gate.js";
 import { standardsDirPath, standardsDirProblem } from "./global_config.js";
 import { capture, run } from "./proc.js";
@@ -43,7 +45,7 @@ import { REGISTRY_DEFAULTS } from "./scaffold.js";
 import { repoDirs } from "./workspace_layout.js";
 import type { PhaseGate } from "./workspace_prompts.js";
 
-export { repoDirs };
+export { fnmatch, repoDirs };
 
 /** A standards module's frontmatter, plus the `path` / `references_dir` the loader adds. */
 export interface StandardModule {
@@ -128,47 +130,6 @@ const _GIT_TIMEOUT = 5; // seconds; this feeds a SessionStart hook — never han
 
 function isDict(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * Glob matching where `*` matches everything INCLUDING `/`
- * (so `**` behaves the same as `*`), `?` matches one char, `[seq]` a class.
- * The diff-matching logic deliberately depends on these semantics — see the
- * ponytail note in `standardsMatchingDiff`.
- */
-export function fnmatch(name: string, pat: string): boolean {
-  let res = "";
-  let i = 0;
-  const n = pat.length;
-  while (i < n) {
-    const c = pat[i++];
-    if (c === "*") {
-      res += ".*";
-    } else if (c === "?") {
-      res += ".";
-    } else if (c === "[") {
-      let j = i;
-      if (j < n && pat[j] === "!") j++;
-      if (j < n && pat[j] === "]") j++;
-      while (j < n && pat[j] !== "]") j++;
-      if (j >= n) {
-        res += "\\[";
-      } else {
-        let stuff = pat.slice(i, j).replace(/\\/g, "\\\\");
-        if (stuff.startsWith("!")) stuff = "^" + stuff.slice(1);
-        else if (stuff.startsWith("^")) stuff = "\\" + stuff;
-        res += `[${stuff}]`;
-        i = j + 1;
-      }
-    } else {
-      res += escapeRegex(c);
-    }
-  }
-  return new RegExp(`^(?:${res})$`, "s").test(name);
 }
 
 /**
@@ -627,6 +588,9 @@ export interface StandardsCheck {
  * folder, to warn about changes there that are not on origin (as last fetched). It changes
  * nothing and does not call the werkmeister daemon.
  *
+ * It also checks the eval cases a standard ships in `<domain>/eval/<case>/`: each must parse, and its check must pass
+ * the case's good samples and fail its bad ones. This calls no model and runs no code from the folder.
+ *
  * A `.werkmeister/projects.yaml` in the global folder is an error when werkmeister would refuse to load it: one that
  * holds an email, a `default` or a key that looks like a secret, or that is not a valid map of projects.
  *
@@ -671,6 +635,9 @@ export function checkStandards(tree?: string): StandardsCheck {
   const ownModules: Record<string, StandardModules> = {};
   const repoErrors: string[] = [];
   const linkWarnings = brokenLinks(dir, modules);
+  // This tree's cases first, so a repo's can't use up the budget before them.
+  const budget = caseBudget();
+  const caseErrors = loadEvalCases(modules, budget).errors;
   // Read with `tree` too: a service or a repo may name the repo's own standard.
   for (const repoTree of allRepoTrees) {
     const repo = path.basename(path.resolve(repoTree, "..", ".."));
@@ -679,7 +646,10 @@ export function checkStandards(tree?: string): StandardsCheck {
     const tag = (e: string) => `${repo}: ${e}`;
     repoErrors.push(...validateStandardModules(repoTree).map(tag));
     repoErrors.push(...validateModuleReferences(repoModules).map(tag));
-    if (tree === undefined) linkWarnings.push(...brokenLinks(repoTree, repoModules).map(tag));
+    if (tree === undefined) {
+      repoErrors.push(...loadEvalCases(repoModules, budget).errors.map(tag));
+      linkWarnings.push(...brokenLinks(repoTree, repoModules).map(tag));
+    }
     for (const domain of Object.keys(repoModules)) {
       if (domain in modules) {
         repoErrors.push(
@@ -700,6 +670,7 @@ export function checkStandards(tree?: string): StandardsCheck {
       ...[sharedProjects(undefined, dir).problem ?? []].flat(),
       ...validateStandardModules(dir),
       ...validateModuleReferences(modules),
+      ...caseErrors,
       ...(tree === undefined ? repoErrors : []),
       ...service.errors,
       ...repoStandardsProblems(loadReposConfig(), modules, ownModules),

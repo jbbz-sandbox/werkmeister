@@ -8,7 +8,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const { buildProject } = await import("../dist/standards-delivery/project.js");
-const STANDARDS = fileURLToPath(new URL("fixtures/standards", import.meta.url));
+const { caseFor, loadCases } = await import("../dist/standards-delivery/tasks.js");
+const CASES = loadCases(fileURLToPath(new URL("fixtures/standards", import.meta.url)));
+process.env.WERKMEISTER_ROOT_PINNED = "1"; // arm J sets WERKMEISTER_ROOT itself
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
 /** The gate's stdout for one hook payload (async: the testing standard's rule for child processes). */
@@ -28,7 +30,10 @@ function gate(file, payload) {
 const reason = (out) => JSON.parse(out).hookSpecificOutput.permissionDecisionReason;
 
 async function inProject(harness, arm, fn) {
-  const proj = buildProject(harness, arm, 1, { standardsDir: STANDARDS });
+  const proj = buildProject(harness, arm, caseFor(CASES, 1, "conflict"), "conflict", {
+    standardsDir: CASES.standardsDir,
+    active: ["service"],
+  });
   try {
     await fn(proj);
   } finally {
@@ -51,8 +56,8 @@ test("gate.mjs denies the first governed edit with the precedence sentence, then
   });
 });
 
-test("arm I's gate denies with the service standard's own text, then allows", async () => {
-  await inProject("claude", "I", async (proj) => {
+test("arm J's gate denies with the service standard's own text, then allows", async () => {
+  await inProject("claude", "J", async (proj) => {
     const payload = {
       session_id: "s1",
       cwd: proj,

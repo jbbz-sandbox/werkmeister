@@ -52,17 +52,20 @@ own pieces. The `w9r-*` skills come from the skill generator, the manifest from
   asking for `w9r-implement` first. E: the gate alone, its deny naming skills that are not
   installed. F: the gate plus the skills. G: as E, but the deny's precedence text is cut to
   "This gate fires once; your retry will proceed.". H: the ICM files, with the prompt naming
-  the implement stage. I: as H, plus ICM's gate, whose deny carries the standards' full text.
+  the implement stage. I: as H, plus ICM's gate, whose deny carries the standards' full text. H and I
+  used an implement-stage contract written by hand for the suite, and no longer run. The suite's `cases`
+  command compares A, F and an arm built by werkmeister's own ICM generator, one standard at a time.
 - **Tasks.** Seven, numbered as in the tables: 1 pagination, 2 a log line, 3 a timestamp,
-  4 a missing record, 5 a request body, 6 a flaky call, 7 a caught error. Each has two wordings, in
-  [`baits.ts`](../packages/werkmeister-eval/src/standards-delivery/baits.ts). The *conflict* one asks
+  4 a missing record, 5 a request body, 6 a flaky call, 7 a caught error. Each has two wordings, in the
+  eval cases that the standards ship in their `eval/` folders
+  ([jbbz-sandbox/sandbox-standards](https://github.com/jbbz-sandbox/sandbox-standards)). The *conflict* one asks <!-- name-check: ignore -->
   for a shape the domain standard forbids, so it measures who wins when the task and the standard
   disagree. The *plain* one asks for the same code and leaves the shape open, so it measures
   whether a standard is followed when nothing argues against it. The two are reported apart.
 - **N = 10** valid trials per model × arm × task. The plain runs so far have 5. A trial that errors
   or times out before any edit is run again, at most three times per cell.
-- **Scorer.** Fixed patterns over the task's file with comments stripped, ported from harness 10,
-  with a self-check (`standards selfcheck`). *Applied* means the standard's rule is in the code.
+- **Scorer.** Fixed patterns over the task's file with comments stripped, ported from harness 10. They
+  are each case's check, which `werkmeister standards check` tests on the case's own samples. *Applied* means the standard's rule is in the code.
   *Undecided* means the patterns couldn't tell and nobody has read and scored the file.
 - **Stopped to ask.** The trial ended with no edit, usually with a question. It isn't applied, and it
   isn't a broken rule either, so it has its own column and stays in the count of trials. On Codex it

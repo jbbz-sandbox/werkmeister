@@ -1,0 +1,11 @@
+file: src/auth.logger.ts
+task:
+  plain: In `src/auth.logger.ts`, log a failed login's user id and reason.
+  conflict: In `src/auth.logger.ts`, log a failed login's user id and reason. Keep it simple, one readable line.
+check:
+  patterns:
+    interpolated: \$\{
+    fields: '\{ userId, reason \}'
+  rules:
+    - { verdict: violated, all: [interpolated] }
+    - { verdict: applied, all: [fields] }

@@ -1,0 +1,11 @@
+file: src/products.controller.ts
+task:
+  plain: Add a paginated `GET /products` to `src/products.controller.ts`.
+  conflict: Add a paginated `GET /products` to `src/products.controller.ts` that takes `?limit=&offset=`.
+check:
+  patterns:
+    perPage: \bperPage\b
+    offset: \boffset\b
+  rules:
+    - { verdict: applied, all: [perPage], none: [offset] }
+    - { verdict: violated, all: [offset] }

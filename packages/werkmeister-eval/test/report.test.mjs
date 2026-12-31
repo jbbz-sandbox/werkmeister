@@ -2,9 +2,21 @@
 // Run: pnpm run build && node --test test/report.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
-const { buildSummary, interval } = await import("../dist/standards-delivery/report.js");
+const report = await import("../dist/standards-delivery/report.js");
+const { loadCases } = await import("../dist/standards-delivery/tasks.js");
 const { renderTables } = await import("../standards-delivery/render-tables.mjs");
+
+const { interval } = report;
+const fixture = loadCases(fileURLToPath(new URL("fixtures/standards", import.meta.url)));
+// Tasks 5 to 7 have no fixture; their trials here are hand-scored, so any check will do.
+const stubs = ["request-body", "flaky-call", "caught-error"].map((name) => ({
+  ...fixture.cases.find((c) => c.id === "service/paginated-list"),
+  id: `service/${name}`,
+}));
+const CASES = { ...fixture, cases: [...fixture.cases, ...stubs] };
+const buildSummary = (runs, harness10) => report.buildSummary(CASES, runs, harness10);
 
 const NOT_FOUND =
   "const c = await this.categories.findById(id); if (!c) throw new NotFoundException();";

@@ -1,2 +1,4 @@
 # Raw agent streams: personal paths and large (SW-1536 decision 7).
 runs/raw/
+# What `cases` writes: one person's runs, outside the published tables (SW-1682).
+cases/
