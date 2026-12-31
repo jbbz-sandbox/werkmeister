@@ -31,12 +31,16 @@ async function printNotLocal(feature: string, message: string): Promise<void> {
 
 /** The "Service 'x' removed" block — rendering, so it stays in the CLI. */
 function printSummary(result: RemoveResult): void {
-  const { feature, removed, remaining } = result;
+  const { feature, removed, remaining, proxyReloaded } = result;
 
   console.log(
     `\n${Colors.GREEN}${Colors.BOLD}Service '${removed}' removed from '${feature}'${Colors.RESET}`,
   );
-  console.log(`  ${Colors.CYAN}'${removed}' now served via k8s port-forward${Colors.RESET}`);
+  // False when Caddy is stopped as well as when Docker didn't answer: either way nothing serves it yet.
+  const served = proxyReloaded
+    ? "now served via k8s port-forward"
+    : "goes to k8s once the proxy is reloaded";
+  console.log(`  ${Colors.CYAN}'${removed}' ${served}${Colors.RESET}`);
   if (remaining.length) {
     console.log(`  ${Colors.DIM}Remaining local services: ${remaining.join(", ")}${Colors.RESET}`);
   } else {
