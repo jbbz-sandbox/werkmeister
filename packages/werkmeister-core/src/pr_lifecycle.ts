@@ -6225,14 +6225,17 @@ export async function pushPrs(
   const lines: string[] = [];
   let ok = true;
   for (const f of files) {
-    const line = await pushOne(ws, all, f, deps);
+    let sha = "";
+    const line = await pushOne(ws, all, f, deps, (head) => {
+      sha = head;
+    });
     if (line.startsWith("refused") || line.startsWith("failed")) ok = false;
     lines.push(`${f.stem}: ${line}`);
     const fixing = reason(f.fm["fixing"]);
     if (!fixing) continue;
     // SW-1696: only a push that moved the branch can have put the fix `pr hold` waits for on the PR.
     if (line.startsWith("pushed")) {
-      const held = await releaseHold(ws, f, deps.run);
+      const held = await releaseHold(ws, f, deps.run, { sha, sleep: deps.sleep });
       lines.push(`${f.stem}: ${held.line}`);
       if (!held.ok) ok = false;
     } else
@@ -6243,7 +6246,13 @@ export async function pushPrs(
   return { ok, lines };
 }
 
-async function pushOne(ws: string, all: PrFile[], f: PrFile, given: Deps): Promise<string> {
+async function pushOne(
+  ws: string,
+  all: PrFile[],
+  f: PrFile,
+  given: Deps,
+  onPushed: (sha: string) => void,
+): Promise<string> {
   const stray = strayFile(ws, f);
   if (stray) return `refused: ${stray}`;
   const at = ownWorktree(ws, f.dir, given.run);
@@ -6307,6 +6316,7 @@ async function pushOne(ws: string, all: PrFile[], f: PrFile, given: Deps): Promi
     branch,
   );
   if (push.code) return `failed: ${(push.stderr || push.stdout).trim()}`;
+  onPushed(pushed);
   if (check)
     return `pushed ${branch} (lease ${lease.slice(0, 12)}); ${AFTER_REVIEW}, rerun the gate's tests`;
   const swapped = strayFile(ws, f);
