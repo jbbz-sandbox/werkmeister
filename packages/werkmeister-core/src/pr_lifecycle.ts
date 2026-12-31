@@ -108,13 +108,16 @@ import { prRulesPath } from "./pr_guard.js";
 import { OWN_FOOTER, releaseHold } from "./pr_hold.js";
 import {
   abandonWorkspace,
+  branchTakenBy,
   commitsAhead,
   execRun,
   isCommitName,
+  isOwnBranch,
   type Lifecycle,
   lifecycleOf,
   listPrFiles,
   originBase,
+  ownBranch,
   ownWorktree,
   PAST_MERGE,
   type PrFile,
@@ -128,6 +131,8 @@ import {
   reviewAsks,
   SETTLED,
   statusOf,
+  strayFile,
+  strayWorkspace,
   writePrFields,
 } from "./pr_state.js";
 import { prTimeline, releaseQueuedAt } from "./pr_timeline.js";
@@ -5084,7 +5089,8 @@ export async function threadVerdict(
   given: Pick<Deps, "run"> = defaultDeps(),
 ): Promise<{ ok: boolean; lines: string[] }> {
   const refuse = (why: string) => ({ ok: false, lines: [`refused: ${why}`] });
-  const files = readPrFiles(ws).filter(
+  const all = readPrFiles(ws);
+  const files = all.filter(
     (f) => (!only || f.stem === only || f.dir === only) && statusOf(f) === "open" && f.fm["url"],
   );
   if (files.length !== 1)
@@ -5097,6 +5103,10 @@ export async function threadVerdict(
   const url = String(f.fm["url"]);
   if (!/^PRRT_[A-Za-z0-9_-]+$/.test(id)) return refuse(`${id} is not a review thread id (PRRT_…)`);
   if (!Object.values(verdict)[0]?.trim()) return refuse("the verdict needs its text");
+  const stray = strayFile(ws, f);
+  if (stray) return refuse(stray);
+  // Read with the check, so a folder swapped during the calls below can't change it.
+  const own = ownBranch(ws);
   const deps = ownWorktree(ws, f.dir, given.run);
   if ("why" in deps)
     return refuse(`${f.dir} is not one of this workspace's worktrees (${deps.why})`);
@@ -5108,12 +5118,8 @@ export async function threadVerdict(
     return refuse(`${url} is not a PR on ${f.dir}'s origin (${slug ?? "origin unreadable"})`);
   const read = await reviewThreads(url, deps);
   if (typeof read === "string") return refuse(`review threads unread: ${read}`);
-  // ...and from the workspace's own branch, the rule pr push keeps.
-  const own = `${os.userInfo().username}/${path.basename(ws)}`;
-  if (
-    read.branch !== String(f.fm["branch"] ?? "") ||
-    !(read.branch === own || read.branch.startsWith(`${own}-`))
-  )
+  // ...and from the workspace's own branch.
+  if (read.branch !== String(f.fm["branch"] ?? "") || !isOwnBranch(read.branch, own, all))
     return refuse(
       `${url} is on ${read.branch || "no branch"}, not this workspace's own ${own} branch`,
     );
@@ -5179,6 +5185,12 @@ export async function threadVerdict(
     // One line, and no `---`: updateNoteStatus ends the frontmatter at the first `---` anywhere.
     const text = verdict.ask.trim().replace(/\s+/g, " ").replace(/-{3,}/g, "—");
     const asks = [...kept, { id, url: t.url, text }];
+    const swapped = strayFile(ws, f);
+    if (swapped)
+      return {
+        ok: false,
+        lines: [`${f.stem}: asked on ${t.url}, but not listed for /check-in: ${swapped}`],
+      };
     writePrFields(f, { review_asks: asks.map((a) => `${a.id} ${a.url} ${a.text}`).join("\n") });
     return { ok: true, lines: [`${f.stem}: asked on ${t.url}; left open for /check-in`] };
   }
@@ -6031,13 +6043,19 @@ export async function newPr(
   const file = path.join(dir, `pr-${worktree}-${slug}.md`);
   if (fs.existsSync(file)) throw new WorkspaceError(`${file} already exists.`);
   const wt = repoDir(ws, worktree);
+  const prev = mine.find((f) => f.stem === worktree) ?? mine[0];
+  const first = String(prev.fm["branch"] ?? "");
+  const branch = `${first}-${slug}`;
+  const taken = branchTakenBy(branch, first);
+  if (taken)
+    throw new WorkspaceError(
+      `${branch} belongs to the workspace ${taken}, so pr push would refuse it: choose another --slug.`,
+    );
   const dirty = await deps.run("git", ["-C", wt, "status", "--porcelain"]);
   if (dirty.code !== 0 || dirty.stdout.trim())
     throw new WorkspaceError(
       `${worktree} has uncommitted changes — commit or stash them first.${dirty.stderr.trim() ? ` ${dirty.stderr.trim()}` : ""}`,
     );
-  const prev = mine.find((f) => f.stem === worktree) ?? mine[0];
-  const branch = `${String(prev.fm["branch"] ?? "")}-${slug}`;
   const base = String(prev.fm["base"] ?? "main");
   const fetched = await fetchBase(wt, base, deps);
   if (fetched.code !== 0) throw new WorkspaceError(`git fetch failed — ${fetched.stderr.trim()}`);
@@ -6218,6 +6236,8 @@ export async function pushPrs(
 }
 
 async function pushOne(ws: string, all: PrFile[], f: PrFile, given: Deps): Promise<string> {
+  const stray = strayFile(ws, f);
+  if (stray) return `refused: ${stray}`;
   const at = ownWorktree(ws, f.dir, given.run);
   if ("why" in at)
     return `refused: ${f.dir || "the PR file's worktree"} is not one of this workspace's worktrees of a repo under ${getReposRoot()} (${at.why}; a standalone clone keeps its git config in the workspace, so push it by hand)`;
@@ -6226,12 +6246,8 @@ async function pushOne(ws: string, all: PrFile[], f: PrFile, given: Deps): Promi
   const branch = String(f.fm["branch"] ?? "");
   const base = String(f.fm["base"] ?? "main");
   const git = (...args: string[]) => deps.run("git", ["-C", dir, ...args]);
-  // init names it <user>/<workspace>; a `pr new` follow-up adds -<slug> once a PR on it settled.
-  const own = `${os.userInfo().username}/${path.basename(ws)}`;
-  const followUp =
-    branch.startsWith(`${own}-`) &&
-    all.some((p) => p.fm["branch"] === own && PAST_MERGE.has(statusOf(p)));
-  if (branch !== own && !followUp)
+  const own = ownBranch(ws);
+  if (!isOwnBranch(branch, own, all))
     return `refused: ${branch || "no branch:"} is not this workspace's own ${own} branch (or a \`pr new\` follow-up of it)`;
   const head = (await git("rev-parse", "--abbrev-ref", "HEAD")).stdout.trim();
   if (head !== branch)
@@ -6285,13 +6301,14 @@ async function pushOne(ws: string, all: PrFile[], f: PrFile, given: Deps): Promi
   if (push.code) return `failed: ${(push.stderr || push.stdout).trim()}`;
   if (check)
     return `pushed ${branch} (lease ${lease.slice(0, 12)}); rerun the gate's tests (rule 5)`;
+  const swapped = strayFile(ws, f);
+  if (swapped)
+    return `failed: pushed ${branch}, but its conflict_head: is not recorded: ${swapped}`;
   // A second push in the same fix (the gate's tests failed, amend) leases on what this push put there.
   writePrFields(f, { conflict_head: pushed });
-  const rec = await deps.commitRecord(ws, "chore: record pushed PR head", [
-    path.relative(ws, f.path),
-  ]);
-  // SW-923: a failed record push is said, as the other commitRecord callers do.
-  return `pushed ${branch} (lease ${lease.slice(0, 12)}); rerun the gate's tests (rule 5)\n${rec.message}`;
+  // Not committed here: an agent can point the workspace folder's own `.git` at another workspace's, or at a git
+  // config that runs commands (SW-1709).
+  return `pushed ${branch} (lease ${lease.slice(0, 12)}); rerun the gate's tests (rule 5)\ncommit ${path.relative(ws, f.path)} on the record branch: it holds the pushed head`;
 }
 
 /**
@@ -6341,6 +6358,8 @@ export async function autosquash(
 }
 
 async function autosquashOne(ws: string, name: string, given: Deps): Promise<string> {
+  const stray = strayWorkspace(ws);
+  if (stray) return `refused: ${stray}`;
   const at = ownWorktree(ws, name, given.run);
   if ("why" in at)
     return `refused: not one of this workspace's worktrees of a repo under ${getReposRoot()} (${at.why})`;
@@ -6348,7 +6367,7 @@ async function autosquashOne(ws: string, name: string, given: Deps): Promise<str
   const deps = { ...given, run: at.run };
   const git = (...args: string[]) => deps.run("git", ["-C", dir, ...args]);
   // shortcut: only the workspace's first branch; a `pr new` follow-up branch folds by hand until one needs it.
-  const branch = `${os.userInfo().username}/${path.basename(ws)}`;
+  const branch = ownBranch(ws);
   const head = (await git("rev-parse", "--abbrev-ref", "HEAD")).stdout.trim();
   if (head !== branch)
     return `refused: ${head || "no branch"} is checked out, not this workspace's ${branch}`;
@@ -6536,6 +6555,8 @@ interface WorktreeCopy {
   /** The same, returning a failure. */
   tryGit: (...args: string[]) => ReturnType<Deps["run"]>;
   gitDir: string;
+  /** Throws when a folder on the way to the copy now links elsewhere; `git` and `tryGit` ask it first. */
+  stay: () => void;
   /** Move the worktree's branch to the copy's HEAD, or throw when the worktree changed while *what*. */
   land: (what: string) => Promise<void>;
 }
@@ -6563,17 +6584,33 @@ async function inWorktreeCopy<T>(
     return r.stdout.trim();
   };
   const here = (...args: string[]) => run("-C", dir, ...args);
-  // Its own folder without a container: a killed regenerate can leave root's files in the other, and no image to chown them.
+  // Out of the workspace, where an agent could make it a link to a folder the steps below then delete and write in
+  // (SW-1709). Only a regenerate's copy stays inside: its container can't see any other folder.
   const tmp = regenerate
     ? regenerateRoot(ws, dir)
-    : path.join(dotDir(ws), ".gate", `rebase-${path.basename(dir)}`);
+    : fs.mkdtempSync(path.join(os.tmpdir(), "werkmeister-rebase-"));
   const copy = path.join(tmp, "app");
   // Beside the copy, not in it: the branch's own build must not reach the git config used here.
   const gitDir = path.join(tmp, "git");
+  const real = fs.realpathSync(ws);
+  // shortcut: a swap between this check and its step still gets through, and `pr rebase`'s regenerate at each commit
+  // is one long step (SW-1732): give the regenerate a copy outside the workspace there.
+  const stay = () => {
+    if (!regenerate) return;
+    const out = [dotDir(ws), path.dirname(tmp), tmp, copy, gitDir].find((at) =>
+      fs.lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink(),
+    );
+    if (out || fs.realpathSync(ws) !== real)
+      throw new Error(`${out ?? ws} links out of the workspace`);
+  };
   const inCopy = ["-C", copy, `--git-dir=${gitDir}`, `--work-tree=${copy}`];
-  const git = (...args: string[]) => run(...inCopy, ...args);
+  const git = async (...args: string[]) => {
+    stay();
+    return run(...inCopy, ...args);
+  };
   const image = regenerate?.[regenerate.indexOf("--entrypoint") + 2];
   const discard = async () => {
+    stay();
     const [uid, gid] = [process.getuid?.() ?? 0, process.getgid?.() ?? 0];
     // On a Linux host what the container wrote is root's.
     if (image && uid && fs.existsSync(tmp))
@@ -6581,20 +6618,22 @@ async function inWorktreeCopy<T>(
         ...["run", "--rm", "--network", "none", "--pull", "never", "-u", "0:0"],
         ...["-v", `${tmp}:/copy`, "--entrypoint", "chown", image, "-Rh", `${uid}:${gid}`, "/copy"],
       ]);
+    stay();
     fs.rmSync(tmp, { recursive: true, force: true });
   };
-  await discard(); // left by a run that was killed
-  // The start before this can wait for minutes, and copying takes seconds: start from a worktree that is its HEAD.
-  const edited = await here("status", "--porcelain");
-  if (edited)
-    throw new RegenerateDropped(`the worktree changed while the container started:\n${edited}`);
-  // The branch's name too: someone may switch to another at the same commit.
-  const tip = () => here("rev-parse", "HEAD", "--symbolic-full-name", "HEAD");
-  const found = await tip();
-  const [head = ""] = found.split("\n");
+  if (regenerate) await discard(); // left by a run that was killed
   try {
-    fs.mkdirSync(copy, { recursive: true });
+    // The start before this can wait for minutes, and copying takes seconds: start from a worktree that is its HEAD.
+    const edited = await here("status", "--porcelain");
+    if (edited)
+      throw new RegenerateDropped(`the worktree changed while the container started:\n${edited}`);
+    // The branch's name too: someone may switch to another at the same commit.
+    const tip = () => here("rev-parse", "HEAD", "--symbolic-full-name", "HEAD");
+    const found = await tip();
+    const [head = ""] = found.split("\n");
     const common = await here("rev-parse", "--path-format=absolute", "--git-common-dir");
+    stay();
+    fs.mkdirSync(copy, { recursive: true });
     // From the source repo, not `dir`: clone reads the config of the repo it is given (SW-1679).
     await run("clone", "-q", "--bare", "--shared", common, gitDir);
     // The identity, signing and ignore rules the person set for this repo only.
@@ -6607,11 +6646,13 @@ async function inWorktreeCopy<T>(
       const [key = "", ...value] = entry.split("\n");
       await git("config", "--add", key, value.join("\n"));
     }
+    stay();
     if (fs.existsSync(path.join(common, "info")))
       fs.cpSync(path.join(common, "info"), path.join(gitDir, "info"), { recursive: true });
     await git("update-ref", "--no-deref", "HEAD", head);
     // The ignored files too: the build needs each package's node_modules, which only the root one is a volume for.
     const copyWorktree = async () => {
+      stay();
       fs.rmSync(copy, { recursive: true, force: true });
       await fs.promises.cp(dir, copy, {
         recursive: true,
@@ -6651,9 +6692,14 @@ async function inWorktreeCopy<T>(
         );
       if (to !== head) await here("reset", "-q", "--keep", to);
     };
-    return await use({ git, tryGit: (...args) => tryRun(...inCopy, ...args), gitDir, land });
+    const tryGit = async (...args: string[]) => {
+      stay();
+      return tryRun(...inCopy, ...args);
+    };
+    return await use({ git, tryGit, gitDir, stay, land });
   } finally {
-    // A copy that can't go is not the caller's failure: the next run, or close-out, removes it.
+    // A copy that can't go is not the caller's failure: the next regenerate, close-out or the temp folder's own
+    // clean-up removes it.
     await discard().catch(() => {});
   }
 }
@@ -6682,7 +6728,7 @@ async function regenerateRebased(
   const refs = await deps.run("git", ["-C", dir, "rev-parse", onto, "ORIG_HEAD"]);
   if (refs.code) throw new Error(`git rev-parse ${onto} ORIG_HEAD: ${refs.stderr.trim()}`);
   const [base, before] = refs.stdout.trim().split("\n") as [string, string];
-  return inWorktreeCopy(ws, dir, args, deps, async ({ git, gitDir, land }) => {
+  return inWorktreeCopy(ws, dir, args, deps, async ({ git, gitDir, stay, land }) => {
     const ran = await deps.run("docker", args);
     // docker's own failure, and a kill for lack of memory, may pass on a rerun.
     if (ran.code)
@@ -6690,6 +6736,7 @@ async function regenerateRebased(
         `${entry[0]}'s regenerate: exited ${ran.code}\n${failedRowExcerpt(ran.stdout + ran.stderr, 15)}`,
       );
     const [find = "", ...rest] = DROP_GIT_DIRS;
+    stay();
     const dropped = await deps.run(find, rest, path.join(path.dirname(gitDir), "app"));
     if (dropped.code)
       throw new Error(`cannot remove a .git folder regenerate: wrote: ${dropped.stderr.trim()}`);
@@ -6742,6 +6789,8 @@ async function rebaseOne(
   given: Deps,
   autosquash: boolean,
 ): Promise<string> {
+  const stray = strayWorkspace(ws);
+  if (stray) return `refused: ${stray}`;
   const at = ownWorktree(ws, name, given.run);
   if ("why" in at)
     return `refused: not one of this workspace's worktrees of a repo under ${getReposRoot()} (${at.why})`;
@@ -6749,7 +6798,7 @@ async function rebaseOne(
   const deps = { ...given, run: at.run };
   const git = (...args: string[]) => deps.run("git", ["-C", dir, ...args]);
   // shortcut: only the workspace's first branch, as autosquash; a `pr new` follow-up rebases by hand.
-  const branch = `${os.userInfo().username}/${path.basename(ws)}`;
+  const branch = ownBranch(ws);
   const head = (await git("rev-parse", "--abbrev-ref", "HEAD")).stdout.trim();
   if (head !== branch)
     return `refused: ${head || "no branch"} is checked out, not this workspace's ${branch}`;

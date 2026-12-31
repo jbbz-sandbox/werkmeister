@@ -99,10 +99,18 @@ async function rebase(opts) {
       return { code: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
     };
     const services = { api: { repo: "app", ...(regenerate && { regenerate }) } };
+    // A copy that regenerates is in .gate, any other in the temp folder: this run's own, as test files run in parallel.
+    const gate = path.join(ws, ".werkmeister", ".gate");
+    const temp = path.join(tmp, "temp");
+    fs.mkdirSync(temp);
+    const outer = process.env.TMPDIR;
+    process.env.TMPDIR = temp;
     const r = await withSandboxHome(() => rebasePrs(ws, "app", { services, run }, fold), {
       config: `paths:\n  repos_root: ${path.join(tmp, "repos")}\n  workspaces_root: ${path.join(tmp, "ws")}\n`,
+    }).finally(() => {
+      if (outer === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = outer;
     });
-    const gate = path.join(ws, ".werkmeister", ".gate");
     return {
       ok: r.ok,
       out: r.lines.join("\n"),
@@ -118,7 +126,7 @@ async function rebase(opts) {
           gen: git(wt, "show", `${c}:gen.txt`),
           want: String(git(wt, "ls-tree", "--name-only", `${c}:src`).split("\n").length),
         })),
-      copies: fs.existsSync(gate) ? fs.readdirSync(gate) : [],
+      copies: [gate, temp].flatMap((d) => (fs.existsSync(d) ? fs.readdirSync(d) : [])),
     };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

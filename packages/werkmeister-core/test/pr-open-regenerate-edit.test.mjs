@@ -69,7 +69,11 @@ function diverge(fx) {
 }
 
 /** *between*: runs in the worktree after a first `pr open`, before a second one whose result is returned. */
-const openWhileEditing = (regenerate, edit = "echo mine > note.txt", { between, setup } = {}) =>
+const openWhileEditing = (
+  regenerate,
+  edit = "echo mine > note.txt",
+  { between, setup, after } = {},
+) =>
   withFixtureWorkspace(
     async (fx) => {
       diverge(fx);
@@ -93,6 +97,7 @@ const openWhileEditing = (regenerate, edit = "echo mine > note.txt", { between, 
         fakeDocker(fx, "true");
         r = await open();
       }
+      after?.(fx);
       const gate = path.join(fx.workspace, ".werkmeister", ".gate");
       return {
         copies: fs.existsSync(gate) ? fs.readdirSync(gate) : [],
@@ -128,6 +133,35 @@ test("an edit made while regenerate: runs is not committed, and stays in the wor
   );
   assert.deepEqual(r.copies, []);
 });
+
+// The clean-up after a regenerate: deletes each `.git` in its copy, then the copy.
+const COPY = path.join(".werkmeister", ".gate", "regenerate-app");
+for (const linked of ["", path.dirname(COPY), COPY, path.join(COPY, "app"), path.join(COPY, "git")])
+  test(`nothing outside is deleted when the workspace's ${linked || "own folder"} becomes a link while regenerate: runs (SW-1709)`, async () => {
+    let left = [];
+    const r = await openWhileEditing("true", "sh dep/swap.sh", {
+      setup: (fx) => {
+        const outside = path.join(fx.root, "outside");
+        for (const dir of ["app/proj/.git", "git"])
+          fs.mkdirSync(path.join(outside, COPY, dir), { recursive: true });
+        const [at, away] = [path.join(fx.workspace, linked), path.join(fx.root, "away")];
+        fs.writeFileSync(
+          path.join(fx.repo, "dep", "swap.sh"),
+          `mv '${at}' '${away}' && ln -s '${path.join(outside, linked)}' '${at}'\n`,
+        );
+      },
+      after: (fx) => {
+        const at = path.join(fx.workspace, linked);
+        assert.ok(fs.lstatSync(at).isSymbolicLink(), "swapped");
+        left = fs.readdirSync(path.join(fx.root, "outside", COPY), { recursive: true });
+        fs.rmSync(at);
+        fs.renameSync(path.join(fx.root, "away"), at);
+      },
+    });
+    assert.deepEqual(left.sort(), ["app", "app/proj", "app/proj/.git", "git"]);
+    assert.match(r.out, /links out of the workspace/);
+    assert.equal(r.opened, false, r.out);
+  });
 
 test("an edit made while a regenerate: that fails runs is not erased", async () => {
   const r = await openWhileEditing(`${COUNT}; exit 3`);

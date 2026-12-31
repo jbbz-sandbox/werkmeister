@@ -4,22 +4,19 @@
  * shortcut: an agent can write `fixing:` by hand and mark its own PR ready; ask GitHub who drafted it if that matters.
  */
 
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
-
-import { workspacesRoot } from "./config.js";
 import { WorkspaceError } from "./errors.js";
 import {
   execRun,
+  isOwnBranch,
   notOwnWorktree,
+  ownBranch,
   ownWorktree,
-  PAST_MERGE,
   type PrFile,
   type Run,
   readPrFiles,
   reason,
   statusOf,
+  strayFile,
   writePrFields,
 } from "./pr_state.js";
 import { originSlug } from "./repo_origin.js";
@@ -38,18 +35,6 @@ interface LivePr {
 }
 
 const FIELDS = "id state isDraft isCrossRepository headRefName isInMergeQueue";
-
-/**
- * Why *f* is not a file of a real workspace, or null. The folder's name says which branch is its own, so one an agent
- * made inside its workspace doesn't count; and a linked PR file would be written wherever the link points.
- */
-function strayFile(ws: string, f: PrFile): string | null {
-  const [root, real] = [workspacesRoot(), ws].map((p) => fs.realpathSync(p)) as [string, string];
-  if (path.dirname(real) !== root) return `${ws} is not a workspace directly in ${root}`;
-  if (!fs.realpathSync(f.path).startsWith(real + path.sep))
-    return `${f.path} links out of the workspace`;
-  return null;
-}
 
 /** Write *f*'s `fixing:`, checked again right before: a gh call can sit between the last read and this. */
 function setFixing(ws: string, f: PrFile, fixing: string | undefined): void {
@@ -82,12 +67,9 @@ async function readPr(ws: string, f: PrFile, run: Run): Promise<LivePr | string>
   // After the calls above, so a file swapped during them is seen.
   const stray = strayFile(ws, f);
   if (stray) return stray;
-  const own = `${os.userInfo().username}/${path.basename(fs.realpathSync(ws))}`;
+  const own = ownBranch(ws);
   const head = pr.headRefName;
-  // `<own>-<slug>` is a `pr new` follow-up only once a PR on the plain branch settled; else it is another workspace's.
-  const followUp = () =>
-    readPrFiles(ws).some((p) => p.fm["branch"] === own && PAST_MERGE.has(statusOf(p)));
-  const ours = head === own || (head.startsWith(`${own}-`) && followUp());
+  const ours = isOwnBranch(head, own, readPrFiles(ws));
   if (pr.isCrossRepository || !ours || head !== String(f.fm["branch"] ?? ""))
     return `${url} is on ${pr.isCrossRepository ? "a fork's " : ""}${head}, not this workspace's own ${own} branch`;
   return pr;
