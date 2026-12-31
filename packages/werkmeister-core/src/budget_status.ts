@@ -108,14 +108,14 @@ async function slotsUsed(dirs: string[]): Promise<number> {
 /**
  * Whether starting a session in a workspace would go over this machine's session limit
  * (`budget.sessions`). It counts the live sessions in workspaces labelled `focus`. A workspace
- * whose PRs are all open or merged doesn't count, because its session only waits for review or
- * the release. Runs in-process and starts nothing.
+ * whose PRs are all open (not a draft) or merged doesn't count, because its session only waits
+ * for review or the release. Runs in-process and starts nothing.
  *
  * @param dir - The workspace folder, e.g. from {@link resolveWorkspaceDir}.
  * @param limit - The limit to check against instead of `budget.sessions`; 0 means no limit.
  * @returns The {@link SessionCount} when the limit is reached. Null when there is room or no
  *   limit, and when the start would add no counted session: the workspace isn't labelled
- *   `focus`, its PRs are all open or merged, or it already has a live session.
+ *   `focus`, its PRs are all open (not a draft) or merged, or it already has a live session.
  *
  * @example
  * ```ts

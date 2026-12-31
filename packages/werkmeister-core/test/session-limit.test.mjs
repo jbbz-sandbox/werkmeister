@@ -8,6 +8,7 @@ import { after, before, test } from "node:test";
 import { withSandboxHome } from "./fixtures.mjs";
 
 const { budgetStatus, sessionsFull } = await import("../dist/budget_status.js");
+const { slotFreedBy } = await import("../dist/check_in.js");
 const { sessionsLimit } = await import("../dist/scheduler_state.js");
 
 // A process named claude, which is how a live session is told from a reused pid; its cwd is in no workspace.
@@ -73,6 +74,24 @@ test("only a focus workspace's live session counts, and not once its PRs are ope
       assert.equal((await budgetStatus()).json.sessions.live, 2);
     },
     { config: "budget: { sessions: 3 }\n" },
+  ));
+
+test("a live session fixing a PR on hold counts; one that ended with the hold still set doesn't (SW-1726)", () =>
+  withSandboxHome(
+    async (home) => {
+      const held = { pr: "open\nfixing: the race ann found" };
+      const next = workspace(home, "next");
+      const ended = workspace(home, "ended", held);
+      assert.equal(await slotFreedBy(ended), null);
+      assert.equal((await budgetStatus()).json.sessions.live, 0);
+      assert.equal(await sessionsFull(next), null, "0 of 1: room");
+      const fixing = workspace(home, "fixing", { ...held, live: true });
+      assert.equal(await slotFreedBy(fixing), null);
+      assert.equal((await budgetStatus()).json.sessions.live, 1);
+      assert.deepEqual(await sessionsFull(next), { live: 1, limit: 1 });
+      assert.deepEqual(await sessionsFull(ended), { live: 1, limit: 1 }, "resuming the fix counts");
+    },
+    { config: "budget: { sessions: 1 }\n" },
   ));
 
 test("sessionsFull holds only a start that adds a counted session past the limit", () =>

@@ -86,6 +86,9 @@ it("keeps the slot for a draft, unopened or closed PR, and for a standards edit 
   // `pr open` makes a draft for an unquoted value too.
   pr("web", "open\nhold: true");
   expect(await sessionLive()).toMatchObject(held);
+  // `pr hold` (SW-1726): the session is fixing the open PR, not waiting for its review.
+  pr("web", "open\nfixing: the race ann found");
+  expect(await sessionLive()).toMatchObject(held);
   pr("web", "closed");
   expect(await sessionLive()).toMatchObject(held);
   pr("app", "merged");
