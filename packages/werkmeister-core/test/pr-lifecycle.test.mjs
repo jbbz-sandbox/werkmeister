@@ -5859,7 +5859,7 @@ test("wakeMessage: each event opens with the ticket's sentence, all in one messa
         "  Then push it (a lease on the PR head this message saw; refuses anything but this workspace's own clean branch):",
         "    werkmeister pr push app",
         "  Run it exactly like that, from the workspace root: no cd && or pipe. Any extra segment sends the line to auto mode's classifier, which can refuse it as a force-push.",
-        "  and rerun the gate's tests.",
+        "  and, once its automated review is in (rule 5), rerun the gate's tests.",
       ].join("\n"),
       "Follow the workspace router; push the fix to the PR's branch.",
     ].join("\n\n"),
@@ -7857,7 +7857,10 @@ test("pr push: force-pushes this workspace's own rebased branch with a lease on 
       ),
       d.calls.join("\n"),
     );
-    assert.match(r.lines[0], /pushed .*rerun the gate's tests/);
+    assert.match(
+      r.lines[0],
+      /pushed .*; once its automated review is in \(rule 5\), rerun the gate's tests/,
+    );
     assert.equal(
       readPrFiles(ws)[0].fm.conflict_head,
       "new777",

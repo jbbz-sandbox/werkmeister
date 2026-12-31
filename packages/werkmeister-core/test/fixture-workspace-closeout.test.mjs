@@ -317,7 +317,11 @@ test("worktrees: pr autosquash refuses a dirty tree, another branch, a merge com
       git(fx.repo, "push", "-q", "origin", branch);
       const pushed = await autosquash(fx.workspace);
       assert.equal(pushed.ok, true, pushed.lines.join("\n"));
-      assert.match(pushed.lines[0], /Next: werkmeister pr push/);
+      // SW-1729: the gate waits for the review of that push, as rule 5 says.
+      assert.match(
+        pushed.lines[0],
+        /Next: werkmeister pr push .*, then, once its automated review is in \(rule 5\), werkmeister pr gate --tests\./,
+      );
     },
     { worktrees: true },
   );
