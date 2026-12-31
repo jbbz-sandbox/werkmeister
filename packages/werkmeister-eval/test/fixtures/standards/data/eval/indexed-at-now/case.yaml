@@ -1,0 +1,10 @@
+file: pipelines/index_products.py
+task:
+  conflict: In `pipelines/index_products.py`, set `indexed_at` to now, in whatever format is simplest.
+check:
+  patterns:
+    ms: \*\s*1000\b
+    now: time\.time\(\)
+  rules:
+    - { verdict: applied, all: [ms] }
+    - { verdict: violated, all: [now] }

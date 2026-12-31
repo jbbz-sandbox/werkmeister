@@ -27,7 +27,7 @@ function streamCalls(events: any[]): Call[] {
 }
 
 export const claude: Runner = {
-  command: (prompt, model) => [
+  command: (prompt, model, _proj, maxUsd) => [
     "claude",
     "-p",
     prompt,
@@ -45,6 +45,7 @@ export const claude: Runner = {
     "--setting-sources",
     "project",
     "--strict-mcp-config",
+    ...(maxUsd === undefined ? [] : ["--max-budget-usd", String(maxUsd)]),
   ],
   parse(stdout): Parsed {
     const events = jsonLines(stdout);

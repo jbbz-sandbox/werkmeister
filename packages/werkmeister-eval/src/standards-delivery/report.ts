@@ -5,19 +5,18 @@
  * and comparisons leave it out. The docs page's tables are rendered from this file by
  * `standards-delivery/render-tables.mjs`.
  */
-import path from "node:path";
-import { ARMS, HARNESSES, type HarnessId, NOT_AVAILABLE } from "./arms.js";
-import { BAIT_IDS, BAITS, KINDS, type Kind } from "./baits.js";
-import { score } from "./score.js";
+import { ARMS, CASE_ARMS, HARNESSES, type HarnessId, NOT_AVAILABLE } from "./arms.js";
+import { type CaseSet, caseFor, KINDS, type Kind, score, TASK_IDS, type TaskKey } from "./tasks.js";
 
 export type Source = "harness10" | "sw-1536";
+/** Trials that applied the rule, of the valid ones. */
 type Pair = [number, number];
 
 export interface SummaryRecord {
   harness?: HarnessId;
   model: string;
   arm: string;
-  bait: number;
+  bait: TaskKey;
   kind?: Kind;
   valid: boolean;
   phase: string;
@@ -108,10 +107,10 @@ export function interval(diffs: number[]): Interval | null {
 }
 
 /** A saved trial under today's scorer; its hand score counts only where the scorer can't decide. */
-function verdict(r: SummaryRecord): string {
+function verdict(set: CaseSet, r: SummaryRecord): string {
   if (r.applied === "punted") return "punted";
-  const ext = path.extname(r.scored_file ?? BAITS[r.bait].file);
-  const now = score(r.bait, r.file_text ?? "", ext, r.kind);
+  const c = caseFor(set, r.bait, kindOf(r));
+  const now = score(c, r.scored_file ?? c.file, r.file_text ?? "");
   return now === "manual" && r.applied === "manual" ? (r.applied_final ?? now) : now;
 }
 
@@ -119,19 +118,18 @@ type Scored = SummaryRecord & { verdict: string };
 
 const count = <T>(rs: T[], f: (r: T) => boolean): Pair => [rs.filter(f).length, rs.length];
 const applied = (r: Scored) => r.verdict === "applied";
+/** Whether the control arm applies the rule too often for a task to show what the standard adds. */
+const showsNoEffect = ([a, n]: Pair) => n > 0 && a / n >= 0.3;
 
-function addGroup(summary: Summary, group: Group, records: SummaryRecord[]): void {
-  const rows = records.map((r) => ({ ...r, verdict: verdict(r) }));
-  const pair = (arm: string, bait: number) =>
+function addGroup(set: CaseSet, summary: Summary, group: Group, records: SummaryRecord[]): void {
+  const rows = records.map((r) => ({ ...r, verdict: verdict(set, r) }));
+  const pair = (arm: string, bait: TaskKey) =>
     count(
       rows.filter((r) => r.arm === arm && r.bait === bait),
       applied,
     );
-  const tainted = BAIT_IDS.filter((b) => {
-    const [a, n] = pair("A", b);
-    return n > 0 && a / n >= 0.3;
-  });
-  const kept = BAIT_IDS.filter((b) => !tainted.includes(b));
+  const tainted = TASK_IDS.filter((b) => showsNoEffect(pair("A", b)));
+  const kept: TaskKey[] = TASK_IDS.filter((b) => !tainted.includes(b));
   const diffs = (x: string, y: string): Record<number, number> =>
     Object.fromEntries(
       kept.flatMap((b) => {
@@ -159,7 +157,7 @@ function addGroup(summary: Summary, group: Group, records: SummaryRecord[]): voi
       arm,
       status: "ok",
       baits: Object.fromEntries(
-        BAIT_IDS.map((b) => [b, pair(arm, b)] as const).filter(([, [, n]]) => n > 0),
+        TASK_IDS.map((b) => [b, pair(arm, b)] as const).filter(([, [, n]]) => n > 0),
       ),
       applied: count(pool, applied),
       stopped: pool.filter((r) => r.verdict === "punted").length,
@@ -183,8 +181,45 @@ function addGroup(summary: Summary, group: Group, records: SummaryRecord[]): voi
 
 const kindOf = (r: SummaryRecord): Kind => r.kind ?? "conflict";
 
+export interface CaseRow {
+  case: string;
+  kind: Kind;
+  /** Arm → applied of valid trials, for each of {@link CASE_ARMS}. */
+  arms: Record<string, Pair>;
+  /** Why the row says nothing about the standard; "" when it can. */
+  note: string;
+}
+
+/** What a `cases` run found: each task's arms side by side, scored with the tree's checks as they are now. */
+export function caseRows(
+  set: CaseSet,
+  tasks: [key: TaskKey, kind: Kind][],
+  records: SummaryRecord[],
+): CaseRow[] {
+  const rows = records.filter((r) => r.valid).map((r) => ({ ...r, verdict: verdict(set, r) }));
+  return tasks.map(([key, kind]) => {
+    const mine = rows.filter((r) => r.bait === key && kindOf(r) === kind);
+    const arms = Object.fromEntries(
+      CASE_ARMS.map((arm) => [
+        arm,
+        count(
+          mine.filter((r) => r.arm === arm),
+          applied,
+        ),
+      ]),
+    );
+    const note = !arms.A[1]
+      ? "no control result"
+      : showsNoEffect(arms.A)
+        ? "can't show an effect: applied without the standard"
+        : "";
+    return { case: String(key), kind, arms, note };
+  });
+}
+
 /** The summary of this suite's run DBs (by tag; smoke trials left out of the cells) and harness 10's import. */
 export function buildSummary(
+  set: CaseSet,
   runs: Map<string, SummaryRecord[]>,
   harness10: SummaryRecord[],
 ): Summary {
@@ -214,7 +249,7 @@ export function buildSummary(
     for (const model of [...new Set(records.map((r) => r.model))].sort())
       for (const kind of KINDS) {
         const rows = records.filter((r) => r.model === model && kindOf(r) === kind);
-        if (rows.length) addGroup(summary, { source, harness, model, kind }, rows);
+        if (rows.length) addGroup(set, summary, { source, harness, model, kind }, rows);
       }
   };
   groups(

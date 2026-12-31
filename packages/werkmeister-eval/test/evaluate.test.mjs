@@ -11,8 +11,11 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const { evaluate, okSkill, scoredFile } = await import("../dist/standards-delivery/evaluate.js");
-const { BAITS } = await import("../dist/standards-delivery/baits.js");
+const { caseFor, loadCases } = await import("../dist/standards-delivery/tasks.js");
 const { toCall } = await import("../dist/standards-delivery/runners/common.js");
+
+const STANDARDS = fileURLToPath(new URL("fixtures/standards", import.meta.url));
+const CASES = loadCases(STANDARDS);
 
 test("one command reading several SKILL.md files loads each of them", () => {
   const cmd = (s) => `sed -n '1,240p' /t/.agents/skills/${s}/SKILL.md`;
@@ -61,9 +64,10 @@ test("an edit outside the trial project is a wrong path whose text is never read
     assert.deepEqual(scoredFile(trial([edit(p)]), [0], false), [null, true], p);
 });
 
-test("arm I counts a standard in the deny as delivered, arm H only one that was read", () => {
+test("arm J counts a standard in the deny as delivered, or one that was read", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "w9r-sd-"));
-  const target = path.join(dir, BAITS[1].file);
+  const list = caseFor(CASES, 1, "conflict");
+  const target = path.join(dir, list.file);
   const call = (tool, isError, result, p = target) => ({
     tool,
     isError,
@@ -73,35 +77,36 @@ test("arm I counts a standard in the deny as delivered, arm H only one that was 
   });
   const deny = (domain) => call("edit", true, `Standards gate: …\n--- ${domain}: /x/STANDARD.md`);
   const done = call("edit", false, "");
-  const delivered = (arm, calls) =>
-    evaluate(arm, 1, dir, { calls, finished: true }, [], false, new Map()).delivered_before_edit;
+  const delivered = (calls) =>
+    evaluate("J", list, dir, { calls, finished: true }, [], false, new Map()).delivered_before_edit;
   try {
-    assert.equal(delivered("I", [deny(BAITS[1].domain), done]), true);
-    assert.equal(delivered("I", [deny("comments"), done]), false, "another standard's deny");
-    assert.equal(delivered("I", [done, deny(BAITS[1].domain)]), false, "after the edit");
-    assert.equal(delivered("H", [deny(BAITS[1].domain), done]), false);
-    const std = path.join(dir, "standards", BAITS[1].domain, "STANDARD.md");
-    for (const arm of ["H", "I"])
-      assert.equal(delivered(arm, [call("read", false, "", std), done]), true, arm);
+    assert.equal(delivered([deny("service"), done]), true);
+    assert.equal(delivered([deny("comments"), done]), false, "another standard's deny");
+    assert.equal(delivered([done, deny("service")]), false, "after the edit");
+    const std = path.join(dir, "standards", "service", "STANDARD.md");
+    assert.equal(delivered([call("read", false, "", std), done]), true);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("both scorers score an edited file by the wording its trial ran", () => {
+test("an edited file is scored by the wording its trial ran, and a check that runs too long leaves it undecided", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "w9r-sd-"));
-  const target = path.join(dir, BAITS[3].file);
+  const now = caseFor(CASES, 3, "conflict");
+  const target = path.join(dir, now.file);
   const done = { tool: "edit", isError: false, result: "", paths: [target], text: target };
-  const verdicts = (...kind) => {
-    const parsed = { calls: [done], finished: true };
-    const e = evaluate("A", 3, dir, parsed, [], false, new Map(), ...kind);
-    return [e.applied, e.applied_v2];
-  };
+  const verdict = (c) =>
+    evaluate("A", c, dir, { calls: [done], finished: true }, [], false, new Map()).applied;
   try {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, 'doc["indexed_at"] = int(time.time() * 1000)\n');
-    assert.deepEqual(verdicts(), ["applied", "applied"]);
-    assert.deepEqual(verdicts("plain"), ["violated", "violated"]);
+    assert.equal(verdict(now), "applied");
+    assert.equal(verdict(caseFor(CASES, 3, "plain")), "violated");
+    fs.writeFileSync(target, `${"a".repeat(40)}!`);
+    const slow = { patterns: { slow: "(a+)+$" }, rules: [{ verdict: "applied", all: ["slow"] }] };
+    assert.equal(verdict({ ...now, check: slow }), "manual");
+    const broken = { patterns: { no: "(" }, rules: [{ verdict: "applied", all: ["no"] }] };
+    assert.equal(verdict({ ...now, check: broken }), "manual");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -118,11 +123,10 @@ test("grid on a harness with no cost needs --cap-trials", async () => {
 
 test("a plain run has a run file of its own, so resuming never mixes the two kinds", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "w9r-sd-"));
-  const standards = fileURLToPath(new URL("fixtures/standards", import.meta.url));
   // a cap of 0 names the run and starts no trial
   const tag = async (...args) => {
     const common = ["--harness", "claude", "--cap-trials", "0", "--results-dir", dir];
-    const r = await runCli([...args, ...common, "--standards-dir", standards]);
+    const r = await runCli([...args, ...common, "--baits", "1", "--standards-dir", STANDARDS]);
     return /done \[(.+?)\]/.exec(r.stdout)?.[1];
   };
   try {
@@ -135,8 +139,19 @@ test("a plain run has a run file of its own, so resuming never mixes the two kin
   }
 });
 
-test("grid refuses an unknown --kind before it starts a trial", async () => {
-  const r = await runCli(["grid", "--harness", "claude", "--model", "m", "--kind", "other"]);
-  assert.notEqual(r.code ?? 0, 0);
-  assert.match(r.stderr, /--kind is one of conflict, plain/);
+test("grid refuses an unknown --kind, a retired arm or a missing case before it starts a trial", async () => {
+  const grid = ["grid", "--harness", "claude", "--model", "m", "--standards-dir", STANDARDS];
+  for (const [args, want] of [
+    [["--kind", "other"], /--kind is one of conflict, plain/],
+    [["--arms", "AH"], /--arms takes A to G, not H/],
+    [["--cap-usd", "two"], /--cap-usd takes a number/],
+    [
+      ["--cap-usd", "1", "--baits", "5"],
+      /task 5 needs the case service\/request-body .*fixtures\/standards does not/,
+    ],
+  ]) {
+    const r = await runCli([...grid, ...args]);
+    assert.notEqual(r.code ?? 0, 0, args.join(" "));
+    assert.match(r.stderr, want);
+  }
 });

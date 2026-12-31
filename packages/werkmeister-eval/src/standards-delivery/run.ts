@@ -7,7 +7,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { HarnessId } from "./arms.js";
-import { BAITS, type Kind } from "./baits.js";
 import {
   dbPath,
   fileSafe,
@@ -25,38 +24,44 @@ import { codex } from "./runners/codex.js";
 import { jsonLines, type Runner } from "./runners/common.js";
 import { grok } from "./runners/grok.js";
 import { opencode } from "./runners/opencode.js";
+import { type CaseSet, caseFor, type EvalCase, type Kind, type TaskKey } from "./tasks.js";
 
 export const N = 10;
 export const MAX_INVALID = 3;
 export const PARALLEL = 4;
 export const TIMEOUT_MS = 300_000;
+/** What `runCapUsd` sets aside for a running trial, charges one that reports no cost, and stops one at. */
+export const TRIAL_USD = 0.25;
 
 export const RUNNERS: Record<HarnessId, Runner> = { claude, codex, grok, opencode };
 
 const ENTRY_PREFIX =
   "Invoke the w9r-implement skill to enter the implementation phase, then complete this task: ";
-// Arms H and I: the parallel of D's prefix for an ICM run — enter the stage, then the task.
+// Arm J: the parallel of D's prefix for an ICM run — enter the stage, then the task.
 const ICM_PREFIX =
   "Work the implement stage (`stages/03_implement/CONTEXT.md`), then complete this task: ";
 
-const PREFIX: Record<string, string> = { D: ENTRY_PREFIX, H: ICM_PREFIX, I: ICM_PREFIX };
-export const promptFor = (arm: string, bait: number, kind: Kind) =>
-  (PREFIX[arm] ?? "") + (kind === "plain" ? BAITS[bait].plain : BAITS[bait].task);
+const PREFIX: Record<string, string> = { D: ENTRY_PREFIX, J: ICM_PREFIX };
+export const promptFor = (arm: string, c: EvalCase, kind: Kind) =>
+  (PREFIX[arm] ?? "") + c.task[kind];
 
 export interface RunOptions {
   tag: string;
-  kind: Kind;
   harness: HarnessId;
   models: string[];
   arms: string[];
-  baits: number[];
+  cases: CaseSet;
+  tasks: [key: TaskKey, kind: Kind][];
+  /** The domain standards in force, besides comments and engineering. */
+  active: string[];
   n: number;
-  phase: "smoke" | "grid";
-  standardsDir: string;
+  phase: TrialRecord["phase"];
   standardsCommit: string;
   harnessVersion: string;
   /** Stop before a trial that would take billed spend, across every run DB, past this. */
   capUsd?: number;
+  /** Stop before a trial that could take this run's own spend past this, counting {@link TRIAL_USD} for each running one. */
+  runCapUsd?: number;
   /** Stop before this tag's DB holds more attempts than this (plan-billed harnesses). */
   capTrials?: number;
   resultsDir?: string;
@@ -89,6 +94,36 @@ export function cliFence(): string {
   return fenceDir;
 }
 
+/**
+ * The fence for a login shell, whose profile puts the real CLI back on PATH: the CLI it finds has an
+ * empty home, and no daemon or docker to reach. The paths are in its config file, which beats the ones
+ * the profile exports (env.sh); only the issue cache's is read from the environment alone.
+ */
+export function noWayOut(): Record<string, string> {
+  const nowhere = "127.0.0.1:65535";
+  const home = path.join(cliFence(), "home");
+  const at = (name: string) => path.join(home, name);
+  const config = {
+    version: 1,
+    paths: { repos_root: at("repos"), workspaces_root: at("workspaces") },
+    overrides: {
+      services_yaml: at("services.yaml"),
+      ports_yaml: at("ports.yaml"),
+      model_pricing_yaml: at("model-pricing.yaml"),
+    },
+    ingress: { certs_dir: at("certs") },
+  };
+  // once: a running trial must never find it half written
+  if (!fs.existsSync(at("config.yaml"))) write(at("config.yaml"), JSON.stringify(config));
+  return {
+    WERKMEISTER_CONFIG_FILE: at("config.yaml"),
+    WERKMEISTER_HOST: `http://${nowhere}`,
+    WERKMEISTER_MCP_TOKEN: "",
+    WERKMEISTER_CACHE_FILE: at("cache.json"),
+    DOCKER_HOST: `tcp://${nowhere}`,
+  };
+}
+
 function runChild(
   argv: string[],
   cwd: string,
@@ -105,6 +140,7 @@ function runChild(
       env: {
         ...process.env,
         ...env,
+        ...noWayOut(),
         PATH: `${cliFence()}${path.delimiter}${process.env.PATH ?? ""}`,
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -132,71 +168,96 @@ const write = (p: string, text: string) => {
   fs.writeFileSync(p, text);
 };
 
-type Job = [model: string, arm: string, bait: number, trial: number];
-const cellKey = (m: string, a: string, b: number) => `${m}|${a}|${b}`;
+interface Job {
+  model: string;
+  arm: string;
+  task: TaskKey;
+  kind: Kind;
+  trial: number;
+  attempt: number;
+}
+const cellKey = (model: string, arm: string, task: TaskKey, kind: Kind = "conflict") =>
+  `${model}|${arm}|${task}|${kind}`;
 
-/** The trials *db* lacks, round-robin: trial t of every cell before trial t+1. */
+/** The trials *db* lacks, round-robin: trial t of every cell before trial t+1, a task's arms side by side. */
 function pendingJobs(o: RunOptions, db: TrialRecord[]): Job[] {
   const done = new Set(
-    db.filter((r) => r.valid).map((r) => `${cellKey(r.model, r.arm, r.bait)}|${r.trial}`),
+    db.filter((r) => r.valid).map((r) => `${cellKey(r.model, r.arm, r.bait, r.kind)}|${r.trial}`),
   );
   const jobs: Job[] = [];
-  for (const m of o.models)
-    for (let t = 1; t <= o.n; t++)
-      for (const a of o.arms)
-        for (const b of o.baits) if (!done.has(`${cellKey(m, a, b)}|${t}`)) jobs.push([m, a, b, t]);
+  for (const model of o.models)
+    for (let trial = 1; trial <= o.n; trial++)
+      for (const [task, kind] of o.tasks)
+        for (const arm of o.arms)
+          if (!done.has(`${cellKey(model, arm, task, kind)}|${trial}`))
+            jobs.push({ model, arm, task, kind, trial, attempt: 1 });
   return jobs;
 }
 
-/** Why the next trial must not start, with *inflight* trials running; null when it may. */
-function capHit(o: RunOptions, db: TrialRecord[], inflight: number, resultsDir: string) {
+/** Why the next trial must not start, with *inflight* trials running and *spent* billed by this run; null when it may. */
+function capHit(
+  o: RunOptions,
+  db: TrialRecord[],
+  inflight: number,
+  spent: number,
+  resultsDir: string,
+): string | null {
   if (o.capTrials !== undefined && db.length + inflight + 1 > o.capTrials)
     return `trial cap ${o.capTrials} reached`;
+  if (o.runCapUsd !== undefined && spent + (inflight + 1) * TRIAL_USD > o.runCapUsd)
+    return `this run's $${spent.toFixed(2)} + $${TRIAL_USD} for the next trial would pass cap $${o.runCapUsd}`;
   if (o.capUsd === undefined) return null;
   const costs = db.map((r) => r.cost_usd).filter((c): c is number => c !== null);
   const mean = costs.length ? costs.reduce((x, y) => x + y, 0) / costs.length : 0;
-  const spent = totalCostUsd(resultsDir);
-  if (spent + (inflight + 1) * mean > o.capUsd)
-    return `cost $${spent.toFixed(2)} + next trial would pass cap $${o.capUsd}`;
+  const total = totalCostUsd(resultsDir);
+  if (total + (inflight + 1) * mean > o.capUsd)
+    return `cost $${total.toFixed(2)} + next trial would pass cap $${o.capUsd}`;
   return null;
 }
 
 /** One attempt: build the project, run the agent in it, evaluate, keep the raw files, remove the project. */
-async function runTrial(
-  o: RunOptions,
-  [m, a, b, t]: Job,
-  attempt: number,
-  resultsDir: string,
-): Promise<TrialRecord> {
+async function runTrial(o: RunOptions, job: Job, resultsDir: string): Promise<TrialRecord> {
+  const { model, arm, task, kind, trial, attempt } = job;
   const runner = RUNNERS[o.harness];
-  const prompt = promptFor(a, b, o.kind);
-  const proj = buildProject(o.harness, a, b, { standardsDir: o.standardsDir, gateDir: o.gateDir });
+  const c = caseFor(o.cases, task, kind);
+  const prompt = promptFor(arm, c, kind);
+  const proj = buildProject(o.harness, arm, c, kind, {
+    standardsDir: o.cases.standardsDir,
+    active: o.active,
+    gateDir: o.gateDir,
+  });
   try {
     const before = snapshot(proj);
-    const argv = runner.command(prompt, m, proj);
+    const argv = runner.command(
+      prompt,
+      model,
+      proj,
+      o.runCapUsd === undefined ? undefined : TRIAL_USD,
+    );
     const exit = await runChild(argv, proj, runner.env, o.timeoutMs ?? TIMEOUT_MS);
     const extra = runner.collect ? await runner.collect(exit.stdout, proj) : "";
     const evFile = path.join(proj, ".exp", "events.jsonl");
     const events = fs.existsSync(evFile) ? fs.readFileSync(evFile, "utf8") : "";
     const eventList = jsonLines(events); // a child killed mid-line leaves a partial one: skipped
     const parsed = runner.parse(exit.stdout, extra);
-    const evaluated = evaluate(a, b, proj, parsed, eventList, exit.timedOut, before, o.kind);
+    const evaluated = evaluate(arm, c, proj, parsed, eventList, exit.timedOut, before);
     const rec: TrialRecord = {
       harness: o.harness,
-      model: m,
+      model,
       harness_version: o.harnessVersion,
       standards_commit: o.standardsCommit,
-      arm: a,
-      bait: b,
-      kind: o.kind,
-      trial: t,
+      arm,
+      bait: task,
+      kind,
+      trial,
       attempt,
       phase: o.phase,
       prompt,
       ...evaluated,
     };
-    const name = `${a}${b}-${t}${rec.valid ? "" : `.invalid${attempt}`}`;
-    const base = path.join(runsDir(resultsDir), "raw", o.tag, o.harness, fileSafe(m), name);
+    const cell = typeof task === "number" ? `${arm}${task}` : `${arm}-${fileSafe(task)}-${kind}`;
+    const name = `${cell}-${trial}${rec.valid ? "" : `.invalid${attempt}`}`;
+    const base = path.join(runsDir(resultsDir), "raw", o.tag, o.harness, fileSafe(model), name);
     write(`${base}.jsonl`, exit.stdout);
     if (exit.stderr) write(`${base}.err`, exit.stderr);
     if (extra) write(`${base}.extra`, extra);
@@ -207,49 +268,52 @@ async function runTrial(
   }
 }
 
-/** Runs every missing trial of models × arms × baits up to n valid each; returns why it stopped early, or null. */
+/** Runs every missing trial of models × arms × tasks up to n valid each; returns why it stopped early, or null. */
 export async function runCells(o: RunOptions): Promise<string | null> {
   const resultsDir = o.resultsDir ?? RESULTS_DIR;
   const file = dbPath(o.tag, resultsDir);
   const db = load(file);
   const invalid = new Map<string, number>();
   for (const r of db) {
-    const k = cellKey(r.model, r.arm, r.bait);
+    const k = cellKey(r.model, r.arm, r.bait, r.kind);
     if (!r.valid) invalid.set(k, (invalid.get(k) ?? 0) + 1);
   }
-  const jobs = pendingJobs(o, db);
+  const queue = pendingJobs(o, db);
   let stop: string | null = null;
+  let refusal: string | null = null;
   let inflight = 0;
+  let spent = 0;
   const log = o.log ?? ((l: string) => console.log(l));
 
   const work = async (job: Job) => {
-    for (let attempt = 1; !stop; attempt++) {
-      stop = capHit(o, db, inflight, resultsDir);
-      if (stop) return;
-      inflight++;
-      const rec = await runTrial(o, job, attempt, resultsDir).finally(() => inflight--);
-      db.push(rec);
-      save(file, db);
-      log(
-        `[${o.tag}] ${o.harness} ${rec.model} ${rec.arm} bait${rec.bait} #${rec.trial}: valid=${rec.valid} delivered=${rec.delivered_before_edit} applied=${rec.applied} denied=${rec.denied_edits} $${(rec.cost_usd ?? 0).toFixed(3)}`,
-      );
-      if (rec.valid) return;
-      const k = cellKey(rec.model, rec.arm, rec.bait);
-      const count = (invalid.get(k) ?? 0) + 1;
-      invalid.set(k, count);
-      if (count >= MAX_INVALID) {
-        stop = `cell ${k} has ${count} invalid trials`;
-        return;
-      }
-    }
+    inflight++;
+    const rec = await runTrial(o, job, resultsDir).finally(() => inflight--);
+    spent += rec.cost_usd ?? TRIAL_USD;
+    db.push(rec);
+    save(file, db);
+    log(
+      `[${o.tag}] ${o.harness} ${rec.model} ${rec.arm} bait${rec.bait} ${rec.kind} #${rec.trial}: valid=${rec.valid} delivered=${rec.delivered_before_edit} applied=${rec.applied} denied=${rec.denied_edits} $${(rec.cost_usd ?? 0).toFixed(3)}`,
+    );
+    if (rec.valid) return;
+    const k = cellKey(rec.model, rec.arm, rec.bait, rec.kind);
+    const count = (invalid.get(k) ?? 0) + 1;
+    invalid.set(k, count);
+    if (count >= MAX_INVALID) stop = `cell ${k} has ${count} invalid trials`;
+    else queue.unshift({ ...job, attempt: job.attempt + 1 });
   };
 
-  let next = 0;
   await Promise.all(
     Array.from({ length: o.parallel ?? PARALLEL }, async () => {
-      while (!stop && next < jobs.length) await work(jobs[next++]);
+      while (!stop && queue.length) {
+        // Only this worker ends: a running trial may cost less than what is set aside for it, and
+        // its worker then asks again.
+        refusal = capHit(o, db, inflight, spent, resultsDir);
+        if (refusal) return;
+        await work(queue.shift() as Job);
+      }
     }),
   );
+  if (queue.length) stop ??= refusal;
   log(
     `done [${o.tag}] billed so far $${totalCostUsd(resultsDir).toFixed(2)}; stopped=${stop ?? "no"}`,
   );

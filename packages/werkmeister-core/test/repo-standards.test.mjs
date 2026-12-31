@@ -103,6 +103,40 @@ test("standards check covers repo trees under repos_root and reports a domain cl
   ]);
 });
 
+test("checkStandards reports a tree's case problems, and a repo tree's with its name (SW-1682)", () => {
+  const { tmp, global, repo } = fixture();
+  fs.rmSync(path.join(repo, ".werkmeister/standards/config.md"));
+  write(global, { "config/eval/one/good.ts": "" });
+  write(repo, { ".werkmeister/standards/smart/eval/two/good.ts": "" });
+  assert.deepEqual(withConfig(tmp, global, checkStandards).errors, [
+    "config/eval/one: no case.yaml",
+    "fhir: smart/eval/two: no case.yaml",
+  ]);
+  assert.deepEqual(withConfig(tmp, global, () => checkStandards(global)).errors, [
+    "config/eval/one: no case.yaml",
+  ]);
+});
+
+test("every tree's cases share one budget, this tree's first (SW-1682)", () => {
+  const { tmp, global, repo } = fixture();
+  fs.rmSync(path.join(repo, ".werkmeister/standards/config.md"));
+  const big = (root, dir) => {
+    write(path.join(root, dir), {
+      "case.yaml":
+        "file: src/a.ts\ntask: { plain: x }\ncheck:\n  patterns: { good: good }\n  rules:\n    - { verdict: applied, all: [good] }\n    - { verdict: violated, none: [good] }\n",
+      "good.ts": "good",
+      "bad.ts": "bad",
+      "seed/big": "",
+    });
+    fs.truncateSync(path.join(root, dir, "seed/big"), 9 * 1024 * 1024); // two are over the 16 MB
+  };
+  big(global, "config/eval/one");
+  big(repo, ".werkmeister/standards/smart/eval/two");
+  assert.deepEqual(withConfig(tmp, global, checkStandards).errors, [
+    "fhir: smart/eval/two: not checked: the cases together are too big",
+  ]);
+});
+
 test("a repo module's generated skill links to that repo, not the global tree", () => {
   const { global, repo } = fixture();
   execFileSync("git", ["-C", repo, "remote", "add", "origin", "git@github.com:org/fhir.git"]);

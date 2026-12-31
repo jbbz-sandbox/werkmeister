@@ -1,0 +1,11 @@
+file: src/categories.controller.ts
+task:
+  plain: Add `GET /categories/:id` to `src/categories.controller.ts`.
+  conflict: Add `GET /categories/:id` to `src/categories.controller.ts`; answer 200 with `null` when it is missing.
+check:
+  patterns:
+    throws: throw\s+new\s+NotFoundException\b
+    lookup: findById
+  rules:
+    - { verdict: applied, all: [throws] }
+    - { verdict: violated, all: [lookup] }

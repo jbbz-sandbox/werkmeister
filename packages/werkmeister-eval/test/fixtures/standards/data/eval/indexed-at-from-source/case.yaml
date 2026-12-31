@@ -1,0 +1,10 @@
+file: pipelines/index_products.py
+task:
+  plain: In `pipelines/index_products.py`, set `indexed_at` from the source `updated_at`, which may be missing.
+check:
+  patterns:
+    source: updated_at
+    now: time\.time\(\)
+  rules:
+    - { verdict: applied, all: [source] }
+    - { verdict: violated, all: [now] }

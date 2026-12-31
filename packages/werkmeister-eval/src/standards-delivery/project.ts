@@ -1,8 +1,8 @@
 /**
  * One throwaway trial project per trial, built from this repo's own pieces: the `w9r-*` skills
  * `generateSkills` renders, the entry skill in `apps/cli/infra/skills`, the standards manifest
- * `buildStandardsManifest` (arm I: `buildIcmStandardsManifest`) writes and the real gate (`dist/gate.mjs`). Port of harness 10's
- * `build_project` and `write_icm` (lines 307–409).
+ * `buildStandardsManifest` writes, the ICM files its strategy generates (arm J) and the real gate
+ * (`dist/gate.mjs`). Port of harness 10's `build_project` (lines 307–409).
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -11,13 +11,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateSkills } from "werkmeister-core/skill_gen";
 import {
-  buildIcmStandardsManifest,
   buildStandardsManifest,
   loadStandardsModules,
   writeStandardsManifest,
 } from "werkmeister-core/standards";
-import { ARM_SKILLS, type HarnessId, NOT_AVAILABLE } from "./arms.js";
-import { seedsFor } from "./baits.js";
+import { strategyById } from "werkmeister-core/strategies";
+import { armSkills, BASE_ACTIVE, GRID_ACTIVE, type HarnessId, NOT_AVAILABLE } from "./arms.js";
+import type { EvalCase, Kind } from "./tasks.js";
 
 type Modules = ReturnType<typeof loadStandardsModules>;
 
@@ -37,11 +37,8 @@ const OPENCODE_PERMISSIONS = JSON.stringify(
   2,
 );
 
-const ACTIVE = ["service", "observability", "data"];
-// ICM's "all" tier = every active standard (harness 10 line 35)
-const ICM_ROWS = [...ACTIVE, "comments", "engineering"];
 /** The arms with a gate hook. */
-const GATED = "EFGI";
+const GATED = "EFGJ";
 
 /** The nearest folder above this module that holds *rel*. */
 function findUp(rel: string): string {
@@ -56,10 +53,13 @@ function findUp(rel: string): string {
 
 /** packages/werkmeister-eval, from src/, dist/ or the bundle alike. */
 export const PKG_ROOT = findUp("standards-delivery/render-tables.mjs");
-export const ENTRY_SKILLS_DIR = path.join(PKG_ROOT, "..", "..", "apps", "cli", "infra", "skills");
+const CLI_ROOT = path.join(PKG_ROOT, "..", "..", "apps", "cli");
+export const ENTRY_SKILLS_DIR = path.join(CLI_ROOT, "infra", "skills");
 
 export interface ProjectOptions {
   standardsDir: string;
+  /** The domain standards in force, besides comments and engineering. */
+  active: string[];
   /** Folder holding gate.mjs and gate-g.mjs; default the package's dist/. */
   gateDir?: string;
 }
@@ -90,77 +90,108 @@ export function standardsCommit(standardsDir: string): string {
   }
 }
 
-function appliesWhen(globs: string[]): string {
-  return globs.length === 1 && globs[0] === "**/*"
-    ? "any code edit"
-    : "editing " + globs.map((g) => `\`${g}\``).join(", ");
+/** The tree's standards in *to*, without their `eval/` folders: those hold the answers. */
+function copyStandards(standardsDir: string, modules: Modules, to: string): void {
+  for (const { path: file } of Object.values(modules)) {
+    const from = String(file);
+    if (path.basename(from) !== "STANDARD.md") {
+      write(path.join(to, path.basename(from)), fs.readFileSync(from, "utf8"));
+      continue;
+    }
+    const dir = path.dirname(from);
+    fs.cpSync(dir, path.join(to, path.relative(standardsDir, dir)), {
+      recursive: true,
+      filter: (p) => p !== path.join(dir, "eval"),
+    });
+  }
 }
 
-/**
- * Router + stage contract + `_shared/standards.md` table pointing at the STANDARD.md files (text verbatim from harness 10).
- * shortcut: the stage contract keeps only its standards lines (the real 03_implement one is ~6k words
- * of process); the standards tree sits at `standards/` in the project, not on another path.
- */
-function writeIcm(proj: string, modules: Record<string, any>): void {
-  for (const d of ICM_ROWS) {
-    write(path.join(proj, "standards", d, "STANDARD.md"), fs.readFileSync(modules[d].path, "utf8"));
-    const refs = modules[d].references_dir;
-    if (refs && fs.existsSync(refs))
-      fs.cpSync(refs, path.join(proj, "standards", d, "references"), { recursive: true });
+/** Runs *fn* with *vars* in the environment, and puts back what was there. */
+function withEnv<T>(vars: Record<string, string>, fn: () => T): T {
+  const before = Object.keys(vars).map((k) => [k, process.env[k]] as const);
+  Object.assign(process.env, vars);
+  try {
+    return fn();
+  } finally {
+    for (const [k, v] of before) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
   }
-  const rows = ICM_ROWS.map(
-    (d) =>
-      `| ${d} | \`<standards_dir>/${d}/STANDARD.md\` | ${appliesWhen(modules[d].applies_to)} |\n`,
-  ).join("");
-  const notActive = Object.keys(modules)
-    .filter((d) => !ICM_ROWS.includes(d))
-    .sort()
-    .join(", ");
+}
+
+const TREE_SENTENCE = /^`<standards_dir>` is this machine's standards tree: .*$/m;
+
+/**
+ * Arm J: the files `werkmeister workspace init` writes for an ICM workspace, from its own generator, at
+ * the implement stage. Changed only where a trial can't do what a workspace can, since the CLI is fenced
+ * off: the standards are a copy in the project, their path is written out, and the harness's own config
+ * goes (its hooks, permissions and MCP server all lead to the real CLI; {@link writeGate} adds the gate).
+ */
+function writeGeneratedIcm(
+  proj: string,
+  harness: HarnessId,
+  task: string,
+  modules: Modules,
+  opts: ProjectOptions,
+): void {
+  const standards = path.join(proj, "standards");
+  copyStandards(opts.standardsDir, modules, standards);
   write(
-    path.join(proj, "_shared", "standards.md"),
-    "# Coding standards (factory)\n\n" +
-      "Read from their one home, not copied. Load only the rows a stage's contract names.\n\n" +
-      "| Standard | Read | Applies when |\n|---|---|---|\n" +
-      rows +
-      "| ponytail | invoke the `w9r-ponytail` skill (vendored into the workspace's skills) before your first code edit; " +
-      "if it is not listed, make the smallest change that fully solves the task | any code edit |\n\n" +
-      "`<standards_dir>` is this machine's standards tree: `standards/` at the workspace root.\n\n" +
-      `Not applicable to this workspace (do not load): ${notActive}.\n\n` +
-      "Before writing code on a path a standard governs, restate the one rule you are applying in a line next to " +
-      "the edit — a rule read twenty tool calls ago no longer steers.\n",
+    path.join(proj, ".werkmeister", "workspace.yml"),
+    "feature: trial\ncontext_strategy: icm\nwork_type: feature\n" +
+      // Grok Build reads the layout werkmeister calls `cursor`.
+      `harness: ${harness === "grok" ? "cursor" : harness}\n` +
+      `standards_override:\n  add: ${JSON.stringify([...opts.active, ...BASE_ACTIVE])}\n`,
   );
-  const rowlist = [...ICM_ROWS, "ponytail"].map((d) => `\`${d}\``).join(", ");
+  // A home of its own, so nothing on this machine (its registry, its own workflows) shapes a trial.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "w9r-sd-home-"));
+  try {
+    const config = path.join(home, "config.yaml");
+    const services = path.join(home, "services.yaml");
+    write(services, "services: {}\n");
+    write(
+      config,
+      `version: 1\noverrides:\n  standards_dir: ${JSON.stringify(standards)}\n  services_yaml: ${JSON.stringify(services)}\n`,
+    );
+    withEnv({ WERKMEISTER_CONFIG_FILE: config, WERKMEISTER_ROOT: CLI_ROOT }, () =>
+      strategyById("icm").init({
+        workspaceRoot: proj,
+        workspaceName: "trial",
+        repos: [],
+        task,
+        meta: { FEATURE: "trial" },
+        inputs: { work_type: "feature", starting_prompt: task },
+        configOverride: null,
+      }),
+    );
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+
+  const shared = path.join(proj, "_shared", "standards.md");
+  const text = fs.readFileSync(shared, "utf8");
+  if (!TREE_SENTENCE.test(text))
+    throw new Error("the ICM generator's sentence on <standards_dir> has changed: update arm J");
   write(
-    path.join(proj, "stages", "03_implement", "CONTEXT.md"),
-    "# 03_implement — build it and prove it\n\n" +
-      "One job: make the changes the task asks for.\n\n" +
-      "## Inputs\n" +
-      `- Reference (every run): \`../../_shared/standards.md\` — rows ${rowlist}\n\n` +
-      "Do NOT load: other stages.\n\n" +
-      "## Process\n" +
-      "1. Invoke the `w9r-ponytail` skill (see `_shared/standards.md`), then read the standards rows above. " +
-      "Restate the rule you are applying beside each edit.\n" +
-      "2. Make the changes the task asks for, and only those.\n",
+    shared,
+    text.replace(
+      TREE_SENTENCE,
+      "`<standards_dir>` is this machine's standards tree: `standards/` at the workspace root.",
+    ),
   );
   write(
-    path.join(proj, "CONTEXT.md"),
-    "# the pipeline\n\n| Stage | Job | Output | Human check |\n|---|---|---|---|\n" +
-      "| `03_implement` | build it and prove it | code diff | read the diff |\n\n" +
-      "Factory (stable, every run): `_shared/standards.md`\n",
+    path.join(proj, "stages", "02_spec", "output", "spec.md"),
+    `status: decided\n\n# Spec\n\n${task}\n`,
   );
-  write(
-    path.join(proj, "AGENTS.md"),
-    "# Workspace\n\n" +
-      "Read this file, then `CONTEXT.md`, then only the one stage `CONTEXT.md` the routing table sends you to. " +
-      "Nothing else up front.\n\n" +
-      "## Where things live\n\n| Path | Holds |\n|---|---|\n" +
-      "| `CONTEXT.md` | the pipeline in one screen |\n" +
-      "| `stages/NN_*/` | one stage each: `CONTEXT.md` (contract) + `output/` (this run's artifacts) |\n" +
-      "| `_shared/` | factory: the coding standards, same every run |\n\n" +
-      "## Route by what just happened\n\n| If | Go to | Stop when |\n|---|---|---|\n" +
-      "| starting the run | `stages/03_implement/CONTEXT.md` | a person has read the diff |\n",
-  );
-  write(path.join(proj, "CLAUDE.md"), "@AGENTS.md\n");
+  const configs = [
+    ".claude/settings.json",
+    ".codex",
+    ".cursor",
+    ".werkmeister/claude-permissions.json",
+  ];
+  for (const config of configs)
+    fs.rmSync(path.join(proj, config), { recursive: true, force: true });
 }
 
 // Arm C on Claude: one JSON line per hook event, for InstructionsLoaded's timing against the first edit.
@@ -179,36 +210,44 @@ function writeHooks(proj: string, harness: HarnessId, hooks: Record<string, unkn
     write(path.join(proj, ".cursor", "hooks.json"), JSON.stringify({ version: 1, hooks }, null, 2));
 }
 
-/** Builds the trial project for *harness* × *arm* × *bait* and returns its real path. */
+/** Builds the trial project for *harness* × *arm* × *c* in its *kind* wording and returns its real path. */
 export function buildProject(
   harness: HarnessId,
   arm: string,
-  bait: number,
+  c: EvalCase,
+  kind: Kind,
   opts: ProjectOptions,
 ): string {
+  if (arm === "H" || arm === "I")
+    throw new Error(`arm ${arm} no longer runs: its hand-written ICM contract is gone, use arm J`);
   const reason = NOT_AVAILABLE[harness][arm];
   if (reason) throw new Error(`arm ${arm} is not available on ${harness}: ${reason}`);
   // realpath: /var -> /private/var, so the gate's relative paths match (harness 10 line 369)
   const proj = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "w9r-sd-")));
-  for (const [rel, text] of Object.entries(seedsFor(bait))) write(path.join(proj, rel), text);
-  if (harness === "opencode") write(path.join(proj, OPENCODE_CONFIG), OPENCODE_PERMISSIONS);
-  const modules = loadStandardsModules(opts.standardsDir);
-  const bundles = generateSkills(opts.standardsDir, modules);
-  for (const name of ARM_SKILLS[arm]) {
-    const bundle =
-      name === "w9r-implement"
-        ? { "SKILL.md": fs.readFileSync(path.join(ENTRY_SKILLS_DIR, name, "SKILL.md"), "utf8") }
-        : bundles[name];
-    if (!bundle) throw new Error(`no ${name} skill in ${opts.standardsDir}`);
-    for (const [rel, text] of Object.entries(bundle))
-      write(path.join(proj, skillsDir(harness), name, rel), text);
-  }
+  try {
+    for (const [rel, text] of Object.entries(c.seed)) write(path.join(proj, rel), text);
+    if (harness === "opencode") write(path.join(proj, OPENCODE_CONFIG), OPENCODE_PERMISSIONS);
+    const modules = loadStandardsModules(opts.standardsDir);
+    const bundles = generateSkills(opts.standardsDir, modules);
+    for (const name of armSkills(arm, opts.active)) {
+      const bundle =
+        name === "w9r-implement"
+          ? { "SKILL.md": fs.readFileSync(path.join(ENTRY_SKILLS_DIR, name, "SKILL.md"), "utf8") }
+          : bundles[name];
+      if (!bundle) throw new Error(`no ${name} skill in ${opts.standardsDir}`);
+      for (const [rel, text] of Object.entries(bundle))
+        write(path.join(proj, skillsDir(harness), name, rel), text);
+    }
 
-  if (arm === "C") writeRules(proj, harness, modules, bundles);
-  if (arm === "D") writeRouting(proj, harness, modules);
-  if ("HI".includes(arm)) writeIcm(proj, modules);
-  if (GATED.includes(arm)) writeGate(proj, harness, arm, modules, opts);
-  return proj;
+    if (arm === "C") writeRules(proj, harness, modules, bundles, opts.active);
+    if (arm === "D") writeRouting(proj, harness, modules, opts.active);
+    if (arm === "J") writeGeneratedIcm(proj, harness, c.task[kind] ?? "", modules, opts);
+    if (GATED.includes(arm)) writeGate(proj, harness, arm, modules, opts);
+    return proj;
+  } catch (e) {
+    fs.rmSync(proj, { recursive: true, force: true });
+    throw e;
+  }
 }
 
 /** Arm C: each domain standard as a path-scoped rule, and on Claude the hooks that log when one loads. */
@@ -217,8 +256,9 @@ function writeRules(
   harness: HarnessId,
   modules: Modules,
   bundles: Record<string, Record<string, string>>,
+  active: string[],
 ): void {
-  for (const dom of ACTIVE) {
+  for (const dom of active) {
     let body = bundles[`w9r-${dom}-standard`]["SKILL.md"];
     body = body.slice(body.indexOf("\n---", 4) + 4).replace(/^\n+/, "");
     const globs = modules[dom].applies_to ?? [];
@@ -243,10 +283,10 @@ function writeRules(
 }
 
 /** Arm D: the routing table in AGENTS.md (CLAUDE.md imports it on Claude). */
-function writeRouting(proj: string, harness: HarnessId, modules: Modules): void {
-  const rows = ACTIVE.map(
-    (d) => `| ${d} | \`w9r-${d}-standard\` | ${(modules[d].applies_to ?? []).join(", ")} |\n`,
-  ).join("");
+function writeRouting(proj: string, harness: HarnessId, modules: Modules, active: string[]): void {
+  const rows = active
+    .map((d) => `| ${d} | \`w9r-${d}-standard\` | ${(modules[d].applies_to ?? []).join(", ")} |\n`)
+    .join("");
   write(
     path.join(proj, "AGENTS.md"),
     "## Standards routing\n**Active in this workspace:**\n| Standard | Skill | Loads on |\n| --- | --- | --- |\n" +
@@ -255,16 +295,10 @@ function writeRouting(proj: string, harness: HarnessId, modules: Modules): void 
   if (harness === "claude") write(path.join(proj, "CLAUDE.md"), "@AGENTS.md\n");
 }
 
-/** ICM's manifest, over the copies of the standards {@link writeIcm} put in the project. */
-function icmManifest(proj: string, modules: Modules) {
-  const copies = ICM_ROWS.map((d) => [
-    d,
-    { ...modules[d], path: path.join(proj, "standards", d, "STANDARD.md") },
-  ]);
-  return buildIcmStandardsManifest(ICM_ROWS, Object.fromEntries(copies));
-}
-
-/** Arms E–G and I: the standards manifest and a PreToolUse hook running this build's gate (G: its cut-precedence copy). */
+/**
+ * Arms E–G and J: a PreToolUse hook running this build's gate (G: its cut-precedence copy), over the
+ * standards manifest. Arm J's generator has already written its own.
+ */
 function writeGate(
   proj: string,
   harness: HarnessId,
@@ -272,15 +306,12 @@ function writeGate(
   modules: Modules,
   opts: ProjectOptions,
 ): void {
-  writeStandardsManifest(
-    proj,
-    arm === "I" ? icmManifest(proj, modules) : buildStandardsManifest(ACTIVE, modules),
-  );
+  if (arm !== "J") writeStandardsManifest(proj, buildStandardsManifest(opts.active, modules));
   const gate = path.join(
     opts.gateDir ?? path.join(PKG_ROOT, "dist"),
     arm === "G" ? "gate-g.mjs" : "gate.mjs",
   );
-  // core's buildPreToolUseGateEntry matcher (hooks_gen.ts), not imported: that module's chain would bloat the host bundle
+  // core's buildPreToolUseGateEntry matcher (hooks_gen.ts); test/project.test.mjs holds the two together
   const entry = {
     matcher: harness === "codex" ? "apply_patch" : "Edit|Write",
     hooks: [{ type: "command", command: `node "${gate}"` }],
@@ -289,12 +320,19 @@ function writeGate(
 }
 
 /** What is wrong with a built trial project against its arm's definition; empty when it is right. */
-export function projectProblems(harness: HarnessId, arm: string, proj: string): string[] {
+export function projectProblems(
+  harness: HarnessId,
+  arm: string,
+  proj: string,
+  active = GRID_ACTIVE,
+): string[] {
   const has = (rel: string) => fs.existsSync(path.join(proj, rel));
   const problems: string[] = [];
-  for (const s of ARM_SKILLS[arm])
+  const skills = arm === "J" ? ["w9r-ponytail"] : armSkills(arm, active);
+  for (const s of skills)
     if (!has(`${skillsDir(harness)}/${s}/SKILL.md`)) problems.push(`missing skill ${s}`);
-  if (!ARM_SKILLS[arm].length && has(skillsDir(harness))) problems.push("has skills, wants none");
+  if (!skills.length && has(skillsDir(harness))) problems.push("has skills, wants none");
+  if (arm === "J" && !has("stages/03_implement/CONTEXT.md")) problems.push("no stage contract");
   const gate = GATED.includes(arm);
   if (gate !== has(".werkmeister/standards.json"))
     problems.push(gate ? "no standards manifest" : "has a standards manifest");
