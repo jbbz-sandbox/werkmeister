@@ -56,7 +56,8 @@ function setFixing(ws: string, f: PrFile, fixing: string | undefined): void {
 async function readPr(ws: string, f: PrFile, run: Run): Promise<LivePr | string> {
   const url = String(f.fm["url"]);
   const at = ownWorktree(ws, f.dir, run);
-  if ("why" in at) return `${f.dir} is not one of this workspace's worktrees (${at.why})`;
+  if ("why" in at)
+    return at.unset ? at.why : `${f.dir} is not one of this workspace's worktrees (${at.why})`;
   const origin = await at.run("git", ["-C", at.dir, "remote", "get-url", "origin"]);
   const slug = origin.code === 0 ? originSlug(origin.stdout) : null;
   // The whole URL: gh and GitHub each parse what they are given.
