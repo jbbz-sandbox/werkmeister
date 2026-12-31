@@ -77,10 +77,23 @@ afterEach(() => {
 let cwd; // SW-1228: `--pull` refuses inside a workspace, so the default cwd is a temp dir, not this checkout
 let configFile;
 let noRepo = false; // SW-1316: check.sh then finds the checkout from config.yaml, or ~/repos/werkmeister
+/** The inherited PATH with any real `code` left out, so no test can install into a real VS Code. */
+function pathWithoutCode() {
+  return process.env.PATH.split(":").map((dir, i) => {
+    if (!fs.existsSync(path.join(dir, "code"))) return dir;
+    const mirror = path.join(t, `path-${i}`);
+    fs.rmSync(mirror, { recursive: true, force: true });
+    fs.mkdirSync(mirror);
+    for (const f of fs.readdirSync(dir))
+      if (f !== "code") fs.symlinkSync(path.join(dir, f), path.join(mirror, f));
+    return mirror;
+  });
+}
+
 function run(...args) {
   const env = { ...process.env, HOME: home, WERKMEISTER_REPO: repo };
   if (noRepo) delete env.WERKMEISTER_REPO;
-  env.PATH = `${bin}:${process.env.PATH}`;
+  env.PATH = [bin, ...pathWithoutCode()].join(":");
   delete env.CLAUDE_CODE_PLUGIN_DIRS;
   delete env.WERKMEISTER_CONFIG_FILE; // a test that wants a relocated home sets configFile
   if (configFile) env.WERKMEISTER_CONFIG_FILE = configFile;
@@ -153,28 +166,90 @@ test("a failed rebuild reports ERROR and no FIX line, so nothing asks for a rest
   assert.equal(r.status, 1);
 });
 
-/** An installed extension folder, aged *ageMs*, and one extension source file written now. */
-function extension(ageMs) {
-  const ext = path.join(t, "home/.vscode/extensions/jbbz.werkmeister-vscode-0.70.1");
-  fs.mkdirSync(ext, { recursive: true });
-  write(path.join(repo, "packages/werkmeister-vscode/src/extension.ts"), "");
+const EXT = "jbbz.werkmeister-vscode-0.70.1";
+const DESKTOP = ".vscode/extensions";
+const REMOTE = ".vscode-server/extensions"; // SW-1720: where VS Code Remote installs
+
+/** An installed extension folder under each of *dirs*, aged *ageMs*, and one source file of *pkg* written now. */
+function extension(ageMs, { dirs = [DESKTOP], pkg = "werkmeister-vscode" } = {}) {
+  write(path.join(repo, `packages/${pkg}/src/changed.ts`), "");
   const at = new Date(Date.now() - ageMs);
-  fs.utimesSync(ext, at, at);
+  for (const d of dirs) {
+    fs.mkdirSync(path.join(home, d, EXT), { recursive: true });
+    fs.utimesSync(path.join(home, d, EXT), at, at);
+  }
 }
 
-test("an installed extension older than its source is drift, reported and never installed", () => {
-  extension(60_000);
-  const r = run();
-  assert.match(
-    r.stdout,
-    /^DRIFT VS Code extension jbbz\.werkmeister-vscode-0\.70\.1 is older .*install:local/m,
+/** Fakes `corepack pnpm … install:local`, which ends in `code --install-extension`, and a `code` that installs into *dir*. */
+function installer(dir = DESKTOP) {
+  fake("pnpm");
+  write(
+    path.join(bin, "corepack"),
+    `#!/bin/sh\necho "corepack $*" >>"${log}"\ncase "$*" in *install:local) exec code --install-extension dist/local.vsix --force ;; esac\n`,
+    0o755,
   );
-  assert.doesNotMatch(r.calls.join("\n"), /code /);
-});
+  write(
+    path.join(bin, "code"),
+    `#!/bin/sh\necho "code $*" >>"${log}"\ncase "$1" in --version) echo 1.151.1 ;; *) touch "${path.join(home, dir, EXT)}" ;; esac\n`,
+    0o755,
+  );
+}
+const installs = (r) => r.calls.filter((c) => /^code --install-extension/.test(c));
+
+for (const dir of [DESKTOP, REMOTE])
+  test(`an extension in ~/${dir} older than its source is drift, reported and never installed`, () => {
+    extension(60_000, { dirs: [dir] });
+    installer(dir);
+    for (const args of [[], ["--fix"]]) {
+      const r = run(...args);
+      assert.equal(r.status, 1);
+      assert.match(
+        r.stdout,
+        /^DRIFT VS Code extension jbbz\.werkmeister-vscode-0\.70\.1 in .* is older .*install:local/m,
+      );
+      assert.ok(r.stdout.includes(` in ${path.join(home, dir)} is older than `), r.stdout);
+      assert.deepEqual(installs(r), []);
+    }
+  });
 
 test("an extension installed after its source changed is up to date", () => {
   extension(-60_000);
   assert.match(run().stdout, /^OK {4}VS Code extension .* is up to date/m);
+});
+
+// SW-1720: esbuild bundles these into the extension, so their source makes it stale too.
+for (const pkg of ["werkmeister-core", "werkmeister-ui"])
+  test(`a change only in packages/${pkg}/src marks the extension stale`, () => {
+    checkout(repo, { fresh: true });
+    extension(30_000, { pkg });
+    assert.match(
+      run().stdout,
+      new RegExp(`^DRIFT VS Code extension .* is older than .*/packages/${pkg}/src/`, "m"),
+    );
+  });
+
+test("a change in a package the extension doesn't bundle leaves it up to date", () => {
+  checkout(repo, { fresh: true });
+  extension(30_000, { pkg: "werkmeister-eval" });
+  assert.match(run().stdout, /^OK {4}VS Code extension .* is up to date/m);
+});
+
+test("each folder that has the extension is checked on its own", () => {
+  extension(60_000, { dirs: [REMOTE] });
+  extension(-60_000, { dirs: [DESKTOP] });
+  const r = run();
+  assert.match(r.stdout, /^OK {4}VS Code extension .*\/\.vscode\/extensions is up to date/m);
+  assert.match(r.stdout, /^DRIFT VS Code extension .*\/\.vscode-server\/extensions is older/m);
+});
+
+test("with no extension installed, the check says so and names both folders, and it isn't drift", () => {
+  checkout(repo, { fresh: true });
+  const r = run();
+  assert.match(
+    r.stdout,
+    /^OK {4}no VS Code extension installed, .*\/\.vscode\/extensions .*\/\.vscode-server\/extensions/m,
+  );
+  assert.equal(r.status, 0, r.stdout);
 });
 
 /** Makes the stand-in checkout a git repo on `branch` whose origin is one commit ahead, in a file --fix alone never watches. */
@@ -225,8 +300,7 @@ test("--pull reinstalls a stale VS Code extension, then syncs the registry and r
   );
   behindOrigin();
   extension(60_000);
-  fake("pnpm");
-  fake("corepack");
+  installer();
   const r = run("--pull");
   const at = (re) => r.calls.findIndex((c) => re.test(c));
   const build = at(/ turbo run build/);
@@ -243,6 +317,96 @@ test("--pull reinstalls a stale VS Code extension, then syncs the registry and r
   );
   assert.match(r.stdout, /^FIX .*werkmeister-vscode install:local/m);
   assert.match(r.stdout, /^OK {4}daemon restarted/m);
+});
+
+test("--pull reinstalls an extension that is stale only in ~/.vscode-server/extensions", () => {
+  behindOrigin();
+  extension(60_000, { dirs: [REMOTE] });
+  installer(REMOTE);
+  const r = run("--pull");
+  assert.match(r.stdout, /^DRIFT VS Code extension .*\/\.vscode-server\/extensions is older/m);
+  assert.equal(installs(r).length, 1, JSON.stringify(r.calls));
+  assert.match(r.stdout, /^FIX .*\/\.vscode-server\/extensions/m);
+  assert.doesNotMatch(r.stdout, /^ERROR VS Code/m);
+});
+
+test("--pull installs once, and reports the folder that `code` didn't update", () => {
+  behindOrigin();
+  extension(60_000, { dirs: [DESKTOP, REMOTE] });
+  installer(REMOTE);
+  const r = run("--pull");
+  assert.equal(installs(r).length, 1, JSON.stringify(r.calls));
+  assert.match(r.stdout, /^FIX .*\/\.vscode-server\/extensions/m);
+  assert.match(r.stdout, /^ERROR VS Code extension in .*\/\.vscode\/extensions .*install:local/m);
+});
+
+const UNUSABLE = {
+  "isn't on PATH": () => fs.rmSync(path.join(bin, "code")),
+  // What VS Code Remote's `code` does outside a VS Code terminal, tmux included: it exits 0.
+  "only works in a VS Code terminal": () =>
+    write(
+      path.join(bin, "code"),
+      `#!/bin/sh\necho "Command is only available in WSL or inside a Visual Studio Code terminal."\n`,
+      0o755,
+    ),
+};
+for (const [name, arrange] of Object.entries(UNUSABLE))
+  test(`--pull when \`code\` ${name} installs nothing, says so and gives the command`, () => {
+    behindOrigin();
+    extension(60_000, { dirs: [REMOTE] });
+    installer(REMOTE);
+    arrange();
+    const r = run("--pull");
+    assert.match(
+      r.stdout,
+      /^ERROR VS Code extension not reinstalled: `code` isn't usable .*VS Code's own terminal.*install:local/m,
+    );
+    assert.doesNotMatch(r.stdout, /^FIX .*install:local/m);
+    assert.doesNotMatch(r.calls.join("\n"), /install:local/);
+  });
+
+test("--pull reports an install that failed, with the command", () => {
+  behindOrigin();
+  extension(60_000);
+  installer();
+  write(
+    path.join(bin, "code"),
+    `#!/bin/sh\necho "code $*" >>"${log}"\n[ "$1" = --version ] && echo 1.151.1\n`,
+    0o755,
+  );
+  const r = run("--pull");
+  assert.equal(installs(r).length, 1, JSON.stringify(r.calls));
+  assert.match(r.stdout, /^ERROR VS Code extension install failed: .*run: .*install:local/m);
+  assert.doesNotMatch(r.stdout, /^FIX .*install:local/m);
+});
+
+test("--pull leaves an up-to-date extension alone", () => {
+  behindOrigin();
+  extension(-60_000);
+  installer();
+  const r = run("--pull");
+  assert.match(r.stdout, /^OK {4}VS Code extension .* is up to date/m);
+  assert.deepEqual(installs(r), []);
+});
+
+// An unfiltered build would replace the CLI and the daemon's bundle under a running wave.
+test("the command it prints builds only the extension and what it bundles", () => {
+  extension(60_000);
+  assert.match(
+    run().stdout,
+    /\(run: cd .* && corepack pnpm turbo run build --filter=werkmeister-vscode && .*install:local\)$/m,
+  );
+});
+
+test("--pull whose rebuild failed doesn't install an extension built from the old packages", () => {
+  behindOrigin();
+  extension(60_000);
+  installer();
+  fake("corepack", true);
+  const r = run("--pull");
+  assert.match(r.stdout, /^ERROR rebuild failed/m);
+  assert.match(r.stdout, /^ERROR VS Code extension not reinstalled: the rebuild failed/m);
+  assert.doesNotMatch(r.calls.join("\n"), /install:local/);
 });
 
 // SW-1261: `issue start` takes the commit the wave started from as current, not origin/main.
