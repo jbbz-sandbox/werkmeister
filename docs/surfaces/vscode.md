@@ -26,11 +26,11 @@ workspace; switch to it or open it in a new window.
 vscode://jbbz.werkmeister-vscode/focus?workspace=<workspace name>
 ```
 
-- The session runs in a terminal of this window: that terminal comes forward, even if you opened or renamed it yourself.
+- The session runs in a terminal of this window: that terminal comes forward, even if you opened or renamed it yourself. For OpenCode and Grok, a terminal you opened or renamed is found only when VS Code's shell integration reports the workspace's folder for it.
 - The session has ended, or there is none: a new terminal continues the last one.
 - The session runs in another VS Code window or another app: a warning says so, and nothing starts. An extension can only see its own window's terminals.
 
-Resuming a workspace from an agent (`claude-resume`) follows the same rules. If it carries a message and the session is already running, the message is not sent; a warning lets you copy it.
+Resuming a workspace from an agent (`claude-resume`) follows the same rules. If it asks for one session while another is running, or carries a message for a running session, a warning says that the session was not opened or the message not sent. If there is a message, the warning lets you copy it. OpenCode and Grok don't record which session is running, so for them no warning says that the session was not opened.
 
 **New Session** and **Start work** always open a new terminal.
 

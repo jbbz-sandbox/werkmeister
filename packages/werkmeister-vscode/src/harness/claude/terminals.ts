@@ -77,20 +77,30 @@ export function registerClaudeUriHandler(): vscode.Disposable {
           openClaudeTerminal(ws, launch.command);
           return;
         }
-        const prompt = q.get("prompt");
-        if ((await focusSessionTerminal(ws, launch.command)) && prompt) {
-          const copy = "Copy message";
-          const pick = await vscode.window.showWarningMessage(
-            `werkmeister: ${ws.name}'s session is already running, so the message was not sent to it.`,
-            copy,
-          );
-          if (pick === copy) await vscode.env.clipboard.writeText(prompt);
-        }
+        if (await focusSessionTerminal(ws, launch.command)) await warnNotRun(ws, q);
       } catch (e) {
         void vscode.window.showErrorMessage(`werkmeister: ${(e as Error).message}`);
       }
     },
   });
+}
+
+/** Say what a resume link asked for and did not get, because a session was already running. */
+async function warnNotRun(ws: { name: string; path: string }, q: URLSearchParams): Promise<void> {
+  const session = q.get("mode") === "resume" ? q.get("session") : null;
+  const prompt = q.get("prompt");
+  const missed: string[] = [];
+  // OpenCode and Grok record no running session: with none known, it may well be the one asked for.
+  const running = sessionHolder(ws.path, null)?.id;
+  if (session && running && session !== running) missed.push(`session ${session} was not opened`);
+  if (prompt) missed.push("the message was not sent");
+  if (!missed.length) return;
+  const copy = "Copy message";
+  const pick = await vscode.window.showWarningMessage(
+    `werkmeister: ${ws.name} already has a session running, so ${missed.join(" and ")}.`,
+    ...(prompt ? [copy] : []),
+  );
+  if (prompt && pick === copy) await vscode.env.clipboard.writeText(prompt);
 }
 
 /**

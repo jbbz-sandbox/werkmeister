@@ -253,7 +253,11 @@ export function registerClaudeTools(
         sessionId: z
           .string()
           .optional()
-          .describe("Resume this specific session instead of the newest."),
+          .describe(
+            "Resume this specific session instead of the newest. When it opens in VS Code and " +
+              "another session is already running in the workspace, there or elsewhere, this one is not " +
+              "opened: the person sees the running one or a warning instead.",
+          ),
         new: z
           .boolean()
           .optional()
@@ -286,10 +290,14 @@ export function registerClaudeTools(
           launcherOf(headersOf(extra)),
         );
         const where = openedIn(result);
-        const text =
-          (result.sessionId
-            ? `Opened ${where} resuming session ${result.sessionId} in ${result.path}.`
-            : `Opened ${where} with a new Claude session in ${result.path}.`) + attachHint(result);
+        let text = `Opened ${where} with a new Claude session in ${result.path}.`;
+        if (result.sessionId)
+          text =
+            result.launcher === "vscode"
+              ? `Asked VS Code to resume session ${result.sessionId} in ${result.path}. If a session is ` +
+                "already running in the workspace, VS Code shows that one or a warning instead."
+              : `Opened ${where} resuming session ${result.sessionId} in ${result.path}.`;
+        text += attachHint(result);
         return {
           content: [{ type: "text", text }],
           structuredContent: result as unknown as Record<string, unknown>,
