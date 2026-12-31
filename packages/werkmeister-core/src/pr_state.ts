@@ -5,10 +5,11 @@
  */
 import { execFile } from "node:child_process";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import YAML from "yaml";
 
-import { dotDir, getReposRoot } from "./config.js";
+import { dotDir, getReposRoot, workspacesRoot } from "./config.js";
 import { WorkspaceError } from "./errors.js";
 import { updateNoteStatus } from "./graduate.js";
 import { warn } from "./reporter.js";
@@ -316,6 +317,59 @@ function worktreeGitdir(dir: string): { gitdir: string } | { why: string } {
     ? { gitdir }
     : { why: "not a worktree of a repo under the repos root" };
 }
+
+/**
+ * Why *ws* is not a real workspace, or null. The folder's name says which branch is its own, so one an agent made
+ * inside its workspace doesn't count (SW-1709). A worktree's `gitdir` back-link proves nothing: containers can write it.
+ */
+export function strayWorkspace(ws: string): string | null {
+  const root = workspacesRoot();
+  const real = fs.existsSync(root) ? fs.realpathSync(root) : root;
+  return path.dirname(fs.realpathSync(ws)) === real
+    ? null
+    : `${ws} is not a workspace directly in ${real}`;
+}
+
+/** Why *f* must not be written, or null: {@link strayWorkspace}, or it is a link, whose target the write would change. */
+export function strayFile(ws: string, f: PrFile): string | null {
+  const stray = strayWorkspace(ws);
+  if (stray) return stray;
+  // A hard link has no other path to find, only a second name.
+  const inside = fs.realpathSync(f.path).startsWith(fs.realpathSync(ws) + path.sep);
+  return inside && fs.statSync(f.path).nlink === 1
+    ? null
+    : `${f.path} links out of the workspace, or is a hard link that may`;
+}
+
+/** The branch init gives *ws*, by its real folder name: a link's name could be another workspace's. */
+export const ownBranch = (ws: string): string =>
+  `${os.userInfo().username}/${path.basename(fs.realpathSync(ws))}`;
+
+/**
+ * The other workspace that *branch*, an `<own>-…` one, belongs to by its name: its own branch or a follow-up of it.
+ * shortcut: a closed workspace, or one on another machine, isn't seen; ask GitHub who opened the PR if that matters.
+ */
+export function branchTakenBy(branch: string, own: string): string | undefined {
+  const root = workspacesRoot();
+  if (!fs.existsSync(root)) return undefined;
+  const name = path.basename(own) + branch.slice(own.length);
+  return fs
+    .readdirSync(root, { withFileTypes: true })
+    .filter((e) => !e.isFile() && e.name.startsWith(`${path.basename(own)}-`))
+    .map((e) => e.name)
+    .find((w) => name === w || name.startsWith(`${w}-`) || name.startsWith(`${w}/`));
+}
+
+/**
+ * Whether *branch* belongs to the workspace whose {@link ownBranch} is *own* and whose PR files are *all*.
+ * `<own>-<slug>` is a `pr new` follow-up only once a PR on the plain branch settled; else it is another workspace's.
+ * An agent can write that settled status itself, so {@link branchTakenBy} is asked too.
+ */
+export const isOwnBranch = (branch: string, own: string, all: PrFile[]): boolean =>
+  branch === own ||
+  (branch.startsWith(`${own}-`) &&
+    all.some((f) => f.fm["branch"] === own && PAST_MERGE.has(statusOf(f))) &&
+    !branchTakenBy(branch, own));
 
 /** An `undefined` field is removed from the frontmatter. */
 export function writePrFields(file: PrFile, fields: Record<string, string | undefined>): void {

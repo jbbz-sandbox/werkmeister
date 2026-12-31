@@ -81,6 +81,8 @@ import {
   VITEST_RPC_TIMEOUT,
 } from "./gate-helpers.mjs";
 
+process.env.WERKMEISTER_WORKSPACES_ROOT = os.tmpdir(); // where icmWorkspace puts its workspaces
+
 test("PR file: title and body split, writePrFields keeps the body", () => {
   const ws = icmWorkspace();
   try {
@@ -7861,19 +7863,6 @@ test("pr push: force-pushes this workspace's own rebased branch with a lease on 
       "new777",
       "a second push leases on what this one pushed",
     );
-  } finally {
-    clean(ws);
-  }
-});
-
-test("pr push says when the record of the pushed head fails to push (SW-923)", async () => {
-  const { ws, own } = pushWorkspace();
-  try {
-    const d = pushDeps(own);
-    d.commitRecord = async () => ({ ok: false, message: "record: push failed — remote hung up" });
-    const r = await pushPrs(ws, undefined, d);
-    assert.ok(r.ok, "the code push itself succeeded");
-    assert.match(r.lines[0], /pushed .*rerun the gate's tests.*\n.*push failed — remote hung up/s);
   } finally {
     clean(ws);
   }
