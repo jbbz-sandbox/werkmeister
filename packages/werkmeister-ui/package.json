@@ -14,8 +14,8 @@
   "scripts": {
     "build": "node scripts/sync-pane-copy.mjs && tsc && cp src/tokens.css dist/ && cp -R src/fonts dist/",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-force-exit test/*.mjs",
-    "test:coverage": "node ../../scripts/coverage-run.mjs -- node --test --test-force-exit test/*.mjs"
+    "test": "node --test --test-force-exit --require ../../scripts/blocking-stdout.cjs test/*.mjs",
+    "test:coverage": "node ../../scripts/coverage-run.mjs -- node --test --test-force-exit --require ../../scripts/blocking-stdout.cjs test/*.mjs"
   },
   "dependencies": {
     "@rjsf/core": "^5.24.0",

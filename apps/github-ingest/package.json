@@ -6,7 +6,7 @@
   "private": true,
   "description": "AWS infra for GitHub push events: a GitHub App webhook hits a Lambda function URL that checks the signature and queues the event in SQS, which the werkmeister daemon long-polls.",
   "scripts": {
-    "test": "node --test --test-force-exit *.test.mjs",
+    "test": "node --test --test-force-exit --require ../../scripts/blocking-stdout.cjs *.test.mjs",
     "synth": "cdk synth",
     "deploy": "cdk deploy"
   },

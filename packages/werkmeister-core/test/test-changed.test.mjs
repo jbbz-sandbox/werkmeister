@@ -151,7 +151,7 @@ test("no core change runs nothing", () =>
   }));
 
 test("run-tests.sh given .mjs files runs only those", () => {
-  // At packages/core under a root with scripts/, so run-tests.sh finds the temp-HOME guard it runs first (SW-662).
+  // At packages/core under a root with scripts/, so run-tests.sh finds the scripts it names (SW-662, SW-1742).
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "run-tests-"));
   const dir = path.join(root, "packages", "core");
   // A nested node --test sees NODE_TEST_CONTEXT and skips running its files.
@@ -161,10 +161,15 @@ test("run-tests.sh given .mjs files runs only those", () => {
   try {
     fs.mkdirSync(path.join(dir, "test"), { recursive: true });
     fs.mkdirSync(path.join(root, "scripts"));
-    fs.copyFileSync(
-      path.join(import.meta.dirname, "..", "..", "..", "scripts", "require-temp-home.sh"),
-      path.join(root, "scripts", "require-temp-home.sh"),
-    );
+    for (const script of [
+      "require-temp-home.sh",
+      "blocking-stdout.cjs",
+      "complete-files-reporter.mjs",
+    ])
+      fs.copyFileSync(
+        path.join(import.meta.dirname, "..", "..", "..", "scripts", script),
+        path.join(root, "scripts", script),
+      );
     fs.copyFileSync(
       path.join(import.meta.dirname, "..", "run-tests.sh"),
       path.join(dir, "run-tests.sh"),

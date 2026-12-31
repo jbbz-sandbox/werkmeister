@@ -36,10 +36,14 @@ rc=0
 # CPU-heavy files 5x slower while sleep-bound ones didn't grow, so nothing shared but CPU is contended (SW-882).
 # Guarded: `node --test` with no file runs its own default glob.
 # --test-force-exit: a failed test that leaves a server or socket open would keep the run alive for good (SW-1663).
+# Naming the second reporter drops node's default one, so that is picked as node does: spec on a terminal or from Node 23.
+if [ -t 1 ] || node -e 'process.exit(parseInt(process.versions.node) < 23 ? 1 : 0)'; then reporter=spec; else reporter=tap; fi
+set -- --test-reporter="$reporter" --test-reporter-destination=stdout \
+  --test-reporter=../../scripts/complete-files-reporter.mjs --test-reporter-destination=stderr
 # shellcheck disable=SC2086 # test file names have no spaces
-[ -z "$isolated" ] || node --test --test-force-exit --test-concurrency="$(node -p 'Math.min(os.availableParallelism(), 4)')" ${shard:+--test-shard="$shard"} $isolated || rc=$?
+[ -z "$isolated" ] || node --test --test-force-exit --require ../../scripts/blocking-stdout.cjs "$@" --test-concurrency="$(node -p 'Math.min(os.availableParallelism(), 4)')" ${shard:+--test-shard="$shard"} $isolated || rc=$?
 # shellcheck disable=SC2086
-[ -z "$shared" ] || node --test --test-force-exit --experimental-test-isolation=none ${shard:+--test-shard="$shard"} $shared || rc=$?
+[ -z "$shared" ] || node --test --test-force-exit --require ../../scripts/blocking-stdout.cjs "$@" --experimental-test-isolation=none ${shard:+--test-shard="$shard"} $shared || rc=$?
 [ "$rc" = 0 ] || exit "$rc"
 if [ -z "$shard" ] || [ "${shard%/*}" = "${shard#*/}" ]; then
   for f in $smokes; do node "$f"; done
