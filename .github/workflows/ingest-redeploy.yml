@@ -1,0 +1,35 @@
+name: Ingest redeploy notice
+
+# Deploying the github-ingest stack is a person's step, so a merge that changes it tells the stack's owner.
+on:
+  push:
+    branches: [main]
+    paths: ["apps/github-ingest/src/**", "apps/github-ingest/lambda/**"]
+
+permissions:
+  contents: read
+  pull-requests: write # the comment
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RANGE: ${{ github.event.before }}..${{ github.sha }}
+          # The login that deploys the stack.
+          OWNER: jaysonboyer
+        run: |
+          # One push can land several PRs, so ask GitHub which PR each stack commit came from.
+          commits=$(git log --format=%H "$RANGE" -- apps/github-ingest/src apps/github-ingest/lambda)
+          prs=$(mktemp)
+          for commit in $commits; do
+            gh api "repos/$GH_REPO/commits/$commit/pulls" --jq '.[].number' >> "$prs"
+          done
+          for pr in $(sort -u "$prs"); do
+            gh pr comment "$pr" --body "@$OWNER This PR changed the github-ingest stack, and the change isn't live until you deploy it: https://github.com/$GH_REPO/blob/main/docs/github-ingest.md#redeploy-after-a-change"
+          done
