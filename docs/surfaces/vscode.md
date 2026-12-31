@@ -38,6 +38,8 @@ When you run Claude in an ACP chat panel instead of a terminal, a card can show 
 
 Point the panel at `werkmeister internal acp` in place of `claude-agent-acp`. The command runs `claude-agent-acp` for you and passes every message through untouched. It sends each step to the daemon, and the card shows it under the activity line: `● Edit src/a.ts`, `● Plan 2 of 5 · Write the test`, or `● Needs you: Run npm test` in the needs-you colour.
 
+For a session inside a workspace, the relay also sends the daemon your prompts, the agent's replies, each tool call's title and state, and permission requests. It does not send file contents, tool input or tool output. A tool call's title can be the full command. The daemon keeps this in memory only, up to 512 kB per session, and forgets it when it restarts. It is never written to disk or logs. The cards don't show it. To turn it off, set `acp_conversation: false` in `~/.werkmeister/config.yaml`; see [configuration](../configuration.md).
+
 The panel still owns the session, so `/remote-control` works as it does without the relay. To run another ACP agent, name it after `--`: `werkmeister internal acp -- opencode acp`. A session started in a plain terminal shows no live line; its card updates on the five-second poll.
 
 ![The VS Code tree: three demo workspaces with their services and PRs](../images/uis/vscode-tree.png)

@@ -484,6 +484,16 @@ workspace_ask_rules: true      # default false
 
 The `--exec-runs` asks always stay: with no ask, the pre-approved `with-fixture-workspace:*` and built-CLI allow rules would run the registry's rows on the host with no prompt at all. Only the YAML boolean `true` turns the `node --test` asks on. A missing key, `false`, a string such as `"true"` or `on`, or an unparseable file leaves them off. Each workspace's next `workspace init`, `feature up`, `feature up --service` or `machine migrate` then adds or removes them to match, removing only the ones werkmeister recorded writing (`.werkmeister/claude-permissions.json`) and keeping any you added by hand. `machine setup` and `machine config` keep the key when they rewrite config.yaml. There is no per-workspace override: `.werkmeister/workspace.yml` is in the agent-editable record folder, so the agent could turn its own asks off.
 
+### ~/.werkmeister/config.yaml: acp_conversation
+
+`werkmeister internal acp` sends the daemon the conversation of a session inside a workspace: prompts, replies, tool call titles and states, and permission requests. The daemon holds it in memory only: up to 512 kB per session and 32 MB in all, oldest dropped first. A workspace's own token reads only that workspace's sessions; the machine token reads all. To send only the one-line activity:
+
+```yaml
+acp_conversation: false      # default true
+```
+
+Any value other than `true`, or a file that does not parse, also turns it off. The relay reads the key when it starts, so a change applies to the next session.
+
 ### ~/.werkmeister/config.yaml: next_wave
 
 <a id="next-wave-machine"></a>Runs one wave on several machines: each machine starts only the tickets meant for it. Leave it out when one machine runs the whole wave.

@@ -13,11 +13,15 @@ import * as http from "node:http";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
+import { PassThrough } from "node:stream";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { AcpHistory } from "werkmeister-core/acp_conversation";
+import { runAcpRelay } from "werkmeister-core/acp_relay";
+import { acpActivitySender } from "werkmeister-core/daemon_client";
 import { mintWorkspaceToken } from "werkmeister-core/workspace_token";
 
 import {
@@ -113,6 +117,7 @@ let machineToken;
 let tokenA;
 let docker;
 let server;
+let daemonOutput = "";
 
 before(async () => {
   const reg = path.join(tmp, "registry");
@@ -153,8 +158,13 @@ before(async () => {
       WERKMEISTER_CONFIG_FILE: path.join(reg, "config.yaml"),
       WERKMEISTER_FIXTURE: "1",
       WERKMEISTER_DAEMON_HEARTBEAT_MS: "200",
+      WERKMEISTER_DAEMON_ACP_BACKLOG: "1000000",
     },
   });
+  for (const out of [server.stdout, server.stderr])
+    out.on("data", (d) => {
+      daemonOutput += d;
+    });
   await waitForListening(server);
   base = `http://127.0.0.1:${port}`;
   machineToken = fs.readFileSync(path.join(reg, "mcp-token"), "utf8").trim();
@@ -590,6 +600,235 @@ test("/api/acp refuses a request with no token", async () => {
   assert.equal((await postAcp("nope", [acpLine()])).status, 401);
 });
 
+// SW-1644: what the sessions said, on its own route.
+const acpSaid = (over = {}) => ({
+  workspace: "a",
+  sessionId: "talk",
+  id: "m1",
+  at: 1,
+  type: "message",
+  role: "assistant",
+  text: "hello",
+  ...over,
+});
+
+function postRaw(token, body) {
+  return fetchFresh(`${base}/api/acp/events`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body,
+  });
+}
+const postEntries = (token, entries) => postRaw(token, JSON.stringify({ entries }));
+
+/** Reads an SSE route until *done* accepts the events so far, then hangs up; fails after 10 s. */
+async function readSse(route, token, done, whileOpen = async () => {}) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(new Error(`${route}: never done`)), 10_000);
+  const events = [];
+  try {
+    const res = await fetchFresh(`${base}${route}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: abort.signal,
+    });
+    assert.equal(res.status, 200);
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let opened = false;
+    for await (const bytes of res.body) {
+      buffer += decoder.decode(bytes, { stream: true });
+      const blocks = buffer.split("\n\n");
+      buffer = blocks.pop();
+      for (const block of blocks) {
+        const m = /^(?:event: (.*)\n)?data: (.*)$/.exec(block);
+        if (m) events.push({ name: m[1], data: JSON.parse(m[2]) });
+      }
+      if (done(events)) return events;
+      if (!opened) {
+        opened = true;
+        await whileOpen();
+      }
+    }
+    throw new Error(`${route} ended early`);
+  } finally {
+    clearTimeout(timer);
+    abort.abort();
+  }
+}
+const sessionOf = (events, sessionId) =>
+  events.find((e) => e.name === "session" && e.data.sessionId === sessionId)?.data;
+
+test("a client that connects after an ACP agent ran through the relay gets the whole conversation", async () => {
+  const agent = path.join(tmp, "agent.mjs");
+  const reply = Array.from({ length: 300 }, (_, i) => `${i}:${"word ".repeat(30)}`);
+  fs.writeFileSync(
+    agent,
+    `import * as readline from "node:readline";
+const out = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\\n");
+const update = (u) => out({ method: "session/update", params: { sessionId: "e2e", update: u } });
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const m = JSON.parse(line);
+  if (m.method === "session/new") out({ id: m.id, result: { sessionId: "e2e" } });
+  if (m.method === "session/prompt") {
+    update({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Preparing file…", status: "pending" });
+    update({ sessionUpdate: "tool_call_update", toolCallId: "t1", title: "Write a.ts" });
+    update({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" });
+    update({ sessionUpdate: "tool_call", toolCallId: "t2", title: "Run tests", status: "pending" });
+    update({ sessionUpdate: "tool_call_update", toolCallId: "t2", status: "failed" });
+    for (const text of ${JSON.stringify(reply)})
+      update({ sessionUpdate: "agent_message_chunk", messageId: "r1", content: { type: "text", text } });
+    out({ id: m.id, result: { stopReason: "end_turn" } });
+  }
+}
+`,
+  );
+  const saved = process.env.WERKMEISTER_HOST;
+  process.env.WERKMEISTER_HOST = base;
+  try {
+    const sender = acpActivitySender({ token: tokenA });
+    const input = new PassThrough();
+    const rpc = (m) => `${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`;
+    const relayed = runAcpRelay({
+      command: process.execPath,
+      args: [agent],
+      cwd: tmp,
+      input,
+      output: new PassThrough().resume(),
+      workspaceOf: () => "a",
+      emit: sender.send,
+      emitEntry: sender.sendEntry,
+    });
+    input.write(rpc({ id: 1, method: "session/new", params: { cwd: tmp, mcpServers: [] } }));
+    input.end(
+      rpc({
+        id: 2,
+        method: "session/prompt",
+        params: { sessionId: "e2e", prompt: [{ type: "text", text: "Write a.ts and test it" }] },
+      }),
+    );
+    assert.equal(await relayed, 0);
+    await sender.flush();
+  } finally {
+    if (saved === undefined) delete process.env.WERKMEISTER_HOST;
+    else process.env.WERKMEISTER_HOST = saved;
+  }
+
+  const { workspace, entries } = sessionOf(
+    await readSse("/api/acp/conversation", tokenA, (ev) => sessionOf(ev, "e2e")),
+    "e2e",
+  );
+  assert.equal(workspace, "a");
+  assert.deepEqual([entries[0].role, entries[0].text], ["user", "Write a.ts and test it"]);
+  assert.deepEqual(
+    entries.filter((e) => e.type === "tool").map((e) => [e.id, e.title, e.status]),
+    [
+      ["t1", "Write a.ts", "completed"],
+      ["t2", "Run tests", "failed"],
+    ],
+  );
+  assert.equal(
+    entries
+      .filter((e) => e.role === "assistant")
+      .map((e) => e.text)
+      .join(""),
+    reply.join(""),
+  );
+});
+
+test("an open conversation stream gets each new entry, which folds into the history it began with", async () => {
+  await postEntries(machineToken, [acpSaid({ sessionId: "live", text: "one " })]);
+  const events = await readSse(
+    "/api/acp/conversation",
+    machineToken,
+    (ev) => ev.some((e) => e.name === "entry"),
+    () => postEntries(machineToken, [acpSaid({ sessionId: "live", text: "two" })]),
+  );
+  const history = new AcpHistory();
+  for (const e of sessionOf(events, "live").entries) history.add(e);
+  for (const e of events) if (e.name === "entry") history.add(e.data);
+  assert.deepEqual(
+    history.entries.map((e) => e.text),
+    ["one two"],
+  );
+});
+
+test("a workspace token neither posts into nor reads another workspace's conversation", async () => {
+  await postEntries(machineToken, [
+    acpSaid({ workspace: "b", sessionId: "shared-id", text: "theirs" }),
+  ]);
+  await postEntries(tokenA, [
+    acpSaid({ workspace: "b", sessionId: "shared-id", text: "sneaky" }),
+    acpSaid({ sessionId: "shared-id", text: "mine" }),
+  ]);
+  // Quietest first: b's would have come before a's.
+  const seenByA = await readSse(
+    "/api/acp/conversation",
+    tokenA,
+    (ev) => sessionOf(ev, "shared-id") && ev.some((e) => e.name === "entry"),
+    async () => {
+      await postEntries(machineToken, [acpSaid({ workspace: "b", text: "live theirs" })]);
+      await postEntries(machineToken, [acpSaid({ text: "live mine" })]);
+    },
+  );
+  assert.ok(seenByA.every((e) => e.data.workspace === "a"));
+  assert.equal(sessionOf(seenByA, "shared-id").entries[0].text, "mine");
+  const all = JSON.stringify(
+    await readSse("/api/acp/conversation", machineToken, (ev) => sessionOf(ev, "shared-id")),
+  );
+  assert.ok(all.includes("theirs") && !all.includes("sneaky"));
+  assert.equal((await postEntries("nope", [acpSaid()])).status, 401);
+  const refused = await fetchFresh(`${base}/api/acp/conversation`, {
+    headers: { Authorization: "Bearer nope" },
+  });
+  assert.equal(refused.status, 401);
+});
+
+test("the cards' stream carries the line a post brings, and none of its conversation", async () => {
+  const events = await readSse(
+    "/api/acp/stream",
+    machineToken,
+    (ev) => ev.some((e) => e.data.text === "last line"),
+    () =>
+      postRaw(
+        machineToken,
+        JSON.stringify({
+          entries: [acpSaid({ sessionId: "cards", text: "not for the cards" })],
+          events: [acpLine({ sessionId: "cards", text: "last line" })],
+        }),
+      ),
+  );
+  assert.ok(events.every((e) => e.name === undefined && typeof e.data.kind === "string"));
+  assert.ok(!JSON.stringify(events).includes("not for the cards"));
+});
+
+test("conversation text reaches no file, no daemon output and no error reply", async () => {
+  const marker = "XMARKERX";
+  const good = await postEntries(machineToken, [acpSaid({ sessionId: "marked", text: marker })]);
+  assert.equal(good.status, 204);
+  for (const [body, status] of [
+    [`${marker} {`, 400],
+    [`{"entries":[{"text":"${marker}" oops`, 400],
+    [JSON.stringify({ entries: [marker.repeat(20_000)] }), 413],
+  ]) {
+    const res = await postRaw(machineToken, body);
+    assert.equal(res.status, status);
+    assert.equal(await res.text(), "");
+  }
+  // It is in the daemon, so the post was read.
+  const held = await readSse("/api/acp/conversation", machineToken, (ev) =>
+    sessionOf(ev, "marked"),
+  );
+  assert.equal(sessionOf(held, "marked").entries[0].text, marker);
+  assert.match(daemonOutput, /listening on/);
+  assert.ok(!daemonOutput.includes(marker.slice(0, 7)), daemonOutput);
+  const files = fs
+    .readdirSync(tmp, { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => path.join(f.parentPath, f.name));
+  assert.ok(files.some((f) => f.endsWith("mcp-token")));
+  for (const f of files) assert.ok(!fs.readFileSync(f, "utf8").includes(marker), f);
+});
+
 /** The first event of `GET /api/events/stream`, then hangs up. */
 async function firstEvent(token) {
   const abort = new AbortController();
@@ -626,10 +865,40 @@ test("/api/events/stream opens with a snapshot, and a workspace token sees only 
   );
 });
 
+test("a conversation client that stops reading is cut off, so its backlog cannot grow the daemon", async () => {
+  const stuck = await new Promise((resolve, reject) => {
+    http
+      .get(
+        `${base}/api/acp/conversation`,
+        { agent: false, headers: { Authorization: `Bearer ${machineToken}` } },
+        resolve,
+      )
+      .on("error", reject);
+  });
+  // 16 MB: past what the kernel's socket buffers take before the daemon has to hold any.
+  const entries = Array.from({ length: 10 }, () =>
+    acpSaid({ sessionId: "flood", text: "x".repeat(8000) }),
+  );
+  for (let i = 0; i < 20; i++)
+    await Promise.all(Array.from({ length: 10 }, () => postEntries(machineToken, entries)));
+  const closed = new Promise((resolve) => {
+    stuck.on("error", () => {}).on("close", () => resolve("closed"));
+  });
+  stuck.resume();
+  const result = await Promise.race([closed, sleep(5000, "still open", { ref: false })]);
+  stuck.destroy();
+  assert.equal(result, "closed");
+});
+
 // Last: it ends the daemon the tests above share.
 test("SIGTERM ends the daemon with every stream open", async () => {
   const open = [];
-  for (const route of ["/api/events/stream", "/api/acp/stream", "/api/logs/stream?feature=a"]) {
+  for (const route of [
+    "/api/events/stream",
+    "/api/acp/stream",
+    "/api/acp/conversation",
+    "/api/logs/stream?feature=a",
+  ]) {
     const res = await fetchFresh(`${base}${route}`, {
       headers: { Authorization: `Bearer ${machineToken}` },
     });
