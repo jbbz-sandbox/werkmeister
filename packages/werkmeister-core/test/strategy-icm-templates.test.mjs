@@ -1018,6 +1018,9 @@ test("human checks ask through the harness's question tool, or a numbered block 
     );
     for (const c of claude.contracts)
       assert.ok(c.includes(handoffFirst("in its own `AskUserQuestion` call")), c.split("\n")[0]);
+    // SW-1783: the stage's output is committed before the person is kept waiting.
+    for (const c of claude.contracts)
+      assert.match(human(c), /commit this stage's `output\/` on the record branch/);
 
     const bugfix = await initIcm(bugRoot, bugStd, "false", { work_type: "bugfix" });
     for (const c of bugfix.contracts) assert.match(human(c), /`AskUserQuestion`/);
