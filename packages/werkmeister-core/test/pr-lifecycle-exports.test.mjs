@@ -1,0 +1,67 @@
+// SW-1400: pr_lifecycle.js only re-exports the per-command modules, so a name left out there breaks an
+// importer (the CLI, the MCP server, the extension, the SDK) that no core test loads.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import * as prLifecycle from "../dist/pr_lifecycle.js";
+
+test("pr_lifecycle.js exports every name its importers rely on, and no other (SW-1400)", () => {
+  assert.deepEqual(Object.keys(prLifecycle).sort(), [
+    "abandonWorkspace",
+    "adoptPr",
+    "aheadOfPr",
+    "autosquash",
+    "callbackFields",
+    "callbackMessage",
+    "claimCallbacks",
+    "closeOut",
+    "commitsAhead",
+    "coveredRows",
+    "defaultDeps",
+    "deliverHeadless",
+    "detachedGaveUp",
+    "failedRowExcerpt",
+    "failureExcerpt",
+    "formatGate",
+    "fragmentTouched",
+    "gatePrs",
+    "gateRevertOnly",
+    "gateTests",
+    "githubOutage",
+    "isPrFileText",
+    "lifecycleOf",
+    "lockfileTouched",
+    "mapTouched",
+    "mergesFromBase",
+    "newPr",
+    "openPrs",
+    "openTerminalSessions",
+    "originBase",
+    "parsePrFile",
+    "prFileDir",
+    "prPushDir",
+    "pushPrs",
+    "readPrFiles",
+    "rebasePrs",
+    "refreshPrStatus",
+    "releaseVscodeSessions",
+    "removalBlockers",
+    "renderCloseout",
+    "revertAloneCheck",
+    "reviewThreads",
+    "runGate",
+    "shipMerged",
+    "snapshotWip",
+    "stopGateOnSignal",
+    "threadVerdict",
+    "unmappedFiles",
+    "unresolvedLine",
+    "verifiedNoChange",
+    "waitForHostLoadNow",
+    "wakeMessage",
+    "watchPrs",
+    "watchPushedPrs",
+    "writePrFields",
+  ]);
+});
