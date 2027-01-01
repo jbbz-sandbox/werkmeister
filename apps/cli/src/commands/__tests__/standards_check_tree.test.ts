@@ -3,9 +3,14 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { type LogEvent, withReporter } from "werkmeister-core/reporter";
+import { execAsync } from "../../lib/__tests__/helpers/exec_async.js";
 import { run } from "../standards.js";
+
+/** Built by turbo before `test`; build it first when running vitest directly. */
+const MAIN = path.resolve(fileURLToPath(import.meta.url), "../../../../dist/main.js");
 
 let tmp: string;
 const MODULE = (domain: string) =>
@@ -93,6 +98,27 @@ it("in the fixture, takes a tree in the workspace only", async () => {
   const out = await check({ tree: path.join(app, "tree") });
   expect(out).toMatch(/holds a symlink/);
   expect(out).not.toMatch(/private-name/);
+});
+
+// On the built CLI: a walk that follows the links blocks its process, so only a child can be stopped.
+it("in the fixture, refuses a tree whose symlinks loop", async () => {
+  put("ws/std/service/STANDARD.md", MODULE("service"));
+  const x = path.join(tmp, "ws/std/service/x");
+  fs.mkdirSync(x);
+  for (const name of ["a", "b"]) fs.symlinkSync("..", path.join(x, name));
+  const res = await execAsync(process.execPath, [MAIN, "standards", "check", "--tree", "std"], {
+    cwd: path.join(tmp, "ws"),
+    env: {
+      ...process.env,
+      HOME: tmp,
+      WERKMEISTER_FIXTURE: "1",
+      WERKMEISTER_FIXTURE_WORKSPACE: path.join(tmp, "ws"),
+    },
+    timeout: 60_000,
+    killSignal: "SIGKILL",
+  });
+  expect(res.stdout).toMatch(/std holds a symlink, which could lead out of the workspace/);
+  expect(res.status).toBe(1);
 });
 
 it("fails a folder that is missing or holds no modules, and still refuses --repo", async () => {
