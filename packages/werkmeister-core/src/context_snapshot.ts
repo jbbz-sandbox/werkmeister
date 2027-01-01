@@ -5,25 +5,16 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { resolveClaudeBin } from "./harness/claude/cli.js";
+import { readSessions, STALE_SESSION_MS } from "./agent_state.js";
+import { type ContextBaseline, parseContextReport, readBaseline } from "./context_report.js";
 import { findClaudeProjectDir, listSessionFiles } from "./harness/claude/transcript.js";
 import { reduceSession } from "./harness/claude/usage.js";
 import { issueIdOf } from "./issue_tracker.js";
 import { type RequestRecord, type StartingContext, startingContext } from "./starting_context.js";
-import { runCapture } from "./tool_bins.js";
 import { formatTokens, type StageTiming, stageTimings } from "./usage_snapshot.js";
 import { readWorkspaceField } from "./workspace_fields.js";
 
-export interface ContextBaseline {
-  model: string | null;
-  window: number | null;
-  categories: Array<{ name: string; tokens: number }>;
-  mcpServers: Array<{ server: string; tokens: number }>;
-  mcpTools: Array<{ tool: string; server: string; tokens: number }>;
-  memoryFiles: Array<{ type: string; path: string; tokens: number }>;
-  agents: Array<{ name: string; tokens: number }>;
-  skills: Array<{ name: string; tokens: number }>;
-}
+export { type ContextBaseline, parseContextReport };
 
 export interface Compaction {
   turn: number;
@@ -36,6 +27,8 @@ export interface Compaction {
 
 export interface SessionContext {
   sessionId: string;
+  /** Still open now (SW-1780), so a reader doesn't take an ended session's figure as its own. */
+  running?: boolean;
   model: string | null;
   turns: number;
   window: number | null;
@@ -76,65 +69,6 @@ export interface ContextSnapshot {
 
 const NO_TRANSCRIPTS = "no Claude Code transcripts found for this workspace";
 const LARGEST = 10;
-
-/** `/context` counts: `741`, `2.8k`, `~100`, `1m`. */
-function parseCount(s: string): number | null {
-  const m = /^~?([\d.]+)\s*([km]?)$/i.exec(s.trim());
-  if (!m) return null;
-  const mult = { "": 1, k: 1e3, m: 1e6 }[(m[2] ?? "").toLowerCase()] ?? 1;
-  return Math.round(Number(m[1]) * mult);
-}
-
-/** Parse the markdown `claude -p /context` prints (Claude Code 2.1.330's layout). */
-export function parseContextReport(md: string): ContextBaseline {
-  const sections = new Map<string, string[][]>();
-  let rows: string[][] | null = null;
-  for (const line of md.split("\n")) {
-    const h = /^###\s+(.*)$/.exec(line);
-    if (h) sections.set(h[1]?.trim() ?? "", (rows = []));
-    else if (rows && line.startsWith("|") && !/^\|[\s|:-]+\|$/.test(line))
-      rows.push(
-        line
-          .slice(1, -1)
-          .split("|")
-          .map((c) => c.trim()),
-      );
-  }
-  // Each table's first row is its header.
-  const table = (name: string) => (sections.get(name) ?? []).slice(1);
-  const counted = <T>(name: string, at: number, make: (r: string[], tokens: number) => T) =>
-    table(name).flatMap((r) => {
-      const n = parseCount(r[at] ?? "");
-      return n == null ? [] : [make(r, n)];
-    });
-  const tokensLine = /\*\*Tokens:\*\*\s*\S+\s*\/\s*(\S+)/.exec(md);
-  const mcpTools = counted("MCP Tools", 2, (r, tokens) => ({
-    tool: r[0] ?? "",
-    server: r[1] ?? "",
-    tokens,
-  }));
-  const servers = new Map<string, number>();
-  for (const t of mcpTools) servers.set(t.server, (servers.get(t.server) ?? 0) + t.tokens);
-  return {
-    model: /\*\*Model:\*\*\s*(\S+)/.exec(md)?.[1] ?? null,
-    window: tokensLine?.[1] ? parseCount(tokensLine[1]) : null,
-    categories: counted("Estimated usage by category", 1, (r, tokens) => ({
-      name: r[0] ?? "",
-      tokens,
-    })),
-    mcpServers: [...servers]
-      .map(([server, tokens]) => ({ server, tokens }))
-      .sort((a, b) => b.tokens - a.tokens),
-    mcpTools,
-    memoryFiles: counted("Memory Files", 2, (r, tokens) => ({
-      type: r[0] ?? "",
-      path: r[1] ?? "",
-      tokens,
-    })),
-    agents: counted("Custom Agents", 2, (r, tokens) => ({ name: r[0] ?? "", tokens })),
-    skills: counted("Skills", 2, (r, tokens) => ({ name: r[0] ?? "", tokens })),
-  };
-}
 
 interface Part {
   type?: string;
@@ -282,36 +216,6 @@ export function reduceSessionContext(
   };
 }
 
-/**
- * `/context` for *model* in *ws*: free (no model turn); --no-session-persistence leaves no
- * transcript, and disableAllHooks keeps the workspace's SessionEnd hook from asking the daemon to
- * stop its containers mid close-out.
- */
-// shortcut: runCapture's fixed 120 s timeout per model, run one after another; add a shorter timeout if a hung claude stalls close-outs.
-async function readBaseline(ws: string, model: string): Promise<ContextBaseline> {
-  const r = await runCapture(
-    await resolveClaudeBin(),
-    [
-      "-p",
-      "/context",
-      "--output-format",
-      "json",
-      "--no-session-persistence",
-      "--settings",
-      '{"disableAllHooks":true}',
-      "--model",
-      model,
-    ],
-    ws,
-  );
-  if (r.code !== 0)
-    throw new Error(`claude exited ${r.code}: ${r.stderr.trim().split("\n")[0] ?? ""}`);
-  const report = JSON.parse(r.stdout)?.result;
-  if (typeof report !== "string" || !report.includes("**Tokens:**"))
-    throw new Error("no /context report in claude's output");
-  return parseContextReport(report);
-}
-
 const pctOf = (tokens: number, window: number | null) =>
   window ? Math.round((1000 * tokens) / window) / 10 : null;
 
@@ -340,9 +244,15 @@ export async function buildContextSnapshot(
         .flatMap((r) => r.firstTurn ?? [])
         .sort()[0] ?? null;
     const stages = stageTimings(ws, firstTurn);
+    // As lifecycle's liveSessions, which can't be imported here without a cycle.
+    const live = new Set(
+      Object.entries(readSessions(ws))
+        .filter(([, s]) => Date.now() - Date.parse(s.last ?? s.at) < STALE_SESSION_MS)
+        .map(([id]) => id),
+    );
     for (const { id, text } of texts) {
       const s = reduceSessionContext(text, id, stages);
-      if (s) sessions.push(s);
+      if (s) sessions.push({ ...s, ...(live.has(id) && { running: true }) });
     }
     for (const model of new Set(sessions.map((s) => s.model).filter((m): m is string => !!m))) {
       try {
@@ -431,7 +341,7 @@ export function renderContextMd(s: ContextSnapshot): string {
       "| session | model | turns | window | baseline | peak | peak % | peak turn | compactions |\n|---|---|---|---|---|---|---|---|---|",
       s.sessions.map(
         (x) =>
-          `| ${x.sessionId} | ${cell(x.model)} | ${x.turns} | ${n(x.window)} | ${n(x.baseline.tokens)} | ${n(x.peak.tokens)} | ${pct(x.peak.pct)} | ${x.peak.turn} | ${x.compactions.length} |`,
+          `| ${x.sessionId}${x.running ? " (running)" : ""} | ${cell(x.model)} | ${x.turns} | ${n(x.window)} | ${n(x.baseline.tokens)} | ${n(x.peak.tokens)} | ${pct(x.peak.pct)} | ${x.peak.turn} | ${x.compactions.length} |`,
       ),
     ),
   ];
