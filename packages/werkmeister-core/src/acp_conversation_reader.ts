@@ -41,6 +41,9 @@ function blockText(block: Fields): string {
 
 type Permission = Extract<AcpEntryBody, { type: "permission" }>;
 type Tool = Extract<AcpEntryBody, { type: "tool" }>;
+type TurnEnd = Extract<AcpEntryBody, { type: "turn-end" }>["reason"];
+/** A client's prompt; *ended* once it is answered. */
+type Prompt = { id: string; text: string; ended?: TurnEnd };
 
 /**
  * What the session says, as {@link AcpEntryBody}s. It copies named fields only: tool input and
@@ -49,8 +52,11 @@ type Tool = Extract<AcpEntryBody, { type: "tool" }>;
 export class ConversationReader {
   /** Client request id → the session its session/load replays. */
   private readonly loading = new Map<string, string>();
-  /** Client request id → the session its session/prompt drives. */
-  private readonly prompting = new Map<string, string>();
+  /**
+   * Session → its unanswered prompts, oldest first. Only the first has been sent on: the agent still works on
+   * that one, so a later one's text waits, or the first one's updates would land in the later one's turn.
+   */
+  private readonly prompts = new Map<string, Prompt[]>();
   /** Agent request id → the permission it asks for. */
   private readonly permissions = new Map<string, { sessionId: string; asked: Permission }>();
   /** Session → tool call id → its last state. */
@@ -71,12 +77,19 @@ export class ConversationReader {
     if (msg.method === "session/load") {
       this.loading.set(id, sessionId);
       this.tools.delete(sessionId);
+      this.prompts.delete(sessionId);
       this.other(sessionId, { type: "reset", id: randomUUID() });
     } else if (msg.method === "session/prompt") {
-      this.prompting.set(id, sessionId);
-      this.speaking.delete(sessionId);
-      this.say(sessionId, "user", listOf(msg.params?.["prompt"]).map(blockText).join("\n"));
+      const text = listOf(msg.params?.["prompt"]).map(blockText).join("\n");
+      const queue = this.prompts.get(sessionId) ?? [];
+      this.prompts.set(sessionId, queue);
+      if (queue.push({ id, text }) === 1) this.begin(sessionId, text);
     }
+  }
+
+  private begin(sessionId: string, text: string): void {
+    this.speaking.delete(sessionId);
+    this.say(sessionId, "user", text);
   }
 
   agent(msg: Rpc): void {
@@ -93,25 +106,39 @@ export class ConversationReader {
 
   /** The agent is gone: nothing still waiting for an answer will get one. */
   close(): void {
-    const waiting = [...this.prompting.values(), ...this.loading.values()];
-    this.prompting.clear();
+    for (const [sessionId, queue] of this.prompts) {
+      for (const p of queue) p.ended ??= "cancelled";
+      this.endTurns(sessionId, queue);
+    }
+    for (const sessionId of this.loading.values()) this.ended(sessionId, "cancelled");
     this.loading.clear();
-    for (const sessionId of waiting) this.ended(sessionId, "cancelled");
   }
 
   private answered(id: string, msg: Rpc): void {
+    const failed = msg.error !== undefined;
     const loaded = this.loading.get(id);
-    const prompted = this.prompting.get(id);
     this.loading.delete(id);
-    this.prompting.delete(id);
-    if (loaded) this.ended(loaded, "finished");
-    // A prompt sent before this answer is still being worked on, and its turn is the open one.
-    if (!prompted || [...this.prompting.values()].includes(prompted)) return;
-    const cancelled = msg.result?.["stopReason"] === "cancelled";
-    this.ended(prompted, msg.error !== undefined ? "failed" : cancelled ? "cancelled" : "finished");
+    if (loaded) this.ended(loaded, failed ? "failed" : "finished");
+    for (const [sessionId, queue] of this.prompts) {
+      const prompt = queue.find((p) => p.id === id && !p.ended);
+      if (!prompt) continue;
+      const cancelled = msg.result?.["stopReason"] === "cancelled";
+      prompt.ended = failed ? "failed" : cancelled ? "cancelled" : "finished";
+      this.endTurns(sessionId, queue);
+    }
   }
 
-  private ended(sessionId: string, reason: "finished" | "cancelled" | "failed"): void {
+  /** Ends each answered prompt at the front of *queue* and starts the one behind it. */
+  private endTurns(sessionId: string, queue: Prompt[]): void {
+    for (let first = queue[0]; first?.ended; first = queue[0]) {
+      queue.shift();
+      this.ended(sessionId, first.ended);
+      if (queue.length) this.begin(sessionId, queue[0].text);
+    }
+    if (!queue.length) this.prompts.delete(sessionId);
+  }
+
+  private ended(sessionId: string, reason: TurnEnd): void {
     this.other(sessionId, { type: "turn-end", id: randomUUID(), reason });
   }
 

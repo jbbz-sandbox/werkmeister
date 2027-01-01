@@ -152,8 +152,9 @@ test("without a messageId a reply is one message until something comes between; 
   r.agent(update({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Read a.md" }));
   r.agent(chunk("c"));
   r.client(prompt([{ type: "text", text: "d" }]));
+  r.agent(rpc({ id: 2, result: { stopReason: "end_turn" } }));
   r.client(prompt([{ type: "text", text: "e" }]));
-  const [a, b, , c, d, e] = sent.map((x) => x.id);
+  const [a, b, , c, d, , e] = sent.map((x) => x.id);
   assert.equal(a, b);
   assert.equal(new Set([a, c, d, e]).size, 4);
 });
@@ -321,18 +322,102 @@ test("a turn ends as finished, cancelled or failed, by the prompt's own answer",
   assert.equal(new Set(sent.map((e) => e.id)).size, 3);
 });
 
-test("with a second prompt already sent, only the last answer ends the turn", () => {
+const ask = (r, id, text, sessionId = "s1") =>
+  r.client(
+    rpc({ id, method: "session/prompt", params: { sessionId, prompt: [{ type: "text", text }] } }),
+  );
+const answer = (r, id, stopReason = "end_turn") => r.agent(rpc({ id, result: { stopReason } }));
+const told = (sent) =>
+  sent.map((e) => `${e.sessionId} ${e.text ?? e.reason ?? `${e.id} ${e.status}`}`);
+
+test("a prompt sent while another runs waits for its turn, so the first one's updates stay in the first", () => {
   const { r, sent } = reader();
-  const ends = () => sent.filter((e) => e.type === "turn-end").map((e) => [e.sessionId, e.reason]);
-  const ask = (id, sessionId) =>
-    r.client(rpc({ id, method: "session/prompt", params: { sessionId, prompt: [] } }));
-  ask(3, "s1");
-  ask(4, "s1");
-  ask(5, "s2");
-  r.agent(rpc({ id: 3, result: { stopReason: "cancelled" } }));
-  assert.deepEqual(ends(), []);
-  r.agent(rpc({ id: 4, result: { stopReason: "end_turn" } }));
-  assert.deepEqual(ends(), [["s1", "finished"]]);
+  const tool = (status) =>
+    r.agent(
+      update({ sessionUpdate: "tool_call_update", toolCallId: "t1", title: "npm test", status }),
+    );
+  ask(r, 3, "first");
+  tool("pending");
+  ask(r, 4, "second");
+  ask(r, 5, "other", "s2");
+  tool("completed");
+  r.agent(chunk("done"));
+  answer(r, 3, "cancelled");
+  r.agent(chunk("yes"));
+  answer(r, 4);
+  assert.deepEqual(told(sent), [
+    "s1 first",
+    "s1 t1 pending",
+    "s2 other",
+    "s1 t1 completed",
+    "s1 done",
+    "s1 cancelled",
+    "s1 second",
+    "s1 yes",
+    "s1 finished",
+  ]);
+});
+
+test("a waiting prompt answered first, or left when the agent goes, still gets its own turn", () => {
+  const { r, sent } = reader();
+  ask(r, 3, "first");
+  ask(r, 4, "second");
+  ask(r, 5, "third");
+  answer(r, 4);
+  assert.deepEqual(told(sent), ["s1 first"]);
+  r.close();
+  r.close();
+  assert.deepEqual(told(sent), [
+    "s1 first",
+    "s1 cancelled",
+    "s1 second",
+    "s1 finished",
+    "s1 third",
+    "s1 cancelled",
+  ]);
+});
+
+test("an id used again while its first prompt waits ends the later prompt", () => {
+  const { r, sent } = reader();
+  ask(r, 3, "first");
+  ask(r, 4, "second");
+  answer(r, 4);
+  ask(r, 4, "third");
+  answer(r, 4, "cancelled");
+  answer(r, 3);
+  assert.deepEqual(told(sent), [
+    "s1 first",
+    "s1 finished",
+    "s1 second",
+    "s1 finished",
+    "s1 third",
+    "s1 cancelled",
+  ]);
+});
+
+test("loading a session drops its waiting prompts, so the next prompt is shown at once", () => {
+  const { r, sent } = reader();
+  ask(r, 3, "never answered");
+  ask(r, 4, "waiting");
+  r.client(rpc({ id: 5, method: "session/load", params: { sessionId: "s1", cwd: "/x" } }));
+  answer(r, 3);
+  r.agent(rpc({ id: 5, result: {} }));
+  ask(r, 6, "next");
+  answer(r, 6);
+  assert.deepEqual(
+    sent.map((e) => e.text ?? e.reason ?? e.type),
+    ["never answered", "reset", "finished", "next", "finished"],
+  );
+});
+
+test("a session/load that fails ends its replay as failed", () => {
+  const { r, sent } = reader();
+  r.client(rpc({ id: 5, method: "session/load", params: { sessionId: "s1", cwd: "/x" } }));
+  r.agent(rpc({ id: 5, error: { code: -32002, message: "no such session" } }));
+  assert.deepEqual(
+    sent.map((e) => e.reason ?? e.type),
+    ["reset", "failed"],
+  );
 });
 
 test("close() ends a prompt and a load that are still waiting, once", () => {
