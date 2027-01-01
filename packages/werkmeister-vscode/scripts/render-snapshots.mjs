@@ -35,6 +35,15 @@ const DARK_MODERN = {
   "--vscode-charts-green": "#89d185",
   "--vscode-charts-yellow": "#cca700",
   "--vscode-charts-purple": "#b180d7",
+  "--vscode-gitDecoration-addedResourceForeground": "#81b88b",
+  "--vscode-gitDecoration-deletedResourceForeground": "#c74e39",
+  "--vscode-gitDecoration-renamedResourceForeground": "#73c991",
+  "--vscode-gitDecoration-modifiedResourceForeground": "#e2c08d",
+  "--vscode-checkbox-background": "#313131",
+  "--vscode-checkbox-border": "#3c3c3c",
+  "--vscode-list-hoverBackground": "#2a2d2e",
+  "--vscode-list-activeSelectionBackground": "#04395e",
+  "--vscode-list-activeSelectionForeground": "#ffffff",
 };
 
 /** One snapshot as the page the webview would hold: a sidebar's background, the view's CSS, the posted HTML. */
@@ -56,7 +65,10 @@ export function page(kind) {
     labels: [],
   }));
   const nodes = buildTree(workspaces, s.statuses, null, [], extra);
-  const html = renderCards(nodes, { strip: stripOf(nodes, s.statuses, extra) });
+  const html = renderCards(nodes, {
+    strip: stripOf(nodes, s.statuses, extra),
+    reviews: new Map(Object.entries(s.reviews ?? {}).map(([name, r]) => [`/fixture/${name}`, r])),
+  });
   const vars = Object.entries(DARK_MODERN)
     .map(([k, v]) => `${k}:${v}`)
     .join(";");

@@ -251,13 +251,25 @@ test("the node-only commands are hidden from the palette", () => {
     "sandbox.openIssue",
     "sandbox.openPr",
     "sandbox.openStageOutput",
-    "sandbox.reviewOpenFile",
     "sandbox.toggleIntercept",
   ]);
 });
 
-test("SW-1642: the review's buttons show only during a review, on its own view and diffs", () => {
-  const { menus } = manifest.contributes;
+test("SW-1642: the review's buttons show only during a review, on its diffs; SW-1749: it has no view of its own", () => {
+  const { menus, views, commands } = manifest.contributes;
+  assert.deepEqual(
+    views.sandbox.map((v) => v.id),
+    ["sandboxWorkspaces"],
+  );
+  assert.deepEqual(
+    commands.map((c) => c.command).filter((c) => c.startsWith("sandbox.review")),
+    [
+      "sandbox.reviewCommits",
+      "sandbox.reviewPrevFile",
+      "sandbox.reviewNextFile",
+      "sandbox.reviewTickNext",
+    ],
+  );
   assert.deepEqual(
     menus["editor/title"].map((m) => m.command),
     ["sandbox.reviewPrevFile", "sandbox.reviewNextFile", "sandbox.reviewTickNext"],
@@ -266,13 +278,7 @@ test("SW-1642: the review's buttons show only during a review, on its own view a
     assert.equal(when, "sandbox.reviewing && resourceScheme == werkmeister-review");
   assert.deepEqual(
     menus.commandPalette.filter((m) => m.when === "sandbox.reviewing").map((m) => m.command),
-    [
-      "sandbox.reviewRefresh",
-      "sandbox.reviewClose",
-      "sandbox.reviewPrevFile",
-      "sandbox.reviewNextFile",
-      "sandbox.reviewTickNext",
-    ],
+    ["sandbox.reviewPrevFile", "sandbox.reviewNextFile", "sandbox.reviewTickNext"],
   );
 });
 

@@ -51,8 +51,8 @@ export function applySettingsToEnv(): void {
 export function activate(context: vscode.ExtensionContext): { review: ReviewView } {
   applySettingsToEnv();
 
-  const provider = new WorkspacesView(context.globalState);
   const review = new ReviewView(context.globalState);
+  const provider = new WorkspacesView(context.globalState, review);
 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("sandboxWorkspaces", provider),

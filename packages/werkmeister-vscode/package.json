@@ -61,12 +61,6 @@
           "name": "Workspaces",
           "icon": "$(zap)",
           "type": "webview"
-        },
-        {
-          "id": "sandboxReview",
-          "name": "Review",
-          "icon": "$(checklist)",
-          "when": "sandbox.reviewing"
         }
       ]
     },
@@ -275,23 +269,6 @@
         "icon": "$(checklist)"
       },
       {
-        "command": "sandbox.reviewRefresh",
-        "title": "Refresh Review",
-        "category": "Werkmeister",
-        "icon": "$(refresh)"
-      },
-      {
-        "command": "sandbox.reviewClose",
-        "title": "Close Review",
-        "category": "Werkmeister",
-        "icon": "$(close)"
-      },
-      {
-        "command": "sandbox.reviewOpenFile",
-        "title": "Open Reviewed File",
-        "category": "Werkmeister"
-      },
-      {
         "command": "sandbox.reviewPrevFile",
         "title": "Previous File in Review",
         "category": "Werkmeister",
@@ -366,16 +343,6 @@
           "command": "sandbox.registrySync",
           "when": "view == sandboxWorkspaces",
           "group": "1_registry@2"
-        },
-        {
-          "command": "sandbox.reviewRefresh",
-          "when": "view == sandboxReview",
-          "group": "navigation@1"
-        },
-        {
-          "command": "sandbox.reviewClose",
-          "when": "view == sandboxReview",
-          "group": "navigation@2"
         }
       ],
       "webview/context": [
@@ -450,18 +417,6 @@
         {
           "command": "sandbox.openStageOutput",
           "when": "false"
-        },
-        {
-          "command": "sandbox.reviewOpenFile",
-          "when": "false"
-        },
-        {
-          "command": "sandbox.reviewRefresh",
-          "when": "sandbox.reviewing"
-        },
-        {
-          "command": "sandbox.reviewClose",
-          "when": "sandbox.reviewing"
         },
         {
           "command": "sandbox.reviewPrevFile",

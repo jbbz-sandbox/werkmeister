@@ -8,7 +8,8 @@ import {
   isForemanTerminal,
   stripOf,
 } from "../out/build-tree.js";
-import { CARD_COMMANDS, findNode, liveLine, renderCards } from "../out/cards.js";
+import { CARD_COMMANDS, findNode, liveLine, REVIEW_CLICKS, renderCards } from "../out/cards.js";
+import { reviewRepo } from "../scripts/snapshot-fixture.mjs";
 
 const ws = (name, over = {}) => ({
   name,
@@ -222,12 +223,109 @@ test("SW-1052: a never-started workspace shows only Start work; a stopped one st
   assert.match(card({ stage: { index: 3, total: 4, name: "verify" } }), terminal);
 });
 
-test("SW-1642: Review commits is on every card but a never-started one", () => {
-  const card = (over) => renderCards(buildTree([ws("a")], [st("a", over)], null, []));
-  const review = /data-cmd="sandbox\.reviewCommits" data-id="a">Review commits</;
-  assert.doesNotMatch(card({}), review);
-  assert.match(card({ lastActivity: "2026-10-22T10:00:00Z" }), review);
-  assert.match(card(ag("working", "2026-10-22T10:00:00Z")), review);
+/** SW-1749: workspace `a`'s card with a review over *repos*. */
+const reviewed = (repos, over = {}, status = {}) =>
+  renderCards(buildTree([ws("a")], [st("a", status)], null, []), {
+    reviews: new Map([
+      ["/ws/a", { repos, ticks: new Set(), open: false, openCommits: new Set(), ...over }],
+    ]),
+  });
+const API = reviewRepo("api", [
+  ["aaaaaaaaaa", "SW-1 one", [["M", "src/a.py"]]],
+  [
+    "bbbbbbbbbb",
+    "SW-2 two",
+    [
+      ["R", "docs/new.md", "docs/old.md"],
+      ["D", "gone.txt"],
+    ],
+  ],
+  ["cccccccccc", "empty", []],
+]);
+const text = (html) =>
+  html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+test("SW-1749: a card has a review line only with commits to review, closed, with its count, started or not", () => {
+  assert.doesNotMatch(reviewed([]), /review/i);
+  assert.doesNotMatch(reviewed([reviewRepo("api", [])]), /review/i);
+  for (const status of [{}, ag("working", "2026-10-22T10:00:00Z")]) {
+    const html = reviewed([API], { ticks: new Set(["api aaaaaaaaaa src/a.py"]) }, status);
+    assert.match(
+      html,
+      /<button type="button" class="line" data-cmd="review" data-id="a" aria-expanded="false">/,
+    );
+    // The commit with no files has nothing left to read, so it counts as done.
+    assert.match(text(html), /Review commits 2 of 3$/);
+    assert.doesNotMatch(html, /SW-1 one|data-shown/);
+  }
+});
+
+test("SW-1749: an open review lists commits, and files only under an open commit, with letter, folder, tick and highlight", () => {
+  const html = reviewed([API], {
+    open: true,
+    openCommits: new Set(["api/bbbbbbbbbb"]),
+    ticks: new Set(["api bbbbbbbbbb gone.txt"]),
+    current: "api/bbbbbbbbbb/docs/new.md",
+  });
+  assert.match(
+    text(html),
+    /Review commits 1 of 3 SW-1 one 0\/1 SW-2 two 1\/2 new\.md docs R gone\.txt D empty 0\/0$/,
+  );
+  assert.match(html, /title="docs\/old\.md → docs\/new\.md" aria-current="true">new\.md/);
+  assert.equal(html.match(/aria-current/g).length, 1);
+  assert.match(html, /class="c-gitDecoration-deletedResourceForeground">D</);
+  assert.match(html, /aria-label="Reviewed: gone\.txt" checked>/);
+  assert.equal(html.match(/ checked>/g).length, 1);
+  assert.match(html, /data-shown="a api\/bbbbbbbbbb\/docs\/new\.md"/);
+});
+
+test("SW-1749: the review works from the keyboard: buttons that say if they are open, labelled checkboxes, one stop per click", () => {
+  const html = reviewed([API], { open: true, openCommits: new Set(["api/aaaaaaaaaa"]) });
+  const rows = [...html.matchAll(/<(\w+)([^>]*data-cmd="(review[^"]*)"[^>]*)>/g)];
+  for (const [, tag, attrs, cmd] of rows) {
+    if (attrs.includes('aria-hidden="true"')) continue;
+    assert.equal(tag, cmd === "review-tick" ? "input" : "button", attrs);
+    if (tag === "input") assert.match(attrs, /type="checkbox".*aria-label="Reviewed: /);
+    else if (cmd !== "review-file") assert.match(attrs, /aria-expanded="(true|false)"/);
+  }
+  assert.deepEqual(
+    rows.filter(([, , a]) => !a.includes("aria-hidden")).map(([, , , cmd]) => cmd),
+    [
+      "review",
+      ...["review-tick", "review-commit", "review-tick", "review-file"],
+      ...["review-tick", "review-commit"],
+    ],
+  );
+  for (const cmd of REVIEW_CLICKS) assert.ok(!CARD_COMMANDS.includes(cmd));
+});
+
+test("SW-1749: several repos each get a heading, one gets none; a git error shows, and shows the line by itself", () => {
+  const web = reviewRepo("web", [["dddddddddd", "SW-3 web", [["A", "x.ts"]]]]);
+  assert.match(text(reviewed([API, web], { open: true })), /0\/0 web · 1 commit SW-3 web 0\/1$/);
+  assert.doesNotMatch(reviewed([API], { open: true }), /api ·/);
+
+  const broken = reviewRepo("db", [], "fatal: bad <revision>");
+  assert.match(text(reviewed([broken])), /Review commits git failed$/);
+  assert.match(
+    reviewed([broken], { open: true }),
+    /class="pre c-errorForeground">db: fatal: bad &#60;revision&#62;</,
+  );
+  assert.match(text(reviewed([API, broken])), /Review commits 1 of 3$/);
+});
+
+test("SW-1749: repo, subject and path are escaped, in text and attributes", () => {
+  const bad = `<img src="x">'`;
+  const repo = reviewRepo(bad, [["eeeeeeeeee", bad, [["A", `${bad}/${bad}`]]]]);
+  const html = reviewed([repo, API], {
+    open: true,
+    openCommits: new Set([`${bad}/eeeeeeeeee`]),
+    current: `${bad}/eeeeeeeeee/${bad}/${bad}`,
+  });
+  assert.match(html, /aria-current/);
+  assert.doesNotMatch(html, /<img|src="x"/);
 });
 
 test("each PR gets a line of its own, its status in its own colour; the issue is the name", () => {
@@ -274,7 +372,7 @@ test("a right-click gets the node's contextValue and the fields the commands rea
 test("every click names an allowed command and a node the host can find", () => {
   const nodes = [...tree(), cliNotFoundNode("boom")];
   const clicks = [...renderCards(nodes).matchAll(/data-cmd="([^"]+)" data-id="([^"]*)"/g)];
-  assert.equal(clicks.length, 6);
+  assert.equal(clicks.length, 5);
   for (const [, cmd, id] of clicks) {
     assert.ok(CARD_COMMANDS.includes(cmd), cmd);
     if (id) assert.ok(findNode(nodes, id), id);

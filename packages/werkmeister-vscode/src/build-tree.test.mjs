@@ -880,3 +880,20 @@ test("refreshErrorNode: Docker names Docker and OrbStack, other errors show thei
   assert.equal(other.label, "werkmeister refresh failed: status blew up");
   assert.equal(other.kind, "error");
 });
+
+// SW-1749: the error card replaces every card, so Review Commits has nowhere to draw its list.
+test("refreshErrorNode: every error says why no commit review shows", async () => {
+  const { refreshErrorNode } = await import("../out/build-tree.js");
+  const { CliNotFoundError, SandboxError } = await import("werkmeister-core/errors");
+  const { DaemonUnavailable } = await import("werkmeister-core/daemon_client");
+  for (const e of [
+    new DaemonUnavailable("no answer"),
+    new CliNotFoundError("no CLI"),
+    new SandboxError("no Docker", "DOCKER_UNREACHABLE"),
+    new Error("boom"),
+  ]) {
+    const { tooltip } = refreshErrorNode(e);
+    assert.ok(tooltip.startsWith(e.message), tooltip);
+    assert.match(tooltip, /Commit reviews can't be shown until this is fixed\.$/);
+  }
+});

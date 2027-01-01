@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+  BranchReviews,
   commitLabel,
   dropGoneTicks,
   filesOf,
@@ -87,6 +88,78 @@ test("the fixture never touches the repo of a git that started it", (t) => {
   delete process.env.GIT_DIR;
   assert.equal(refs(), before);
   assert.ok(existsSync(join(root, "seeded", ".git")));
+});
+
+test("SW-1749: a check finds the first commit, an amend and a reset, and reads nothing in between", async (t) => {
+  const { ws, dir } = fixture(t, "api");
+  git(dir, "reset", "-q", "--hard", "HEAD~3");
+  const reviews = new BranchReviews();
+  const subjects = () => reviews.repos.get(ws)[0].commits.map((c) => c.subject);
+  assert.equal(await reviews.check([ws]), true);
+  assert.deepEqual(subjects(), []);
+
+  const held = reviews.repos.get(ws);
+  assert.equal(await reviews.check([ws]), false);
+  assert.equal(reviews.repos.get(ws), held);
+
+  commit(dir, "first");
+  assert.equal(await reviews.check([ws]), true);
+  assert.deepEqual(subjects(), ["first"]);
+  git(dir, "commit", "-q", "--allow-empty", "--amend", "-m", "amended");
+  await reviews.check([ws]);
+  assert.deepEqual(subjects(), ["amended"]);
+  git(dir, "reset", "-q", "--hard", "HEAD~1");
+  await reviews.check([ws]);
+  assert.deepEqual(subjects(), []);
+});
+
+test("SW-1749: *all* reads again when only the base moved; a gone workspace is dropped, the others kept", async (t) => {
+  const { root, ws, dir, shas } = fixture(t, "api");
+  const other = join(root, "other");
+  seedRepo(join(other, "code", "api"));
+  const reviews = new BranchReviews();
+  await reviews.check([ws, other]);
+  git(dir, "update-ref", "refs/remotes/origin/main", shas[0][1]);
+  assert.equal(await reviews.check([ws, other]), false);
+  assert.equal(await reviews.check([ws, other], true), true);
+  assert.equal(reviews.repos.get(ws)[0].commits.length, 1);
+
+  // Not listed but on disk: the caller's list is older than the workspace, whose review may be open.
+  const held = reviews.repos.get(ws);
+  assert.equal(await reviews.check([ws]), false);
+  assert.equal(reviews.repos.size, 2);
+  rmSync(other, { recursive: true });
+  assert.equal(await reviews.check([ws]), true);
+  assert.deepEqual([...reviews.repos], [[ws, held]]);
+});
+
+test("SW-1749: *all* asked for during a check is done by the next one, once", async (t) => {
+  const { ws, dir, shas } = fixture(t, "api");
+  const reviews = new BranchReviews();
+  await reviews.check([ws]);
+  git(dir, "update-ref", "refs/remotes/origin/main", shas[0][1]);
+  const running = reviews.check([ws]);
+  assert.equal(await reviews.check([ws], true), false);
+  assert.equal(await running, false);
+  assert.equal(await reviews.check([ws]), true);
+  assert.equal(reviews.repos.get(ws)[0].commits.length, 1);
+  assert.equal(await reviews.check([ws]), false);
+});
+
+test("SW-1749: a planted partial-clone config runs no command when an object is missing", async (t) => {
+  const { root, ws, dir, shas } = fixture(t, "api");
+  const ran = join(root, "ran");
+  git(dir, "config", "core.repositoryFormatVersion", "1");
+  git(dir, "config", "extensions.partialClone", "evil");
+  git(dir, "config", "remote.evil.promisor", "true");
+  git(dir, "config", "remote.evil.url", `ext::sh -c touch% ${ran}`);
+  git(dir, "config", "protocol.ext.allow", "always");
+  const missing = shas[0][1];
+  rmSync(join(dir, ".git", "objects", missing.slice(0, 2), missing.slice(2)));
+  const [api] = await loadReview(ws);
+  assert.ok(api.error, "the missing commit is reported");
+  await assert.rejects(readBlob(root, dir, missing));
+  assert.equal(existsSync(ran), false);
 });
 
 test("the base in the PR file wins over origin's default branch", async (t) => {

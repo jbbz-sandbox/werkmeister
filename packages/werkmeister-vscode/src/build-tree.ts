@@ -703,6 +703,15 @@ function refreshFailedNode(label: string, description: string, message: string):
 
 /** The one node a failed refresh shows, picked by error class or code, never by message text. */
 export function refreshErrorNode(e: unknown): WsNode {
+  const node = errorNodeOf(e);
+  // It replaces the cards the reviews are drawn in, and Review Commits still brings this view to the front.
+  return {
+    ...node,
+    tooltip: `${node.tooltip}\n\nCommit reviews can't be shown until this is fixed.`,
+  };
+}
+
+function errorNodeOf(e: unknown): WsNode {
   const message = e instanceof Error ? e.message : String(e);
   if (e instanceof CliNotFoundError) return cliNotFoundNode(message);
   if (e instanceof DaemonUnavailable) return daemonDownNode(message);

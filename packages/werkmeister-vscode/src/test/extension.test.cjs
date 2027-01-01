@@ -146,6 +146,13 @@ suite("Review commits", () => {
     return tab().input;
   };
   const text = async (uri) => (await vscode.workspace.openTextDocument(uri)).getText();
+  /** A click on the card of the workspace at *dir*, as the page posts it. */
+  const click = (cmd, dir, key) => review.click(cmd, wsNode(dir).workspace, key);
+  /** How many files of each commit are ticked. */
+  const ticked = (dir) => {
+    const { repos, ticks } = review.cards().get(dir);
+    return repos[0].commits.map((c) => c.files.filter((f) => ticks.has(f.changeId)).length);
+  };
 
   suiteSetup(async () => {
     const { seedRepo } = await import("../../scripts/review-fixture.mjs");
@@ -165,13 +172,13 @@ suite("Review commits", () => {
   });
 
   suiteTeardown(async () => {
-    await run("reviewClose");
+    review.close(ws);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     fs.rmSync(root, { recursive: true, force: true });
   });
 
   test("steps through every file of every commit, each diff showing that commit's change", async () => {
-    // With the list hidden: drawing it costs CI seconds a step, and the ✓ test has it on screen.
+    // With the cards hidden: drawing them costs CI time a step, and the ✓ test has them on screen.
     await vscode.commands.executeCommand("workbench.view.explorer");
     await run("reviewNextFile");
     const first = await opened("session.py (SW-1)");
@@ -204,24 +211,24 @@ suite("Review commits", () => {
   });
 
   test("✓ and the checkboxes tick, ✓ opens the next file, and nothing can be written", async () => {
-    const { Checked, Unchecked } = vscode.TreeItemCheckboxState;
     await run("reviewNextFile");
     const { modified } = await opened("session.py (SW-1)");
-    assert.equal(review.tree.description, "ws · 0 of 3");
+    assert.deepEqual(ticked(ws), [0, 0, 0]);
     await run("reviewTickNext");
     await opened("expiry.md (SW-2)");
-    assert.equal(review.tree.description, "ws · 1 of 3");
+    assert.deepEqual(ticked(ws), [1, 0, 0]);
 
-    const [first, second] = review.getChildren();
-    await review.onCheckbox([[second, Checked]]);
-    assert.equal(review.tree.description, "ws · 2 of 3");
-    assert.equal(review.getTreeItem(second.files[0]).checkboxState, Checked);
-    await review.onCheckbox([
-      [second.files[0], Unchecked],
-      [first, Unchecked],
-    ]);
-    assert.equal(review.tree.description, "ws · 0 of 3");
-    assert.equal(review.getTreeItem(second).description, "3/4");
+    const [first, second] = shas.map((sha) => `api/${sha}`);
+    await click("review-tick", ws, second);
+    assert.deepEqual(ticked(ws), [1, 4, 0]);
+    await click("review-tick", ws, `${second}/docs/expiry.md`);
+    await click("review-tick", ws, first);
+    assert.deepEqual(ticked(ws), [0, 3, 0]);
+    await click("review-tick", ws, second);
+    assert.deepEqual(ticked(ws), [0, 4, 0]);
+    await click("review-tick", ws, second);
+    await click("review-tick", ws, "api/no such row");
+    assert.deepEqual(ticked(ws), [0, 0, 0]);
     await assert.rejects(vscode.workspace.fs.writeFile(modified, Buffer.from("x")));
   });
 
@@ -233,7 +240,8 @@ suite("Review commits", () => {
     const other = path.join(root, "other");
     seedRepo(path.join(other, "code", "api"));
     await run("reviewCommits", wsNode(other));
-    await run("reviewOpenFile", review.getChildren()[0].files[0]);
+    const [repo] = review.cards().get(other).repos;
+    await click("review-file", other, `api/${repo.commits[0].sha}/src/session.py`);
     assert.ok(await waitFor(() => vscode.window.tabGroups.activeTabGroup.tabs.length === 2));
     await vscode.commands.executeCommand("workbench.action.previousEditor");
     const old = () => tab()?.input?.modified?.query.includes(ws + "/");
@@ -241,22 +249,53 @@ suite("Review commits", () => {
     await run("reviewTickNext");
     await run("reviewNextFile");
     assert.ok(old());
-    assert.equal(review.tree.description, "other · 0 of 3");
+    assert.deepEqual(ticked(other), [0, 0, 0]);
   });
 
   test("✓ and › do nothing on an image tab that is not the last file opened", async () => {
-    const [expiry, icon] = review.getChildren()[1].files;
-    await run("reviewOpenFile", icon);
+    await click("review-file", ws, `api/${shas[1]}/docs/icon.png`);
     await opened("icon.png (SW-2)");
     await vscode.commands.executeCommand("workbench.action.keepEditor");
-    await run("reviewOpenFile", expiry);
+    await click("review-file", ws, `api/${shas[1]}/docs/expiry.md`);
     await opened("expiry.md (SW-2)");
     await vscode.commands.executeCommand("workbench.action.previousEditor");
     await opened("icon.png (SW-2)");
     await run("reviewTickNext");
     await run("reviewNextFile");
     await opened("icon.png (SW-2)");
-    assert.equal(review.getTreeItem(expiry).checkboxState, vscode.TreeItemCheckboxState.Unchecked);
+    assert.deepEqual(ticked(ws), [0, 0, 0]);
+  });
+
+  test("SW-1749: one review at a time, stepping unfolds the commit, and new commits reach the open review", async () => {
+    const { commit, git, seedRepo } = await import("../../scripts/review-fixture.mjs");
+    const card = (path) => review.cards().get(path);
+    const third = path.join(root, "third");
+    const dir = path.join(third, "code", "api");
+    const [sha] = seedRepo(dir);
+    assert.equal(card(ws).open, true);
+    await click("review", third);
+    assert.deepEqual([card(ws).open, card(third).open], [false, true]);
+    assert.equal(card(third).openCommits.size, 0);
+    // A click that reaches a review closed meanwhile does nothing, even with a row the open one has.
+    await click("review-commit", ws, `api/${sha}`);
+    assert.equal(card(third).openCommits.size, 0);
+
+    await run("reviewNextFile");
+    await opened("session.py (SW-1)");
+    assert.equal(card(third).current, `api/${sha}/src/session.py`);
+    assert.deepEqual([...card(third).openCommits], [`api/${sha}`]);
+
+    await review.check([third]);
+    commit(dir, "SW-4 later", { "later.txt": "later\n" });
+    await review.check([third]);
+    assert.equal(card(third).open, true);
+    assert.equal(card(third).repos[0].commits.at(-1).subject, "SW-4 later");
+
+    git(dir, "reset", "-q", "--hard", "HEAD~4");
+    await review.check([third]);
+    assert.equal(card(third).open, false);
+    await click("review", third);
+    assert.equal(card(third).open, false);
   });
 
   test("an address outside the workspaces root is not read", async () => {

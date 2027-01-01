@@ -148,7 +148,62 @@ export const REVIEWS = {
   "sw-203-billing": ["api", "web"],
 };
 
-/** `quiet` or `busy`: the `status` reply (statuses, infra), PR inputs by workspace, the host and the clock. */
+/** A repo as `loadReview` answers it, from `[sha, subject, [[status, path, oldPath?], …]]` per commit. */
+export function reviewRepo(repo, commits, error) {
+  const r = { kind: "repo", repo, dir: `/fixture/${repo}`, commits: [], error };
+  for (const [sha, subject, changes] of commits) {
+    const commit = { kind: "commit", repo: r, sha, subject, message: subject, files: [] };
+    for (const [status, path, oldPath = path] of changes)
+      commit.files.push({
+        kind: "file",
+        commit,
+        path,
+        oldPath,
+        status,
+        changeId: `${repo} ${sha} ${path}`,
+      });
+    r.commits.push(commit);
+  }
+  return r;
+}
+
+const review = (repos, over = {}) => ({
+  repos,
+  ticks: new Set(),
+  open: false,
+  openCommits: new Set(),
+  ...over,
+});
+const API = reviewRepo("api", [
+  ["1111111111", "SW-1 session: return when it expires", [["M", "src/session.py"]]],
+  [
+    "2222222222",
+    "SW-2 docs: rename the session page, drop the legacy file",
+    [
+      ["A", "docs/expiry.md"],
+      ["A", "docs/a-folder-with-a-long-name/ThePictureOfTheSessionTimelineInFull.png"],
+      ["R", "docs/sessions.md", "docs/old name.md"],
+      ["D", "legacy.txt"],
+    ],
+  ],
+  ["3333333333", "session: name the lifetime", [["M", "src/session.py"]]],
+]);
+/** SW-1749: one review open, a commit unfolded and a file on show; one closed, over two repos. */
+BUSY.reviews = {
+  "sw-201-checkout-flow-rewrite": review([API], {
+    open: true,
+    openCommits: new Set(["api/2222222222"]),
+    ticks: new Set(["api 1111111111 src/session.py", "api 2222222222 docs/expiry.md"]),
+    current:
+      "api/2222222222/docs/a-folder-with-a-long-name/ThePictureOfTheSessionTimelineInFull.png",
+  }),
+  "sw-203-billing": review([
+    API,
+    reviewRepo("web", [["4444444444", "web: ask again after a day", [["M", "app.ts"]]]]),
+  ]),
+};
+
+/** `quiet` or `busy`: the `status` reply (statuses, infra), PR inputs and reviews by workspace, the host and the clock. */
 export function snapshot(kind) {
   const s = { quiet: QUIET, busy: BUSY }[kind];
   if (!s) throw new Error(`no snapshot "${kind}": quiet or busy`);
