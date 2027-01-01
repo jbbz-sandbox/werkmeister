@@ -1,9 +1,32 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { type SandboxHome, useSandboxHome } from "../../lib/__tests__/helpers/sandbox_home.js";
 import { unattendedCreateRefusal } from "../issue.js";
+
+// SW-1705: the refusals name the config's projects, so a host's own (this one) would change them.
+const HOST_CONFIG = `version: 1
+projects:
+  host:
+    tracker: { id: jira, project: SW, site: "https://x.atlassian.net", email: a@x.org }
+    known_issues: KI
+`;
+let host: string;
+let home: SandboxHome;
+beforeEach(() => {
+  home = useSandboxHome();
+  host = fs.mkdtempSync(path.join(os.tmpdir(), "issue-unattended-host-"));
+  fs.mkdirSync(path.join(host, ".werkmeister"));
+  fs.writeFileSync(path.join(host, ".werkmeister", "config.yaml"), HOST_CONFIG);
+  vi.stubEnv("HOME", host);
+});
+afterEach(() => {
+  home.cleanup();
+  vi.unstubAllEnvs();
+  fs.rmSync(host, { recursive: true, force: true });
+});
 
 // SW-815: the pre-approved `issue create --relates <own issue>:*` posts only a workspace file, in its own project.
 function workspace(yml: string) {

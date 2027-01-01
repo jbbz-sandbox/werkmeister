@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 // SW-1242: resolve werkmeister-core to its source, so a test never passes against a stale dist.
@@ -22,6 +24,27 @@ const coreAliases = Object.entries(coreExports).map(([sub, target]) => ({
 // the real repo; deleted here, in the main process, so no worker inherits them (SW-520).
 for (const v of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"])
   delete process.env[v];
+
+// Likewise the path overrides env.sh exports: core takes them before a test's temp home, so a test would
+// write the person's real files (SW-1705). One missing here fails no_inherited_paths.test.ts.
+// Without them core falls back to HOME, so a HOME with the real ~/.werkmeister is refused first, as by `pnpm test`.
+execFileSync(
+  "sh",
+  [fileURLToPath(new URL("../../scripts/require-temp-home.sh", import.meta.url))],
+  { stdio: "pipe" },
+);
+for (const v of [
+  "CACHE_FILE",
+  "CERTS_DIR",
+  "CONFIG_FILE",
+  "MODEL_PRICING_YAML",
+  "PORTS_YAML",
+  "REPOS_ROOT",
+  "SERVICES_YAML",
+  "WORKSPACES_ROOT",
+  "WORKSPACE_CONFIG",
+])
+  delete process.env[`WERKMEISTER_${v}`];
 
 export default defineConfig({
   resolve: { alias: coreAliases },
