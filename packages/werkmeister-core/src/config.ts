@@ -705,6 +705,8 @@ export interface RepoEntry {
   /** Read by pr_lifecycle.ts: `ship: tag` runs `release_check` in the repo's container. */
   ship?: string;
   release_check?: string;
+  /** Read by gate_coverage.ts: the gate warns when a package's lines % fell more than `max_drop` points against `workflow`'s merge-queue run (SW-1744). */
+  coverage_check?: { workflow: string; max_drop: number };
   /** Read by pr_lifecycle.ts: the gate runs it in the repo's container for every PR (SW-133). */
   lint?: string;
   /** Shown in werkmeister-context.md; the agent runs it on touched files (`{files}`) before tests (SW-646), and the gate before lint (SW-1496). */

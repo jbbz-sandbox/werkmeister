@@ -16,6 +16,8 @@ repo:
   ship: tag
   release_tag: "werkmeister@*"
   release_check: pnpm changeset status --since=origin/main
+  # SW-1744: the limit of the drop check in ci.yml's coverage job (docs/coverage.md § In CI); change both together.
+  coverage_check: { workflow: ci.yml, max_drop: 1 }
   # SW-1454: the shared GitHub push events stack that `werkmeister machine setup` signs in to. Not secrets.
   github_ingest:
     broker_url: https://mfirfan4rx7rcnz4znzooxs6ye0rcxyg.lambda-url.us-east-2.on.aws/

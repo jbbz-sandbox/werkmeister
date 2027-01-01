@@ -48,6 +48,16 @@
           "type": "string",
           "description": "Pre-PR gate command, run from the repo root in a service container; non-zero means this branch would not produce a release (e.g. `npx changeset status --since=origin/main`)."
         },
+        "coverage_check": {
+          "type": "object",
+          "properties": {
+            "workflow": { "type": "string", "pattern": "^[\\w.-]+\\.ya?ml$" },
+            "max_drop": { "type": "number", "minimum": 0 }
+          },
+          "required": ["workflow", "max_drop"],
+          "additionalProperties": false,
+          "description": "After its test rows, the pre-PR gate compares each package's lines % with main's and warns when one fell by more than `max_drop` points; it never fails for it. Main's numbers are the `coverage-summary` artifact of `workflow`'s (a file in `.github/workflows/`) newest merge-queue run the branch holds (docs/coverage.md)."
+        },
         "lint": {
           "type": "string",
           "description": "Pre-PR gate lint/format command, run from the repo root in a service container for every PR from this repo, so a format error fails locally instead of in CI; non-zero fails the gate (e.g. `pnpm exec biome ci .`)."
