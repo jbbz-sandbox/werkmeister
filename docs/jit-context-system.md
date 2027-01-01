@@ -495,7 +495,7 @@ imported, to keep the import graph light. It carries a `ponytail:` comment sayin
   `validateStandardModules` (frontmatter integrity, summary/applies_to/phase shape,
   domain-matches-location) + `validateModuleReferences` (dead pointers, lingering
   `TODO(graduate)` markers, placeholder `canonical: TODO`, unlinked references) +
-  `brokenLinks` (relative links that point at nothing or leave the repo; a warning) +
+  `brokenLinks` (relative links that point at nothing or leave the repo) +
   `loadEvalCases` (each `<domain>/eval/<case>/` parses, and its check tells its good samples from its
   bad ones; no model call, and no code from the tree runs) +
   `serviceStandardsProblems` (services.yaml ↔ standards drift; an archetype no service uses, or

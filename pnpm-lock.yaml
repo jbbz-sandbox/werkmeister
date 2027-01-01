@@ -288,6 +288,9 @@ importers:
       jsonc-parser:
         specifier: ^3.3.1
         version: 3.3.1
+      markdown-it:
+        specifier: ^14.3.0
+        version: 14.3.2
       nunjucks:
         specifier: ^3.2.4
         version: 3.2.4
@@ -304,6 +307,9 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.288
         version: 0.3.288(@anthropic-ai/sdk@0.131.0(zod@4.4.3))(@modelcontextprotocol/sdk@1.30.0(zod@4.4.3))(zod@4.4.3)
+      '@types/markdown-it':
+        specifier: ^14.1.2
+        version: 14.1.2
       '@types/node':
         specifier: ^22.10.0
         version: 22.20.1

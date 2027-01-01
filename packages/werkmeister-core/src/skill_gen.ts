@@ -24,7 +24,13 @@ import * as path from "node:path";
 import { standardsDirPath } from "./global_config.js";
 import { run } from "./proc.js";
 import { repoSlug } from "./repo_origin.js";
-import { globMd, loadStandardsModules, moduleBody, parseFrontmatter } from "./standards.js";
+import {
+  globMd,
+  isRelativeLink,
+  loadStandardsModules,
+  moduleBody,
+  parseFrontmatter,
+} from "./standards.js";
 
 export { validateModuleReferences } from "./standards.js";
 
@@ -245,10 +251,11 @@ function buildDescription(domain: string, meta: Record<string, any>): string {
  *
  * A link to another module (`../comments/STANDARD.md`, or `comments.md`) becomes
  * its skill reference; any other relative link becomes the canonical GitHub URL.
- * Absolute URLs pass through untouched.
+ * Absolute URLs, anchors and `mailto:` pass through untouched.
  *
- * Only a `../` target is read from *dir*, the module's folder in the tree. Any other
- * is read from the tree's root, where the modules were flat files (SW-1667).
+ * A target is read from *dir*, the module's folder in the tree, or from the repo's root
+ * when it starts with `/`. Only `<domain>.md` also names a module from any folder, as it
+ * did when the modules were flat files.
  *
  * With no derivable source the link degrades to its own text — a dangling
  * doc-relative path in a workspace that has no standards checkout is a link
@@ -261,14 +268,16 @@ function rewriteLinks(
   dir: string,
 ): string {
   return body.replace(/\[([^\]]*)\]\(([^)\s]+)\)/g, (match, text, link) => {
-    if (/^[a-z]+:\/\//.test(link)) return match;
+    if (!isRelativeLink(link)) return match;
     if (link.startsWith("references/")) return match;
-    const target = link.startsWith("../") ? path.posix.join(dir, link) : link;
-    const domainMatch = /^([a-z0-9-]+)(?:\.md|\/STANDARD\.md(?:#.*)?)$/.exec(target);
-    if (domainMatch && knownDomains.has(domainMatch[1])) {
-      return `\`${skillNameFor(domainMatch[1])}\``;
-    }
-    const url = standardsUrl(src, target, target.endsWith("/") ? "tree" : "blob");
+    const target = link.startsWith("/")
+      ? path.posix.relative(`/${src?.prefix ?? ""}`, link)
+      : path.posix.join(dir, link);
+    const domain =
+      /^([a-z0-9-]+)\.md$/.exec(link)?.[1] ??
+      /^([a-z0-9-]+)(?:\.md|\/STANDARD\.md(?:#.*)?)$/.exec(target)?.[1];
+    if (domain && knownDomains.has(domain)) return `\`${skillNameFor(domain)}\``;
+    const url = standardsUrl(src, target, link.endsWith("/") ? "tree" : "blob");
     return url ? `[${text}](${url})` : text;
   });
 }
