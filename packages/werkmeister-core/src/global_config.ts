@@ -378,6 +378,17 @@ export function loadWorkspaceRepo(cfg?: GlobalConfig): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/** The name setup gives a workspace repo it creates. */
+export const NEW_WORKSPACE_REPO = "werkmeister-workspace";
+
+/** The checkout's fixed name before SW-1555, whatever the repo's own. Machines that have it keep it. */
+export const OLD_RECORD_CLONE = "sandbox-workspace"; // name-check: ignore
+
+/** The names the record checkout of *slug* can have under the repos root, the current one first. */
+export function recordCloneNames(slug: string): string[] {
+  return [slug.split("/")[1] || NEW_WORKSPACE_REPO, OLD_RECORD_CLONE];
+}
+
 /** `owner/repo` — GitHub's own slug shape, no scheme and no `.git` suffix. */
 const _REPO_SLUG = "[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$";
 

@@ -8,6 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { getReposRoot, workspacesRoot } from "./config.js";
+import { loadWorkspaceRepo, recordCloneNames } from "./global_config.js";
 import { type ProcError, type RunResult, run } from "./proc.js";
 
 /**
@@ -105,10 +106,15 @@ export function recordGit(ws: string): RecordGit | { why: string } | null {
   if ("why" in git) return not(git.why);
   const { gitdir } = git;
   // Git names it after the folder, plus a number when taken. The code worktrees are on a branch of the same name.
-  const name = path.basename(fs.realpathSync(ws));
   const at = path.basename(gitdir);
-  if (!at.startsWith(name) || !/^\d*$/.test(at.slice(name.length)))
-    return not(`it is the worktree ${at}`);
+  const namedAfter = (folder: string) =>
+    at.startsWith(folder) && /^\d*$/.test(at.slice(folder.length));
+  if (!namedAfter(path.basename(fs.realpathSync(ws)))) return not(`it is the worktree ${at}`);
+  // A code worktree's folder has its repo's name, which can be the workspace's too. Not "is it the record repo":
+  // a workspace made before `overrides.workspace_repo` changed stays in its old one (SW-1764).
+  const repo = path.basename(path.resolve(gitdir, "../../.."));
+  if (namedAfter(repo) && !recordCloneNames(loadWorkspaceRepo()).includes(repo))
+    return not(`it is a code worktree of ${repo}`);
   const branch = ownBranch(ws);
   const common = path.resolve(gitdir, "../..");
   const config = path.join(common, "config");

@@ -70,7 +70,10 @@ import {
   loadPaths as loadPathsSection,
   loadWorkspaceRepo,
   modelPricingYamlPath,
+  NEW_WORKSPACE_REPO,
+  OLD_RECORD_CLONE,
   portsYamlPath,
+  recordCloneNames,
   secretsPath,
   standardsDirPath,
 } from "./global_config.js";
@@ -111,7 +114,7 @@ import {
 } from "./telepresence.js";
 import { PLAYWRIGHT_VERSION } from "./test_run.js";
 
-export { originSlug };
+export { NEW_WORKSPACE_REPO, OLD_RECORD_CLONE, originSlug, recordCloneNames };
 
 import {
   appEntry,
@@ -316,14 +319,6 @@ export const OPTIONAL_PLUGINS: readonly PluginSpec[] = [
 // repo. The checkout is named after it; `recordCheckout` is where every
 // consumer looks.
 
-/** The checkout's fixed name before SW-1555, whatever the repo's own. Machines that have it keep it. */
-export const OLD_RECORD_CLONE = "sandbox-workspace"; // name-check: ignore
-
-/** The names the record checkout of *slug* can have under the repos root, the current one first. */
-export function recordCloneNames(slug: string): string[] {
-  return [slug.split("/")[1] || NEW_WORKSPACE_REPO, OLD_RECORD_CLONE];
-}
-
 /**
  * The record checkout of *slug* under *reposRoot*, or where to clone it. An old clone stays in use:
  * open workspaces are worktrees of it. With both folders there, the one whose origin is *slug* wins.
@@ -411,8 +406,6 @@ export function githubOwners(runner: Runner = defaultRunner): string[] {
 
 /** The line every workspace repo's README carries; how setup tells one from any other repo. */
 export const WORKSPACE_REPO_MARKER = "The workspace-root repo for";
-/** The name setup gives a workspace repo it creates. */
-export const NEW_WORKSPACE_REPO = "werkmeister-workspace";
 
 export interface WorkspaceRepoChoices {
   /** Slugs, in display order. */
