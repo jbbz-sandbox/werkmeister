@@ -1,5 +1,15 @@
 # sandbox-core
 
+## 0.150.0
+
+### Minor Changes
+
+- 133db32: `gatePrs` also returns each PR file's checks as data, in `gates`. The new type `GateCheck` describes one check.
+
+### Patch Changes
+
+- 03b2dbd: Token, turn and cost figures count each Claude Code response once. A response written to the transcript as several lines was counted once per line, so the new figures are lower than before and don't compare with older ones.
+
 ## 0.149.0
 
 ### Minor Changes
