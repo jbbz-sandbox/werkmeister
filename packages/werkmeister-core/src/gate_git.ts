@@ -40,33 +40,83 @@ export async function inStandardsTree(dir: string, files: string[], deps: Deps):
   );
 }
 
-/** Can *branch* be pushed? Missing access fails only after the whole gate otherwise (SW-408); a dry run writes nothing. */
-export async function pushCheck(dir: string, branch: string, deps: Deps) {
+/** Origin's push URL when it is GitHub over HTTPS, else null. */
+async function githubHttpsOrigin(dir: string, deps: Deps): Promise<URL | null> {
+  const r = await deps.run("git", ["-C", dir, "remote", "get-url", "--push", "origin"]);
+  const url = r.stdout.trim();
+  const at = URL.canParse(url) ? new URL(url) : null;
+  return at?.protocol === "https:" && at.hostname === "github.com" ? at : null;
+}
+
+/** The OAuth scopes of the login git pushes to GitHub with, or null when they can't be read. */
+async function pushScopes(dir: string, origin: URL, deps: Deps): Promise<string[] | null> {
+  // gh's scopes say nothing about a login in the URL or from another credential helper.
+  if (origin.username || origin.password) return null;
+  const args = ["config", "--get-urlmatch", "credential.helper", "https://github.com"];
+  const helper = await deps.run("git", ["-C", dir, ...args]);
+  if (helper.code || !/\bgh\b.* auth git-credential/.test(helper.stdout)) return null;
+  const ask = ["api", "-i", "--hostname", "github.com", "user"];
+  const user = await deps.run("gh", ask, undefined, undefined, 60_000);
+  // A fine-grained or app token has no such header; an empty one is a login with no scopes.
+  const scopes = user.code ? undefined : /^x-oauth-scopes:(.*)$/im.exec(user.stdout)?.[1];
+  return scopes?.split(",").map((s) => s.trim()) ?? null;
+}
+
+/**
+ * SW-1735: GitHub refuses a push that changes a workflow file from a login without the `workflow` scope, which a dry
+ * run never shows, since it sends no commits. Answers *can*, the row's text when git itself may push, unless that rule
+ * reaches *files* and the scope isn't known to be there.
+ */
+async function workflowScope(can: string, dir: string, files: string[], deps: Deps) {
+  // No exception for a file origin's branch already holds: the tracking ref that would say so can be stale.
+  const file = files.find((f) => f.startsWith(".github/workflows/"));
+  const origin = file ? await githubHttpsOrigin(dir, deps) : null;
+  if (!origin) return { ok: true, detail: can };
+  const scopes = await pushScopes(dir, origin, deps);
+  if (scopes?.includes("workflow")) return { ok: true, detail: can };
+  return scopes
+    ? {
+        ok: false,
+        detail: `${file} changed, and the gh login lacks the \`workflow\` scope GitHub asks for to push that. Run \`gh auth refresh -h github.com -s workflow\`, then rerun`,
+      }
+    : {
+        ok: true,
+        detail: `${can}; ${file} changed, and the gate could not read whether the login has GitHub's \`workflow\` scope, which that push needs`,
+      };
+}
+
+/** Can *branch*, which changes *files*, be pushed? Missing access fails only after the whole gate otherwise (SW-408); a dry run writes nothing. */
+export async function pushCheck(dir: string, branch: string, files: string[], deps: Deps) {
   if (await fixtureSkipsPush(dir, deps))
     return { ok: true, skipped: true, detail: "skipped (fixture, origin is not local)" };
   // --no-verify: a dry run still fires the pre-push hook, a test run on the host in a quick row.
   // `--`: the PR file names the branch, and `--no-dry-run` there would push for real.
   const args = ["push", "--dry-run", "--no-verify", "origin", "--", branch];
   const push = await deps.run("git", ["-C", dir, ...args]);
-  const detail = push.code
-    ? `${(push.stderr || push.stdout).trim()} — load a key (\`ssh-add\`) or fix origin's credentials, then rerun; ${GITHUB_HINT}`
-    : `can push ${branch} to origin`;
-  return { ok: push.code === 0, skipped: false, detail };
+  if (push.code) {
+    const detail = `${(push.stderr || push.stdout).trim()} — load a key (\`ssh-add\`) or fix origin's credentials, then rerun; ${GITHUB_HINT}`;
+    return { ok: false, skipped: false, detail };
+  }
+  const can = `can push ${branch} to origin`;
+  return { skipped: false, ...(await workflowScope(can, dir, files, deps)) };
 }
 
 /** SW-1310: pushCheck for `pr gate --tests`, where the PR file, and so its `branch:`, may not exist yet. */
-export async function testsPushRow(dir: string, file: PrFile, deps: Deps): Promise<GateCheck> {
+export async function testsPushRow(
+  dir: string,
+  file: PrFile,
+  files: string[],
+  deps: Deps,
+): Promise<GateCheck> {
   const checkedOut = async () =>
     (await deps.run("git", ["-C", dir, "rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
   const branch = String(file.fm["branch"] ?? "") || (await checkedOut()) || "HEAD";
-  const { ok, detail } = await pushCheck(dir, branch, deps);
+  const { ok, detail } = await pushCheck(dir, branch, files, deps);
   // git compares the refs only once origin let it in: a fix folded into a pushed branch is no access failure.
-  if (!ok && detail.includes("[rejected]"))
-    return {
-      name: "push",
-      ok: true,
-      detail: `can push ${branch} to origin (rewritten since the last push: \`werkmeister pr push\`)`,
-    };
+  if (!ok && detail.includes("[rejected]")) {
+    const can = `can push ${branch} to origin (rewritten since the last push: \`werkmeister pr push\`)`;
+    return { name: "push", ...(await workflowScope(can, dir, files, deps)) };
+  }
   return { name: "push", ok, detail };
 }
 
