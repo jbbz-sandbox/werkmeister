@@ -34,17 +34,19 @@ vi.mock("werkmeister-core/sdk", async (orig) => ({
 }));
 const asked: { choices?: string[]; dflt: string }[] = [];
 let pick: string | null = null;
+let pattern = "";
 vi.mock("../wizard.js", async (orig) => ({
   ...(await orig<object>()),
   confirm: async (q: string, dflt: boolean) => (q.includes("Add a project?") ? false : dflt),
   runWizard: async (
-    specs: { key: string; choicesFn?: () => string[] }[],
+    specs: { key: string; pattern?: string; choicesFn?: () => string[] }[],
     out: Record<string, string>,
     dflt: (s: { key: string }) => string,
   ) => {
     for (const s of specs) {
       out[s.key] = dflt(s);
       if (s.key !== "harness") continue;
+      pattern = s.pattern ?? "";
       asked.push({ choices: s.choicesFn?.(), dflt: dflt(s) });
       if (pick) out.harness = pick;
     }
@@ -96,6 +98,14 @@ it("saves claude too, so the question is asked once", async () => {
   pick = "claude";
   await run({});
   expect(saved.at(-1)?.harness).toBe("claude");
+});
+
+it("refuses a typed name that only starts like a harness", async () => {
+  found = ["codex"];
+  await run({});
+  // As promptOne checks it: it anchors the start only.
+  const accepts = (typed: string) => new RegExp(`^(?:${pattern})`).test(typed);
+  expect(["codex", "claude", "codex-cli", "opencode"].filter(accepts)).toEqual(["codex", "claude"]);
 });
 
 it("doesn't ask when Claude is installed, or when a harness is already set", async () => {
