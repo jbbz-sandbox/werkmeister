@@ -46,6 +46,7 @@ repo:
     # SW-1742: core's force-exit.test.mjs is their only test.
     scripts/blocking-stdout.cjs: werkmeister-core
     scripts/complete-files-reporter.mjs: werkmeister-core
+    scripts/docs-demo-home.sh: werkmeister-core # SW-1761: core's docs-demo-seed.test.mjs is its only test
     docs: docs-site # SW-644: the site builds from docs/, so a docs change runs its build and dead-link check
     plugins: werkmeister-core # plugin tests live in core; core's row also runs the plugin's typecheck + test (SW-580)
     # SW-1087: its importers; the MCP app and the plugin's copy are tested in core's row.
