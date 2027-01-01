@@ -7,6 +7,8 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 import { parse } from "yaml";
 
+import { mappingFor, mapTouched } from "../dist/gate_mapping.js";
+
 const Ajv = createRequire(import.meta.url)("ajv");
 const schema = JSON.parse(
   fs.readFileSync(
@@ -347,10 +349,60 @@ test("docs/ maps to docs-site and is not a no-service path (SW-644)", () => {
   assert.ok(!fragment.repo.no_service_paths.includes("docs"));
 });
 
-// SW-1742: scripts/ is a no-service path, but only core's force-exit.test.mjs tests these two.
-test("the scripts run-tests.sh loads into node map to core's row (SW-1742)", () => {
-  for (const script of ["scripts/blocking-stdout.cjs", "scripts/complete-files-reporter.mjs"])
-    assert.equal(fragment.repo.path_mappings[script], "werkmeister-core", script);
+const ROOT = new URL("../../../", import.meta.url);
+/** Code without its comments: a script only named in one is not tested there. */
+const code = (file) => {
+  const text = fs.readFileSync(file, "utf8");
+  return /\.sh$/.test(file.pathname)
+    ? text.replace(/^\s*#.*$/gm, "")
+    : text.replace(/^\s*(\/\/|\/?\*).*$/gm, "");
+};
+const filesIn = (dir, pattern) =>
+  fs
+    .readdirSync(new URL(dir, ROOT))
+    .filter((f) => pattern.test(f))
+    .map((f) => new URL(dir + f, ROOT));
+
+/** The scripts in scripts/ that core's tests load by path and no test in scripts/ loads. */
+function coreOnlyScripts() {
+  const scripts = fs
+    .readdirSync(new URL("scripts/", ROOT))
+    .filter((f) => /\.(sh|mjs|cjs)$/.test(f) && !/\.test\./.test(f));
+  const core = [
+    ...filesIn("packages/werkmeister-core/test/", /\.(mjs|sh)$/),
+    new URL("packages/werkmeister-core/run-tests.sh", ROOT),
+  ]
+    .map(code)
+    .join("\n");
+  const own = filesIn("scripts/", /\.test\.mjs$/)
+    .map(code)
+    .join("\n");
+  // `../scripts/x` as a module or URL path; not apps/cli/infra/compose/scripts/x, which has its own owner.
+  const byCore = new Set([...core.matchAll(/\.\.\/scripts\/([\w.-]+)/g)].map((m) => m[1]));
+  // `./x` in an import or URL, or "x" joined onto the folder.
+  const byOwn = new Set([...own.matchAll(/["'`](?:\.\/)?([\w.-]+)["'`]/g)].map((m) => m[1]));
+  return scripts.filter((s) => byCore.has(s) && !byOwn.has(s)).map((s) => `scripts/${s}`);
+}
+
+// SW-1761: scripts/ is a no-service path whose own tests run in the lint row, so a script that only core tests needs a mapping.
+test("a script only core tests maps to core's row, so changing it runs that test (SW-1742, SW-1761)", () => {
+  const found = coreOnlyScripts();
+  // The check sees the three known ones, and not those with a test in scripts/ or named in a comment only.
+  for (const s of ["blocking-stdout.cjs", "complete-files-reporter.mjs", "docs-demo-home.sh"])
+    assert.ok(found.includes(`scripts/${s}`), s);
+  for (const s of ["require-clean-home.sh", "coverage-run.mjs", "require-temp-home.sh"])
+    assert.ok(!found.includes(`scripts/${s}`), s);
+  const unmapped = found.filter((s) => !mappingFor(s, fragment.repo)?.includes("werkmeister-core"));
+  assert.deepEqual(
+    unmapped,
+    [],
+    "add each to path_mappings in .werkmeister/services.yaml as werkmeister-core",
+  );
+});
+
+test("a change to only scripts/docs-demo-home.sh selects core's test row (SW-1761)", () => {
+  const repo = { ...fragment.repo, services: Object.keys(fragment.services) };
+  assert.deepEqual(mapTouched(["scripts/docs-demo-home.sh"], repo), ["werkmeister-core"]);
 });
 
 // SW-1083: in the container a host absolute path is not under /app, so the text says to pass it relative.
