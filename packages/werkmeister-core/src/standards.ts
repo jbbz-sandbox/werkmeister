@@ -22,6 +22,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import MarkdownIt from "markdown-it";
 import * as YAML from "yaml";
 
 import { serviceStandards, validateServiceArchetypes } from "./archetypes.js";
@@ -568,8 +569,8 @@ export interface StandardsCheck {
   errors: string[];
   /**
    * Problems that do not fail the check: a missing module named by an archetype no service uses, or by werkmeister's
-   * own defaults for a built-in archetype; a relative link in a standard that points at nothing or leaves its repo; and
-   * uncommitted changes or commits not on origin in the global folder's git checkout. Empty when there are none.
+   * own defaults for a built-in archetype; and uncommitted changes or commits not on origin in the global folder's git
+   * checkout. Empty when there are none.
    */
   warnings: string[];
 }
@@ -634,7 +635,7 @@ export function checkStandards(tree?: string): StandardsCheck {
   const all: StandardModules = { ...modules };
   const ownModules: Record<string, StandardModules> = {};
   const repoErrors: string[] = [];
-  const linkWarnings = brokenLinks(dir, modules);
+  const linkErrors = brokenLinks(dir, modules);
   // This tree's cases first, so a repo's can't use up the budget before them.
   const budget = caseBudget();
   const caseErrors = loadEvalCases(modules, budget).errors;
@@ -648,7 +649,7 @@ export function checkStandards(tree?: string): StandardsCheck {
     repoErrors.push(...validateModuleReferences(repoModules).map(tag));
     if (tree === undefined) {
       repoErrors.push(...loadEvalCases(repoModules, budget).errors.map(tag));
-      linkWarnings.push(...brokenLinks(repoTree, repoModules).map(tag));
+      linkErrors.push(...brokenLinks(repoTree, repoModules).map(tag));
     }
     for (const domain of Object.keys(repoModules)) {
       if (domain in modules) {
@@ -670,16 +671,13 @@ export function checkStandards(tree?: string): StandardsCheck {
       ...[sharedProjects(undefined, dir).problem ?? []].flat(),
       ...validateStandardModules(dir),
       ...validateModuleReferences(modules),
+      ...linkErrors,
       ...caseErrors,
       ...(tree === undefined ? repoErrors : []),
       ...service.errors,
       ...repoStandardsProblems(loadReposConfig(), modules, ownModules),
     ],
-    warnings: [
-      ...service.warnings,
-      ...linkWarnings,
-      ...(tree === undefined ? checkoutWarnings(dir) : []),
-    ],
+    warnings: [...service.warnings, ...(tree === undefined ? checkoutWarnings(dir) : [])],
   };
 }
 
@@ -963,6 +961,34 @@ export function moduleBody(filePath: string): string {
   return text;
 }
 
+/** False for an `#anchor`, `mailto:` or any other scheme, and `//host/path`. */
+export function isRelativeLink(target: string): boolean {
+  return !/^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i.test(target);
+}
+
+// `html` so that a link in an HTML comment is not read as Markdown.
+const markdown = new MarkdownIt({ html: true });
+// The default encodes the target, and an error must name it as the author wrote it.
+markdown.normalizeLink = (target) => target;
+
+/** The target of each link and image in *body*. */
+function linkTargets(body: string): string[] {
+  // The parser has no footnotes: it would read `[^1]: Deprecated` as a link to `Deprecated`.
+  const text = body.replace(/^( *)\[\^(?=[^\]\n]+\]:)/gm, "$1\\[^");
+  return markdown
+    .parse(text, {})
+    .flatMap((block) => block.children ?? [])
+    .flatMap((token) => token.attrGet("href") ?? token.attrGet("src") ?? []);
+}
+
+function decoded(target: string): string {
+  try {
+    return decodeURIComponent(target);
+  } catch {
+    return target; // a bare `%`, as in `100%.md`
+  }
+}
+
 /**
  * SW-1667: each relative link in the tree's standards and their references that points at nothing
  * or leaves the repo. ICM workspaces read these files as they are, so nothing repairs a link there.
@@ -981,13 +1007,11 @@ function brokenLinks(standardsDir: string, modules: StandardModules): string[] {
     m.references_dir ? globMd(m.references_dir) : [],
   ]);
   const found = files.flat().flatMap((file) => {
-    const prose = moduleBody(file)
-      .replace(/^ *(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ *\1/gm, "")
-      // As Markdown reads it: closed by as many backticks as opened it, before a blank line or the next list item.
-      .replace(/(?<!`)(`+)(?!`)(?:(?!\n\s*(?:\n|[-*+] |\d+\. ))[\s\S])*?(?<!`)\1(?!`)/g, "");
-    return [...prose.matchAll(/\]\(([^)\s]+)[^)]*\)/g)].flatMap(([, target]) => {
-      if (/^(?:[a-z][a-z0-9+.-]*:|#)/i.test(target)) return [];
-      const dest = path.resolve(fs.realpathSync(path.dirname(file)), target.replace(/#.*/, ""));
+    const folder = fs.realpathSync(path.dirname(file));
+    return linkTargets(moduleBody(file)).flatMap((target) => {
+      if (!isRelativeLink(target)) return [];
+      const to = decoded(target.replace(/[?#].*/, ""));
+      const dest = to.startsWith("/") ? path.join(root, to) : path.resolve(folder, to);
       const where = `${path.relative(standardsDir, file)}: link to \`${target}\``;
       const parts = path.relative(root, dest).split(path.sep);
       // Not looked up on disk: an autonomous run may check a tree, but learn nothing outside its workspace.

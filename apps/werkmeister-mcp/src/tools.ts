@@ -594,11 +594,12 @@ function registerAuthoringTools(server: McpServer): void {
       title: "Validate the standards tree",
       annotations: { readOnlyHint: true },
       description:
-        "Run every structural validator over the configured standards tree. Errors come back as " +
+        "Run every structural validator over the configured standards tree, its relative links and " +
+        "its shared `.werkmeister/projects.yaml` included. Errors come back as " +
         "data — an empty `errors` with a non-zero `moduleCount` is a clean tree. `warnings` lists " +
         "problems that do not fail the check (a missing module named by an archetype no service " +
-        "uses, or by werkmeister's own defaults for a built-in archetype; a relative link that " +
-        "points at nothing or leaves the repo; changes in the tree's checkout that are not on origin).",
+        "uses, or by werkmeister's own defaults for a built-in archetype; changes in the tree's " +
+        "checkout that are not on origin).",
       inputSchema: {},
     },
     async (): Promise<CallToolResult> => adapt(async () => ({ ...checkStandards() })),

@@ -149,9 +149,9 @@ describe("generateSkills link rewriting", () => {
 
   it("degrades to plain text when no source resolves, rather than a dangling path", () => {
     const dir = makeTree(null);
-    writeModule(dir, "See [the notes](repos/widgets.md).");
+    writeModule(dir, "See [the notes](repos/widgets.md) and [the guide](/guide.md).");
     const skill = generateSkills()["w9r-widgets-standard"]["SKILL.md"];
-    expect(skill).toContain("See the notes.");
+    expect(skill).toContain("See the notes and the guide.");
     expect(skill).not.toContain("(repos/widgets.md)");
   });
 });
