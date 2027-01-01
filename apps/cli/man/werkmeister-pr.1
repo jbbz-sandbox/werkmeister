@@ -23,7 +23,7 @@ Opens PRs from a workspace and tracks them to a release. \fB<worktree path>\fR i
 .IP \(bu 3
 \fBgate\fR and \fBopen\fR first check that Docker answers, except \fBgate \-\-revert\-only\fR, which doesn't use it. After 5 seconds without a reply they say so and keep trying for 2 minutes, then exit 75 without starting anything: restart Docker and rerun. A restart stops every workspace's containers.
 .IP \(bu 3
-\fBgate\fR (with or without \fB\-\-tests\fR) and \fBopen\fR check that the branch can be pushed, with \fBgit push \-\-dry\-run\fR, which writes nothing. With \fB\-\-tests\fR the check runs on a worktree with changes, for the PR file's \fBbranch:\fR or else the checked\-out branch; when it fails, lint and the tests still run and their pass is still recorded.
+\fBgate\fR (with or without \fB\-\-tests\fR) and \fBopen\fR check that the branch can be pushed, with \fBgit push \-\-dry\-run\fR, which writes nothing. When the branch changes a GitHub workflow file, they also check that the \fBgh\fR login has the \fBworkflow\fR scope GitHub asks for. With \fB\-\-tests\fR the check runs on a worktree with changes, for the PR file's \fBbranch:\fR or else the checked\-out branch; when it fails, lint and the tests still run and their pass is still recorded.
 .IP \(bu 3
 \fBgate\fR and \fBopen\fR check free memory once, before they start a container or run a row. Under \fBbudget.free_memory\fR percent available (default 15), they add a \fBmemory\fR row, read \fBretry later (low memory)\fR and exit 75 without starting anything. The reason: Claude Code stops an idle background gate when the Mac runs low.
 .IP \(bu 3

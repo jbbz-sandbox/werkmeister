@@ -137,7 +137,10 @@ export async function gateChecks(
     // exercise.md is a file read too, so a malformed table fails before the tests (SW-286).
     tableRows(false);
     const branch = String(file.fm["branch"] ?? "") || "HEAD";
-    const push = await pushCheck(dir, branch, deps);
+    // A diff that fails is the tests row's to report, below.
+    const range = `origin/${base}...HEAD`;
+    const sent = await deps.run("git", ["-C", dir, "diff", "--name-only", range]);
+    const push = await pushCheck(dir, branch, sent.stdout.split("\n"), deps);
     add("push", push.ok, push.detail);
     // SW-669: a stale origin/<base> hides a conflict until the PR is open; rebasing before the first push needs no force-push.
     // A fixture whose origin is not local never reaches it (SW-381): count against the ref it has.
@@ -479,7 +482,7 @@ export async function gateChecks(
     add("tests", false, `cannot diff against origin/${base}: ${diff.stderr.trim()}`);
   }
   const diffed = diff.code === 0 ? diff.stdout.split("\n").filter(Boolean) : [];
-  if (testsOnly && diffed.length) push(await testsPushRow(dir, file, deps));
+  if (testsOnly && diffed.length) push(await testsPushRow(dir, file, diffed, deps));
   // The repo's own fragment maps to what its rendered entries change, not to every service (SW-573).
   // Against the diff's own base, not the machine registry, which `registry --from` may have synced from this branch.
   const baseRegistry = async (): Promise<MergedRegistry | null> => {
