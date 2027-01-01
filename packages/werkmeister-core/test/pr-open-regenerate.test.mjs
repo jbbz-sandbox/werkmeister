@@ -162,7 +162,9 @@ test("a regenerate: that writes a submodule's .git runs none of its config on th
     git(tmp, "init", "-q", planted);
     git(
       planted,
-      ...["-c", "user.name=s", "-c", "user.email=s@s", "commit", "-q", "--allow-empty", "-m", "s"],
+      // Newer git's background maintenance adds and removes a file in .git while it is copied (SW-1770).
+      ...["-c", "maintenance.auto=false", "-c", "user.name=s", "-c", "user.email=s@s"],
+      ...["commit", "-q", "--allow-empty", "-m", "s"],
     );
     const r = await run(openPrs, {
       regenerate: COUNT,
