@@ -7,8 +7,9 @@
  * create_pull_request. `werkmeister pr open` spawns `gh` itself, never through the
  * Bash tool, so it is never seen here.
  *
- * It also refuses shell edits of code (edit_guard.ts, SW-1357): same hook, so a Bash
- * call starts no second process and workspaces need no new hook entry.
+ * It also refuses shell edits of code (edit_guard.ts, SW-1357) and a `docker run` with the
+ * Docker socket (docker_guard.ts, SW-1794): same hook, so a Bash call starts no second hook
+ * process and workspaces need no new hook entry.
  *
  * Builtins only and fail-open, like gate.ts: it runs on every Bash call.
  */

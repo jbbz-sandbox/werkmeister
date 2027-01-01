@@ -408,6 +408,7 @@ Every workspace's `.claude/settings.json` gets one managed PreToolUse hook, `wer
 - This is what stops `/create-pr`, `superpowers:finishing-a-development-branch` or a raw `gh` call from opening a PR on the wrong repo or skipping the gate.
 - `werkmeister pr open` runs `gh` itself, not through the Bash tool, so the guard never sees it.
 - The same hook refuses shell edits of code and restores over uncommitted changes: [Guardrails, Shell edit guard](guardrails.md#shell-edit-guard).
+- It also refuses a `docker run` or `docker create` that hands the new container the Docker socket: [Guardrails, Docker socket guard](guardrails.md#docker-socket-guard).
 - The `werkmeister:workspace-pr` skill and the `w9r-pr` skill steer toward the right path before the guard has to fire.
 
 </details>
