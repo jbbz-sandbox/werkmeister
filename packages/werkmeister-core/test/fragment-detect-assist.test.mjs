@@ -1,4 +1,4 @@
-// The Claude pass can only answer questions the deterministic pass asked, and
+// The --assist pass can only answer questions the deterministic pass asked, and
 // only with values of the right shape.
 
 import assert from "node:assert/strict";
@@ -71,7 +71,7 @@ test("an accepted answer becomes an inferred value, rendered with its reason", (
   assert.equal(r.plan.services.find((s) => s.name === "api").fields.command.confidence, "inferred");
   assert.match(
     renderFragment(r.plan).yaml,
-    /command: cd services\/api && exec go run \.\/cmd\/api # inferred by Claude: Makefile dev target/,
+    /command: cd services\/api && exec go run \.\/cmd\/api # inferred by --assist: Makefile dev target/,
   );
   assert.equal(
     plan.services.find((s) => s.name === "api").fields.command.confidence,

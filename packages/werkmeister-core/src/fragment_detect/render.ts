@@ -104,7 +104,7 @@ function commentFor(line: KeyLine): string {
   const parts: string[] = [];
   if (line.note) parts.push(line.note);
   if (line.fv.confidence === "guessed") parts.push(`guessed: ${line.fv.source}`);
-  if (line.fv.confidence === "inferred") parts.push(`inferred by Claude: ${line.fv.source}`);
+  if (line.fv.confidence === "inferred") parts.push(`inferred by --assist: ${line.fv.source}`);
   for (const a of line.also) parts.push(`also: ${JSON.stringify(a.value)} (${a.source})`);
   return parts.length ? ` # ${parts.join("; ").replace(/\n/g, " ")}` : "";
 }

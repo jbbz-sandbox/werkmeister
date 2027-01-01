@@ -60,6 +60,7 @@ import {
   claudeUserSettingsPath,
   editorSchemaState,
   githubUser,
+  installedHarnesses,
   OLD_RECORD_CLONE,
   OPTIONAL_PLUGINS,
   originMismatch,
@@ -206,6 +207,38 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
           true,
         )
       : false;
+
+  // Asked only where the default (Claude) can't work, and once: the answer is saved even when it is claude.
+  let harness: string | undefined;
+  const harnesses = cfg.harness
+    ? []
+    : await remember("installed harnesses", () => installedHarnesses());
+  if (harnesses.length && !harnesses.includes("claude")) {
+    if (interactive) {
+      const answer: Record<string, string> = {};
+      const choices = [...harnesses, "claude"];
+      await runWizard(
+        [
+          {
+            key: "harness",
+            label: "Harness for calls with no workspace (refine, issue forms, detect --assist)",
+            help: "Claude Code is not on PATH. New workspaces still start on Claude unless told otherwise.",
+            acceptEmpty: false,
+            pattern: `(${choices.join("|")})`,
+            choicesFn: () => choices,
+          },
+        ],
+        answer,
+        () => harnesses[0],
+      );
+      harness = answer.harness;
+    } else {
+      info(
+        `Claude Code is not on PATH: set \`harness: ${harnesses[0]}\` in ~/.werkmeister/config.yaml ` +
+          "to use it for calls with no workspace.",
+      );
+    }
+  }
 
   // --- 2. browser -----------------------------------------------------------
   heading("2. Browser");
@@ -503,6 +536,7 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
   const newCfg: Record<string, any> = {
     ...cfg,
     version: 1,
+    ...(harness ? { harness } : {}),
     paths: {
       // Self-derived; stored only so env.sh can export WERKMEISTER_ROOT. save()
       // keeps the stored value unless this is the installed CLI (SW-363).

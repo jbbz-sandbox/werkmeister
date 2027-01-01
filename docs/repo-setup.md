@@ -103,6 +103,6 @@ pnpm + Vite + plain Node repo with no Dockerfile, it guessed:
 
 On a repo with a Dockerfile, a single-stage file that runs `RUN`, `COPY` or `ADD` gives `dockerfile:` and a `<repo>:local` image, so those steps are built. A multi-stage file gives its first `FROM`. A service with no port in any source, or whose command is `sleep infinity`, gets `type: cli`, marked guessed for you to confirm. The report lists each service it found no test command for.
 
-`--assist` asks Claude only about fields it can't read from a file, such as `depends_on`
-and a non-Node service's command. It doesn't fix the guesses above. Re-running detect only
+`--assist` asks [the machine's default harness](harnesses.md#the-machines-default-harness) (Claude
+unless set) only about fields the scan can't read from a file, such as `depends_on` and a non-Node service's command. It doesn't fix the guesses above. Re-running detect only
 adds keys the file is missing, so your edits are kept.

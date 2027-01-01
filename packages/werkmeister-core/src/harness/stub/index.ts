@@ -15,6 +15,7 @@ export const stubAdapter: HarnessAdapter = {
   ask: async () => null,
   askJson: async () => null,
   askOrThrow: async () => unsupported(),
+  askRepo: async () => unsupported(),
   sendTurn: async () => unsupported(),
   turnStatus: () => ({ state: "idle", startedAt: null, exitCode: null, error: null }),
   transcript: async () => unsupported(),

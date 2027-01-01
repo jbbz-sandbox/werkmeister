@@ -1,6 +1,7 @@
 /** The Claude Code adapter: today's behaviour behind {@link HarnessAdapter} (SW-187). */
 import { turnStatus } from "../turn.js";
 import type { HarnessAdapter } from "../types.js";
+import { askClaudeRepo } from "./ask_repo.js";
 import { askClaude, askClaudeJson, askClaudeStrict, reconcileCommand } from "./cli.js";
 import { claudeOpenIn, claudeResumeCommand, sessionSignal, startTurn } from "./session.js";
 import {
@@ -18,6 +19,7 @@ export const claudeAdapter: HarnessAdapter = {
   ask: askClaude,
   askJson: askClaudeJson,
   askOrThrow: askClaudeStrict,
+  askRepo: askClaudeRepo,
   sendTurn: startTurn,
   turnStatus,
   transcript: transcriptIn,

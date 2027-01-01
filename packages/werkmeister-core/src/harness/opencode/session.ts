@@ -2,8 +2,9 @@
 import os from "node:os";
 import path from "node:path";
 import { isFixture } from "../../config.js";
+import { WorkspaceError } from "../../errors.js";
 import { fixtureOpencodeBin, isExecutable, shellQuote } from "../../tool_bins.js";
-import { processOpenIn, signalFrom } from "../sessions.js";
+import { isReconcileDir, processOpenIn, signalFrom } from "../sessions.js";
 import { runTurn } from "../turn.js";
 import type { ResumeOptions, SessionSignal, TurnOptions, TurnResult } from "../types.js";
 
@@ -51,6 +52,8 @@ export async function startTurn(
   model: string | null,
   opts: TurnOptions = {},
 ): Promise<TurnResult | null> {
+  // SECURITY: a chat left by another harness holds third-party PR text, and no gate limits tools there.
+  if (isReconcileDir(cwd)) throw new WorkspaceError("PR reconcile is not supported on opencode.");
   const args = opencodeSendArgs(body, sessionId, model, { unattended: Boolean(opts.unattended) });
   const stdout = await runTurn(key, await resolveOpencodeBin(), args, cwd, Boolean(opts.wait));
   // OpenCode's JSON events carry no list of refused calls, unlike claude's permission_denials.

@@ -1156,8 +1156,8 @@ Generate \<repo>/.werkmeister/services.yaml from the repo's package manifests, D
 
 - `--dry-run`: Show the report and the proposed YAML; write nothing
 - `-y, --yes`: Write without asking
-- `--assist`: Ask Claude to resolve the fields the scan had to guess
-- `--no-assist`: Never ask Claude
+- `--assist`: Ask the machine's default harness (Claude unless set) to resolve the fields the scan had to guess
+- `--no-assist`: Never ask it
 
 It reads `package.json` and workspaces (npm, pnpm, yarn), Dockerfiles, docker-compose files, Helm charts (rendered with `helm template`), raw k8s manifests and kustomize overlays (`kubectl kustomize`). For each value the report shows where it came from, and every guess is marked. Guesses are written with a `# guessed:` comment, so they're easy to find and fix.
 
@@ -1165,7 +1165,7 @@ It reads `package.json` and workspaces (npm, pnpm, yarn), Dockerfiles, docker-co
 
 Re-running only adds services and keys the file doesn't have yet. Nothing already in the file changes: not values, comments or formatting. After writing, run `werkmeister registry sync`.
 
-`--assist` runs one read-only Claude session (Read, Glob and Grep only) over the repo. It only answers the listed questions: a non-Node service's dev command, health path, environment, secrets, `depends_on`, and which service an unmatched Deployment belongs to. Answers are written with `# inferred by Claude:` and never replace a value the scan read from a file.
+`--assist` runs one read-only session of the machine's default harness (`harness:` in `~/.werkmeister/config.yaml`; Claude unless set) over the repo. It only answers the listed questions: a non-Node service's dev command, health path, environment, secrets, `depends_on`, and which service an unmatched Deployment belongs to. Answers are written with `# inferred by --assist:` and never replace a value the scan read from a file.
 
 #### werkmeister machine clean
 

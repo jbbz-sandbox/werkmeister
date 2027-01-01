@@ -46,6 +46,7 @@ const REQUIRED = [
   "ask",
   "askJson",
   "askOrThrow",
+  "askRepo",
   "sendTurn",
   "turnStatus",
   "transcript",
@@ -260,6 +261,43 @@ for (const [label, a] of Object.entries(ADAPTERS)) {
     assert.ok(!a.resumeCommand(null, null).includes("s1"));
   });
 }
+
+for (const a of [cursorAdapter, stubAdapter]) {
+  test(`adapter ${a.id}: a question about a repo says it is not supported`, () =>
+    assert.rejects(a.askRepo("/", "q", {}), { name: "WorkspaceError", message: /not supported/ }));
+}
+
+// SW-1539: an SDK imported anywhere else makes every install need it, whatever harness it uses.
+test("only harness/<id>/ imports that harness's SDK", () => {
+  const SDKS = {
+    "@anthropic-ai/claude-agent-sdk": "claude",
+    "@openai/codex-sdk": "codex",
+    "@opencode-ai/sdk": "opencode",
+  };
+  const repo = path.join(import.meta.dirname, "..", "..", "..");
+  const sources = fs
+    .globSync("{packages/*/src,apps/*/src,plugins}/**/*.{ts,tsx,mts,js,mjs}", {
+      cwd: repo,
+      exclude: (f) => f === "node_modules" || f === "dist",
+    })
+    .filter((f) => !/__tests__|\.test\./.test(f));
+  const imports = sources.flatMap((file) =>
+    [
+      ...fs
+        .readFileSync(path.join(repo, file), "utf-8")
+        .matchAll(/(?:from|import|import\(|require\()\s*["']([^"']+)["']/g),
+    ]
+      .map(([, spec]) => Object.keys(SDKS).find((s) => spec === s || spec.startsWith(`${s}/`)))
+      .filter(Boolean)
+      .map((sdk) => ({ file, sdk })),
+  );
+  assert.ok(imports.length, "found no SDK import at all, so the search is broken");
+  for (const { file, sdk } of imports)
+    assert.ok(
+      file.startsWith(`packages/werkmeister-core/src/harness/${SDKS[sdk]}/`),
+      `${file} imports ${sdk}`,
+    );
+});
 
 test("resume options reach each harness's own flags", () => {
   const last = { last: true };

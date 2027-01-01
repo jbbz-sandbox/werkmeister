@@ -42,6 +42,16 @@ export function parseHarnessId(value: unknown): HarnessId {
   );
 }
 
+/** What is wrong with `harness:` in ~/.werkmeister/config.yaml; null when unset or valid. */
+export function machineHarnessProblem(cfg: Record<string, unknown>): string | null {
+  try {
+    parseHarnessId(cfg.harness);
+    return null;
+  } catch {
+    return `harness '${String(cfg.harness)}' is not one of: ${HARNESS_IDS.join(", ")}`;
+  }
+}
+
 /**
  * Whether a harness runs werkmeister's hooks ({@link HarnessLayout.hooks}). `true`: it
  * reads Claude-shaped hook files (`.claude/settings.json`, `.codex/hooks.json`).
@@ -418,6 +428,12 @@ export interface HarnessAdapter {
   askJson(prompt: string, opts?: { tools?: boolean }): Promise<Record<string, unknown> | null>;
   /** {@link HarnessAdapter.ask}, throwing a WorkspaceError that says why it failed. */
   askOrThrow(prompt: string): Promise<string>;
+  /** One read-only question about *repoRoot*, answered as JSON matching *schema*; throws a WorkspaceError that says why it failed. */
+  askRepo(
+    repoRoot: string,
+    prompt: string,
+    schema: Record<string, unknown>,
+  ): Promise<Record<string, unknown>>;
   /** Start one turn in *cwd*, continuing *sessionId* (a new session when null); *key* names it for {@link HarnessAdapter.turnStatus}. Null unless `opts.wait`. */
   sendTurn(
     key: string,

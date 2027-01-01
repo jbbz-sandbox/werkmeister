@@ -195,8 +195,9 @@ that needs Xcode's tools.
 The package is a single esbuild bundle plus `apps/cli/infra/` — the templates, compose
 files, proxy UI and skills the CLI reads at runtime. `werkmeister-core` and the
 CLI's other libraries are bundled in, so the only dependencies npm resolves are
-`dockerode` and `@anthropic-ai/claude-agent-sdk` (the model behind refine, issue
-distillation and `detect --assist`). `werkmeister machine setup` still seeds `~/.werkmeister` exactly as it does from a
+`dockerode`, `@aws-sdk/client-sqs` and, optionally, `@anthropic-ai/claude-agent-sdk` (asks Claude for
+refine, issue distillation and `detect --assist`, unless
+[another harness](docs/harnesses.md#the-machines-default-harness) is the machine's default). `werkmeister machine setup` still seeds `~/.werkmeister` exactly as it does from a
 checkout, which is what makes the two installs interchangeable. The MCP server
 (`apps/werkmeister-mcp`, every tool) is bundled in too, as `dist/mcp.js`: `werkmeister internal mcp`,
 `werkmeister infra connect`'s MCP server on 3002 and the `werkmeister` plugin's MCP

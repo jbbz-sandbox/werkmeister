@@ -22,6 +22,7 @@ import {
   DEMO_SERVICES_REPO_URL,
   defaultWorkspaceRepo,
   githubOwners,
+  installedHarnesses,
   LEGACY_PLUGIN,
   NEW_WORKSPACE_REPO,
   OLD_RECORD_CLONE,
@@ -1011,6 +1012,16 @@ describe("checkPrerequisites (SW-637)", () => {
       ["Node.js", true, false],
       ["docker", true, false],
     ]);
+  });
+
+  it("installedHarnesses lists the harness CLIs on PATH (SW-1539)", () => {
+    expect(installedHarnesses(fakeRunner(ALL))).toEqual(["claude"]);
+    const others = fakeRunner({
+      "codex --version": [0, "0.166.0"],
+      "opencode --version": [1, "broken"],
+    });
+    expect(installedHarnesses(others)).toEqual(["opencode", "codex"]);
+    expect(installedHarnesses(fakeRunner({}))).toEqual([]);
   });
 
   it("names the install link when docker is missing, not the daemon", () => {

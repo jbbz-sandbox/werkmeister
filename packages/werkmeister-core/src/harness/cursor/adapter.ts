@@ -26,6 +26,7 @@ export const cursorAdapter: HarnessAdapter = {
   ask: async () => null,
   askJson: async () => null,
   askOrThrow: async () => unsupported("A headless question"),
+  askRepo: async () => unsupported("A question about a repo"),
   sendTurn: async () => unsupported("Sending a turn"),
   turnStatus,
   transcript: grokTranscriptIn,

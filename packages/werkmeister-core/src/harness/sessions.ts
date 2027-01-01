@@ -12,9 +12,14 @@ import {
   questionOf,
   readSessions,
 } from "../agent_state.js";
+import { sandboxHome } from "../config.js";
 import { runCapture } from "../tool_bins.js";
 import { turnStatus } from "./turn.js";
 import type { SessionMessage, SessionSignal } from "./types.js";
+
+/** Whether *dir* holds a PR-reconcile session: no workspace, no hooks, and third-party PR text in the chat. */
+export const isReconcileDir = (dir: string): boolean =>
+  path.resolve(dir).startsWith(path.resolve(sandboxHome(), "reconcile") + path.sep);
 
 /** Past this, a turn whose transcript ends mid-turn has died rather than gone quiet on a long tool call. */
 const LIVE_TURN_MS = 10 * 60 * 1000;

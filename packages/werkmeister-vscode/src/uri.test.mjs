@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { harness } from "werkmeister-core/harness";
+import { harnessFor } from "werkmeister-core/harness_layout";
 import { claudeLaunchUri, reconcileLaunchUri } from "werkmeister-core/launcher";
 import { parseLaunchUri, sessionTabName, shellQuote } from "../out/harness/claude/uri.js";
 
@@ -10,8 +10,8 @@ const parts = (uri) => {
   const u = new URL(uri);
   return [u.pathname, u.search.slice(1)];
 };
-// The machine-level adapter (Claude Code), as the handler passes it when no workspace matched.
-const claude = (id, prompt, opts) => harness().resumeCommand(id, null, prompt, opts);
+// A folder with no `harness:` is Claude's; `harness()` would read the developer's own config.yaml.
+const claude = (id, prompt, opts) => harnessFor("/").resumeCommand(id, null, prompt, opts);
 const parse = (uriPath, query, matched) => parseLaunchUri(uriPath, query, claude, matched);
 
 test("each mode builds its claude command", () => {

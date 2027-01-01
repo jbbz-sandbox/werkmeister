@@ -8,7 +8,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 const { Usage } = await import("../dist/usage-widget.js");
 const { OptionsInput } = await import("../dist/options-input.js");
-const { ChatView } = await import("../dist/chat-panel.js");
+const { ChatView, turnFailed } = await import("../dist/chat-panel.js");
+
+// Only Claude opens a PR-reconcile chat in a terminal (SW-1539), and the panel doesn't know the harness.
+test("a failed turn points to Continue in Terminal, except in a PR-reconcile chat", () => {
+  assert.equal(
+    turnFailed("ws", "boom"),
+    "Turn failed — boom. You can retry, or open it with ↗ Continue in Terminal.",
+  );
+  assert.equal(turnFailed("reconcile:app-12", "boom"), "Turn failed — boom. You can retry.");
+});
 
 const totals = (n) => ({ input: n, output: 0, cacheCreation: 0, cacheRead: 0 });
 

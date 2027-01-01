@@ -12,7 +12,10 @@ import * as path from "node:path";
 import { getReposRoot, servicesLocalYamlPath } from "werkmeister-core/config";
 import {
   AllocationError,
+  ANSWER_SCHEMA,
+  type Answer,
   applyAnswers,
+  assistPrompt,
   collectQuestions,
   type FieldValue,
   type Plan,
@@ -24,11 +27,11 @@ import {
   validateFragment,
   writeFragment,
 } from "werkmeister-core/fragment_detect";
+import { harness } from "werkmeister-core/harness";
 import type { Runner } from "werkmeister-core/machine_setup";
 import { RegistryError } from "werkmeister-core/registry_sync";
 import { defaultStandards } from "werkmeister-core/standards";
 import { Colors, error, info, success, warn } from "../lib/config.js";
-import { claudeResolver, SdkMissingError } from "../lib/harness/claude/assist_resolver.js";
 import { confirm } from "../lib/wizard.js";
 
 export interface DetectArgs {
@@ -42,6 +45,8 @@ export interface DetectArgs {
 export interface DetectDeps {
   runner: Runner;
   resolver: Resolver;
+  /** Who the resolver asks, as the messages name it. */
+  assistant: string;
   interactive: boolean;
   reposRoot: string;
   localPath: string;
@@ -145,13 +150,13 @@ export async function runDetect(args: DetectArgs, deps: DetectDeps): Promise<num
 
   const questions = collectQuestions(plan);
   if (questions.length && args.dryRun) {
-    info(`${questions.length} field(s) are guesses; --assist would ask Claude about:`);
+    info(`${questions.length} field(s) are guesses; --assist would ask ${deps.assistant} about:`);
     for (const q of questions) console.log(`    ? ${q.id}: ${q.prompt}`);
   } else if (questions.length) {
     const ask =
       args.assist ??
       (await confirm(
-        `  ${questions.length} field(s) are guesses — ask Claude to resolve them?`,
+        `  ${questions.length} field(s) are guesses — ask ${deps.assistant} to resolve them?`,
         false,
         deps.interactive,
       ));
@@ -159,13 +164,12 @@ export async function runDetect(args: DetectArgs, deps: DetectDeps): Promise<num
       try {
         const result = applyAnswers(plan, await deps.resolver(plan.root, questions));
         plan = result.plan;
-        for (const item of result.accepted) success(`Claude resolved ${item}`);
-        for (const r of result.rejected) warn(`Ignored Claude's answer for ${r.item}: ${r.reason}`);
+        for (const item of result.accepted) success(`${deps.assistant} resolved ${item}`);
+        for (const r of result.rejected)
+          warn(`Ignored ${deps.assistant}'s answer for ${r.item}: ${r.reason}`);
       } catch (e) {
         warn(
-          e instanceof SdkMissingError
-            ? `${e.message}\n  Keeping the deterministic guesses.`
-            : `Claude pass failed (${e instanceof Error ? e.message : String(e)}) — keeping the deterministic guesses.`,
+          `${deps.assistant} pass failed (${e instanceof Error ? e.message : String(e)}) — keeping the deterministic guesses.`,
         );
       }
     }
@@ -208,6 +212,7 @@ export async function runDetect(args: DetectArgs, deps: DetectDeps): Promise<num
 }
 
 export async function run(args: Record<string, unknown>): Promise<void> {
+  const adapter = harness();
   const code = await runDetect(
     {
       repo: (args.repo as string | null) ?? null,
@@ -217,7 +222,9 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     },
     {
       runner: stdoutRunner,
-      resolver: claudeResolver,
+      resolver: async (root, questions) =>
+        (await adapter.askRepo(root, assistPrompt(questions), ANSWER_SCHEMA)).answers as Answer[],
+      assistant: adapter.id[0].toUpperCase() + adapter.id.slice(1),
       interactive: Boolean(process.stdin.isTTY),
       reposRoot: getReposRoot(),
       localPath: servicesLocalYamlPath(),

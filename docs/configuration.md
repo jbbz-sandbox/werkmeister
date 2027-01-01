@@ -472,6 +472,16 @@ Built-ins, used for every tier the block leaves out:
 
 A tier with no model for the workspace's harness fails create, and init of a workspace that records no model yet, with the key to set (`models.codex.frontier`). The generic `mcp` harness and `cursor` (Grok picks its own default) take no tier, so their workspaces are not resolved. `werkmeister machine config` prints the merged tiers, each set value marked `(YAML)`. Workspaces created before this record no model: `werkmeister machine migrate` (or each one's next `workspace init`) writes the default tier's model and names it.
 
+### ~/.werkmeister/config.yaml: harness
+
+The agent CLI for calls that belong to no workspace: refining a prompt, filling the create form from an issue, `werkmeister machine detect --assist` and PR reconcile.
+
+```yaml
+harness: codex      # claude (the default), codex or opencode
+```
+
+Workspaces don't follow it: each has its own `harness:`, and a new one still starts on Claude unless told otherwise. Set it by hand, or answer `werkmeister machine setup`, which asks only when `claude` is not on PATH and another harness is. A change applies from the next call. An unknown name warns and uses Claude, and `werkmeister machine config --check` reports it. What each harness can answer and needs installed: [The machine's default harness](harnesses.md#the-machines-default-harness).
+
 ### ~/.werkmeister/config.yaml: workspace_ask_rules
 
 A Claude workspace in a repo with a built CLI gets `permissions.ask` rules (`workspaceAskRules` in `hooks_gen.ts`), so these commands stop for the person even in auto mode. They cover the `--exec-runs` forms of `with-fixture-workspace` (on the host and through `docker exec *`) and `internal fixture`, which run the registry's rows on the host. They also cover `internal branch-cli` (as `werkmeister` and `w9r`), which runs the worktree's build on the host. That is 8 rules in the werkmeister repo, none elsewhere. A workspace missing them is repaired by its next `feature up`, `feature up --service` or `machine migrate`.

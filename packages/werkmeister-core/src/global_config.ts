@@ -45,6 +45,7 @@ import {
   standardsDirPath,
 } from "./config.js";
 import { SandboxError } from "./errors.js";
+import { machineHarnessProblem } from "./harness/types.js";
 import { projectProblems } from "./projects.js";
 import { info, warn } from "./reporter.js";
 import { waveMachineProblems } from "./wave_machine.js";
@@ -856,6 +857,10 @@ export function check(cfg: GlobalConfig): string[] {
   const standardsProblem = standardsDirProblem();
   if (standardsProblem) {
     problems.push(standardsProblem);
+  }
+  const harnessProblem = machineHarnessProblem(cfg);
+  if (harnessProblem) {
+    problems.push(harnessProblem);
   }
   problems.push(...projectProblems(cfg), ...waveMachineProblems(cfg));
 
