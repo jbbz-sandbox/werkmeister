@@ -141,6 +141,9 @@ test("askRepo runs in the repo, read-only, and starts nobody's MCP servers", asy
   for (const flag of ["--ephemeral", "--ignore-user-config", "--ignore-rules", "apps", "plugins"])
     assert.ok(argv.includes(flag), flag);
   assert.ok(!argv.includes("shell_tool"), "it reads the repo through the shell");
+  // The repo's AGENTS.md and skills would reach the model as instructions.
+  for (const set of ["project_doc_max_bytes=0", "skills.include_instructions=false"])
+    assert.equal(argv[argv.indexOf(set) - 1], "-c", set);
   assert.ok(fake.stdin().includes(JSON.stringify(SCHEMA)));
 });
 
@@ -211,6 +214,7 @@ test("reconcileCommand runs read-only in the quoted dir, with a context too big 
     ...["--disable", "remote_plugin", "--disable", "browser_use"],
     ...["--disable", "browser_use_external", "--disable", "in_app_browser"],
     ...["--disable", "computer_use", "-c", "web_search=disabled"],
+    ...["-c", "project_doc_max_bytes=0", "-c", "skills.include_instructions=false"],
     ...["--disable", "shell_tool", "--disable", "view_image"],
     ...["-s", "read-only", "-"],
   ]);

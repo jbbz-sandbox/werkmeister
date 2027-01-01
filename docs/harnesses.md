@@ -61,6 +61,7 @@ Without Claude, `npm install -g werkmeister --omit=optional` leaves out the Clau
 - **Claude Code** loads no settings, plugins or MCP servers, and reads only inside the repo.
 - **Codex** ignores your `config.toml` and rules, so none of your MCP servers start, and turns off
   plugins, browser and computer use, web search, and the apps connected to your ChatGPT account.
+  The repo's `AGENTS.md` and skills are left out too; your own `~/.codex/AGENTS.md` still applies.
   Its read-only mode stops writes, but lets it read files outside the repo.
 - **OpenCode** gets only its read, glob and grep tools, inside the repo, and ignores the repo's own
   config and plugins. It keeps your model and login.

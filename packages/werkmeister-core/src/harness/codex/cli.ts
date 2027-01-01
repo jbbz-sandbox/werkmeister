@@ -53,6 +53,11 @@ const READS_FILES = [
   ...disable("browser_use", "browser_use_external", "in_app_browser", "computer_use"),
   "-c",
   "web_search=disabled",
+  // A scanned repo's AGENTS.md and skills would reach the model as instructions.
+  "-c",
+  "project_doc_max_bytes=0",
+  "-c",
+  "skills.include_instructions=false",
 ];
 
 /**
