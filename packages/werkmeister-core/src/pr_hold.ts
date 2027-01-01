@@ -208,8 +208,7 @@ export async function holdPr(
     const { ok, line } = await releaseHold(ws, f, run, { sleep });
     return { ok, lines: [`${f.stem}: ${line}`] };
   }
-  // One line, and no `---`: updateNoteStatus ends the frontmatter at the first `---` anywhere.
-  const why = ask.reason.trim().replace(/\s+/g, " ").replace(/-{3,}/g, "—");
+  const why = ask.reason.trim().replace(/\s+/g, " ");
   // `pr hold app` with the reason forgotten would comment "app" on the PR.
   if (!why || all.some((x) => x.stem === why) || !notOwnWorktree(ws, why))
     return refuse('the hold needs its reason: werkmeister pr hold [repo] "<what you are fixing>"');

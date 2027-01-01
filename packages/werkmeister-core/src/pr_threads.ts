@@ -238,8 +238,7 @@ export async function threadVerdict(
   if (reply.code !== 0) return failed("reply", reply);
   if ("ask" in verdict) {
     const kept = reviewAsks(f).filter((a) => a.id !== id);
-    // One line, and no `---`: updateNoteStatus ends the frontmatter at the first `---` anywhere.
-    const text = verdict.ask.trim().replace(/\s+/g, " ").replace(/-{3,}/g, "—");
+    const text = verdict.ask.trim().replace(/\s+/g, " ");
     const asks = [...kept, { id, url: t.url, text }];
     const swapped = strayFile(ws, f);
     if (swapped)
