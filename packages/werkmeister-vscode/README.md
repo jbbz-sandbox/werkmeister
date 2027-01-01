@@ -23,8 +23,10 @@ workspace that changed, within 2 s. While the stream is down the view polls ever
 says so under the strip. Both run **only while the view is visible**.
 
 **Review commits** (SW-1642) reads the workspace's code worktrees with local `git log` and
-`git cat-file`, only when a review is opened, refreshed or a diff is shown. Its diffs use a read-only
-`werkmeister-review:` file scheme; the checkboxes are kept in VS Code's global state.
+`git cat-file`. Every 5 s, while the view is visible, it checks the size and time of each worktree's
+`logs/HEAD`, and runs `git log` only where that changed (SW-1749). It also runs when the view is shown and when a review opens;
+`git cat-file` runs when a diff is shown. Its diffs use a read-only `werkmeister-review:` file scheme; the checkboxes are
+kept in VS Code's global state.
 
 **Writes** — every mutating command runs the CLI in a `vscode.Terminal` with
 `cwd` set to the workspace directory. One terminal per directory, named

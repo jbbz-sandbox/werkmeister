@@ -41,10 +41,11 @@ import {
   stripOf,
   type WsNode,
 } from "./build-tree.js";
-import { CARD_COMMANDS, findNode, renderCards } from "./cards.js";
+import { CARD_COMMANDS, findNode, REVIEW_CLICKS, renderCards } from "./cards.js";
 import { applyEvent, fromPoll, fromSnapshot, type LiveCards, treeInputs } from "./live_cards.js";
 import { followWhileVisible, pollWhileVisible } from "./poll.js";
 import { LivePrs } from "./pr_live.js";
+import type { ReviewView } from "./review_view.js";
 import { VIEW_CSS } from "./view-css.js";
 import { type EventFollower, followEvents } from "./watch_events.js";
 
@@ -54,6 +55,8 @@ const FALLBACK_POLL_MS = 15_000;
 const RESOURCE_POLL_MS = 30000;
 /** How long to wait before following a daemon stream again after it dropped (daemon restart or down). */
 const ACP_RETRY_MS = 5000;
+/** How soon a card's review shows a new commit (SW-1749). Git runs only for a branch that moved. */
+const REVIEW_POLL_MS = 5000;
 
 /** The page is a shell: the host posts the cards, a click posts back a command id and a node id. */
 function shell(): string {
@@ -70,11 +73,16 @@ function shell(): string {
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
 const root = document.getElementById("root");
+let shown;
 addEventListener("message", (e) => {
-  // A redraw replaces every element: keep the keyboard where it was (SW-865).
+  // A redraw replaces every element: keep the keyboard where it was (SW-865). An aria-hidden arrow can't take it.
   const { cmd, id, arg } = document.activeElement?.dataset ?? {};
   root.innerHTML = e.data.html;
-  if (cmd) [...root.querySelectorAll("[data-cmd]")].find(({ dataset: d }) => d.cmd === cmd && d.id === id && d.arg === arg)?.focus({ preventScroll: true });
+  if (cmd) [...root.querySelectorAll("[data-cmd]:not([aria-hidden])")].find(({ dataset: d }) => d.cmd === cmd && d.id === id && d.arg === arg)?.focus({ preventScroll: true });
+  // Follow the review only when it moved to another file, so a redraw or a folded commit never scrolls the page (SW-1749).
+  const review = root.querySelector("[data-shown]");
+  if (review && review.dataset.shown !== shown) (review.querySelector("[aria-current]") ?? review.querySelector("button")).scrollIntoView({ block: "nearest" });
+  shown = review?.dataset.shown;
 });
 root.addEventListener("click", (e) => {
   const el = e.target.closest("[data-cmd]");
@@ -125,8 +133,12 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
   private sweeping = false;
   /** SW-1003; kept in the extension, since the webview redraws on every change and would reset a control in it. */
   private hideMerged: boolean;
-  constructor(private readonly memento: vscode.Memento) {
+  constructor(
+    private readonly memento: vscode.Memento,
+    private readonly review: ReviewView,
+  ) {
     this.hideMerged = memento.get(HIDE_MERGED, false);
+    review.onDidChange(() => this.post());
     this.followers.push(this.liveCards);
     void vscode.commands.executeCommand("setContext", HIDE_MERGED, this.hideMerged);
     this.followers.push(this.prEvents);
@@ -223,6 +235,11 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
     const stops = [
       pollWhileVisible(visibility, () => void this.sweep(), RESOURCE_POLL_MS),
       followWhileVisible(visibility, () => this.followAcp()),
+      followWhileVisible(visibility, () => {
+        this.checkReviews(true);
+        const timer = setInterval(() => this.checkReviews(), REVIEW_POLL_MS);
+        return () => clearInterval(timer);
+      }),
     ];
     const unfollow = followEvents(visibility, streamEvents, this.followers, ACP_RETRY_MS);
     const messages = view.webview.onDidReceiveMessage((m) => this.onMessage(m));
@@ -298,20 +315,37 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
     if (a.kind === "needs-you" || a.kind === "turn-end") this.refresh();
   }
 
+  /** Which cards have commits to review. From the list, not the cards: those are gone while the daemon is down. */
+  private checkReviews(all = false): void {
+    if (this.listed && this.view?.visible)
+      void this.review.check(
+        this.listed.workspaces.map((w) => w.path),
+        all,
+      );
+  }
+
   /** The page reloads whenever the view is shown again, and says so; the rest are clicks. */
   private onMessage(m: { cmd?: unknown; id?: unknown; arg?: unknown }): void {
     if (m.cmd === "ready") {
       this.post();
       return;
     }
+    // The node comes from our own tree by id; of the rest, only a review row's key and an index (SW-1508) are passed on.
+    const node = typeof m.id === "string" && m.id ? findNode(this.roots, m.id) : undefined;
     if (m.cmd === "toggle" && typeof m.id === "string") {
-      if (!this.opened.delete(m.id)) this.opened.add(m.id);
+      // A card can be whole for its review alone: folding it closes that, and must not then open it.
+      const closed = node?.workspace && this.review.close(node.workspace.path);
+      if (!this.opened.delete(m.id) && !closed) this.opened.add(m.id);
       this.post();
       return;
     }
+    const click = REVIEW_CLICKS.find((c) => c === m.cmd);
+    if (click) {
+      const key = typeof m.arg === "string" ? m.arg : undefined;
+      if (node?.workspace) void this.review.click(click, node.workspace, key);
+      return;
+    }
     if (typeof m.cmd !== "string" || !CARD_COMMANDS.includes(m.cmd)) return;
-    // The node comes from our own tree by id; of the rest, only an index (SW-1508) is passed on.
-    const node = typeof m.id === "string" && m.id ? findNode(this.roots, m.id) : undefined;
     const index = typeof m.arg === "string" && /^\d+$/.test(m.arg) ? Number(m.arg) : undefined;
     void vscode.commands.executeCommand(m.cmd, node, index);
   }
@@ -330,6 +364,7 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
       hideMerged: this.hideMerged,
       live: this.live,
       opened: this.opened,
+      reviews: this.review.cards(),
     });
     void this.view?.webview.postMessage({ html });
     // The board icon's `when` clause; a config edit shows or hides it on the next post.
@@ -373,6 +408,7 @@ export class WorkspacesView implements vscode.WebviewViewProvider {
       // A snapshot that landed meanwhile is newer than the poll.
       if (polled && !this.streaming) this.cards = polled;
       this.draw();
+      this.checkReviews();
     } catch (e) {
       this.failed(e);
     } finally {

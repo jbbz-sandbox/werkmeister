@@ -1,34 +1,34 @@
 /**
- * SW-1642: the Review list under the Workspaces cards, and the diffs it opens.
+ * SW-1642: the review a workspace's card shows (SW-1749), and the diffs it opens.
  *
  * Diffs are read through our own read-only file scheme, not the Git extension's: that one serves a
  * file only once its repo is open in Source Control, which most workspaces are not.
  */
 
-import { basename, dirname } from "node:path";
+import { basename } from "node:path";
 import * as vscode from "vscode";
 import { workspacesRoot } from "werkmeister-core/config";
 import type { WsNode } from "./build-tree.js";
+import type { CardReview, REVIEW_CLICKS } from "./cards.js";
 import { pickWorkspace } from "./commands.js";
 import {
+  BranchReviews,
   commitLabel,
   dropGoneTicks,
   filesOf,
-  loadReview,
-  type ReviewCommit,
+  hasReview,
   type ReviewFile,
   type ReviewRepo,
   readBlob,
+  rowKey,
   setTicks,
+  statusColor,
   ticksOf,
 } from "./review.js";
 
-type ReviewNode = ReviewRepo | ReviewCommit | ReviewFile;
-
 const SCHEME = "werkmeister-review";
-/** The `when` context key that shows the view and its buttons. */
+/** The `when` context key that shows ‹ › ✓ and their palette entries. */
 const REVIEWING = "sandbox.reviewing";
-const EMPTY = "No commits on this branch yet. Changes that are not committed do not show here.";
 
 /** The commit is in the address so the same change in two commits is two tabs. */
 function sideUri(f: ReviewFile, side: "before" | "after"): vscode.Uri {
@@ -85,44 +85,39 @@ const files: vscode.FileSystemProvider = {
   rename: readOnly,
 };
 
-const STATUS_COLOR: Record<string, string> = {
-  A: "gitDecoration.addedResourceForeground",
-  D: "gitDecoration.deletedResourceForeground",
-  R: "gitDecoration.renamedResourceForeground",
-};
-
 const letters: vscode.FileDecorationProvider = {
   provideFileDecoration(uri) {
     if (uri.scheme !== SCHEME) return;
     const { status } = queryOf(uri);
     if (typeof status !== "string") return;
-    const color = STATUS_COLOR[status] ?? "gitDecoration.modifiedResourceForeground";
-    return new vscode.FileDecoration(status, undefined, new vscode.ThemeColor(color));
+    return new vscode.FileDecoration(status, undefined, new vscode.ThemeColor(statusColor(status)));
   },
 };
 
-export class ReviewView implements vscode.TreeDataProvider<ReviewNode>, vscode.Disposable {
+interface Workspace {
+  name: string;
+  path: string;
+}
+
+export class ReviewView implements vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<void>();
-  readonly onDidChangeTreeData = this.changed.event;
-  private readonly tree: vscode.TreeView<ReviewNode>;
+  /** Fires when the cards have to draw their reviews again. */
+  readonly onDidChange = this.changed.event;
   private readonly disposables: vscode.Disposable[];
-  private workspace: { name: string; path: string } | undefined;
-  private repos: ReviewRepo[] = [];
-  /** Reviewed changes, by change id. */
-  private ticks = new Set<string>();
-  /** The last file opened from here: its address and its tab's title. */
-  private current: { uri: string; title: string } | undefined;
+  private readonly reviews = new BranchReviews();
+  /** The one open review's workspace. */
+  private workspace: Workspace | undefined;
+  /** The review git is being read for, so a slower earlier click can't win. */
+  private opening: Workspace | undefined;
+  /** The commits of the open review that show their files, by row key. */
+  private readonly openCommits = new Set<string>();
+  /** The last file opened from here: its row, its address and its tab's title. */
+  private current: { key: string; uri: string; title: string } | undefined;
 
   constructor(private readonly store: vscode.Memento) {
-    this.tree = vscode.window.createTreeView("sandboxReview", {
-      treeDataProvider: this,
-      manageCheckboxStateManually: true,
-    });
     const command = vscode.commands.registerCommand;
     this.disposables = [
       this.changed,
-      this.tree,
-      this.tree.onDidChangeCheckboxState((e) => this.onCheckbox(e.items)),
       vscode.workspace.registerFileSystemProvider(SCHEME, files, {
         isReadonly: true,
         isCaseSensitive: true,
@@ -130,11 +125,9 @@ export class ReviewView implements vscode.TreeDataProvider<ReviewNode>, vscode.D
       vscode.window.registerFileDecorationProvider(letters),
       command("sandbox.reviewCommits", async (node?: WsNode) => {
         const ws = await pickWorkspace(node);
-        if (ws) await this.open(ws);
+        if (ws && (await this.open(ws)))
+          await vscode.commands.executeCommand("sandboxWorkspaces.focus");
       }),
-      command("sandbox.reviewRefresh", () => this.load()),
-      command("sandbox.reviewClose", () => this.close()),
-      command("sandbox.reviewOpenFile", (f: ReviewFile) => this.openFile(f)),
       command("sandbox.reviewPrevFile", () => this.step(-1)),
       command("sandbox.reviewNextFile", () => this.step(1)),
       command("sandbox.reviewTickNext", async () => {
@@ -149,105 +142,89 @@ export class ReviewView implements vscode.TreeDataProvider<ReviewNode>, vscode.D
     for (const d of this.disposables) d.dispose();
   }
 
-  private async open(ws: { name: string; path: string }): Promise<void> {
+  private get repos(): ReviewRepo[] {
+    return (this.workspace && this.reviews.repos.get(this.workspace.path)) ?? [];
+  }
+
+  /** What each card draws, by workspace path. */
+  cards(): Map<string, CardReview> {
+    return new Map(
+      [...this.reviews.repos].map(([path, repos]) => [
+        path,
+        {
+          repos,
+          ticks: ticksOf(this.store, path),
+          open: path === this.workspace?.path,
+          openCommits: this.openCommits,
+          current: this.current?.key,
+        },
+      ]),
+    );
+  }
+
+  /** Looks for branches that moved; see {@link BranchReviews.check}. */
+  async check(workspaces: string[], all = false): Promise<void> {
+    if (!(await this.reviews.check(workspaces, all))) return;
+    if (this.workspace && !hasReview(this.repos)) this.close(this.workspace.path);
+    else this.changed.fire();
+  }
+
+  /** A click on the review of *ws*'s card; a *key* that names no row of the open review does nothing. */
+  async click(cmd: (typeof REVIEW_CLICKS)[number], ws: Workspace, key?: string): Promise<void> {
+    if (cmd === "review") {
+      if (!this.close(ws.path)) await this.open(ws);
+      return;
+    }
+    if (ws.path !== this.workspace?.path) return;
+    const commits = this.repos.flatMap((r) => r.commits);
+    const row = [...commits, ...filesOf(this.repos)].find((n) => rowKey(n) === key);
+    if (!row) return;
+    if (cmd === "review-tick") {
+      const changed = row.kind === "commit" ? row.files : [row];
+      const ticks = ticksOf(this.store, ws.path);
+      await this.tick(changed, !changed.every((f) => ticks.has(f.changeId)));
+    } else if (cmd === "review-file" && row.kind === "file") {
+      await this.openFile(row);
+    } else if (cmd === "review-commit" && row.kind === "commit") {
+      if (!this.openCommits.delete(rowKey(row))) this.openCommits.add(rowKey(row));
+      this.changed.fire();
+    }
+  }
+
+  /** Closes the review of the workspace at *path*; false when it was not open. */
+  close(path: string): boolean {
+    if (this.workspace?.path !== path) return false;
+    this.workspace = undefined;
+    void vscode.commands.executeCommand("setContext", REVIEWING, false);
+    this.changed.fire();
+    return true;
+  }
+
+  /** Reads git first, so the list is never an old one. False when there was nothing to open. */
+  private async open(ws: Workspace): Promise<boolean> {
+    this.opening = ws;
+    await dropGoneTicks(this.store);
+    await this.reviews.read(ws.path);
+    if (this.opening !== ws) return false;
+    if (!hasReview(this.reviews.repos.get(ws.path))) {
+      void vscode.window.showInformationMessage(
+        `No commits to review in ${ws.name}. Changes that are not committed do not count.`,
+      );
+      if (!this.close(ws.path)) this.changed.fire();
+      return false;
+    }
     this.workspace = ws;
     this.current = undefined;
-    await dropGoneTicks(this.store);
-    await this.load();
+    this.openCommits.clear();
     await vscode.commands.executeCommand("setContext", REVIEWING, true);
-    await vscode.commands.executeCommand("sandboxReview.focus");
-  }
-
-  private async close(): Promise<void> {
-    this.workspace = undefined;
-    this.repos = [];
-    await vscode.commands.executeCommand("setContext", REVIEWING, false);
-    this.redraw();
-  }
-
-  private async load(): Promise<void> {
-    const ws = this.workspace;
-    if (!ws) return;
-    const repos = await loadReview(ws.path);
-    // Another workspace was opened, or the review closed, while git ran.
-    if (this.workspace !== ws) return;
-    this.repos = repos;
-    this.redraw();
-  }
-
-  private redraw(): void {
-    const ws = this.workspace;
-    this.ticks = ws ? ticksOf(this.store, ws.path) : new Set();
-    const commits = this.repos.flatMap((r) => r.commits);
-    const errors = this.repos.flatMap((r) => (r.error ? [`${r.repo}: ${r.error}`] : []));
-    const done = commits.filter((c) => c.files.every((f) => this.ticks.has(f.changeId))).length;
-    this.tree.description = ws && `${ws.name} · ${done} of ${commits.length}`;
-    this.tree.message = errors.join("\n") || (ws && !commits.length ? EMPTY : undefined);
     this.changed.fire();
-  }
-
-  getChildren(node?: ReviewNode): ReviewNode[] {
-    if (!node) return this.repos.length > 1 ? this.repos : (this.repos[0]?.commits ?? []);
-    if (node.kind === "repo") return node.commits;
-    return node.kind === "commit" ? node.files : [];
-  }
-
-  getParent(node: ReviewNode): ReviewNode | undefined {
-    if (node.kind === "file") return node.commit;
-    return node.kind === "commit" && this.repos.length > 1 ? node.repo : undefined;
-  }
-
-  getTreeItem(node: ReviewNode): vscode.TreeItem {
-    if (node.kind === "repo") return this.repoItem(node);
-    return node.kind === "commit" ? this.commitItem(node) : this.fileItem(node);
-  }
-
-  private repoItem(r: ReviewRepo): vscode.TreeItem {
-    const item = new vscode.TreeItem(r.repo, vscode.TreeItemCollapsibleState.Expanded);
-    item.id = r.dir;
-    const n = r.commits.length;
-    item.description = r.error ? "failed" : n === 1 ? "1 commit" : `${n} commits`;
-    return item;
-  }
-
-  private commitItem(c: ReviewCommit): vscode.TreeItem {
-    const { Collapsed, None } = vscode.TreeItemCollapsibleState;
-    const item = new vscode.TreeItem(c.subject, c.files.length ? Collapsed : None);
-    item.id = `${c.repo.dir}\0${c.sha}`;
-    const done = c.files.filter((f) => this.ticks.has(f.changeId)).length;
-    item.description = `${done}/${c.files.length}`;
-    item.tooltip = `${c.sha.slice(0, 8)}\n${c.message}`;
-    if (c.files.length) item.checkboxState = checkbox(done === c.files.length);
-    return item;
-  }
-
-  private fileItem(f: ReviewFile): vscode.TreeItem {
-    const item = new vscode.TreeItem(basename(f.path));
-    item.id = `${f.commit.repo.dir}\0${f.commit.sha}\0${f.path}`;
-    // Carries the status, which `letters` turns into the coloured letter.
-    item.resourceUri = sideUri(f, "after");
-    item.iconPath = vscode.ThemeIcon.File;
-    const folder = dirname(f.path);
-    item.description = folder === "." ? "" : folder;
-    item.tooltip = f.path === f.oldPath ? f.path : `${f.oldPath} → ${f.path}`;
-    item.checkboxState = checkbox(this.ticks.has(f.changeId));
-    item.command = { command: "sandbox.reviewOpenFile", title: "Open Diff", arguments: [f] };
-    return item;
-  }
-
-  private async onCheckbox(
-    items: readonly [ReviewNode, vscode.TreeItemCheckboxState][],
-  ): Promise<void> {
-    for (const [node, state] of items) {
-      const changed = node.kind === "commit" ? node.files : node.kind === "file" ? [node] : [];
-      await this.tick(changed, state === vscode.TreeItemCheckboxState.Checked);
-    }
+    return true;
   }
 
   private async tick(changed: ReviewFile[], on: boolean): Promise<void> {
     if (!this.workspace) return;
     await setTicks(this.store, this.workspace.path, changed, on);
-    this.redraw();
+    this.changed.fire();
   }
 
   /**
@@ -266,13 +243,15 @@ export class ReviewView implements vscode.TreeDataProvider<ReviewNode>, vscode.D
 
   private async step(by: 1 | -1, f = this.currentFile()): Promise<void> {
     const all = filesOf(this.repos);
-    if (!f && this.current) {
+    // By key: a check may have read the branch again since *f* was found.
+    const at = f ? all.findIndex((x) => rowKey(x) === rowKey(f)) : -1;
+    if (at < 0 && this.current) {
       void vscode.window.showInformationMessage(
-        "Can't tell which file of the review this tab shows. Open one from the Review list.",
+        "Can't tell which file of the review this tab shows. Open one from the review on the card.",
       );
       return;
     }
-    const next = f ? all[all.indexOf(f) + by] : all[0];
+    const next = at < 0 ? all[0] : all[at + by];
     if (next) await this.openFile(next);
     else
       void vscode.window.showInformationMessage(
@@ -283,14 +262,11 @@ export class ReviewView implements vscode.TreeDataProvider<ReviewNode>, vscode.D
   private async openFile(f: ReviewFile): Promise<void> {
     const after = sideUri(f, "after");
     const title = `${basename(f.path)} (${commitLabel(f.commit)})`;
-    this.current = { uri: after.toString(), title };
+    this.current = { key: rowKey(f), uri: after.toString(), title };
+    this.openCommits.add(rowKey(f.commit));
+    this.changed.fire();
     await vscode.commands.executeCommand("vscode.diff", sideUri(f, "before"), after, title, {
       preview: true,
     });
-    // Only when on screen: revealing in a hidden view would pull the side bar back to it.
-    if (this.tree.visible) await this.tree.reveal(f, { select: true, focus: false });
   }
 }
-
-const checkbox = (on: boolean) =>
-  on ? vscode.TreeItemCheckboxState.Checked : vscode.TreeItemCheckboxState.Unchecked;

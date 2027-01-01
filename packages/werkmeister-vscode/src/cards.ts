@@ -7,6 +7,7 @@
  * a colour is the class `colorClass` names.
  */
 
+import { basename, dirname } from "node:path";
 import type { AcpActivity } from "werkmeister-core/acp_relay";
 import type { StatusStrip } from "werkmeister-ui";
 import {
@@ -16,6 +17,14 @@ import {
   type WsCard,
   type WsNode,
 } from "./build-tree.js";
+import {
+  hasReview,
+  type ReviewCommit,
+  type ReviewFile,
+  type ReviewRepo,
+  rowKey,
+  statusColor,
+} from "./review.js";
 
 /** The only commands a click in the view may run; view.ts trusts exactly these. */
 export const CARD_COMMANDS = [
@@ -28,8 +37,10 @@ export const CARD_COMMANDS = [
   "sandbox.configure",
   "sandbox.showMerged",
   "sandbox.openStageOutput",
-  "sandbox.reviewCommits",
 ];
+
+/** The review's own clicks (SW-1749), which ReviewView answers. No VS Code commands. */
+export const REVIEW_CLICKS = ["review", "review-commit", "review-file", "review-tick"] as const;
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -41,7 +52,13 @@ function colorClass(id?: string): string {
 }
 
 /** One rule per tone colour, in the theme's own variables so the cards follow it. */
-export const CARD_CSS = [...new Set([...Object.values(TONE_COLORS), RELEASED_COLOR])]
+export const CARD_CSS = [
+  ...new Set([
+    ...Object.values(TONE_COLORS),
+    RELEASED_COLOR,
+    ...["A", "D", "R", "M"].map(statusColor),
+  ]),
+]
   .map((id) => `.${colorClass(id)}{color:var(--vscode-${id.replace(/\./g, "-")})}`)
   .join("\n");
 
@@ -159,6 +176,85 @@ function slimCard(n: WsNode): string {
 const collapse = (n: WsNode) =>
   `<button type="button" data-cmd="${TOGGLE}" data-id="${esc(n.id)}" class="toggle" aria-expanded="true" aria-label="Collapse ${esc(n.label)}" title="Collapse"><span class="chevron up" aria-hidden="true"></span></button>`;
 
+/** One card's review: what git said, and what the person ticked, opened and is looking at. */
+export interface CardReview {
+  repos: ReviewRepo[];
+  /** Reviewed changes, by change id. */
+  ticks: ReadonlySet<string>;
+  open: boolean;
+  /** Row keys of the commits that show their files. */
+  openCommits: ReadonlySet<string>;
+  /** Row key of the file opened last. */
+  current?: string;
+}
+
+const reviewOf = (n: WsNode, o: RenderOptions) => n.workspace && o.reviews?.get(n.workspace.path);
+
+/**
+ * SW-1749: `› Review commits  1 of 3`, and once open the branch's commits and their files. Nothing when
+ * there is nothing to review. `data-shown` names the row on show: view.ts scrolls to it when it changes.
+ */
+function reviewSection(n: WsNode, review: CardReview | undefined): string {
+  if (!review || !hasReview(review.repos)) return "";
+  const { repos, ticks, open } = review;
+  const commits = repos.flatMap((r) => r.commits);
+  const done = commits.filter((c) => c.files.every((f) => ticks.has(f.changeId))).length;
+  const count = commits.length ? `${done} of ${commits.length}` : "git failed";
+  const several = repos.length > 1;
+  const list = (open ? repos : []).flatMap((r) => [
+    several && !r.error
+      ? line("repo", `${r.repo} · ${r.commits.length} commit${r.commits.length === 1 ? "" : "s"}`)
+      : "",
+    line(`pre ${colorClass(TONE_COLORS.err)}`, r.error && `${r.repo}: ${r.error}`),
+    ...r.commits.map((c) => commitRows(n, c, review)),
+  ]);
+  const shown = open ? ` data-shown="${esc(`${n.id} ${review.current ?? ""}`)}"` : "";
+  return [
+    `<section class="review"${shown}>`,
+    `<button type="button" class="line" data-cmd="review" data-id="${esc(n.id)}" aria-expanded="${open}">${arrow(open)}<span class="grow">Review commits</span><span class="dim">${count}</span></button>`,
+    ...list,
+    "</section>",
+  ].join("");
+}
+
+const arrow = (open: boolean) =>
+  `<span class="chevron${open ? "" : " right"}" aria-hidden="true"></span>`;
+
+/** `attrs` for a click on a review row: the host looks the key up among its own rows. */
+const rowClick = (cmd: (typeof REVIEW_CLICKS)[number], n: WsNode, row: ReviewCommit | ReviewFile) =>
+  `data-cmd="${cmd}" data-id="${esc(n.id)}" data-arg="${esc(rowKey(row))}"`;
+
+const tickBox = (n: WsNode, row: ReviewCommit | ReviewFile, name: string, on: boolean) =>
+  `<input type="checkbox" ${rowClick("review-tick", n, row)} aria-label="Reviewed: ${esc(name)}"${on ? " checked" : ""}>`;
+
+function commitRows(n: WsNode, c: ReviewCommit, review: CardReview): string {
+  const done = c.files.filter((f) => review.ticks.has(f.changeId)).length;
+  const hover = ` title="${esc(`${c.sha.slice(0, 8)}\n${c.message}`)}"`;
+  const text = `<span class="grow">${esc(c.subject)}</span><span class="dim">${done}/${c.files.length}</span>`;
+  if (!c.files.length) return `<div class="commit"><div class="line"${hover}>${text}</div></div>`;
+  const open = review.openCommits.has(rowKey(c));
+  const click = rowClick("review-commit", n, c);
+  return [
+    // The arrow is for the mouse only: the subject beside it is the same click, and one tab stop is enough.
+    `<div class="commit"><span class="fold" aria-hidden="true" ${click}>${arrow(open)}</span>`,
+    tickBox(n, c, c.subject, done === c.files.length),
+    `<button type="button" class="line" ${click} aria-expanded="${open}"${hover}>${text}</button></div>`,
+    ...(open ? c.files.map((f) => fileRow(n, f, review)) : []),
+  ].join("");
+}
+
+function fileRow(n: WsNode, f: ReviewFile, review: CardReview): string {
+  const folder = dirname(f.path);
+  const hover = f.path === f.oldPath ? f.path : `${f.oldPath} → ${f.path}`;
+  const current = rowKey(f) === review.current ? ` aria-current="true"` : "";
+  return [
+    `<div class="file">${tickBox(n, f, f.path, review.ticks.has(f.changeId))}`,
+    `<button type="button" ${rowClick("review-file", n, f)} title="${esc(hover)}"${current}>${esc(basename(f.path))}`,
+    folder === "." ? "" : ` <span class="dim">${esc(folder)}</span>`,
+    `</button><span class="${colorClass(statusColor(f.status))}">${esc(f.status)}</span></div>`,
+  ].join("");
+}
+
 function workspaceCard(n: WsNode, active: boolean, o: RenderOptions = {}, clicked = false): string {
   const card = n.card;
   if (!card) return "";
@@ -191,10 +287,6 @@ function workspaceCard(n: WsNode, active: boolean, o: RenderOptions = {}, clicke
       : card.needsYou
         ? action("button", "sandbox.openTerminal", n.id, "Answer in terminal", ` class="primary"`)
         : action("button", "sandbox.openTerminal", n.id, "Open terminal");
-  const review =
-    card.action === "start"
-      ? ""
-      : action("button", "sandbox.reviewCommits", n.id, "Review commits");
   return [
     `<article class="card${active ? " in-terminal" : ""}" id="ws-${esc(n.id)}"${context(n)}>`,
     `<div class="row">${clicked ? collapse(n) : ""}${name}<span class="${colorClass(n.icon.color)}">${esc(card.state)}</span>${active ? CHIP : ""}</div>`,
@@ -215,15 +307,16 @@ function workspaceCard(n: WsNode, active: boolean, o: RenderOptions = {}, clicke
           )
           .join("")}</div>`
       : "",
-    `<div class="row">${open}${card.action ? action("button", SESSION_BUTTON[card.action][0], n.id, SESSION_BUTTON[card.action][1]) : ""}${review}</div>`,
+    `<div class="row">${open}${card.action ? action("button", SESSION_BUTTON[card.action][0], n.id, SESSION_BUTTON[card.action][1]) : ""}</div>`,
+    reviewSection(n, reviewOf(n, o)),
     "</article>",
   ].join("");
 }
 
-/** One line when there are many, unless it is the active terminal's, needs you, or a click opened it. */
+/** One line when there are many, unless it is the active terminal's, needs you, or a click opened it or its review. */
 function drawWorkspace(n: WsNode, many: boolean, active: boolean, o: RenderOptions): string {
   const slim = many && !active && !n.card?.needsYou;
-  const clicked = slim && o.opened?.has(n.id) === true;
+  const clicked = slim && (o.opened?.has(n.id) === true || reviewOf(n, o)?.open === true);
   return slim && !clicked ? slimCard(n) : workspaceCard(n, active, o, clicked);
 }
 
@@ -260,6 +353,8 @@ export interface RenderOptions {
   opened?: ReadonlySet<string>;
   /** ACP relay (spike): the latest activity the daemon pushed, by workspace name. */
   live?: ReadonlyMap<string, AcpActivity>;
+  /** Each card's review, by workspace path. */
+  reviews?: ReadonlyMap<string, CardReview>;
   /** The clock {@link liveLine} ages lines against; tests pin it. */
   now?: number;
 }
@@ -299,7 +394,9 @@ function strip(s: StatusStrip | undefined, hidden: number): string {
 
 export function renderCards(nodes: WsNode[], o: RenderOptions = {}): string {
   const t = o.inTerminal;
-  const shown = o.hideMerged ? nodes.filter((n) => !hiddenByToggle(n)) : nodes;
+  const shown = o.hideMerged
+    ? nodes.filter((n) => !hiddenByToggle(n) || reviewOf(n, o)?.open)
+    : nodes;
   const many = shown.filter((n) => n.kind === "workspace").length >= COLLAPSE_AT;
   // The counts still read every workspace, hidden or not.
   return [

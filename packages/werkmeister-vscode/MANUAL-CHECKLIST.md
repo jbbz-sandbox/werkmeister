@@ -258,13 +258,16 @@ status and progress bar: click it to see the rest.
   started has only ▶ Start work, no Open terminal (SW-1052): click it and a `claude <workspace>` terminal opens
   with the starting prompt already sent. A live run has ⏸ Pause, which holds the session and freezes
   its containers, and becomes ▶ Resume once the workspace reads Paused.
-- **Review commits (SW-1642).** The fixture dev host's `sw-201-…` and `sw-203-billing` have branches to
-  review. Press **Review commits** on `sw-201-…`: a Review list opens under the cards with three commits,
-  none of them "main only", its heading ending `0 of 3`. Open `SW-2 …`: its files carry a green A, a red D
-  and an R. Click one: its diff opens, and its row is selected. The diff's title bar has ‹, › and ✓: ✓ ticks
-  the row and opens the next file, and the heading counts a commit once all its files are ticked. Tick a
-  commit: its files tick too. Press it on `sw-203-billing`: `api` and `web` each head their commits. ✕ closes
-  the list. Reload the window and review `sw-201-…` again: the ticks are still there.
+- **Review commits (SW-1642, SW-1749).** In the fixture dev host, the cards of `sw-201-…` and `sw-203-billing`
+  end with a `› Review commits  0 of 3` line (`0 of 6` on the second); no other card has one. Click it on `sw-201-…`: three commits
+  open in the card, none of them "main only". Click `SW-2 …`: its files carry a green A, a red D and an R. Click
+  one: its diff opens, and its row is highlighted. The diff's title bar has ‹, › and ✓: ✓ ticks the row and opens
+  the next file, the highlight follows, and the line counts a commit once all its files are ticked. Tick a commit:
+  its files tick too. With Tab, Enter and Space alone: unfold a commit, open a file, tick it. Scroll down a little and
+  wait 30 s: the review is still open at the same place. Click the line on `sw-203-billing`: `api` and `web` each
+  head their commits, and the review on `sw-201-…` closes. Click the line again: it closes. Commit in a
+  workspace that had no commits (the dev host prints the folder) and open its card: the line is there within about
+  5 s, with no reload. Reload the window and open `sw-201-…` again: the ticks are still there.
 - **Status strip (SW-1009).** At the default side bar width (about 300px) the top of the view is one strip
   of at most 2 rows: chips such as `● 2 need you · 12 min`, `1 running` or `infra: caddy down` (only those
   above zero), then `host 32% · features 0.5 of 10 cores` with a two-tone meter. Hover the host text: the

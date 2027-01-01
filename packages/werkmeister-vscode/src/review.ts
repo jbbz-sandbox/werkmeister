@@ -6,6 +6,7 @@
 
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { childEnv } from "werkmeister-core";
@@ -47,12 +48,15 @@ export interface ReviewFile {
   changeId: string;
 }
 
-/** No shell: a path or branch name is only ever an argument. */
-async function git(dir: string, ...args: string[]): Promise<Buffer> {
+/**
+ * No shell: a path or branch name is only ever an argument. No lazy fetch: this runs without a click, and a
+ * planted partial-clone config would make the fetch run its command.
+ */
+async function git(dir: string, args: string[]): Promise<Buffer> {
   const { stdout } = await promisify(execFile)("git", ["-C", dir, ...args], {
     encoding: "buffer",
     maxBuffer: 64 * 1024 * 1024,
-    env: childEnv(),
+    env: { ...childEnv(), GIT_NO_LAZY_FETCH: "1" },
   });
   return stdout;
 }
@@ -99,7 +103,7 @@ export async function loadReview(workspace: string): Promise<ReviewRepo[]> {
         const range = `${base ? `origin/${base}` : await originBase(dir)}..HEAD`;
         const log = ["log", "--reverse", "--no-merges", "--raw", "-z", "--no-abbrev", "-M"];
         const plain = ["--no-color", "--no-show-signature", "--format=%x01%H%x00%B%x00"];
-        r.commits = parseLog((await git(dir, ...log, ...plain, range, "--")).toString(), r);
+        r.commits = parseLog((await git(dir, [...log, ...plain, range, "--"])).toString(), r);
       } catch (e) {
         r.error = String((e as { stderr?: Buffer }).stderr ?? "").trim() || (e as Error).message;
       }
@@ -108,8 +112,94 @@ export async function loadReview(workspace: string): Promise<ReviewRepo[]> {
   );
 }
 
+/** What git last said about each workspace's branch, read again only when the branch moved. */
+export class BranchReviews {
+  readonly repos = new Map<string, ReviewRepo[]>();
+  /** Each worktree's `logs/HEAD`, which git appends to on every commit, amend, reset and rebase. */
+  private readonly logs = new Map<string, string>();
+  /** Per workspace, its worktrees and their logs' size and time at the last read. */
+  private readonly stamps = new Map<string, string>();
+  private checking = false;
+  /** *all* was asked for during a check, so the next one does it. */
+  private missedAll = false;
+
+  async read(workspace: string): Promise<void> {
+    this.repos.set(workspace, await loadReview(workspace));
+  }
+
+  /**
+   * Reads the workspaces whose branch moved since the last check, or every one with *all*, and drops
+   * those neither listed nor on disk. Returns whether anything was read or dropped.
+   */
+  async check(workspaces: string[], all = false): Promise<boolean> {
+    if (this.checking) {
+      this.missedAll ||= all;
+      return false;
+    }
+    this.checking = true;
+    const every = all || this.missedAll;
+    this.missedAll = false;
+    let changed = false;
+    try {
+      // The list can be older than a workspace whose review is open, so its folder has to be gone too.
+      const dropped = (w: string) => !workspaces.includes(w) && !existsSync(w);
+      for (const gone of [...this.repos.keys()].filter(dropped)) {
+        this.repos.delete(gone);
+        this.stamps.delete(gone);
+        changed = true;
+      }
+      for (const workspace of workspaces) {
+        // Taken before the read, so a commit made in between is caught next time.
+        const stamp = await this.stamp(workspace);
+        if (!every && stamp === this.stamps.get(workspace)) continue;
+        await this.read(workspace);
+        this.stamps.set(workspace, stamp);
+        changed = true;
+      }
+      return changed;
+    } finally {
+      this.checking = false;
+    }
+  }
+
+  private async stamp(workspace: string): Promise<string> {
+    const worktrees = await listRepoWorktrees(workspace);
+    const each = worktrees.map(async ({ dir }) => `${dir}\0${await this.logStamp(dir)}`);
+    return (await Promise.all(each)).join("\0");
+  }
+
+  // shortcut: a repo with reflogs turned off is read only when the view is shown or its review opens;
+  // compare `git rev-parse HEAD` too if anyone turns them off.
+  private async logStamp(dir: string): Promise<string> {
+    try {
+      const ask = ["rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"];
+      const log = this.logs.get(dir) ?? (await git(dir, ask)).toString().trimEnd();
+      const { size, mtimeMs } = await stat(log);
+      this.logs.set(dir, log);
+      return `${size} ${mtimeMs}`;
+    } catch {
+      this.logs.delete(dir);
+      return "";
+    }
+  }
+}
+
 export const filesOf = (repos: ReviewRepo[]): ReviewFile[] =>
   repos.flatMap((r) => r.commits.flatMap((c) => c.files));
+
+/** Commits to look at, or the reason git could not list them. */
+export const hasReview = (repos: ReviewRepo[] = []): boolean =>
+  repos.some((r) => r.error || r.commits.length);
+
+/** Names a row on the card. Not an index: the list can change between a draw and a click. */
+export const rowKey = (node: ReviewCommit | ReviewFile): string =>
+  node.kind === "commit" ? `${node.repo.repo}/${node.sha}` : `${rowKey(node.commit)}/${node.path}`;
+
+/** The theme colour of a file's letter. */
+export function statusColor(status: string): string {
+  const kind = { A: "added", D: "deleted", R: "renamed" }[status] ?? "modified";
+  return `gitDecoration.${kind}ResourceForeground`;
+}
 
 /** `SW-1310`, else the short commit id. */
 export const commitLabel = (c: ReviewCommit): string =>
@@ -132,7 +222,7 @@ export async function readBlob(
   if (/^0+$/.test(oid)) return Buffer.alloc(0);
   // A submodule: the id is a commit of that repo, so there is no blob here to read.
   if (mode === "160000") return Buffer.from(`Subproject commit ${oid}\n`);
-  return git(dir, "cat-file", "blob", oid);
+  return git(dir, ["cat-file", "blob", oid]);
 }
 
 /** The part of `vscode.Memento` the ticks use. */

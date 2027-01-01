@@ -49,6 +49,29 @@ a:focus-visible,button:focus-visible{outline:1px solid var(--vscode-focusBorder)
 .notice{margin:0 12px 8px;font-size:12px}
 /* SW-1508: the row wraps between links, never inside "01 decisions.md". */
 .outputs a{white-space:nowrap}
+/* SW-1749: the review at the foot of a card; long names wrap, the counts and letters keep their column. */
+.review{display:flex;flex-direction:column;gap:2px;margin-top:6px;padding-top:4px;border-top:1px solid color-mix(in srgb,var(--vscode-foreground) 18%,transparent)}
+.review button,.review .line{flex:1;min-width:0;margin:0;padding:2px 4px;border:0;background:none;color:inherit;text-align:left}
+.review .line{display:flex;gap:0 8px;align-items:baseline}
+.review button:hover{background:var(--vscode-list-hoverBackground)}
+.review .grow{flex:1;min-width:0}
+.review .line .dim{white-space:nowrap}
+.review .repo{margin-top:4px;font-weight:600}
+.commit,.file{display:flex;align-items:baseline;gap:4px}
+.file{padding:0 4px 0 29px}
+/* Drawn here: the browser's own box is white in a dark theme. */
+.review input{appearance:none;box-sizing:border-box;flex:none;display:grid;place-content:center;width:15px;height:15px;margin:0;align-self:center;border:1px solid var(--vscode-checkbox-border);border-radius:3px;background:var(--vscode-checkbox-background);cursor:pointer}
+.review input:checked{border-color:var(--vscode-button-background);background:var(--vscode-button-background)}
+.review input:checked::before{content:"";width:3px;height:7px;border:solid var(--vscode-button-foreground);border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
+.fold{align-self:stretch;display:flex;padding:0 2px 0 1px;cursor:pointer}
+.chevron.right{transform:translateX(-2px) rotate(-45deg)}
+.file:has([aria-current]){background:var(--vscode-list-activeSelectionBackground);color:var(--vscode-list-activeSelectionForeground);outline:1px solid var(--vscode-contrastActiveBorder,transparent)}
+/* On the selection colour, a light theme's hover and dim colours can't be read. */
+.file [aria-current]:hover{background:none}
+.file [aria-current] .dim{color:inherit}
+/* Clears the pinned strip when a step scrolls its row into view. */
+.review button{scroll-margin:60px 0 8px}
+.review input:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:1px}
 /* SW-1009: the strip stays pinned while the cards scroll under it; 2 rows at most: chips scroll sideways rather than wrap. */
 .strip{position:sticky;top:0;z-index:1;margin:0 0 8px;padding:4px 12px;background:var(--vscode-sideBar-background);display:flex;flex-direction:column;gap:2px}
 .strip .host{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}

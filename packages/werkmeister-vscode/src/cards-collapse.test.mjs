@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CARD_COMMANDS, renderCards } from "../out/cards.js";
+import { reviewRepo } from "../scripts/snapshot-fixture.mjs";
 
 const node = (name, card = {}) => ({
   kind: "workspace",
@@ -81,6 +82,33 @@ test("cards hidden by the toggle and rows that are no workspace don't count", ()
   const nodes = [legend, ...many(6), node("m", { waitingRelease: true })];
   assert.deepEqual(slim(renderCards(nodes, { hideMerged: true })), []);
   assert.equal(slim(renderCards(nodes)).length, 7);
+});
+
+test("SW-1749: an open review keeps its card whole and in sight; a closed one waits for the card to open", () => {
+  const review = (open) => ({
+    hideMerged: true,
+    reviews: new Map([
+      [
+        "/ws/m",
+        {
+          repos: [reviewRepo("api", [["aaaaaaaaaa", "SW-1 one", [["M", "a.py"]]]])],
+          ticks: new Set(),
+          open,
+          openCommits: new Set(["api/aaaaaaaaaa"]),
+        },
+      ],
+    ]),
+  });
+  const nodes = [...many(7), node("m", { waitingRelease: true })];
+  assert.doesNotMatch(renderCards(nodes, review(false)), /ws-m/);
+  assert.doesNotMatch(
+    renderCards(nodes, { ...review(false), hideMerged: false }),
+    /Review commits/,
+  );
+  const html = renderCards(nodes, review(true));
+  assert.equal(slim(html).length, 7);
+  assert.match(html, /aria-label="Collapse m".*SW-1 one.*a\.py/s);
+  assert.equal(renderCards(nodes, review(true)), html);
 });
 
 test("a name is escaped in the line too", () => {

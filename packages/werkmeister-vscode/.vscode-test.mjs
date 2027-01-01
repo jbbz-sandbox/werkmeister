@@ -26,7 +26,7 @@ export default defineConfig({
   env: {
     WERKMEISTER_ROOT: "/tmp/werkmeister-inherited-root",
     WERKMEISTER_BIN: undefined,
-    // Opening the Review list (SW-1642) shows the cards beside it, which would read the developer's daemon.
+    // Review Commits (SW-1642) brings the cards on screen, which would read the developer's daemon.
     WERKMEISTER_HOST: "http://127.0.0.1:1",
   },
   mocha: {

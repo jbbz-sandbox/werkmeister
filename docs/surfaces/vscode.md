@@ -38,15 +38,17 @@ Resuming a workspace from an agent (`claude-resume`) follows the same rules, and
 
 You can review a workspace's branch before it has a PR, one commit and one file at a time. Nothing is fetched or pushed, and the workspace's folder does not have to be open.
 
-1. Press **Review commits** on the workspace's card. A **Review** list opens under the cards, with the branch's own commits, oldest first. Commits that are only on the base branch are left out, and so are merge commits.
-2. Open a commit and click a file. Its diff opens, read-only.
+1. When a workspace's branch has commits of its own, its card ends with a **Review commits** line and how many you have reviewed. Click it: the commits open in the card, oldest first. Commits that are only on the base branch are left out, and so are merge commits.
+2. Click a commit to see its files, and a file to open its diff, read-only.
 3. In the diff's title bar, **‹** and **›** open the previous and next file, carrying on into the next commit. **✓** marks the file as reviewed and opens the next one.
 
-The checkboxes in the list do the same as **✓**; the one on a commit marks all its files. They are kept between sessions, on this machine. A checkbox clears by itself when that file's change is different after a fix or a rebase, so you only read what is new.
+One review is open at a time. The list follows new commits by itself, within a few seconds. Click the line again to close it.
+
+The checkboxes in the card's list do the same as **✓**; the one on a commit marks all its files. They are kept between sessions, on this machine. A checkbox clears by itself when that file's change is different after a fix or a rebase, so you only read what is new.
 
 A workspace with more than one code worktree shows a heading for each repo.
 
-The base branch is the `base:` in the workspace's PR file, else the repo's default branch, as last fetched. Changes that are not committed do not show. After a new commit, press **↻** in the Review title bar; **✕** closes the list.
+The base branch is the `base:` in the workspace's PR file, else the repo's default branch, as last fetched. Changes that are not committed do not show.
 
 ## Live activity from an ACP chat panel (experimental)
 
