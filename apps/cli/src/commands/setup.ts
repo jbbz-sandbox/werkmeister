@@ -224,7 +224,7 @@ async function configureMachine(interactive: boolean): Promise<Answers> {
             label: "Harness for calls with no workspace (refine, issue forms, detect --assist)",
             help: "Claude Code is not on PATH. New workspaces still start on Claude unless told otherwise.",
             acceptEmpty: false,
-            pattern: `(${choices.join("|")})`,
+            pattern: `(${choices.join("|")})$`,
             choicesFn: () => choices,
           },
         ],
