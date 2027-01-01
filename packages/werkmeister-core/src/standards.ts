@@ -974,7 +974,11 @@ markdown.normalizeLink = (target) => target;
 /** The target of each link and image in *body*. */
 function linkTargets(body: string): string[] {
   // The parser has no footnotes: it would read `[^1]: Deprecated` as a link to `Deprecated`.
-  const text = body.replace(/^( *)\[\^(?=[^\]\n]+\]:)/gm, "$1\\[^");
+  // It starts a line, after any quote and list markers.
+  const text = body.replace(
+    /^((?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*)\[\^(?=[^\]\n]+\]:)/gm,
+    "$1\\[^",
+  );
   return markdown
     .parse(text, {})
     .flatMap((block) => block.children ?? [])
