@@ -101,6 +101,8 @@ done
 ${Object.entries(env)
   .map(([name, value]) => `export ${name}=${quoted(value ?? "")}`)
   .join("\n")}
+# --detach is dropped above, so the CLI must not remind the agent to add it.
+export WERKMEISTER_NO_DETACH_REMINDER=1
 if [ "$1" = internal ]; then
   input=$(cat)
   printf '%s' "$input" | ${quoted(process.execPath)} -e ${quoted(HOOK_FOLDER)} ${quoted(workspace)} 2>/dev/null || refuse "$@"
