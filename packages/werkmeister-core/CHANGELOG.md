@@ -1,5 +1,19 @@
 # sandbox-core
 
+## 0.151.0
+
+### Minor Changes
+
+- 0592e49: An autonomous ICM run on Claude Code now goes on in one new session just before the build stage: the stage before it ends its turn and werkmeister's Stop hook opens the next one, in the same tmux session on Linux. A run with human checks is always offered a new session there. Applies to workspaces created or re-initialised after this release.
+- c9c23e0: `werkmeister standards check` now exits 1 when a relative link in a standard points at nothing or leaves its repo; before, it only warned. In `checkStandards`, the message moves from `warnings` to `errors`. If the check starts to fail for you, pull your standards repo or fix the links it names. It also reads links as GitHub does: URL-encoded targets and targets that start at the repo's root with `/` resolve, and a link after an odd backtick or a code block in a list is no longer missed. Generated `w9r-*` skills now read every relative link from the standard's own folder, and leave `#anchor` and `mailto:` links as they are.
+- da2c9a9: A session that passes 60% of its context window is now warned once, mid-stage too, and `werkmeister workspace context` marks the running session.
+
+### Patch Changes
+
+- 7c3a2a9: PR rule 5 and the ICM fix stage now say to run the tests of each package that uses the changed code before a fix is pushed to an open PR.
+- cea4054: The ICM review step's brief now asks about dependencies that are down, overlapping calls, the state files written and tests that could not fail, and covers a whole kind of finding after it shows up twice.
+- d40a423: ICM stage contracts now say to commit the stage's output on the record branch before every stop for the person, and before asking them to run something.
+
 ## 0.150.0
 
 ### Minor Changes
