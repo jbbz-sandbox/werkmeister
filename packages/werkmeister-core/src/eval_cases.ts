@@ -275,7 +275,7 @@ function sampleProblems(
 }
 
 /** Everything under *dir*. readdirSync's own `recursive` follows a symlink to a folder: out of the tree, or round in circles. */
-const listAll = (dir: string): fs.Dirent[] =>
+export const listAll = (dir: string): fs.Dirent[] =>
   fs
     .readdirSync(dir, { withFileTypes: true })
     .flatMap((e) => (e.isDirectory() ? [e, ...listAll(path.join(dir, e.name))] : [e]));

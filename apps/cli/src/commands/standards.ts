@@ -17,6 +17,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isFixture } from "werkmeister-core/config";
+import { listAll } from "werkmeister-core/eval_cases";
 import { standardsDirPath, standardsDirProblem } from "werkmeister-core/global_config";
 import { findRecordRoot } from "werkmeister-core/pr_guard";
 import {
@@ -42,8 +43,7 @@ function fixtureRefusal(tree: string): string | null {
 /** The loader follows links, and prints the file names it finds; `check` also names the keys of projects.yaml. */
 function symlinkRefusal(tree: string): string | null {
   if (!fs.statSync(tree, { throwIfNoEntry: false })?.isDirectory()) return null;
-  const entries = fs.readdirSync(tree, { recursive: true, withFileTypes: true });
-  return entries.some((e) => e.isSymbolicLink())
+  return listAll(tree).some((e) => e.isSymbolicLink())
     ? `${tree} holds a symlink, which could lead out of the workspace`
     : null;
 }
