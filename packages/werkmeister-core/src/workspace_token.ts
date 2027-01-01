@@ -54,6 +54,37 @@ export function mintWorkspaceToken(name: string, workspaceRoot: string): string 
   return token;
 }
 
+/** The one token that reads every relayed conversation on the daemon's `/ahp`, and opens nothing else (SW-1645). */
+function ahpTokenFile(): string {
+  return path.join(sandboxHome(), "ahp-token");
+}
+
+/** Null until `werkmeister daemon ahp-url` has made one. */
+export function readAhpToken(): string | null {
+  try {
+    return fs.readFileSync(ahpTokenFile(), "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The `/ahp` token, made when there is none or *replace* is set. */
+export function mintAhpToken(replace = false): string {
+  const file = ahpTokenFile();
+  const existing = replace ? null : readAhpToken();
+  if (existing) {
+    fs.chmodSync(file, 0o600);
+    return existing;
+  }
+  const token = randomBytes(32).toString("hex");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  // Renamed into place, so the daemon, which reads it at any moment, never sees half a token.
+  const partial = `${file}.${process.pid}`;
+  fs.writeFileSync(partial, `${token}\n`, { mode: 0o600 });
+  fs.renameSync(partial, file);
+  return token;
+}
+
 /**
  * Deletes a workspace's daemon token (`~/.werkmeister/tokens/<name>`), so the
  * werkmeister daemon stops accepting calls made with it. Containers in that

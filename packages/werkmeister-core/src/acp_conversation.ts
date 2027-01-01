@@ -20,6 +20,8 @@ export type AcpEntryBody = { id: string } & (
       /** Absent while the person has not answered. */
       outcome?: { outcome: "cancelled" } | { outcome: "selected"; optionId: string };
     }
+  /** The agent stopped working on a prompt, or a loaded session finished replaying. */
+  | { type: "turn-end"; reason: "finished" | "cancelled" | "failed" }
   /** The session was loaded again: forget what came before, the agent replays it. */
   | { type: "reset" }
 );

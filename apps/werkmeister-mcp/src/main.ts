@@ -44,6 +44,7 @@ import { ownScheduler } from "werkmeister-core/scheduler_client";
 import { readQueue } from "werkmeister-core/scheduler_state";
 import { DAEMON_LABEL, DAEMON_SUPERVISOR_ENV } from "werkmeister-core/web_servers";
 import { activitiesOf, createAcpHub, entriesOf } from "./acp_hub.js";
+import { attachAhpHost } from "./ahp_host.js";
 import { createEventHub } from "./event_hub.js";
 import { sqsBrokerSource, sqsSource, startGithubIngest } from "./github_ingest.js";
 import { resolveFeature, SCOPE_HEADER } from "./lib/feature.js";
@@ -132,8 +133,9 @@ async function startHttp(): Promise<void> {
       process.env[DAEMON_SUPERVISOR_ENV] === "systemd"
         ? () => {
             httpServer.close(() => process.exit(0));
-            // Only uncounted log follows can be left open here; close() would wait on them forever.
+            // close() would wait forever on uncounted log follows, and on WebSockets, which the next line skips.
             httpServer.closeAllConnections();
+            ahp.close();
           }
         : undefined,
     log: (msg) => console.error(`[werkmeister-mcp] ${msg}`),
@@ -477,8 +479,17 @@ async function startHttp(): Promise<void> {
     process.exit(1);
   });
 
+  // Checks its own tokens and Origin: an upgrade request never reaches Express.
+  const ahp = attachAhpHost({
+    server: httpServer,
+    hub: acp,
+    tickMs: Math.min(HEARTBEAT_MS, 30_000),
+    backlogMax: ACP_BACKLOG_MAX,
+  });
+
   const shutdown = () => {
     httpServer.close(() => process.exit(0));
+    ahp.close();
     // An open VS Code view holds two for good, and `daemon restart` gives up after 15 s.
     for (const res of openStreams) res.destroy();
   };

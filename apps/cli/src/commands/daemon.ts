@@ -1,18 +1,28 @@
 /**
- * werkmeister daemon <status|install|uninstall|restart>
+ * werkmeister daemon <status|install|uninstall|restart|ahp-url>
  *
  * The host daemon (SW-184: the MCP server on port 3002), kept up by launchd on
  * macOS and a systemd user unit on Linux. `install` is the same step `machine setup` runs when the person says yes.
  */
 
-import { buildOf, daemonStatus } from "werkmeister-core/daemon_client";
+import { buildOf, daemonStatus, daemonUrl } from "werkmeister-core/daemon_client";
 import { syncDaemonAgent, uninstallDaemonAgent } from "werkmeister-core/machine_setup";
 import { appEntryPath, MCP, restart, serves, status } from "werkmeister-core/web_servers";
+import { mintAhpToken } from "werkmeister-core/workspace_token";
 import { Colors } from "../lib/config.js";
 
 export async function run(args: Record<string, unknown>): Promise<void> {
-  const action = args.action as "status" | "install" | "uninstall" | "restart";
+  const action = args.action as "status" | "install" | "uninstall" | "restart" | "ahp-url";
   if (action === "restart") return restart(MCP);
+  if (action === "ahp-url") {
+    const token = mintAhpToken(Boolean(args.new_token));
+    console.log(`${daemonUrl().replace(/^http/, "ws")}/ahp?tkn=${token}`);
+    console.error(
+      `Paste this into VS Code's Agents window: "Sessions: Add WebSocket Host...". ` +
+        "It lets the reader see every relayed conversation; --new-token replaces it.",
+    );
+    return;
+  }
   const steps =
     action === "uninstall"
       ? [uninstallDaemonAgent()]

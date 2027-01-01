@@ -12,7 +12,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { sandboxHome } from "werkmeister-core/config";
-import { tokensDir } from "werkmeister-core/workspace_token";
+import { readAhpToken, tokensDir } from "werkmeister-core/workspace_token";
 
 export function tokenPath(): string {
   return path.join(sandboxHome(), "mcp-token");
@@ -69,15 +69,33 @@ export function authorized(header: string | undefined, token: string): boolean {
 
 export type Scope = { scope: "machine" } | { scope: "workspace"; name: string };
 
+/** Not a {@link Scope}, so no route that checks for `machine` can take it (SW-1645). */
+export type AhpScope = { scope: "ahp" } | Extract<Scope, { scope: "workspace" }>;
+
 /**
  * Who a request is (SW-184): the machine token is the host; a per-workspace token from
  * `~/.werkmeister/tokens/` is that one workspace; anything else is nobody.
- *
+ */
+export function scopeOf(header: string | undefined, token: string): Scope | null {
+  return authorized(header, token) ? { scope: "machine" } : workspaceScopeOf(header);
+}
+
+/**
+ * Who a connection to `/ahp` is. The machine token is nobody here: VS Code keeps the address it is
+ * given as plain text in settings.json, and that token starts and stops workspaces.
+ */
+export function ahpScopeOf(header: string | undefined): AhpScope | null {
+  const token = readAhpToken();
+  return token && authorized(header, token) ? { scope: "ahp" } : workspaceScopeOf(header);
+}
+
+/**
  * ponytail: reads every token file per request (one per open workspace, ~10);
  * cache by directory mtime if workspace counts grow.
  */
-export function scopeOf(header: string | undefined, token: string): Scope | null {
-  if (authorized(header, token)) return { scope: "machine" };
+function workspaceScopeOf(
+  header: string | undefined,
+): Extract<Scope, { scope: "workspace" }> | null {
   if (header === undefined) return null;
   let names: string[];
   try {

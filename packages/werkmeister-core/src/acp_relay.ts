@@ -77,6 +77,8 @@ export interface AcpReader {
   client(line: string): void;
   /** One line the agent sent the client. */
   agent(line: string): void;
+  /** The agent exited: ends the turns it left open. */
+  close(): void;
 }
 
 function oneLine(text: string): string {
@@ -157,6 +159,10 @@ class AcpStreamReader implements AcpReader {
     if (!msg) return;
     this.agentActivity(msg);
     this.conversation?.agent(msg);
+  }
+
+  close(): void {
+    this.conversation?.close();
   }
 
   private clientActivity(msg: Rpc): void {
@@ -391,6 +397,11 @@ export function runAcpRelay(opts: AcpRelayOptions): Promise<number> {
     const finish = (code: number) => {
       for (const [sig, fn] of signals) process.off(sig, fn);
       opts.input.unpipe(child.stdin);
+      try {
+        reader.close();
+      } catch {
+        // As above: the exit code must still reach the client.
+      }
       resolve(code);
     };
 

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cli } from "../dist/harness/autonomous_deny.js";
+import { AUTONOMOUS_DENY, cli } from "../dist/harness/autonomous_deny.js";
 import { autonomousRules, buildAllowRules } from "../dist/harness/claude/hooks_gen.js";
 import { ICM_TEMPLATES, stageGrants } from "../dist/strategies/icm_templates.js";
 import { claudeAllows } from "./fixtures.mjs";
@@ -12,6 +12,7 @@ import { claudeAllows } from "./fixtures.mjs";
 const REACHES_OUT = [
   "daemon restart",
   "daemon install",
+  "daemon ahp-url",
   "infra up",
   "infra restart",
   "infra down",
@@ -35,4 +36,8 @@ test("SW-1205: no base, ICM or autonomous allow rule reaches the daemon or share
       for (const cmd of REACHES_OUT)
         for (const call of [`${name} ${cmd}`, `${name} ${cmd} x`])
           assert.ok(!claudeAllows(rules, call), `${label}: ${call}`);
+});
+
+test("SW-1645: an unattended run may not print or replace the /ahp token", () => {
+  for (const rule of cli("daemon ahp-url:*")) assert.ok(AUTONOMOUS_DENY.includes(rule), rule);
 });

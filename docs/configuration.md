@@ -492,7 +492,7 @@ The `--exec-runs` asks always stay: with no ask, the pre-approved `with-fixture-
 acp_conversation: false      # default true
 ```
 
-Any value other than `true`, or a file that does not parse, also turns it off. The relay reads the key when it starts, so a change applies to the next session.
+Any value other than `true`, or a file that does not parse, also turns it off. The relay reads the key when it starts, so a change applies to the next session. With `false`, [VS Code's Agents window](surfaces/vscode.md#follow-sessions-in-the-agents-window) lists no sessions either.
 
 ### ~/.werkmeister/config.yaml: next_wave
 

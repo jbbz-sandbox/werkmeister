@@ -63,7 +63,7 @@ const TOKEN_PATTERNS = [
   /Basic [A-Za-z0-9+/=]{16,}/g,
 ];
 
-/** Values to scrub: each non-empty `secrets.env` value, the machine's `mcp-token`, and secret-named env values, these two of 8+ characters. Read per call: lines are rare at the default level, and the file can change under a long-lived daemon. */
+/** Values to scrub: each non-empty `secrets.env` value, the machine's `mcp-token` and `ahp-token`, and secret-named env values, these three of 8+ characters. Read per call: lines are rare at the default level, and the file can change under a long-lived daemon. */
 export function secretValues(): string[] {
   const out = new Set<string>();
   try {
@@ -75,10 +75,11 @@ export function secretValues(): string[] {
       if (v) out.add(v);
     }
   } catch {}
-  try {
-    const token = fs.readFileSync(path.join(sandboxHome(), "mcp-token"), "utf8").trim();
-    if (token.length >= 8) out.add(token);
-  } catch {}
+  for (const name of ["mcp-token", "ahp-token"])
+    try {
+      const token = fs.readFileSync(path.join(sandboxHome(), name), "utf8").trim();
+      if (token.length >= 8) out.add(token);
+    } catch {}
   for (const [k, v] of Object.entries(process.env))
     if (v && v.length >= 8 && ENV_SECRET.test(k)) out.add(v);
   return [...out].sort((a, b) => b.length - a.length);

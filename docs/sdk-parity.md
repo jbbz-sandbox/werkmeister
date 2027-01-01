@@ -156,6 +156,7 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `daemon install` | | excluded: installs this machine's launchd agent or systemd unit, a setup step |
 | `daemon uninstall` | | excluded: removes this machine's launchd agent or systemd unit, a setup step |
 | `daemon restart` | | excluded: restarts the daemon process the SDK talks to |
+| `daemon ahp-url` | | excluded: prints a secret address for a person to paste |
 | `metrics rebuild` | | excluded: a one-off backfill of this machine's event log, a setup step |
 | `start-args` | `startArgs` | |
 | `internal wait-load` | | excluded: the throttle `with-temp-home` runs before a command |

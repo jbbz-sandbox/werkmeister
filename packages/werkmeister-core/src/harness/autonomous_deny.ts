@@ -80,6 +80,8 @@ export const AUTONOMOUS_DENY = [
     "daemon install",
     "daemon uninstall",
     "daemon restart",
+    // Prints a token, and --new-token cuts off the person's VS Code (SW-1645).
+    "daemon ahp-url",
   ].flatMap((cmd) => cli(`${cmd}:*`)),
   ...["stop", "kill", "rm", "rmi", "compose down", "system prune", "volume rm", "network rm"].map(
     (cmd) => `Bash(docker ${cmd}:*)`,

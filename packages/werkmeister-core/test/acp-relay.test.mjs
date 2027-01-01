@@ -248,6 +248,40 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   );
 });
 
+test("an agent that exits mid-prompt ends the turn, and an emit that throws keeps the exit code", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acp-relay-"));
+  const agent = path.join(dir, "agent.mjs");
+  fs.writeFileSync(agent, `process.stdin.once("data", () => process.exit(3));\n`);
+  const run = (emitEntry) => {
+    const input = new PassThrough();
+    const done = runAcpRelay({
+      command: process.execPath,
+      args: [agent],
+      cwd: dir,
+      input,
+      output: new PassThrough(),
+      workspaceOf: () => "sw-1",
+      emit: () => {},
+      emitEntry,
+    });
+    const params = { sessionId: "s1", prompt: [{ type: "text", text: "hi" }] };
+    input.write(`${rpc({ id: 1, method: "session/prompt", params })}\n`);
+    return done;
+  };
+  const sent = [];
+  assert.equal(await run((e) => sent.push(e)), 3);
+  assert.deepEqual(
+    sent.map((e) => e.reason ?? e.text),
+    ["hi", "cancelled"],
+  );
+  assert.equal(
+    await run((e) => {
+      if (e.type === "turn-end") throw new Error("boom");
+    }),
+    3,
+  );
+});
+
 test("runAcpRelay exits 127 with a hint when the agent command is missing", async () => {
   const errors = [];
   const code = await runAcpRelay({

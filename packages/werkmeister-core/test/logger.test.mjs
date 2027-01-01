@@ -145,6 +145,8 @@ test("redaction: fields, secrets.env values, secret-named env values and token s
   const fromFile = "file-secret-value-1234";
   fs.mkdirSync(sandboxHome(), { recursive: true });
   fs.writeFileSync(path.join(sandboxHome(), "secrets.env"), `JIRA_API_TOKEN="${fromFile}"\n`);
+  const ahp = "c".repeat(64);
+  fs.writeFileSync(path.join(sandboxHome(), "ahp-token"), `${ahp}\n`);
   const fromEnv = "env-secret-value-5678";
   process.env.SW404_TEST_TOKEN = fromEnv;
   process.env.SW404_SHORT_KEY = "abc"; // under 8 characters: not treated as a secret
@@ -158,6 +160,7 @@ test("redaction: fields, secrets.env values, secret-named env values and token s
     ["headers", { headers: { authorization: "hdr-secret-123" } }, "hdr-secret-123"],
     ["nested headers", { req: { headers: { authorization: "hdr-secret-456" } } }, "hdr-secret-456"],
     ["secrets.env value", { detail: `got ${fromFile} back` }, fromFile],
+    ["ahp-token", { detail: `GET /ahp?tkn=${ahp}` }, ahp],
     ["env value", { err: new Error(`auth failed for ${fromEnv}`) }, fromEnv],
     ["stderr tail", { stderrTail: `fatal: ${gh} rejected` }, gh],
     ["aws key", { detail: `key ${aws}` }, aws],

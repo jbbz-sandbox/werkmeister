@@ -143,6 +143,26 @@ test("entry subscribers get each entry as posted; activity subscribers get none"
   assert.deepEqual(lines, []);
 });
 
+test("the hub keeps a turn's end, and entriesOf drops one with an unknown reason", () => {
+  const end = (reason) => ({
+    workspace: "sw-1",
+    sessionId: "s1",
+    id: "e",
+    at: 2,
+    type: "turn-end",
+    reason,
+  });
+  const out = entriesOf({ entries: [end("failed"), end("bored")] });
+  assert.deepEqual(out, [end("failed")]);
+  const hub = createAcpHub();
+  hub.publishEntry(said());
+  hub.publishEntry(out[0]);
+  assert.deepEqual(
+    hub.conversations()[0].entries.map((e) => e.type),
+    ["message", "turn-end"],
+  );
+});
+
 test("entriesOf keeps only well-formed entries from an untrusted body, without unknown fields", () => {
   const permission = {
     ...said(),

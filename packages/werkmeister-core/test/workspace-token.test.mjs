@@ -8,8 +8,15 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-const { mintWorkspaceToken, revokeWorkspaceToken, staleTokens, tokensDir, workspaceTokenFile } =
-  await import("../dist/workspace_token.js");
+const {
+  mintAhpToken,
+  mintWorkspaceToken,
+  readAhpToken,
+  revokeWorkspaceToken,
+  staleTokens,
+  tokensDir,
+  workspaceTokenFile,
+} = await import("../dist/workspace_token.js");
 const { WorkspaceError } = await import("../dist/errors.js");
 
 function withHome(fn) {
@@ -52,6 +59,26 @@ test("revoke deletes the host copy, so the daemon no longer knows the token", ()
     revokeWorkspaceToken("proj-a");
     assert.equal(fs.existsSync(path.join(tokensDir(), "proj-a")), false);
     revokeWorkspaceToken("proj-a"); // idempotent
+  });
+});
+
+test("the /ahp token is made once at 0600, reused, replaced on request, and a loose mode repaired", () => {
+  withHome((home) => {
+    const dir = path.join(home, ".werkmeister");
+    const file = path.join(dir, "ahp-token");
+    const mode = () => fs.statSync(file).mode & 0o777;
+    assert.equal(readAhpToken(), null);
+    const first = mintAhpToken();
+    assert.match(first, /^[0-9a-f]{64}$/);
+    assert.equal(mode(), 0o600);
+    fs.chmodSync(file, 0o644);
+    assert.equal(mintAhpToken(), first);
+    assert.equal(mode(), 0o600);
+    const second = mintAhpToken(true);
+    assert.notEqual(second, first);
+    assert.equal(readAhpToken(), second);
+    assert.equal(mode(), 0o600);
+    assert.deepEqual(fs.readdirSync(dir), ["ahp-token"]);
   });
 });
 

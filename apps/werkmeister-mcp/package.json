@@ -22,16 +22,19 @@
   },
   "dependencies": {
     "@aws-sdk/client-sqs": "^3.1164.0",
+    "@microsoft/agent-host-protocol": "1.1.0",
     "@modelcontextprotocol/ext-apps": "^1.7.0",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "express": "^5.1.0",
     "werkmeister-core": "workspace:*",
     "werkmeister-ui": "workspace:*",
+    "ws": "8.23.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.0",
+    "@types/ws": "8.18.2",
     "cross-env": "^10.1.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
