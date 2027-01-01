@@ -178,6 +178,8 @@ export function reduceSessionContext(
   const byTool = new Map<string, { count: number; estTokens: number }>();
   const results: SessionContext["largestResults"] = [];
   const requestRecords: RequestRecord[] = [];
+  // One response spans several lines, each repeating its usage (SW-1753).
+  const seen = new Set<string>();
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let e: {
@@ -185,7 +187,12 @@ export function reduceSessionContext(
       subtype?: string;
       timestamp?: string;
       compactMetadata?: { trigger?: string; preTokens?: number; postTokens?: number };
-      message?: { model?: string; usage?: Record<string, number>; content?: unknown };
+      message?: {
+        id?: string;
+        model?: string;
+        usage?: Record<string, number>;
+        content?: unknown;
+      };
     };
     try {
       e = JSON.parse(line);
@@ -203,6 +210,9 @@ export function reduceSessionContext(
       const u = e.message?.usage;
       const model = e.message?.model;
       if (!u || !model) continue;
+      const id = e.message?.id;
+      if (id && seen.has(id)) continue;
+      if (id) seen.add(id);
       models.set(model, (models.get(model) ?? 0) + 1);
       turns.push({
         tokens:
