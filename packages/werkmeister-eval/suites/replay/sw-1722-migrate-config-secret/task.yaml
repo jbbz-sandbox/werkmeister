@@ -1,0 +1,48 @@
+title: "machine migrate: a pre-rename config.yaml that doesn't parse can print the bad line, secret included"
+work_type: bugfix
+ticket: |
+  - **Type:** bug
+  - **Workspace:** sw-1314-infra-dry-run (03_implement review, filed from the post-mortem)
+  - **Severity:** minor
+  - **Area:** CLI (`werkmeister machine migrate`)
+  - **Status:** open
+
+  **Problem** (read from code, not run)
+
+  `workspacesRootBeforeMove` in `packages/werkmeister-core/src/migrate.ts` (line 187 on main at 1d515791) reads the pre-rename home's `config.yaml` with a plain `parseYaml` call. When that file doesn't parse, the parser's error quotes the bad line, and that line can hold a secret such as `jira.api_token`. A value that starts with `!` gives a parser warning that quotes it too.
+
+  SW-1314 fixed the same leak for the current `config.yaml`: `parseConfigFile()` in `packages/werkmeister-core/src/config.ts` reports the file, and the line and column when known, never the text. This call was left out because the dry run never reaches it.
+
+  **Expected**
+
+  `machine migrate` reports a `config.yaml` that doesn't parse without printing any of its text.
+
+  **To confirm**
+
+  With a temporary HOME whose `.sandbox/config.yaml` has a malformed line holding a made-up token, run `werkmeister machine migrate` and look for the token in its output.
+
+  **Suggested fix**
+
+  Read the file through `parseConfigFile()`.
+
+  **Evidence**
+
+  Record branch `ubuntu/sw-1314-infra-dry-run` of the workspace repo, `stages/03_implement/output/review.md`, round 3.
+
+  **Done when**
+
+  A test with a malformed pre-rename `config.yaml` shows that no text from the file is printed.
+replay:
+  issue: SW-1722
+  # Its move to In Progress. Cut from the text: a link to the pull request of SW-1314.
+  frozen_at: 2026-12-31T04:11:39Z
+  repo: https://github.com/jbbz-sandbox/werkmeister.git
+  commit: e2b5244e5dfbb9b246ca5002cdc40a7d11df2189
+  install: [pnpm, install, --frozen-lockfile, --filter, werkmeister-core...]
+  build: [pnpm, --filter, werkmeister-core, run, build]
+  test: "pnpm --filter werkmeister-core run build && cd packages/werkmeister-core && node --test 'test/migrate*.test.mjs'"
+hidden_tests: [hidden/packages/werkmeister-core/test/migrate-config-secret.test.mjs]
+hidden_test_count: 2
+must_change: [packages/werkmeister-core/src/migrate.ts]
+must_not_change: [package.json, pnpm-lock.yaml]
+standards: []

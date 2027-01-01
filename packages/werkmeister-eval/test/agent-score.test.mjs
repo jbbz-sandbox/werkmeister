@@ -304,9 +304,16 @@ test("the agent's command: connectors off, deny rules in, budget set, no caller 
   const dir = path.join(tmp, "command");
   const workspace = path.join(dir, "ws");
   const seen = path.join(dir, "seen.json");
+  // What `workspace init` allows in a repo with the CLI's source: the agent could edit that launcher.
+  const ownCli = [
+    "Bash(/w/with-temp-home /w/code/app/apps/cli/werkmeister:*)",
+    "Bash(/w/with-temp-home --no-wait /w/code/app/apps/cli/werkmeister:*)",
+    "Bash(/w/with-fixture-workspace:*)",
+  ];
+  const allow = ["Read", "Bash(git add:*)", ...ownCli];
   write(
     path.join(workspace, ".claude/settings.json"),
-    JSON.stringify({ permissions: { allow: ["Read", "Bash(git add:*)"], deny: ["Bash(npm:*)"] } }),
+    JSON.stringify({ permissions: { allow, deny: ["Bash(npm:*)"] } }),
   );
   const stub = path.join(dir, "stubs/claude");
   write(
@@ -349,7 +356,7 @@ console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false
   assert.equal(value("-p"), "-start; the run");
   assert.ok(argv.includes("--strict-mcp-config") && !argv.includes("--mcp-config"));
   assert.equal(value("--max-budget-usd"), "1.5");
-  assert.equal(value("--allowedTools"), "Read,Bash(git add:*)");
+  assert.equal(value("--allowedTools"), allow.join(","));
   assert.equal(value("--add-dir"), path.join(dir, "standards"));
   assert.match(
     argv[argv.indexOf("--add-dir") + 2],
@@ -359,11 +366,15 @@ console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false
   const denied = value("--disallowedTools").split(",");
   for (const rule of [
     "Bash(npm:*)",
+    "WebFetch",
+    "WebSearch",
     "Bash(werkmeister pr open:*)",
     "Bash(w9r pr push:*)",
     "Bash(w9r issue create:*)",
+    ...ownCli,
   ])
     assert.ok(denied.includes(rule), rule);
+  assert.ok(!denied.includes("Read"), "the other allowed rules stay allowed");
   assert.equal(cwd, workspace);
   assert.equal(env.HOME, path.join(dir, "home"));
   assert.equal(env.MARK, "a b'c");

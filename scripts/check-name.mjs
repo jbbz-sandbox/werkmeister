@@ -31,6 +31,8 @@ const SKIP = [
   /^packages\/werkmeister-eval\/standards-delivery\/results\/harness10\//,
   // SW-1723: each trial records the standards' own text, which says "sandbox".
   /^packages\/werkmeister-eval\/standards-delivery\/results\/runs\//,
+  // SW-1771: a replayed ticket keeps its text as it was written.
+  /^packages\/werkmeister-eval\/suites\/replay\/[^/]+\/task\.yaml$/,
 ];
 
 /** Names that keep "sandbox" on purpose, each with the SW-106 decision that keeps it. */

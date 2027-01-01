@@ -5,8 +5,10 @@ import path from "node:path";
 import { startFakeEngine } from "werkmeister-core/fixture_fakes";
 import { FIXTURE_FEATURE, type Fixture, seedFixture } from "werkmeister-core/fixture_workspace";
 import { TEMP_HOME_SCRIPT } from "werkmeister-core/temp_home";
+import { stringify } from "yaml";
 import { callerEnv, type Env, git, type Ran, runChild } from "./child.js";
 import { AgentEvalError } from "./errors.js";
+import { prepare } from "./start.js";
 import type { Task } from "./suite.js";
 
 /** The CLI build that runs the workspace, the gate and the agent's own `werkmeister` calls. */
@@ -109,19 +111,19 @@ exec ${quoted(path.join(build.root, "werkmeister"))} "$@"
 `;
 
 // The gate can run the tests twice. Tests that hang must fail their row before CLI_LIMIT_MS kills the whole gate.
-const SERVICES = `services:
-  app:
-    type: cli
-    repo: app
-    path: .
-    test: "node --test"
-    test_timeout: ${(0.4 * CLI_LIMIT_MS) / 1000}
-repos:
-  app:
-    services: [app]
-    path_mappings:
-      .: app
-`;
+const services = (test: string): string =>
+  stringify({
+    services: {
+      app: {
+        type: "cli",
+        repo: "app",
+        path: ".",
+        test,
+        test_timeout: (0.4 * CLI_LIMIT_MS) / 1000,
+      },
+    },
+    repos: { app: { services: ["app"], path_mappings: { ".": "app" } } },
+  });
 
 /** seedFixture's git reads the caller's own config, where commit signing would stop it. */
 function seed(...args: Parameters<typeof seedFixture>): Fixture {
@@ -179,6 +181,8 @@ export async function keepFirst(bin: string, env: Env, signal?: AbortSignal): Pr
 
 export async function openTask(o: {
   task: Task;
+  /** The folder with the task's start files, from `fetchStart`. */
+  start: string;
   build: Build;
   model: string;
   strategy: "icm" | "jit";
@@ -200,7 +204,7 @@ export async function openTask(o: {
   try {
     engine = await startFakeEngine(path.join(socketDir, "e.sock"), FIXTURE_FEATURE, bin);
     const fx = seed(root, {
-      services: SERVICES,
+      services: services(task.replay?.test ?? "node --test"),
       workspaceServices: ["app"],
       codeDir: true,
       running: [`${FIXTURE_FEATURE}-app`],
@@ -232,11 +236,13 @@ export async function openTask(o: {
       WERKMEISTER_NODE: process.execPath,
     };
     await keepFirst(bin, env, signal);
-    fs.cpSync(path.join(task.dir, "repo"), fx.repo, { recursive: true });
-    await git(fx.repo, env, "add", "-A");
+    fs.cpSync(o.start, fx.repo, { recursive: true, verbatimSymlinks: true });
+    // -f: a repo can track a file that its own .gitignore names.
+    await git(fx.repo, env, "add", "-A", "-f");
     await git(fx.repo, env, "commit", "-q", "-m", "app");
     await git(fx.repo, env, "push", "-q", "origin", "HEAD:main");
     await git(fx.repo, env, "fetch", "-q", "origin");
+    await prepare(task, fx.repo, env, signal);
 
     const cli = (args: string[], more: Env = {}) =>
       runChild(process.execPath, [path.join(build.root, "dist/main.js"), ...args], {

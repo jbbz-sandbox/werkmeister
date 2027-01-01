@@ -5,7 +5,7 @@ Evaluation suites for werkmeister, run against real agent CLIs. Private: it is n
 - **Agent runs** (SW-1491), in `src/agent/` and `suites/`: whole tickets, scored. The CLI bundles it as `werkmeister eval`. Method and scores: [Agent evals](../../docs/agent-evals.md).
 - **Standards delivery** (SW-1536), the rest of this page. Nothing in werkmeister imports it.
 
-An agent-run task is a folder in `suites/<suite>/`: `task.yaml` (its fields: `src/agent/suite.ts`), the start code in `repo/`, the tests the agent never sees in `hidden/`, and a `solution/` that the tests here check and the CLI doesn't ship.
+An agent-run task is a folder in `suites/<suite>/`: `task.yaml` (its fields: `src/agent/suite.ts`), the start code in `repo/`, the tests the agent never sees in `hidden/`, and a `solution/` that the tests here check and the CLI doesn't ship. A replayed ticket (SW-1771) has only `task.yaml` and `hidden/`: its `replay` key names the repo and the commit to start from. [How to add one](../../docs/agent-evals.md#add-a-ticket).
 
 Standards delivery measures whether a coding standard
 reaches the model before its first governed edit, and whether the code then follows it, across

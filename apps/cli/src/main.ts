@@ -1144,7 +1144,7 @@ const SPECS: CommandSpec[] = [
       // eval.test.ts compares the two.
       cmd
         .description("Run a suite's tickets with a real agent and score each run; spends money")
-        .argument("<suite>", "The suite's name: standard")
+        .argument("<suite>", "The suite's name: standard or replay")
         .requiredOption("--cap-usd <n>", "The most the whole run may spend, in US dollars", above0)
         .option("--harness <name>", "The agent to run: only claude (default: claude)")
         .option("--model <id>", "The agent's model (default: claude-sonnet-5-6)")
