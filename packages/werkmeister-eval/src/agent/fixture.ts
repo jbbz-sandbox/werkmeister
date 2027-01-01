@@ -243,6 +243,12 @@ export async function openTask(o: {
     await git(fx.repo, env, "push", "-q", "origin", "HEAD:main");
     await git(fx.repo, env, "fetch", "-q", "origin");
     await prepare(task, fx.repo, env, signal);
+    const left = (await git(fx.repo, env, "status", "--porcelain")).trimEnd();
+    if (left)
+      throw new AgentEvalError(
+        `the install or build changes files that git doesn't ignore, which would count as the agent's work:\n${left.slice(0, 2000)}`,
+        "EVAL_HARNESS",
+      );
 
     const cli = (args: string[], more: Env = {}) =>
       runChild(process.execPath, [path.join(build.root, "dist/main.js"), ...args], {
