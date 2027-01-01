@@ -12,7 +12,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { ProcError, run } from "./proc.js";
-import { recordGit } from "./record_git.js";
+import { CommitUnsure, recordIndex } from "./record_git.js";
 import { info, warn } from "./reporter.js";
 import { REPOS_DIR, repoDirs, repoRel, usesCodeDir } from "./workspace_layout.js";
 
@@ -84,10 +84,17 @@ const _GITIGNORE_GENERATED = [
 
 /** An ignore rule does not untrack a file an older init committed (compose.yml was). */
 function untrackRuntimeFiles(workspaceDir: string): void {
-  const git = recordGit(workspaceDir);
+  const git = recordIndex(workspaceDir);
   if (!git || "why" in git) return; // the record commit that follows says why
   const untrack = ["rm", "--cached", "--quiet", "--ignore-unmatch", "--", ...RUNTIME_FILES];
-  run(["git", "-C", workspaceDir, ...untrack, ...git.skip], { capture: true, pin: git.pin });
+  try {
+    run(["git", "-C", workspaceDir, ...untrack, ...git.skip], { capture: true, pin: git.pin });
+    git.save();
+  } catch (exc) {
+    warn(`Could not untrack the generated files in ${workspaceDir}: ${(exc as Error).message}`);
+  } finally {
+    git.close();
+  }
 }
 
 /**
@@ -486,24 +493,30 @@ export function worktreeIsDirty(dest: string): boolean {
 /**
  * Commit *paths* in the workspace at *dir* (every change when empty), on the record
  * branch. True when a commit was made. A plain-directory workspace (no `.git`), a `.git`
- * that isn't the workspace's own and a git failure all commit nothing; the last two are
- * warned, never thrown, because the caller's own job (init, up) has already succeeded.
+ * that isn't the workspace's own and a git failure all commit nothing (a git that ran out
+ * of time may have: {@link CommitUnsure}); the last two are warned, never thrown, because
+ * the caller's own job (init, up) has already succeeded.
  */
 export function commitRecord(dir: string, message: string, paths: string[] = []): boolean {
   const only = paths.length ? ["--", ...paths] : [];
+  let own: ReturnType<typeof recordIndex> = null;
   try {
-    const own = recordGit(dir);
+    own = recordIndex(dir);
     if (!own) return false;
     if ("why" in own) throw new Error(own.why);
+    const { pin, skip } = own;
     const git = (args: string[], check = true) =>
-      run(["git", "-C", dir, ...args], { capture: true, check, pin: own.pin });
-    git(["add", "-A", "--", ...(paths.length ? paths : ["."]), ...own.skip]);
+      run(["git", "-C", dir, ...args], { capture: true, check, pin });
+    git(["add", "-A", "--", ...(paths.length ? paths : ["."]), ...skip]);
     if (git(["diff", "--cached", "--quiet", ...only], false).status === 0) return false;
-    // --allow-empty: a commit that finds no change prints a status, which runs git in each submodule (SW-1731).
-    git(["commit", "-q", "--allow-empty", "-m", message, ...only]);
+    const notSaved = own.commit(message, paths);
+    if (notSaved) warn(`Committed ${message} in ${dir}, but ${notSaved}`);
     return true;
   } catch (exc) {
-    warn(`Could not commit ${message} in ${dir}: ${(exc as Error).message}`);
+    const what = exc instanceof CommitUnsure ? "Committing" : "Could not commit";
+    warn(`${what} ${message} in ${dir}: ${(exc as Error).message}`);
     return false;
+  } finally {
+    if (own && "close" in own) own.close();
   }
 }
