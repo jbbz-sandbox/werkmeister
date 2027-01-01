@@ -39,34 +39,36 @@ const RESULT_SCHEMA = {
 
 type AskOpts = { tools?: boolean };
 
+const disable = (...features: string[]) => features.flatMap((f) => ["--disable", f]);
+
 /**
- * Keeps a login in auth.json but leaves the user's tools out of a turn that reads third-party text. The
- * features are on by default, and ignoring config.toml also drops a user's own `false`; `apps`
- * are those connected to their ChatGPT account. Codex refuses to start on a name it doesn't know.
+ * Keeps a login in auth.json but leaves out the user's tools and the web. The features are on by
+ * default, and ignoring config.toml also drops a user's own `false`; `apps` are those connected
+ * to their ChatGPT account. Codex refuses to start on a name it doesn't know.
  */
-export const ISOLATED = [
+const READS_FILES = [
   "--ignore-user-config",
   "--ignore-rules",
-  ...[
-    "apps",
-    "plugins",
-    "remote_plugin",
-    "browser_use",
-    "browser_use_external",
-    "in_app_browser",
-    "computer_use",
-  ].flatMap((f) => ["--disable", f]),
+  ...disable("apps", "plugins", "remote_plugin"),
+  ...disable("browser_use", "browser_use_external", "in_app_browser", "computer_use"),
+  "-c",
+  "web_search=disabled",
 ];
 
 /**
- * One `codex exec` of *prompt* on the user's own `codex` (their auth and config), from
- * $HOME so a project's files can't leak in, capped at 120 s like the Claude side.
- * Always read-only. `isolated` keeps the login but starts no MCP server, neither from the
- * user's config.toml nor from the `.codex/config.toml` of a repo they trust.
+ * For a turn that holds an issue's or a PR's text, which other people write. SECURITY: also no
+ * shell and no opening of images, since a read-only shell can still read the user's secrets.
+ */
+export const ISOLATED = [...READS_FILES, ...disable("shell_tool", "view_image")];
+
+/**
+ * One `codex exec` of *prompt* on the user's own `codex` and login, from $HOME so a project's
+ * files can't leak in, capped at 120 s like the Claude side. Always read-only, and ISOLATED
+ * unless it `readsFiles`.
  */
 async function runExec(
   prompt: string,
-  { cwd = os.homedir(), isolated = false, timeoutMs = 120_000 } = {},
+  { cwd = os.homedir(), readsFiles = false, timeoutMs = 120_000 } = {},
 ): Promise<string> {
   const bin = await resolveCodexBin();
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "werkmeister-codex-ask-"));
@@ -81,7 +83,7 @@ async function runExec(
         "exec",
         "--skip-git-repo-check",
         "--ephemeral",
-        ...(isolated ? ISOLATED : []),
+        ...(readsFiles ? READS_FILES : ISOLATED),
         "-C",
         cwd,
         "--output-schema",
@@ -127,8 +129,7 @@ async function runExec(
 
 /**
  * The answer, or a WorkspaceError naming a missing CLI, a timeout, the exit or no text.
- * `tools` is accepted for the interface, but MCP tools on Codex run under each server's own
- * approval mode, never with approvals bypassed (SW-384 review).
+ * `tools` is accepted for the interface and ignored: nothing passes it, and a prompt can hold issue text.
  */
 export async function askCodexStrict(prompt: string, _opts: AskOpts = {}): Promise<string> {
   // The prompts ask for <result> tags; a model that writes them into the field loses nothing.
@@ -145,7 +146,7 @@ export async function askCodexRepo(
 ): Promise<Record<string, unknown>> {
   const out = await runExec(schemaPrompt(prompt, schema), {
     cwd: repoRoot,
-    isolated: true,
+    readsFiles: true,
     timeoutMs: 600_000,
   });
   return checkedAnswer(out, schema, "Codex");
@@ -171,9 +172,7 @@ export async function askCodexJson(
 
 /** The Terminal command line that starts a PR-reconcile session in *dir*. */
 export function codexReconcileCommand(dir: string, ctxFile: string, prompt: string): string {
-  // SECURITY: the context holds third-party PR text. `-s read-only` and `exec`'s
-  // never-approve policy stop it writing files, and ISOLATED leaves out the user's MCP
-  // servers and apps; it can still read files, as the Claude version can.
+  // SECURITY: the context holds third-party PR text, so ISOLATED, and read-only on top.
   // Piped in: a PR's diff can pass the 128 KiB that Linux allows one argument.
   return (
     `cd ${shellQuote(dir)} && { cat ${shellQuote(ctxFile)}; printf '\\n\\n%s' ${shellQuote(prompt)}; } | ` +

@@ -422,7 +422,7 @@ export interface ResumeOptions {
  */
 export interface HarnessAdapter {
   readonly id: HarnessId;
-  /** One headless turn; its answer, or null on any failure. `tools` lets it call MCP tools. */
+  /** One headless turn; its answer, or null on any failure. `tools` lets Claude call MCP tools; Codex ignores it. */
   ask(prompt: string, opts?: { tools?: boolean }): Promise<string | null>;
   /** {@link HarnessAdapter.ask}, then the JSON object in its answer; null when there is none. */
   askJson(prompt: string, opts?: { tools?: boolean }): Promise<Record<string, unknown> | null>;

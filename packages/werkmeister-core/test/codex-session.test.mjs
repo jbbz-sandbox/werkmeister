@@ -93,13 +93,15 @@ require("node:fs").writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.
       ...["--ignore-user-config", "--ignore-rules", "--disable", "apps", "--disable", "plugins"],
       ...["--disable", "remote_plugin", "--disable", "browser_use"],
       ...["--disable", "browser_use_external", "--disable", "in_app_browser"],
-      ...["--disable", "computer_use"],
+      ...["--disable", "computer_use", "-c", "web_search=disabled"],
+      ...["--disable", "shell_tool", "--disable", "view_image"],
       ...["-c", 'sandbox_mode="read-only"', "--", "go on"],
     ]);
   }));
 
 test("resume command: token prefix, resume <id>, model after the subcommand, quoted prompt", () => {
-  const launch = "WERKMEISTER_MCP_TOKEN=$(cat .werkmeister/token) codex";
+  // Quiet: the workspaces root, where VS Code opens one too, has no token.
+  const launch = "WERKMEISTER_MCP_TOKEN=$(cat .werkmeister/token 2>/dev/null) codex";
   assert.equal(codexResumeCommand(null, null), launch);
   assert.equal(codexResumeCommand("abc", null), `${launch} resume 'abc'`);
   assert.equal(codexResumeCommand("x; id", null), `${launch} resume 'x; id'`);
