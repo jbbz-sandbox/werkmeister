@@ -76,12 +76,14 @@ export function reduceSession(text: string): SessionReduction {
   let turns = 0;
   const times: number[] = [];
   const turnTokens: Array<[number, UsageTotals]> = [];
+  // Claude Code writes one line per content block and repeats the response's usage on each (SW-1753).
+  const seen = new Set<string>();
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let e: {
       type?: string;
       timestamp?: string;
-      message?: { model?: string; usage?: Record<string, number> };
+      message?: { id?: string; model?: string; usage?: Record<string, number> };
     };
     try {
       e = JSON.parse(line);
@@ -99,6 +101,9 @@ export function reduceSession(text: string): SessionReduction {
     const u = e.message?.usage;
     const model = e.message?.model;
     if (!u || !model) continue;
+    const id = e.message?.id;
+    if (id && seen.has(id)) continue;
+    if (id) seen.add(id);
     turns++;
     let acc = byModel.get(model);
     if (!acc) {

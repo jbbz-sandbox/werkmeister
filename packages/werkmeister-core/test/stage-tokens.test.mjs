@@ -45,6 +45,28 @@ const turn = (timestamp, model, [i, o, cc, cr]) =>
     },
   });
 
+test("one response on several lines counts once; lines with no id each count (SW-1753)", async () => {
+  const { reduceSession } = await import("../dist/harness/claude/usage.js");
+  const line = (timestamp, id) => {
+    const e = JSON.parse(turn(timestamp, "claude-opus-5-5", [1, 2, 3, 4]));
+    return JSON.stringify({ ...e, message: { ...e.message, id } });
+  };
+  const s = reduceSession(
+    [
+      line("2026-11-01T09:40:00.000Z", "msg_1"),
+      line("2026-11-01T09:41:00.000Z", "msg_1"),
+      line("2026-11-01T09:42:00.000Z", "msg_2"),
+      line("2026-11-01T09:43:00.000Z", "msg_1"),
+      line("2026-11-01T09:44:00.000Z"),
+      line("2026-11-01T09:45:00.000Z"),
+    ].join("\n"),
+  );
+  assert.equal(s.turns, 4);
+  assert.deepEqual(s.byModel.get("claude-opus-5-5"), tok(4, 8, 12, 16));
+  assert.equal(s.turnTokens.length, 4);
+  assert.equal(s.lastTurn, "2026-11-01T09:45:00.000Z", "a repeated line's time still counts");
+});
+
 test("a transcript over two stages: each turn counts in its stage's window, later ones after the stages", async () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), "stage-tokens-ws-"));
   try {

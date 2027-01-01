@@ -65,6 +65,39 @@ const REPORT = `## Context Usage
 | triage | User | ~100 |
 `;
 
+test("one response on several lines is one turn, with every line's tool call; lines with no id each count (SW-1753)", () => {
+  const line = (id, tool) =>
+    JSON.stringify({
+      type: "assistant",
+      timestamp: "2026-11-01T10:00:00.000Z",
+      message: {
+        id,
+        model: "claude-opus-5-5",
+        usage: { input_tokens: 10 },
+        content: [{ type: "tool_use", id: `use-${tool}`, name: tool, input: {} }],
+      },
+    });
+  const result = (tool) =>
+    JSON.stringify({
+      type: "user",
+      message: { content: [{ type: "tool_result", tool_use_id: `use-${tool}`, content: "ok" }] },
+    });
+  const s = reduceSessionContext(
+    [
+      line("msg_1", "Read"),
+      line("msg_1", "Grep"),
+      result("Read"),
+      result("Grep"),
+      line(undefined, "Bash"),
+      line(undefined, "Edit"),
+    ].join("\n"),
+    "s1",
+    [],
+  );
+  assert.equal(s.turns, 3);
+  assert.deepEqual(s.toolResults.map((t) => t.tool).sort(), ["Grep", "Read"]);
+});
+
 test("parseContextReport reads the window, categories, MCP servers and tools, memory files", () => {
   const b = parseContextReport(REPORT);
   assert.equal(b.model, "claude-opus-5-5");
