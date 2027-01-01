@@ -20,6 +20,7 @@ import { main as gateMain, resetSessionState } from "../gate.js";
 import { standardsDirPath, standardsDirProblem } from "../global_config.js";
 import { writeIcmHooks, writeWorkspaceSettings } from "../harness/claude/hooks_gen.js";
 import { harnessLayoutFor, writeHarnessHooks } from "../harness/layout.js";
+import { BUILD_STAGES, HANDOVER_PHRASE } from "../icm_stage.js";
 import { issueIdOfMeta, issueTrackerOrNull } from "../issue_tracker.js";
 import { buildIssuesReportMd } from "../issues_report.js";
 import { buildPrRulesMd, CHAT_APPROVAL } from "../pr_rules.js";
@@ -59,9 +60,11 @@ import {
 } from "./icm_external.js";
 import {
   askLine,
+  HANDOVER_STAGE,
   handoffLine,
   ICM_TEMPLATES,
   type IcmVars,
+  NEXT_STAGE,
   prDir,
   proposeDir,
   SELF_CHECK,
@@ -140,6 +143,9 @@ function vars(ctx: InitContext, stages: Stage[]): IcmVars {
         : "restart whatever serves the change as `.werkmeister/werkmeister-context.md` describes",
     standards: "",
     autonomous: isTrue(ctx.inputs["autonomous"]),
+    claude: ["", "claude"].includes(
+      String(readWorkspaceField(ctx.workspaceRoot, "harness") ?? "").trim(),
+    ),
     group: list(ctx.inputs["group"]),
     questionTool: harnessLayoutFor(ctx.workspaceRoot).questionTool,
     permissionProbe: harnessLayoutFor(ctx.workspaceRoot).permissionProbe,
@@ -311,8 +317,14 @@ function renderContract(
   v: IcmVars,
   step0 = "",
   serviceText = "",
+  beforeBuild = false,
 ): string {
   const c = stage.contract(v);
+  let selfCheck = c.selfCheck ?? SELF_CHECK;
+  if (beforeBuild && v.claude)
+    selfCheck = selfCheck.includes(NEXT_STAGE)
+      ? selfCheck.replace(NEXT_STAGE, HANDOVER_STAGE)
+      : `${selfCheck} ${HANDOVER_STAGE}`;
   return [
     `# ${dir} — ${stage.job}`,
     "",
@@ -344,8 +356,8 @@ function renderContract(
     `- ${handoffLine(v.questionTool)}`,
     "",
     ...(v.autonomous
-      ? ["## Self-check", c.selfCheck ?? SELF_CHECK]
-      : ["## Human check", c.humanCheck, "", askLine(v.questionTool)]),
+      ? ["## Self-check", selfCheck]
+      : ["## Human check", c.humanCheck, "", askLine(v.questionTool, false, beforeBuild)]),
     "",
   ].join("\n");
 }
@@ -400,7 +412,7 @@ function renderClaudeMd(ctx: InitContext, stages: Stage[]): string {
     "| containers / ports / routing broken | `.werkmeister/werkmeister-context.md` | — |",
     "| you hit a bug or need to log a feature/task — in the `werkmeister` tool or in a repo's code | `_shared/issues-report.md`: if this workspace's changes caused a bug, fix it here; otherwise file an issue where it belongs | fixed, or issue URL reported to the person |",
     "",
-    ...(v.autonomous ? stopPoints(stages) : ONE_RULE),
+    ...(v.autonomous ? stopPoints(stages, v.claude) : ONE_RULE),
     "",
   ].join("\n");
 }
@@ -418,7 +430,7 @@ const ONE_RULE = [
 ];
 
 // `autonomous` (#175): the person's review moves to the PR, so these replace the one rule.
-function stopPoints(stages: Stage[]): string[] {
+function stopPoints(stages: Stage[], claude?: boolean): string[] {
   return [
     "## Stop points",
     "",
@@ -430,6 +442,12 @@ function stopPoints(stages: Stage[]): string[] {
     "2. a question only a person can answer",
     "3. a gate failure outside this issue's scope",
     "",
+    ...(claude && stages.some((s, i) => i > 0 && BUILD_STAGES.includes(s.name))
+      ? [
+          `One more: at the end of the stage before the build, commit and end your turn, and ${HANDOVER_PHRASE} (SW-1708).`,
+          "",
+        ]
+      : []),
     "The gate (`werkmeister pr gate`: tests, clean worktree, exercise PASS, release check) still applies; `skip_tests` only for a service this workspace doesn't run, with the reason.",
   ];
 }
@@ -550,6 +568,7 @@ function render(ctx: InitContext): Record<string, string> {
         .map((role) => blocks[role])
         .filter(Boolean)
         .join("\n\n"),
+      BUILD_STAGES.includes(stages[i + 1]?.name ?? ""),
     );
   });
   return files;
@@ -768,7 +787,8 @@ export function exportWorkflow(
 
   const v = vars(contextFromDisk(root), []);
   const names = dirs.map((d) => d.slice(3));
-  const ask = askLine(v.questionTool);
+  // The stage before the build renders its own ask line (SW-1708).
+  const asks = [askLine(v.questionTool), askLine(v.questionTool, false, true)];
   const pipeline = fs.readFileSync(path.join(root, "CONTEXT.md"), "utf8").split("\n");
   // A workspace not re-inited since SW-1231 still keeps its router in CLAUDE.md.
   const router =
@@ -844,14 +864,21 @@ export function exportWorkflow(
         line !== LONG_OUTPUT &&
         line !== GROUP_READS &&
         !(section === "Process" && line.startsWith("0. ")) &&
-        !(section === "Human check" && line === ask)
+        !(section === "Human check" && asks.includes(line))
       ) {
         if (section === "Human check" && !h) humanCheck.push(line);
         out.push(line);
       }
     }
     if (selfCheck) {
-      const text = selfCheck.join("\n").trim();
+      // The handover sentence is the renderer's, not the workflow's: appended to a check without NEXT_STAGE,
+      // else in its place.
+      const own = t?.contract(tv).selfCheck;
+      const appended = own !== undefined && !own.includes(NEXT_STAGE);
+      const text = selfCheck
+        .join("\n")
+        .trim()
+        .replace(appended ? ` ${HANDOVER_STAGE}` : HANDOVER_STAGE, appended ? "" : NEXT_STAGE);
       // An autonomous workspace never rendered its human checks; the loader needs one.
       out.push("## Human check", text, "");
       if (text !== SELF_CHECK) out.push("## Self-check", text, "");

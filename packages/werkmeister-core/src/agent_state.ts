@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { buildHandover, noteBuildStart } from "./build_handover.js";
 import { sandboxHome } from "./config.js";
 import { contextWarning } from "./context_warning.js";
 import { dotDir } from "./dot_dir.js";
@@ -78,6 +79,8 @@ export interface SessionRecord {
   pid?: number;
   /** The session that held the workspace when this one started; this one stays read-only while it lives. */
   held?: string;
+  /** This session handed its run to a new one (SW-1708): it holds nothing, even while still open. */
+  handedOver?: true;
 }
 
 /** Past this with no hook event, a busy session has crashed or been killed (SW-487 Q7). */
@@ -119,6 +122,7 @@ function sessionOf(s: any): SessionRecord | null {
   if (typeof s.reply === "string") r.reply = s.reply;
   if (Number.isInteger(s.pid) && s.pid > 1) r.pid = s.pid;
   if (typeof s.held === "string" && SESSION_ID.test(s.held)) r.held = s.held;
+  if (s.handedOver === true) r.handedOver = true;
   return r;
 }
 
@@ -234,7 +238,7 @@ export function sessionHolder(
   clear = false,
 ): SessionHolder | null {
   for (const { id, file, r } of sessionFiles(root)) {
-    if (id === self || r.pid === undefined || r.pid === selfPid || r.held) continue;
+    if (id === self || r.pid === undefined || r.pid === selfPid || r.held || r.handedOver) continue;
     if (harnessAlive(r.pid)) return { id, pid: r.pid, ...(r.ask && { ask: r.ask }) };
     if (clear) fs.rmSync(file, { force: true });
   }
@@ -274,11 +278,14 @@ export function heldGate(input: Record<string, any>, root: string): object | nul
   if (!SESSION_ID.test(id)) return null;
   const file = sessionPath(root, id);
   const own = sessionOf(readJson(file));
-  if (!own?.held) return null;
+  // A session that handed its run on (SW-1708) and stayed open is read-only beside the new one too.
+  if (!own?.held && !own?.handedOver) return null;
   const holder = sessionHolder(root, id, own.pid);
   if (!holder) {
-    delete own.held;
-    writeAtomic(file, own);
+    if (own.held) {
+      delete own.held;
+      writeAtomic(file, own);
+    }
     return null;
   }
   if (READ_ONLY_TOOLS.has(String(input["tool_name"] ?? ""))) return null;
@@ -289,6 +296,39 @@ export function heldGate(input: Record<string, any>, root: string): object | nul
       permissionDecisionReason: heldText(holder),
     },
   };
+}
+
+/** Whether the session started in *root*: the hook opens no session anywhere else, wherever its cwd is. */
+function startedIn(root: string): boolean {
+  const started = process.env.CLAUDE_PROJECT_DIR;
+  // realpath of "" or a relative path is the hook's own folder.
+  if (!started || !path.isAbsolute(started)) return false;
+  try {
+    return fs.realpathSync(started) === fs.realpathSync(root);
+  } catch {
+    return false;
+  }
+}
+
+/** Whether this turn's end is the run's own: nothing else holds *root*, and no `claude -p` borrows an open session's id. */
+function endsRun(root: string, input: Record<string, any>): boolean {
+  const id = input["session_id"];
+  if (!startedIn(root) || typeof id !== "string" || !SESSION_ID.test(id)) return false;
+  const own = sessionOf(readJson(sessionPath(root, id)));
+  if (isHeadless() && own && !own.headless) return false;
+  return !sessionHolder(root, id, own?.pid);
+}
+
+/** Marks *input*'s session as having handed the run on (SW-1708), or takes the mark back. */
+function handOver(root: string, input: Record<string, any>, on: boolean): void {
+  const id = input["session_id"];
+  if (typeof id !== "string" || !SESSION_ID.test(id)) return;
+  const file = sessionPath(root, id);
+  const own = sessionOf(readJson(file)) ?? { status: "idle", at: new Date().toISOString() };
+  if (on) own.handedOver = true;
+  else delete own.handedOver;
+  fs.mkdirSync(sessionsDir(root), { recursive: true });
+  writeAtomic(file, own);
 }
 
 /**
@@ -535,7 +575,15 @@ export function nextSession(
       status("idle");
       // A new or resumed session has no subagents yet; a missed SubagentStop must not stick.
       if (!turnOnly)
-        for (const k of ["tool", "ask", "stopped", "reply", "subagents", "shell"] as const)
+        for (const k of [
+          "tool",
+          "ask",
+          "stopped",
+          "reply",
+          "subagents",
+          "shell",
+          "handedOver",
+        ] as const)
           delete s[k];
       return s;
     case "UserPromptSubmit":
@@ -1318,10 +1366,21 @@ export function main(): void {
     else if (wake) console.log(JSON.stringify(wake));
     // A blocked Stop isn't the end of the turn, so it records nothing, like the pause gate.
     if (wake && parsed["hook_event_name"] === "Stop") return;
+    const swap =
+      root &&
+      !wait &&
+      !wake &&
+      // Paused, the new session's first prompt would be blocked and the one handover lost.
+      !fs.existsSync(pausedPath(root)) &&
+      endsRun(root, parsed) &&
+      buildHandover(parsed, root, (on) => handOver(root, parsed, on));
+    if (swap) console.log(JSON.stringify(swap));
+    if (swap && "decision" in swap) return; // blocked: the turn goes on, as above
     record(parsed, new Date(), claim);
     // The agent commits stage output itself, so the next tool call is the first werkmeister sees of it (SW-777).
     if (root && parsed["hook_event_name"] === "PostToolUse" && !parsed["agent_id"]) {
       recordStageDone(root);
+      noteBuildStart(parsed, root);
       // One JSON reply per hook: with another one printed, the warning waits for the next tool call.
       if (!wait && !wake) warnContext(root, parsed);
     }

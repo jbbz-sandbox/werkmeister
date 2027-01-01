@@ -45,6 +45,7 @@ import {
   writePaused,
   writeWaiting,
 } from "./agent_state.js";
+import { handedOverFrom } from "./build_handover.js";
 import { ensureSharedNetwork, isCaddyRunning, reloadCaddy, startCaddy } from "./caddy.js";
 import { Colors } from "./colors.js";
 import {
@@ -1601,6 +1602,8 @@ export function idleStopFeature(input: IdleStopInput): string | null {
   if (reason && _CONTINUING_REASONS.has(reason)) return null;
   // A headless turn ends its "session" every turn; the next turn needs the containers.
   if (entrypoint?.startsWith("sdk")) return null;
+  // SW-1708: this session handed its run on; the new one may not have registered yet.
+  if (handedOverFrom(workspaceRoot, sessionId)) return null;
   if (otherLiveSessions(workspaceRoot, sessionId).length) return null;
   // SW-1603: a detached gate outlives its session. What it leaves up when it ends, the idle reaper stops.
   if (Date.now() - (mtimeMs(gateRunningMarker(workspaceRoot)) ?? 0) < GATE_STALE_MS) return null;

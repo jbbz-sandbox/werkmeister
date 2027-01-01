@@ -6,8 +6,14 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+/** The stage names that build; an autonomous run starts one in a new session (SW-1708). */
+export const BUILD_STAGES = ["implement", "fix", "build"];
+
+/** In the contract of the stage before the build; the Stop hook acts only where it reads it. */
+export const HANDOVER_PHRASE = "werkmeister opens the next stage in a new session";
+
 /** *root*'s `stages/NN_*` folder names in order; empty with no `stages/`. */
-function stageDirs(root: string): string[] {
+export function stageDirs(root: string): string[] {
   try {
     return fs
       .readdirSync(path.join(root, "stages"))

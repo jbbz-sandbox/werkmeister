@@ -44,6 +44,10 @@ export const RUNTIME_FILES = [
   ".werkmeister/opencode-live/",
   ".werkmeister/notices.json",
   ".werkmeister/last-exec",
+  // SW-1708: the run's one handover to a new session.
+  ".werkmeister/handover.json",
+  ".werkmeister/handover-asked",
+  ".werkmeister/build-started",
   // SW-1213: there only while a gate runs.
   ".werkmeister/gate-running",
   ".werkmeister/starts.json",

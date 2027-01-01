@@ -52,6 +52,7 @@ import type {
 import { currentStage, finishedStages } from "./icm_stage.js";
 import { claudeLauncher, claudeLaunchUri, type Launcher, reconcileLaunchUri } from "./launcher.js";
 import { buildStartArgs, deferMachineSteps, type StartArgs } from "./run_start.js";
+import { tmuxSessionName, tmuxShell } from "./tmux_command.js";
 import { isExecutable, isFile, runCapture, shellQuote, stripAnsi } from "./tool_bins.js";
 
 export { WorkspaceError } from "./errors.js";
@@ -4334,8 +4335,7 @@ export async function getK8sForwardsHealth(): Promise<{
 
 /** The tmux session for *name*, and the command that attaches to it. */
 function tmuxNames(name: string): { session: string; attach: string } {
-  // tmux turns . and : in a session name into _.
-  const session = name.replace(/[.:]/g, "_");
+  const session = tmuxSessionName(name);
   // Quoted: zsh reads a bare =word as a command's path.
   return { session, attach: `tmux attach -t ${shellQuote(`=${session}`)}` };
 }
@@ -4354,20 +4354,11 @@ export async function tmuxAttachCommand(name: string): Promise<string | undefine
 
 /**
  * Run `script` in a detached tmux session, for hosts without Terminal.app (SW-1580). Returns the command that
- * attaches to it. A tmux session gets the tmux server's environment, maybe another Claude session's, so its CLAUDE*
- * variables are dropped; the login profile is then read as Terminal does, this process's PATH first.
+ * attaches to it.
  */
 async function openTmuxRunning(script: string, name: string): Promise<string> {
   const { session, attach } = tmuxNames(name);
-  const clear =
-    'for v in $(compgen -e CLAUDE); do [ "$v" = CLAUDE_CODE_PLUGIN_DIRS ] || unset "$v"; done';
-  // A failed command leaves a shell open with its error on screen, as a Terminal window does; 130 is a person's Ctrl-C.
-  const login = `PATH=${shellQuote(process.env.PATH ?? "")}:$PATH; { ${script}; } || [ $? = 130 ] || exec bash -l`;
-  // shortcut: tmux refuses a command over about 16 KB, so a very long prompt fails to open; pass it in a file then.
-  const command = [
-    ...["tmux", "new-session", "-d", "-s", session],
-    ...["bash", "-c", `${clear}; exec bash -lc "$1"`, "werkmeister", login],
-  ];
+  const command = ["tmux", "new-session", "-d", "-s", session, ...tmuxShell(script)];
   const env = { ...process.env };
   // A tmux server this starts would live in the daemon's systemd service and die at its next restart, with every
   // session in it; its own scope outlives that. The service's own variables stay out of it too.

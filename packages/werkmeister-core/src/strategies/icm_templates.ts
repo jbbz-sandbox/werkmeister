@@ -14,6 +14,7 @@ import { askAnything, NOT_ASKED } from "../ask_anything.js";
 import { COMPOSE_FILE } from "../compose_file.js";
 import type { StageRole } from "../config.js";
 import { generatedFileCheck } from "../generated_file_check.js";
+import { HANDOVER_PHRASE } from "../icm_stage.js";
 import {
   APPROVAL_NOTE,
   CHAT_APPROVAL,
@@ -37,6 +38,8 @@ export interface IcmVars {
   standards: string;
   /** The `autonomous` input: every human check renders as a self-check. */
   autonomous: boolean;
+  /** Claude Code, whose Stop hook can open the build stage in a new session (SW-1708). */
+  claude?: boolean;
   /** Member issue keys of a grouped PR (`group` in workspace.yml); empty when it is not one. */
   group: string[];
   /** The harness's question tool (`HarnessLayout.questionTool`); absent → plain text. */
@@ -482,13 +485,16 @@ const ASK_EVERY_HIT =
 // SW-1693: sw-1642 stood at 61% and 72% at its first two checks, ran on in one session and compacted mid-build.
 const NEW_SESSION =
   " When another stage follows, also run `werkmeister workspace context` and read this session's `peak %` in its `## Sessions` table: past about 60%, commit the record and offer to start the next stage in a new session, which picks the run up from the stage files. When it shows no figure for this session (it reads only Claude Code transcripts), make the offer anyway.";
+// SW-1708: sw-1644 stood at 55% before implement, got no offer and was compacted during the build.
+const BUILD_SESSION =
+  " The next stage is the build: offer to start it in a new session, however full this one is; that session picks the run up from the stage files.";
 // SW-517: a check left as a sentence at the end of a long reply is easy to miss; the question tool makes it a prompt.
 // `checkOnly`: an autonomous run asks for its PR file only and records every other decision (SW-1624).
-export const askLine = (tool?: string, checkOnly = false) =>
+export const askLine = (tool?: string, checkOnly = false, beforeBuild = false) =>
   (tool
     ? `${checkOnly ? `Ask this check through \`${tool}\`` : `${askAnything(tool)}, this check included (a step that names a later moment to ask keeps it)`}: at most 4 questions per call (more than 4: batches of 4, one call after another), each standing on its own (what was checked, 2–3 concrete options with the exact wording or behaviour, the recommended one first; "Other" takes edits). Write each answer into the output file as its status, noted \`${APPROVAL_NOTE.chat}\` (a PR file: \`${APPROVAL_NOTE.chatPr}\`). ${checkOnly ? "A check left as a sentence at the end of a reply is not asked." : NOT_ASKED}`
     : `Ask this check as one numbered block at the end of your reply: each question stands on its own, options lettered with the recommended one first, then "reply with the letters, or your edits". Write each answer into the output file as its status, noted \`${APPROVAL_NOTE.chat}\` (a PR file: \`${APPROVAL_NOTE.chatPr}\`).`) +
-  (checkOnly ? "" : NEW_SESSION) +
+  (checkOnly ? "" : beforeBuild ? BUILD_SESSION : NEW_SESSION) +
   ASK_EVERY_HIT;
 
 // SW-1145: a `!` command asked mid-reply read as Idle for two hours; the question tool makes it a Needs you prompt.
@@ -506,6 +512,10 @@ export const SELF_CHECK =
   // SW-801: the self-flip and the "question only a person can answer" stop point conflicted once a question was put to the person.
   "A question no option settles (none meets the acceptance criteria, or the issue says to ask the person) stays `status: proposed`: ask the person (a stop point) and wait. Never flip a question you have put to the person. " +
   "Then start the next stage without asking.";
+
+/** SELF_CHECK's last sentence, and what the stage before the build says in its place (SW-1708). */
+export const NEXT_STAGE = "Then start the next stage without asking.";
+export const HANDOVER_STAGE = `Then ${COMMIT_OUTPUT}, and end your turn: ${HANDOVER_PHRASE}.`;
 
 // Decision 11 (sandbox-133): "ship" means reaching a release, so the stage that // name-check: ignore
 // ends at an approved PR file is "propose".
