@@ -130,6 +130,40 @@ it.each([
   ]);
 });
 
+it.each([
+  ["a paragraph", "Old.[^1]\n\n[^1]: Deprecated\n"],
+  ["a quote", "Old.[^1]\n\n> [^1]: Deprecated\n"],
+  ["a list item", "Old.[^1]\n\n- [^1]: Deprecated\n"],
+  ["a quote in a 2) item", "Old.[^1]\n\n2) > [^1]: Deprecated\n"],
+])(
+  "does not read a footnote in %s as a link, and still reads the links in one",
+  async (_, body) => {
+    put("data/STANDARD.md", body);
+    expect(await problems({ tree })).toEqual([]);
+    put("data/STANDARD.md", body.replace("Deprecated", "See [x](gone.md)"));
+    expect(await problems({ tree })).toEqual([
+      "data/STANDARD.md: link to `gone.md` points at nothing",
+    ]);
+  },
+);
+
+it("sees a broken link whose text looks like a footnote", async () => {
+  put("data/STANDARD.md", "[see [^1]: x](gone.md)\n");
+  expect(await problems({ tree })).toEqual([
+    "data/STANDARD.md: link to `gone.md` points at nothing",
+  ]);
+});
+
+it("leaves text between HTML tags alone, as GitHub does, up to the next blank line", async () => {
+  put(
+    "data/STANDARD.md",
+    "<pre>\n[a](a.md)\n</pre>\n\n<div>\n[b](b.md)\n</div>\n\n<div>\n\n[x](gone.md)\n\n</div>\n",
+  );
+  expect(await problems({ tree })).toEqual([
+    "data/STANDARD.md: link to `gone.md` points at nothing",
+  ]);
+});
+
 it("reports a link that leaves the repo even when its target exists, but not one that leaves only the tree", async () => {
   tree = path.join(tmp, "org/docs/standards");
   const out = ["../../../../services.yaml", "%2e%2e/../../../services.yaml", "/../services.yaml"];
