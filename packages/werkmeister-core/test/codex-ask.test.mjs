@@ -140,11 +140,22 @@ test("askRepo runs in the repo, read-only, and starts nobody's MCP servers", asy
   assert.equal(argv[argv.indexOf("-s") + 1], "read-only");
   for (const flag of ["--ephemeral", "--ignore-user-config", "--ignore-rules", "apps", "plugins"])
     assert.ok(argv.includes(flag), flag);
+  assert.ok(!argv.includes("shell_tool"), "it reads the repo through the shell");
   assert.ok(fake.stdin().includes(JSON.stringify(SCHEMA)));
+});
 
-  // A plain question keeps the user's own config.
-  await withBin(fake, () => askCodexStrict("x"));
-  assert.ok(!fake.argv().some((a) => a.startsWith("--ignore-")));
+// The prompt can hold an issue's text, which anyone who can comment on it may write.
+test("a plain question can't reach the user's tools, files or the web", async () => {
+  const fake = fakeCodex(JSON.stringify({ result: '{"a":1}' }));
+  const off = ["apps", "plugins", "browser_use", "computer_use", "shell_tool", "view_image"];
+  for (const ask of [askCodexStrict, askCodex, askCodexJson])
+    for (const opts of [{}, { tools: true }]) {
+      await withBin(fake, () => ask("x", opts));
+      const argv = fake.argv();
+      for (const flag of ["--ignore-user-config", "--ignore-rules", "web_search=disabled"])
+        assert.ok(argv.includes(flag), flag);
+      for (const name of off) assert.equal(argv[argv.indexOf(name) - 1], "--disable", name);
+    }
 });
 
 test("askRepo names an answer that breaks the schema, and how to install a missing codex", async () => {
@@ -199,7 +210,8 @@ test("reconcileCommand runs read-only in the quoted dir, with a context too big 
     ...["--disable", "apps", "--disable", "plugins"],
     ...["--disable", "remote_plugin", "--disable", "browser_use"],
     ...["--disable", "browser_use_external", "--disable", "in_app_browser"],
-    ...["--disable", "computer_use"],
+    ...["--disable", "computer_use", "-c", "web_search=disabled"],
+    ...["--disable", "shell_tool", "--disable", "view_image"],
     ...["-s", "read-only", "-"],
   ]);
   assert.equal(fake.stdin(), `--${"x".repeat(200_000)}\n\nit's 100%`);

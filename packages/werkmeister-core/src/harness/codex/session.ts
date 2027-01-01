@@ -8,13 +8,12 @@ import { isReconcileDir, processOpenIn, signalFrom } from "../sessions.js";
 import { runTurn } from "../turn.js";
 import type { ResumeOptions, SessionSignal, TurnOptions, TurnResult } from "../types.js";
 import { ISOLATED, resolveCodexBin } from "./cli.js";
-import { CODEX_LAUNCH } from "./index.js";
 import { parseCodexLines } from "./transcript.js";
 
 /**
  * `codex` argv for one headless turn, always with a `sandbox_mode`: `exec resume` takes no
  * `-s`, and without the override it would follow ~/.codex/config.toml's sandbox_mode.
- * `readOnly` also leaves that config out, so none of its MCP servers start.
+ * `readOnly` is ISOLATED too: no tools of the user's, no shell, no web.
  */
 export function codexSendArgs(
   body: string,
@@ -76,7 +75,8 @@ export function codexResumeCommand(
 ): string {
   const resume = opts.last || sessionId;
   return [
-    CODEX_LAUNCH,
+    // CODEX_LAUNCH, but quiet at the workspaces root, which has no token.
+    "WERKMEISTER_MCP_TOKEN=$(cat .werkmeister/token 2>/dev/null) codex",
     // `-m` after `resume`: the subcommand reads its own options.
     ...(resume ? ["resume"] : []),
     ...(model ? ["-m", shellQuote(model)] : []),

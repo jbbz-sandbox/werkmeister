@@ -60,17 +60,20 @@ Without Claude, `npm install -g werkmeister --omit=optional` leaves out the Clau
 
 - **Claude Code** loads no settings, plugins or MCP servers, and reads only inside the repo.
 - **Codex** ignores your `config.toml` and rules, so none of your MCP servers start, and turns off
-  plugins, browser and computer use, and the apps connected to your ChatGPT account. A model or
-  provider you set there is not used for `--assist`; refine still uses it. Nor is
-  `cli_auth_credentials_store`: if that keeps your login in the system keychain, Codex may say you
-  are not logged in. Its read-only mode stops writes, but lets it read files outside the repo.
+  plugins, browser and computer use, web search, and the apps connected to your ChatGPT account.
+  Its read-only mode stops writes, but lets it read files outside the repo.
 - **OpenCode** gets only its read, glob and grep tools, inside the repo, and ignores the repo's own
   config and plugins. It keeps your model and login.
 
-A PR-reconcile chat on Codex holds text from the PR's author, so every turn is read-only and cut off
-from your setup as `--assist` is; a model or provider set in `config.toml` is not used. An
-open `codex` can't be limited that way, so Continue in Terminal refuses; carry on in the dashboard's
-chat panel.
+Refine and the issue forms can carry text from an issue, and a PR-reconcile chat holds text from the
+PR's author. Other people can write both, so there Codex has the same limits as `--assist`, with no
+shell and no opening of local images either: it can't read your files. OpenCode answers refine and the
+issue forms with every tool denied. An open `codex` can't be limited that way, so Continue in Terminal
+refuses for a PR-reconcile chat on Codex; carry on in the dashboard's chat panel.
+
+On Codex all these calls ignore `config.toml`, so a model or provider set there is not used. Nor is
+`cli_auth_credentials_store`: if that keeps your login in the system keychain, Codex may say you are
+not logged in.
 
 For every question, OpenCode's free hosted models are off, so your text never goes to a service you
 didn't choose. With no provider connected it answers `No model is available`: run `opencode auth login`.
@@ -213,7 +216,7 @@ tools keep their `claude-*` names.
   last line, as on Claude Code. Codex sends none of the agent-state events (PermissionDenied,
   subagents, StopFailure), so its card shows no subagent activity.
 - **`claude-resume`** and the pane's Continue / New Session open
-  `WERKMEISTER_MCP_TOKEN=$(cat .werkmeister/token) codex` (`resume <id>`, `resume --last`).
+  `codex` with the workspace's token, as above (`resume <id>`, `resume --last`).
 - **Usage** sums each session's last `token_count`. The USD estimate uses the
   built-in rates; a row in `~/.werkmeister/model-pricing.yaml` overrides them.
 - **Not on Codex:** the resume nudge's open-session check and the `pr watch` wake still look for
@@ -225,7 +228,7 @@ tools keep their `claude-*` names.
 binary and would be a new dependency, and the shared turn runner spawns a binary anyway.
 The SDK also brings a second `codex` binary (about 400 MB) and saves a session for every question,
 which the CLI's `--ephemeral` avoids.
-The user's own `codex` keeps their login and config. Codex sends the schema in strict mode
+The user's own `codex` keeps their login. Codex sends the schema in strict mode
 (every object closed, every property required), so a free-form JSON answer travels as a
 string in `result` and is parsed from there.
 
