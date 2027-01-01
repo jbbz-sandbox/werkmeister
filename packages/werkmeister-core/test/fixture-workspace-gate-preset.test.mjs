@@ -22,8 +22,20 @@ test("the gate fixture's one-file change runs lib's test in its container, logge
       await withReporter(collectingReporter(), () =>
         initWorkspace({}, fx.workspace, { build: false }),
       );
-      const { ok, lines } = await gatePrs(fx.workspace);
+      const { ok, lines, gates } = await gatePrs(fx.workspace);
       assert.equal(ok, true, lines.join("\n"));
+      // `pr gate --json` prints this result whole: every row in `lines` is in `gates` too (SW-1491).
+      assert.deepEqual(
+        gates.map((g) => [g.pr, g.ok]),
+        [["app", true]],
+      );
+      const printed = lines.flatMap((l) => /^\s*[✓✗] ([^:]+):/.exec(l)?.[1] ?? []);
+      assert.ok(printed.length > 5, lines.join("\n"));
+      assert.deepEqual(
+        gates[0].checks.map((c) => c.name),
+        printed,
+      );
+      assert.ok(gates[0].checks.every((c) => c.ok && typeof c.detail === "string"));
       const calls = fs.readFileSync(fx.dockerLog, "utf8").split("\n");
       const execs = calls.filter((c) => c.startsWith("exec "));
       assert.equal(execs.length, 1, calls.join("\n"));
@@ -67,8 +79,13 @@ test("a gate fixture behind origin/main whose rebase conflicts fails the base ro
         "0",
         "stale until fetched",
       );
-      const { ok, lines } = await gatePrs(fx.workspace);
+      const { ok, lines, gates } = await gatePrs(fx.workspace);
       assert.equal(ok, false);
+      assert.equal(gates[0].ok, false);
+      assert.deepEqual(
+        gates[0].checks.filter((c) => !c.ok).map((c) => c.name),
+        ["base", "tests"],
+      );
       const out = lines.join("\n");
       assert.match(
         out,

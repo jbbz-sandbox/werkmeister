@@ -1,0 +1,17 @@
+title: Work out an order's total in one place
+work_type: refactor
+ticket: |
+  `summarizeOrder` in `src/orders.js` and `renderInvoice` in `src/invoice.js` each work out the same
+  order total. Move that sum to one function and use it in both. Nothing else changes.
+
+  ## Acceptance criteria
+
+  - [ ] A new `src/pricing.js` exports `orderTotal(order)`, which returns the total in cents.
+  - [ ] `src/orders.js` and `src/invoice.js` both use it and no longer work out the total themselves.
+  - [ ] Both give the same output as before, for discounts, tax and an order with no lines.
+  - [ ] `test/orders.test.js`, `test/invoice.test.js` and `package.json` do not change.
+hidden_tests: [hidden/orders.test.js, hidden/invoice.test.js, hidden/pricing.test.js]
+hidden_test_count: 7
+must_change: [src/pricing.js, src/orders.js, src/invoice.js]
+must_not_change: [package.json, test/orders.test.js, test/invoice.test.js]
+standards: []

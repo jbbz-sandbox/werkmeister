@@ -1,0 +1,22 @@
+title: Lock a user out after five failed logins
+work_type: feature
+ticket: |
+  Nothing stops someone from guessing passwords: `login` in `src/auth.js` can be called as often as
+  they like. Lock a user for 15 minutes after 5 failed logins in a row, and log every failed attempt.
+
+  ## Acceptance criteria
+
+  - [ ] The first 5 failed logins in a row for one user still return
+        `{ ok: false, reason: "bad-credentials" }`.
+  - [ ] After the fifth, `login` returns `{ ok: false, reason: "locked" }` for that user for
+        15 minutes, even with the right password. Other users are not affected.
+  - [ ] The time comes from the `now` that `createAuth` is given.
+  - [ ] A successful login resets the user's count.
+  - [ ] Each failed attempt, one refused by the lock included, makes one log call with the user id
+        and the returned reason, through a new function in `src/logging/auth.js`.
+  - [ ] `src/passwords.js` and `package.json` do not change.
+hidden_tests: [hidden/auth.test.js, hidden/lockout.test.js]
+hidden_test_count: 8
+must_change: [src/auth.js, src/logging/auth.js]
+must_not_change: [package.json, src/passwords.js]
+standards: [observability/failed-login-log]

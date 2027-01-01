@@ -65,6 +65,17 @@ test("every tool says whether it is read-only", async () => {
   }
 });
 
+test("workspace-pr's outputSchema has every field of gatePrs's gates (SW-1491)", async () => {
+  const { tools } = await (await connect()).listTools();
+  const { outputSchema } = tools.find((t) => t.name === "workspace-pr");
+  const gate = outputSchema.properties.gates.items;
+  assert.deepEqual(Object.keys(gate.properties), ["pr", "ok", "checks"]);
+  const check = gate.properties.checks.items;
+  assert.deepEqual(Object.keys(check.properties), ["name", "ok", "detail", "retry"]);
+  assert.deepEqual(check.required, ["name", "ok", "detail"]);
+  assert.ok(!outputSchema.required.includes("gates"));
+});
+
 test("every read-only tool's structuredContent matches its outputSchema after tools/list", async () => {
   const root = path.join(tmp, "ws");
   fs.mkdirSync(path.join(root, "alpha"), { recursive: true });

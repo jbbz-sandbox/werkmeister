@@ -958,7 +958,26 @@ export function registerWorkspaceTools(server: McpServer): void {
         repo: z.string().optional().describe("Only this code worktree's PR file."),
       },
       annotations: { readOnlyHint: false },
-      outputSchema: z.object({ ok: z.boolean(), lines: z.array(z.string()) }),
+      outputSchema: z.object({
+        ok: z.boolean(),
+        lines: z.array(z.string()),
+        gates: z
+          .array(
+            z.object({
+              pr: z.string(),
+              ok: z.boolean(),
+              checks: z.array(
+                z.object({
+                  name: z.string(),
+                  ok: z.boolean(),
+                  detail: z.string(),
+                  retry: z.literal(true).optional(),
+                }),
+              ),
+            }),
+          )
+          .optional(),
+      }),
     },
     async (args, extra): Promise<CallToolResult> => {
       try {

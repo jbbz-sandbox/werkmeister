@@ -1,0 +1,73 @@
+.TH WERKMEISTER-EVAL-RUN 1 "" "werkmeister" "Werkmeister Manual"
+.SH NAME
+werkmeister\-eval\-run \- Run a suite's tickets with a real agent and score each run; spends money
+.SH SYNOPSIS
+\fBwerkmeister eval run\fR <suite>
+.SH OPTIONS
+.TP
+\fB\-\-cap\-usd <n>\fR
+The most the whole run may spend, in US dollars
+.TP
+\fB\-\-harness <name>\fR
+The agent to run: only claude (default: claude)
+.TP
+\fB\-\-model <id>\fR
+The agent's model (default: claude\-sonnet\-5\-6)
+.TP
+\fB\-\-context\-strategy <id>\fR
+The workspaces' strategy: icm or jit (default: icm)
+.TP
+\fB\-\-repeats <n>\fR
+Times to run each task (default: 1)
+.TP
+\fB\-\-task\-usd <n>\fR
+The most one task may spend (default: 4)
+.TP
+\fB\-\-timeout\-min <n>\fR
+Minutes before a task is stopped (default: 45)
+.TP
+\fB\-\-new\-session\-at <stages>\fR
+Start a new session at these ICM stage numbers, e.g. 2,4 (default: one session per task)
+.TP
+\fB\-\-out <file>\fR
+The results file to write (default: ~/.werkmeister/evals/\e<suite>\-\e<time>.json)
+.SH DESCRIPTION
+.PP
+\fBeval run <suite>\fR runs each of a suite's small tickets with a real, unattended Claude Code agent, one at a time, each in its own throwaway workspace. It scores every run and writes one JSON results file. \fBeval compare <a> <b>\fR prints what changed between two of those files. Use the pair to see whether a change to werkmeister, the standards, the model or the context strategy helps agents or hurts them.
+.PP
+One suite ships with werkmeister: \fBstandard\fR, with a bug fix, a feature and a refactor.
+.PP
+\fBIt spends money.\fR \fB\-\-cap\-usd\fR is required: a task starts only when what is spent so far plus \fB\-\-task\-usd\fR fits under it. Claude Code checks its budget between turns, so a task can end slightly above \fB\-\-task\-usd\fR.
+.PP
+\fBLogin.\fR Export \fBCLAUDE_CODE_OAUTH_TOKEN\fR (make one with \fBclaude setup\-token\fR), or on macOS keep it in the Keychain item \fBclaude\-code\-oauth\-token\fR. Without one, nothing runs.
+.PP
+\fBWhat a run can reach.\fR The agent works in a temporary workspace with its own HOME. \fBgh\fR and \fBdocker\fR are stand\-ins, \fBwerkmeister\fR commands that reach outside the workspace are switched off, and the account's connectors are off. The agent is not isolated from your machine: a command that names a real path can still reach it.
+.PP
+\fBResults.\fR The file goes to \fB~/.werkmeister/evals/<suite>\-<YYYYMMDD\-HHMMSS>.json\fR, or to \fB\-\-out\fR, and is saved after every task. Transcripts, diffs and logs go in the folder of the same name without \fB.json\fR. \fBrun\fR prints only the file's path on stdout, and its progress on stderr.
+.PP
+\fBExit codes of `eval run`:\fR
+.IP \(bu 3
+\fB0\fR: every task ran and was scored, whether or not it passed
+.IP \(bu 3
+\fB1\fR: bad usage, or an error
+.IP \(bu 3
+\fB2\fR: no Claude login
+.IP \(bu 3
+\fB3\fR: some tasks did not run, ended in a Claude Code error, or could not be scored
+.IP \(bu 3
+\fB130\fR: interrupted. The agent is stopped, the file is saved and the temporary workspace is removed
+.PP
+What each score means: \fBdocs/agent\-evals.md\fR.
+.SH EXAMPLES
+.PP
+.nf
+.RS 4
+werkmeister eval run standard \-\-cap\-usd 12
+werkmeister eval run standard \-\-cap\-usd 12 \-\-context\-strategy jit \-\-out jit.json
+werkmeister eval run standard \-\-cap\-usd 3 \-\-task\-usd 1 \-\-model claude\-haiku\-5\-5
+werkmeister eval run standard \-\-cap\-usd 12 \-\-new\-session\-at 3
+werkmeister eval compare icm.json jit.json
+.RE
+.fi
+.SH SEE ALSO
+\fBwerkmeister\fR(1)

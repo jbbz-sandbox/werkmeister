@@ -74,6 +74,9 @@ importers:
       werkmeister-dashboard:
         specifier: workspace:*
         version: link:../werkmeister-dashboard
+      werkmeister-eval:
+        specifier: workspace:*
+        version: link:../../packages/werkmeister-eval
       werkmeister-mcp:
         specifier: workspace:*
         version: link:../werkmeister-mcp
@@ -319,6 +322,9 @@ importers:
       werkmeister-core:
         specifier: workspace:*
         version: link:../werkmeister-core
+      yaml:
+        specifier: ^2.9.0
+        version: 2.9.0
     devDependencies:
       '@types/node':
         specifier: ^22.10.0

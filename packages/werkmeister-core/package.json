@@ -78,6 +78,8 @@
     "./graduate": "./dist/graduate.js",
     "./harness": "./dist/harness/index.js",
     "./harness_layout": "./dist/harness/layout.js",
+    "./harness_usage": "./dist/harness/claude/usage.js",
+    "./icm_templates": "./dist/strategies/icm_templates.js",
     "./hooks_gen": "./dist/harness/claude/hooks_gen.js",
     "./infra": "./dist/infra.js",
     "./issue_placement": "./dist/issue_placement.js",

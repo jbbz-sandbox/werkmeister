@@ -25,7 +25,7 @@ How werkmeister.io is organised, for contributors. The site serves the repo's do
   - [Harnesses](harnesses.md), [Container manager](extend/container-manager.md), [Browser](extend/browser.md)
 - **Reference**
   - [Reference](reference/index.md) (section index)
-  - [CLI reference](cli-reference.md), [Topology](topology.md), [Architecture](werkmeister-architecture.md), [Troubleshooting](troubleshooting-advanced.md), [Known issues](known-issues.md), [Third-party software](third-party.md)
+  - [CLI reference](cli-reference.md), [Agent evals](agent-evals.md), [Topology](topology.md), [Architecture](werkmeister-architecture.md), [Troubleshooting](troubleshooting-advanced.md), [Known issues](known-issues.md), [Third-party software](third-party.md)
 
 Off the nav, linked from page content: [Docker resources](docker-resource-optimization.md) (from the resource pillar) and the [Claude Code plugin](../plugins/werkmeister/README.md) (from the Claude Code surface and the Extend index).
 

@@ -44,7 +44,7 @@
  * which is native here.
  */
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import * as esbuild from "esbuild";
@@ -181,6 +181,14 @@ const UI_PAGES = [
 ];
 mkdirSync("dist", { recursive: true });
 for (const page of UI_PAGES) copyFileSync(page, `dist/${page.split("/").pop()}`);
+
+// `eval run`'s suites, without the sample solutions only the suite's own tests use. Removed first, so a
+// task dropped from the source doesn't stay in an old dist.
+rmSync("dist/eval-suites", { recursive: true, force: true });
+cpSync("../../packages/werkmeister-eval/suites", "dist/eval-suites", {
+  recursive: true,
+  filter: (from) => basename(from) !== "solution",
+});
 
 if (watch) {
   const ctx = await esbuild.context(options);
