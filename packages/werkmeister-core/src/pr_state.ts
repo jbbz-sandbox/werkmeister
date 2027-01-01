@@ -112,8 +112,28 @@ export function prFileDir(ws: string): string | null {
   return dir ? path.join(ws, "stages", dir, "output") : null;
 }
 
+// GitHub takes a body of 65,536 characters, at most 4 bytes each. YAML takes seconds to parse 1 MB.
+const PR_FILE_MAX_BYTES = 256 * 1024;
+
+/**
+ * A PR file's text. A container can write these files, and a pipe or a huge one would hang the daemon
+ * (SW-1769). It throws on those: skipped, they could let a workspace with unshipped work read as shipped.
+ */
+function readPrText(p: string): string {
+  // Without O_NONBLOCK, opening a pipe waits for a writer.
+  const fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > PR_FILE_MAX_BYTES)
+      throw new WorkspaceError(`${p}: a PR file must be a regular file of at most 256 KB.`);
+    return fs.readFileSync(fd, "utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 export function parsePrFile(p: string): PrFile {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(fs.readFileSync(p, "utf8"));
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(readPrText(p));
   let fm: unknown = null;
   let yamlError = "";
   try {
@@ -205,7 +225,7 @@ export function listPrFiles(ws: string): PrFile[] {
   return names
     .map((n) => path.join(dir, n))
     .filter((p) => {
-      const text = fs.readFileSync(p, "utf8");
+      const text = readPrText(p);
       if (isPrFileText(text)) return true;
       const why = FM_OPEN.test(text)
         ? "no repo:, branch: or adopted: in its frontmatter"

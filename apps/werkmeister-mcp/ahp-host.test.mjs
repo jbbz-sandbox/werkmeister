@@ -322,6 +322,17 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
     other.ws.close();
     assert.deepEqual(plain(live), plain(fresh.state));
 
+    // With no reader left the chat is dropped, so the next reader's is built from the hub's history.
+    await client.unsubscribe(summary.defaultChat);
+    const late = await connect();
+    await late.hello();
+    const rebuilt = await late.snapshot(summary.defaultChat);
+    late.ws.close();
+    const expected = plain(live);
+    // The history keeps only a tool's latest title; live, it was first shown as "Terminal".
+    expected.turns[0].responseParts[0].toolCall.displayName = "npm test";
+    assert.deepEqual(plain(rebuilt.state), expected);
+
     const [turn] = live.turns;
     assert.equal(live.turns.length, 1);
     assert.equal(live.activeTurn, undefined);
@@ -705,6 +716,12 @@ test("an unparseable URL, bad JSON and params of the wrong type leave the daemon
     '{"id":{},"method":"ping"}',
   ])
     c.raw(text);
+  // Echoed back, an id this deep overflows JSON.stringify.
+  c.raw(`{"id":${"[".repeat(200_000)}${"]".repeat(200_000)},"method":"ping"}`);
+  await until("both ids of a wrong type are refused", () => {
+    const refusals = c.got.filter((m) => m.error?.code === -32600);
+    return refusals.length === 2 && refusals.every((m) => m.id === null);
+  });
   for (const params of [
     null,
     [],
@@ -748,7 +765,8 @@ test("a reconnect gets the whole conversation again, at the 512 kB limit", async
     channel: ROOT,
     clientId: "test",
     lastSeenServerSeq: 1,
-    subscriptions: [ROOT, session.defaultChat, "ahp-chat:/gone"],
+    // The chat twice: it is sent once.
+    subscriptions: [ROOT, session.defaultChat, session.defaultChat, "ahp-chat:/gone"],
   });
   assert.equal(type, "snapshot");
   assert.deepEqual(
