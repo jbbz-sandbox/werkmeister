@@ -12,10 +12,10 @@ Show the report and the proposed YAML; write nothing
 Write without asking
 .TP
 \fB\-\-assist\fR
-Ask Claude to resolve the fields the scan had to guess
+Ask the machine's default harness (Claude unless set) to resolve the fields the scan had to guess
 .TP
 \fB\-\-no\-assist\fR
-Never ask Claude
+Never ask it
 .SH DESCRIPTION
 .PP
 It reads \fBpackage.json\fR and workspaces (npm, pnpm, yarn), Dockerfiles, docker\-compose files, Helm charts (rendered with \fBhelm template\fR), raw k8s manifests and kustomize overlays (\fBkubectl kustomize\fR). For each value the report shows where it came from, and every guess is marked. Guesses are written with a \fB# guessed:\fR comment, so they're easy to find and fix.
@@ -24,6 +24,6 @@ It reads \fBpackage.json\fR and workspaces (npm, pnpm, yarn), Dockerfiles, docke
 .PP
 Re\-running only adds services and keys the file doesn't have yet. Nothing already in the file changes: not values, comments or formatting. After writing, run \fBwerkmeister registry sync\fR.
 .PP
-\fB\-\-assist\fR runs one read\-only Claude session (Read, Glob and Grep only) over the repo. It only answers the listed questions: a non\-Node service's dev command, health path, environment, secrets, \fBdepends_on\fR, and which service an unmatched Deployment belongs to. Answers are written with \fB# inferred by Claude:\fR and never replace a value the scan read from a file.
+\fB\-\-assist\fR runs one read\-only session of the machine's default harness (\fBharness:\fR in \fB~/.werkmeister/config.yaml\fR; Claude unless set) over the repo. It only answers the listed questions: a non\-Node service's dev command, health path, environment, secrets, \fBdepends_on\fR, and which service an unmatched Deployment belongs to. Answers are written with \fB# inferred by \-\-assist:\fR and never replace a value the scan read from a file.
 .SH SEE ALSO
 \fBwerkmeister\fR(1)

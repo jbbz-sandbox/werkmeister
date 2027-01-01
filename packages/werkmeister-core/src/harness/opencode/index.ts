@@ -2,6 +2,7 @@
 import { WorkspaceError } from "../../errors.js";
 import { turnStatus } from "../turn.js";
 import type { HarnessAdapter } from "../types.js";
+import { askOpencode, askOpencodeJson, askOpencodeRepo, askOpencodeStrict } from "./cli.js";
 import { opencodeOpenIn, opencodeResumeCommand, sessionSignal, startTurn } from "./session.js";
 import {
   listSessionsIn,
@@ -17,10 +18,10 @@ const unsupported = (op: string): never => {
 
 export const opencodeAdapter: HarnessAdapter = {
   id: "opencode",
-  // Only calls with no workspace use these, and those stay on claude (`harness()`).
-  ask: async () => null,
-  askJson: async () => null,
-  askOrThrow: async () => unsupported("A headless question"),
+  ask: askOpencode,
+  askJson: askOpencodeJson,
+  askOrThrow: askOpencodeStrict,
+  askRepo: askOpencodeRepo,
   sendTurn: startTurn,
   turnStatus,
   transcript: transcriptIn,

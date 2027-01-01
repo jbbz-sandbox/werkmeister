@@ -6,6 +6,8 @@
  */
 import * as fs from "node:fs";
 
+import { load } from "../config.js";
+import { WorkspaceError } from "../errors.js";
 import { success, warn } from "../reporter.js";
 import { claudeProbe, writeClaudeProbe } from "../temp_home.js";
 import { readWorkspaceField } from "../workspace_fields.js";
@@ -17,11 +19,13 @@ import { cursorLayout } from "./cursor/index.js";
 import { mcpLayout } from "./mcp/index.js";
 import { opencodeAdapter } from "./opencode/index.js";
 import { opencodeLayout } from "./opencode/layout.js";
+import { isReconcileDir } from "./sessions.js";
 import {
   HARNESS_IDS,
   type HarnessAdapter,
   type HarnessId,
   type HarnessLayout,
+  machineHarnessProblem,
   parseHarnessId,
 } from "./types.js";
 
@@ -84,6 +88,19 @@ const ADAPTERS: Record<HarnessId, HarnessAdapter> = {
   cursor: cursorAdapter,
 };
 
+/**
+ * The machine's default adapter, for callers with no workspace (refine, the issue form, distill,
+ * PR reconcile, `detect --assist`): `harness:` in ~/.werkmeister/config.yaml, else Claude Code.
+ * An unknown value warns and reads as claude: `fetchIssueFormData` promises never to throw.
+ * Read on every call, so a running daemon follows an edit.
+ */
+export function harness(): HarnessAdapter {
+  const cfg = load();
+  const problem = machineHarnessProblem(cfg);
+  if (problem) warn(`${problem} (~/.werkmeister/config.yaml); using claude`);
+  return ADAPTERS[problem ? HARNESS_IDS[0] : parseHarnessId(cfg.harness)];
+}
+
 /** The `harness:` of *workspaceRoot*; an unknown value reads as claude, so one bad workspace.yml can't fail the status sweep. */
 export function harnessIdOf(workspaceRoot: string): HarnessId {
   try {
@@ -93,8 +110,21 @@ export function harnessIdOf(workspaceRoot: string): HarnessId {
   }
 }
 
-/** The session adapter of the harness that reads *workspaceRoot* (a reconcile dir has no workspace.yml: Claude). */
+/** The session adapter of the harness that reads *workspaceRoot*; a PR-reconcile dir has no workspace.yml and follows the machine's default. */
 export function harnessFor(workspaceRoot: string): HarnessAdapter {
+  // shortcut: a reconcile chat started under the old default looks empty after the default changes; record the harness per dir if that bites.
+  if (isReconcileDir(workspaceRoot)) {
+    const adapter = harness();
+    if (adapter === claudeAdapter) return adapter;
+    // SECURITY: the chat holds third-party PR text. An interactive Codex can't leave out the user's
+    // config and its MCP servers, and OpenCode and Cursor have no reconcile limits at all.
+    const resumeCommand = () => {
+      throw new WorkspaceError(
+        `A PR-reconcile chat can't be opened in a terminal on ${adapter.id}.`,
+      );
+    };
+    return { ...adapter, resumeCommand };
+  }
   return ADAPTERS[harnessIdOf(workspaceRoot)];
 }
 

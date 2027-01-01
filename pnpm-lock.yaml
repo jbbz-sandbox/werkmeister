@@ -31,9 +31,6 @@ importers:
 
   apps/cli:
     dependencies:
-      '@anthropic-ai/claude-agent-sdk':
-        specifier: ^0.3.288
-        version: 0.3.288(@anthropic-ai/sdk@0.131.0(zod@4.4.3))(@modelcontextprotocol/sdk@1.30.0(zod@4.4.3))(zod@4.4.3)
       '@aws-sdk/client-sqs':
         specifier: ^3.1164.0
         version: 3.1164.0
@@ -83,6 +80,10 @@ importers:
       yaml:
         specifier: ^2.7.0
         version: 2.9.0
+    optionalDependencies:
+      '@anthropic-ai/claude-agent-sdk':
+        specifier: ^0.3.288
+        version: 0.3.288(@anthropic-ai/sdk@0.131.0(zod@4.4.3))(@modelcontextprotocol/sdk@1.30.0(zod@4.4.3))(zod@4.4.3)
 
   apps/docs-site:
     devDependencies:

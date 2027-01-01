@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { withSandboxHome } from "./fixtures.mjs";
 
 const { codexSendArgs, codexStartTurn, codexResumeCommand } = await import(
   "../dist/harness/codex/session.js"
@@ -58,10 +59,44 @@ process.stdout.write('{"type":"turn.completed"}\\n');
   }
   const { argv, cwd } = JSON.parse(fs.readFileSync(log, "utf-8"));
   assert.deepEqual(argv.slice(0, 3), ["exec", "resume", "sess-9"]);
+  assert.ok(argv.includes('sandbox_mode="workspace-write"'));
+  assert.ok(!argv.some((a) => a.startsWith("--ignore-")));
   assert.equal(argv.at(-1), "do it");
   assert.equal(cwd, dir);
   assert.equal(turnStatus("codex-key").state, "done");
 });
+
+// SW-1539: the session holds a PR author's text, and the folder has no `.codex/hooks.json` gate.
+test("a turn in a PR-reconcile folder stays read-only, as its first turn was", () =>
+  withSandboxHome(async (home) => {
+    const dir = path.join(home, "reconcile", "app-12");
+    fs.mkdirSync(dir, { recursive: true });
+    const bin = path.join(home, "codex");
+    const log = path.join(home, "argv.json");
+    fs.writeFileSync(
+      bin,
+      `#!${process.execPath}
+require("node:fs").writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)));
+`,
+      { mode: 0o755 },
+    );
+    process.env.WERKMEISTER_FIXTURE = "1";
+    process.env.CODEX_BIN = bin;
+    try {
+      await codexStartTurn("rec", dir, "go on", "sess-9", null, { wait: true });
+    } finally {
+      delete process.env.CODEX_BIN;
+    }
+    const argv = JSON.parse(fs.readFileSync(log, "utf-8"));
+    assert.deepEqual(argv, [
+      ...["exec", "resume", "sess-9", "--skip-git-repo-check", "--json"],
+      ...["--ignore-user-config", "--ignore-rules", "--disable", "apps", "--disable", "plugins"],
+      ...["--disable", "remote_plugin", "--disable", "browser_use"],
+      ...["--disable", "browser_use_external", "--disable", "in_app_browser"],
+      ...["--disable", "computer_use"],
+      ...["-c", 'sandbox_mode="read-only"', "--", "go on"],
+    ]);
+  }));
 
 test("resume command: token prefix, resume <id>, model after the subcommand, quoted prompt", () => {
   const launch = "WERKMEISTER_MCP_TOKEN=$(cat .werkmeister/token) codex";

@@ -10,6 +10,9 @@ import type { SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
 import { isFixture } from "../../config.js";
 import { WorkspaceError } from "../../errors.js";
 import { childEnv, fixtureClaudeBin, isExecutable, shellQuote } from "../../tool_bins.js";
+import { extractResult } from "../answer.js";
+
+export { extractJson, extractResult } from "../answer.js";
 
 /**
  * Locate the `claude` CLI, robust to Claude Desktop's minimal PATH. Order:
@@ -31,36 +34,6 @@ export async function resolveClaudeBin(): Promise<string> {
   return "claude"; // Node resolves this against childEnv().PATH below.
 }
 
-/** Pull the rewrite out of the model's tagged output; fall back to the whole text. */
-export function extractResult(out: string): string {
-  const m = out.match(/<result>\s*([\s\S]*?)\s*<\/result>/i);
-  return (m ? m[1] : out).trim();
-}
-
-/**
- * Slice a `{…}` (possibly fenced) JSON object out of free-form model output.
- * The outermost braces win when they parse, so a fence inside a JSON string
- * value (a starting prompt with a ```bash block) isn't mistaken for the answer.
- */
-export function extractJson(out: string): string | null {
-  const slice = (s: string): string | null => {
-    const start = s.indexOf("{");
-    const end = s.lastIndexOf("}");
-    return start !== -1 && end > start ? s.slice(start, end + 1) : null;
-  };
-  const whole = slice(out);
-  if (whole) {
-    try {
-      JSON.parse(whole);
-      return whole;
-    } catch {
-      // fall through to a fenced block
-    }
-  }
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(out);
-  return fenced ? slice(fenced[1]) : whole;
-}
-
 type AskOpts = { tools?: boolean };
 
 /**
@@ -71,7 +44,8 @@ export function sdkLoadError(e: unknown): unknown {
   return (e as { code?: string } | null)?.code === "ERR_MODULE_NOT_FOUND"
     ? new WorkspaceError(
         "Asking Claude needs the Claude Agent SDK, which is not installed. " +
-          "Install it beside werkmeister-core with: npm install @anthropic-ai/claude-agent-sdk",
+          "Install it with: npm install -g @anthropic-ai/claude-agent-sdk " +
+          "(in a project that uses werkmeister-core: npm install @anthropic-ai/claude-agent-sdk)",
       )
     : e;
 }

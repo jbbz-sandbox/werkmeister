@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 import { isFixture } from "../../config.js";
 import { WorkspaceError } from "../../errors.js";
 import { childEnv, fixtureCodexBin, isExecutable, shellQuote, stripAnsi } from "../../tool_bins.js";
-import { extractJson, extractResult } from "../claude/cli.js";
+import { checkedAnswer, extractJson, extractResult, schemaPrompt } from "../answer.js";
 
 /** $CODEX_BIN → the usual install locations → bare `codex` (resolved against `childEnv`'s PATH). */
 export async function resolveCodexBin(): Promise<string> {
@@ -40,12 +40,34 @@ const RESULT_SCHEMA = {
 type AskOpts = { tools?: boolean };
 
 /**
+ * Keeps a login in auth.json but leaves the user's tools out of a turn that reads third-party text. The
+ * features are on by default, and ignoring config.toml also drops a user's own `false`; `apps`
+ * are those connected to their ChatGPT account. Codex refuses to start on a name it doesn't know.
+ */
+export const ISOLATED = [
+  "--ignore-user-config",
+  "--ignore-rules",
+  ...[
+    "apps",
+    "plugins",
+    "remote_plugin",
+    "browser_use",
+    "browser_use_external",
+    "in_app_browser",
+    "computer_use",
+  ].flatMap((f) => ["--disable", f]),
+];
+
+/**
  * One `codex exec` of *prompt* on the user's own `codex` (their auth and config), from
  * $HOME so a project's files can't leak in, capped at 120 s like the Claude side.
- * Always read-only: `tools` is accepted for the interface, but MCP tools on Codex run
- * under each server's own approval mode, never with approvals bypassed (SW-384 review).
+ * Always read-only. `isolated` keeps the login but starts no MCP server, neither from the
+ * user's config.toml nor from the `.codex/config.toml` of a repo they trust.
  */
-async function runExec(prompt: string, _opts: AskOpts): Promise<string> {
+async function runExec(
+  prompt: string,
+  { cwd = os.homedir(), isolated = false, timeoutMs = 120_000 } = {},
+): Promise<string> {
   const bin = await resolveCodexBin();
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "werkmeister-codex-ask-"));
   const schema = path.join(tmp, "schema.json");
@@ -59,21 +81,22 @@ async function runExec(prompt: string, _opts: AskOpts): Promise<string> {
         "exec",
         "--skip-git-repo-check",
         "--ephemeral",
+        ...(isolated ? ISOLATED : []),
         "-C",
-        os.homedir(),
+        cwd,
         "--output-schema",
         schema,
         "-o",
         out,
         "-s",
         "read-only",
-        "--",
-        prompt,
+        "-",
       ],
-      { env: childEnv(), timeout: 120_000, maxBuffer: 16 * 1024 * 1024 },
+      { env: childEnv(), timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 },
     );
-    // `codex exec` reads stdin to its end before it runs; an open pipe hangs it to the timeout.
-    run.child.stdin?.end();
+    // On stdin: Linux refuses one argument over 128 KiB. A CLI that quits early breaks the pipe; its exit says why.
+    run.child.stdin?.on("error", () => {});
+    run.child.stdin?.end(prompt);
     await run;
     let parsed: { result?: unknown };
     try {
@@ -87,10 +110,10 @@ async function runExec(prompt: string, _opts: AskOpts): Promise<string> {
     const err = e as { code?: string | number; killed?: boolean; signal?: string; stderr?: string };
     if (err.code === "ENOENT")
       throw new WorkspaceError(
-        "Could not find the `codex` CLI. Set CODEX_BIN to its path, or install Codex.",
+        "Could not find the `codex` CLI. Install it with: npm install -g @openai/codex, or set CODEX_BIN to its path.",
       );
     if (err.killed || err.signal === "SIGTERM")
-      throw new WorkspaceError("The `codex` CLI timed out after 120s.");
+      throw new WorkspaceError(`The \`codex\` CLI timed out after ${timeoutMs / 1000}s.`);
     const detail = stripAnsi(String(err.stderr ?? ""))
       .trim()
       .split("\n")
@@ -102,12 +125,30 @@ async function runExec(prompt: string, _opts: AskOpts): Promise<string> {
   }
 }
 
-/** The answer, or a WorkspaceError naming a missing CLI, a timeout, the exit or no text. */
-export async function askCodexStrict(prompt: string, opts: AskOpts = {}): Promise<string> {
+/**
+ * The answer, or a WorkspaceError naming a missing CLI, a timeout, the exit or no text.
+ * `tools` is accepted for the interface, but MCP tools on Codex run under each server's own
+ * approval mode, never with approvals bypassed (SW-384 review).
+ */
+export async function askCodexStrict(prompt: string, _opts: AskOpts = {}): Promise<string> {
   // The prompts ask for <result> tags; a model that writes them into the field loses nothing.
-  const out = extractResult(await runExec(prompt, opts));
+  const out = extractResult(await runExec(prompt));
   if (!out) throw new WorkspaceError("Codex returned no text.");
   return out;
+}
+
+/** `askRepo` on Codex: its strict output schema refuses a free-form one, so the prompt carries it. */
+export async function askCodexRepo(
+  repoRoot: string,
+  prompt: string,
+  schema: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const out = await runExec(schemaPrompt(prompt, schema), {
+    cwd: repoRoot,
+    isolated: true,
+    timeoutMs: 600_000,
+  });
+  return checkedAnswer(out, schema, "Codex");
 }
 
 export function askCodex(prompt: string, opts: AskOpts = {}): Promise<string | null> {
@@ -117,10 +158,10 @@ export function askCodex(prompt: string, opts: AskOpts = {}): Promise<string | n
 /** The JSON object Codex returned in `result`; null when there is none. */
 export async function askCodexJson(
   prompt: string,
-  opts: AskOpts = {},
+  _opts: AskOpts = {},
 ): Promise<Record<string, unknown> | null> {
   try {
-    const json = extractJson(await runExec(prompt, opts));
+    const json = extractJson(await runExec(prompt));
     const value = json ? JSON.parse(json) : null;
     return value && typeof value === "object" && !Array.isArray(value) ? value : null;
   } catch {
@@ -131,10 +172,11 @@ export async function askCodexJson(
 /** The Terminal command line that starts a PR-reconcile session in *dir*. */
 export function codexReconcileCommand(dir: string, ctxFile: string, prompt: string): string {
   // SECURITY: the context holds third-party PR text. `-s read-only` and `exec`'s
-  // never-approve policy stop it writing or running commands; it can still read files and
-  // call the MCP servers in ~/.codex/config.toml, as the Claude version can read.
+  // never-approve policy stop it writing files, and ISOLATED leaves out the user's MCP
+  // servers and apps; it can still read files, as the Claude version can.
+  // Piped in: a PR's diff can pass the 128 KiB that Linux allows one argument.
   return (
-    `cd ${shellQuote(dir)} && codex exec --skip-git-repo-check -s read-only -- ` +
-    `"$(cat ${shellQuote(ctxFile)})"$'\\n\\n'${shellQuote(prompt)}`
+    `cd ${shellQuote(dir)} && { cat ${shellQuote(ctxFile)}; printf '\\n\\n%s' ${shellQuote(prompt)}; } | ` +
+    `codex exec --skip-git-repo-check ${ISOLATED.join(" ")} -s read-only -`
   );
 }

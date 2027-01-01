@@ -1,7 +1,13 @@
 /** The Codex session adapter (SW-384), beside the layout in ./index.js so layout.ts's imports stay as they were. */
 import { turnStatus } from "../turn.js";
 import type { HarnessAdapter } from "../types.js";
-import { askCodex, askCodexJson, askCodexStrict, codexReconcileCommand } from "./cli.js";
+import {
+  askCodex,
+  askCodexJson,
+  askCodexRepo,
+  askCodexStrict,
+  codexReconcileCommand,
+} from "./cli.js";
 import { codexOpenIn, codexResumeCommand, codexSignal, codexStartTurn } from "./session.js";
 import {
   codexListSessionsIn,
@@ -17,6 +23,7 @@ export const codexAdapter: HarnessAdapter = {
   ask: askCodex,
   askJson: askCodexJson,
   askOrThrow: askCodexStrict,
+  askRepo: askCodexRepo,
   sendTurn: codexStartTurn,
   turnStatus,
   transcript: codexTranscriptIn,

@@ -22,10 +22,58 @@ Details for the rows above:
 
 - **MCP server.** Claude Code (plugin): the plugin's `.mcp.json` (`werkmeister internal mcp`, a stdio proxy to the daemon). Claude Code (devcontainer): `http://host.docker.internal:3002/mcp` with the workspace token, registered by `postCreateCommand`. Generic MCP harness: the daemon at `http://127.0.0.1:3002/mcp`, registered by you (below). Codex CLI: the daemon, registered by `workspace init` in `.codex/config.toml` (below). OpenCode: `mcp.werkmeister` in the workspace's `opencode.json`, written by `workspace init`. Cursor: `mcpServers.werkmeister` in the workspace's `.cursor/mcp.json`, written by `workspace init` with the workspace token ([Cursor](#cursor-grok-build)).
 - **Hooks.** Claude Code: session start, standards gate, PR guard, agent state, auto-stop. Generic MCP harness: `workspace init` and `werkmeister feature up` print `hooks: unavailable on mcp (…)`, the `hooks` MCP tool returns `hooks: "unavailable: …"`, and `AGENTS.md` carries the note. Codex CLI: the same hooks; see [Codex](#codex) for what differs. OpenCode: standards gate, PR guard and agent state; session-start context and auto-stop do not run (no such OpenCode events), and `workspace init` prints `hooks: partial on opencode (…)`. Cursor: the same hooks as Claude Code, in `.cursor/hooks.json`; Grok runs them once the folder is trusted ([Cursor](#cursor-grok-build)).
-- **Session tools** (`claude-transcript`, `claude-send`, `claude-resume`, `refine-prompt`, `pr-reconcile`) **and the Workspaces pane.** Generic MCP harness: the daemon still lists them, but they answer for Claude sessions only. Codex CLI: yes, from `~/.codex/sessions` ([Sessions](#sessions)); `refine-prompt` and `pr-reconcile` still run Claude Code. OpenCode: yes, over `opencode run`; the dashboard's live chat tail reads rows the plugin writes to `.werkmeister/opencode-live/`, and token totals read as zero. Cursor: `claude-transcript`, usage and the dashboard's live chat tail read Grok 2.x sessions, `claude-resume`, Continue and New Session open `grok`, and the card reads the hooks' agent state; `claude-send` and `pr-reconcile` are not supported.
+- **Session tools** (`claude-transcript`, `claude-send`, `claude-resume`, `refine-prompt`, `pr-reconcile`) **and the Workspaces pane.** Generic MCP harness: the daemon still lists them, but they answer for Claude sessions only. Whatever the workspace's harness, `refine-prompt` and `pr-reconcile` run on [the machine's default](#the-machines-default-harness). Codex CLI: yes, from `~/.codex/sessions` ([Sessions](#sessions)). OpenCode: yes, over `opencode run`; the dashboard's live chat tail reads rows the plugin writes to `.werkmeister/opencode-live/`, and token totals read as zero. Cursor: `claude-transcript`, usage and the dashboard's live chat tail read Grok 2.x sessions, `claude-resume`, Continue and New Session open `grok`, and the card reads the hooks' agent state; `claude-send` is not supported.
 
 Examples of a generic MCP harness: GitHub Copilot CLI. Codex and Cursor have their own
 harnesses with hooks (`harness: codex`, `harness: cursor`).
+
+## The machine's default harness
+
+Some calls belong to no workspace: refining a prompt, filling the create form from an issue,
+`werkmeister machine detect --assist`, PR reconcile, and the terminal VS Code opens at the
+workspaces root. They run on the machine's default harness, which is Claude Code unless
+`~/.werkmeister/config.yaml` names another:
+
+```yaml
+harness: codex      # claude (the default), codex or opencode
+```
+
+It doesn't change workspaces: each one follows its own `harness:`, and a new one still starts on
+Claude unless told otherwise. `werkmeister machine setup` asks for the default when `claude` is not on
+PATH and another harness is. A running daemon follows an edit at the next call. An unknown name
+prints a warning and uses Claude; `werkmeister machine config --check` reports it too.
+
+| | Claude Code | Codex | OpenCode | Cursor |
+|---|---|---|---|---|
+| Refine, issue forms | yes | yes | yes | no |
+| `detect --assist` | yes | yes | yes | no |
+| PR reconcile | yes | yes | no | no |
+| What it needs | the Claude Agent SDK, which a normal install brings | the `codex` CLI (checked on 0.166.0) | the `opencode` 2.x CLI | |
+
+`harness: mcp` has no CLI of its own to ask, so it uses Claude Code. When a question fails, the error
+says why, and a missing install names how to get it. `--assist` then keeps the scan's guesses.
+
+Without Claude, `npm install -g werkmeister --omit=optional` leaves out the Claude Agent SDK and its
+~240 MB binary.
+
+`--assist` reads a repo you may not trust, so its question is cut off from your setup and the repo's:
+
+- **Claude Code** loads no settings, plugins or MCP servers, and reads only inside the repo.
+- **Codex** ignores your `config.toml` and rules, so none of your MCP servers start, and turns off
+  plugins, browser and computer use, and the apps connected to your ChatGPT account. A model or
+  provider you set there is not used for `--assist`; refine still uses it. Nor is
+  `cli_auth_credentials_store`: if that keeps your login in the system keychain, Codex may say you
+  are not logged in. Its read-only mode stops writes, but lets it read files outside the repo.
+- **OpenCode** gets only its read, glob and grep tools, inside the repo, and ignores the repo's own
+  config and plugins. It keeps your model and login.
+
+A PR-reconcile chat on Codex holds text from the PR's author, so every turn is read-only and cut off
+from your setup as `--assist` is; a model or provider set in `config.toml` is not used. An
+open `codex` can't be limited that way, so Continue in Terminal refuses; carry on in the dashboard's
+chat panel.
+
+For every question, OpenCode's free hosted models are off, so your text never goes to a service you
+didn't choose. With no provider connected it answers `No model is available`: run `opencode auth login`.
 
 ## Connecting a generic MCP harness
 
@@ -157,7 +205,7 @@ tools keep their `claude-*` names.
   are left out.
 - **`claude-send`** runs `codex exec -- <message>` in the workspace, or
   `codex exec resume <id> -- <message>` to continue the newest session. Both pass
-  `-c sandbox_mode="workspace-write"`, so a `sandbox_mode` in `~/.codex/config.toml` never
+  `-c sandbox_mode="workspace-write"` (`read-only` in a PR-reconcile chat), so a `sandbox_mode` in `~/.codex/config.toml` never
   widens a headless turn. Codex takes no tool allow or deny list on the command line, so an
   unattended turn relies on the PreToolUse gate in `.codex/hooks.json`; the refused-calls
   list a waited turn returns is always empty.
@@ -168,13 +216,15 @@ tools keep their `claude-*` names.
   `WERKMEISTER_MCP_TOKEN=$(cat .werkmeister/token) codex` (`resume <id>`, `resume --last`).
 - **Usage** sums each session's last `token_count`. The USD estimate uses the
   built-in rates; a row in `~/.werkmeister/model-pricing.yaml` overrides them.
-- **Not on Codex:** calls with no workspace (the Jira fallback, refining a prompt, PR
-  reconcile) still ask Claude Code. The resume nudge's open-session check and the
-  `pr watch` wake still look for Claude sessions only.
+- **Not on Codex:** the resume nudge's open-session check and the `pr watch` wake still look for
+  Claude sessions only. Calls with no workspace (refining a prompt, PR reconcile) ask Claude Code
+  unless Codex is [the machine's default](#the-machines-default-harness).
 
 **CLI, not the SDK.** The adapter runs the `codex` CLI. `codex exec --output-schema` with
 `-o` already returns a structured answer, the `@openai/codex-sdk` package wraps the same
 binary and would be a new dependency, and the shared turn runner spawns a binary anyway.
+The SDK also brings a second `codex` binary (about 400 MB) and saves a session for every question,
+which the CLI's `--ephemeral` avoids.
 The user's own `codex` keeps their login and config. Codex sends the schema in strict mode
 (every object closed, every property required), so a free-form JSON answer travels as a
 string in `result` and is parsed from there.
@@ -225,6 +275,10 @@ checked on OpenCode 2.6.7.
 
 OpenCode has no session-end event: a session quit mid-turn reads as working until its record goes
 stale (24 h), and auto-stop does not run.
+
+**CLI, not the SDK.** A question with no workspace runs `opencode run --standalone --archived
+--format json`, which leaves nothing in your session list. `@opencode-ai/sdk` (1.19.6) does not work
+with OpenCode 2.x. Flags and events checked on OpenCode 2.6.7.
 
 ## Cursor (Grok Build)
 

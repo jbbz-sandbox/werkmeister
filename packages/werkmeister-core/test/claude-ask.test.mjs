@@ -55,6 +55,7 @@ test("a missing agent SDK becomes a WorkspaceError with the install command", ()
     Object.assign(new Error("Cannot find package"), { code: "ERR_MODULE_NOT_FOUND" }),
   );
   assert.equal(err.name, "WorkspaceError");
+  assert.match(err.message, /npm install -g @anthropic-ai\/claude-agent-sdk/);
   assert.match(err.message, /npm install @anthropic-ai\/claude-agent-sdk/);
 });
 

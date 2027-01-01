@@ -1,7 +1,7 @@
 /**
- * The optional Claude pass, core side (spec §6): which questions to ask, and
+ * The optional `--assist` pass, core side (spec §6): which questions to ask, and
  * the rules an answer must pass before it lands in the plan. The CLI supplies
- * the Resolver that actually talks to Claude; core never does.
+ * the Resolver that asks the harness; this module never does.
  */
 import { parse as parseYaml } from "yaml";
 
@@ -47,7 +47,7 @@ export type QuestionKind =
 
 /**
  * One thing the scan could not settle, put as a question to whoever reads the repo
- * (usually Claude). {@link collectQuestions} lists them; send back an {@link Answer} per
+ * (usually the harness). {@link collectQuestions} lists them; send back an {@link Answer} per
  * question you can answer.
  *
  * @example
@@ -89,7 +89,7 @@ export interface Question {
 }
 
 /**
- * An answer to one {@link Question}, usually from Claude reading the repo. Pass a list
+ * An answer to one {@link Question}, usually from the harness reading the repo. Pass a list
  * of them to {@link applyAnswers}.
  *
  * @example
@@ -191,7 +191,7 @@ export const ANSWER_SCHEMA = {
  * `.env.example` keys, `depends_on`, values two files disagree on, and findings that
  * matched no service. Keys the existing fragment already sets are not asked. Runs
  * in-process; it only builds the questions, and getting them answered (for example by
- * Claude) is up to you.
+ * the harness) is up to you.
  *
  * @param plan - A plan from {@link planFragment}.
  * @returns One {@link Question} per open item, possibly none.
@@ -311,7 +311,7 @@ function applyUnmatched(next: Plan, id: string, value: unknown, reason: string):
       target.fields[k] = {
         ...fv,
         confidence: "inferred",
-        source: `${fv.source}; matched by Claude: ${reason}`,
+        source: `${fv.source}; matched by --assist: ${reason}`,
       };
   }
   target.findings.push(...found);
@@ -412,7 +412,7 @@ export function applyAnswers(plan: Plan, answers: Answer[]): ApplyResult {
           );
           const before = svc.fields.environment?.source;
           svc.fields.environment = inferred(merged);
-          if (before) svc.fields.environment.source = `${before}; Claude added keys: ${reason}`;
+          if (before) svc.fields.environment.source = `${before}; --assist added keys: ${reason}`;
           break;
         }
         case "secrets":

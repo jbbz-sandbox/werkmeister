@@ -2702,6 +2702,11 @@ export const MIN_NODE_MAJOR = 22;
 
 const firstLine = (out: string): string => out.split("\n")[0]?.trim() ?? "";
 
+/** The harness CLIs on PATH that can answer a question, each named by its harness id. */
+export function installedHarnesses(runner: Runner = defaultRunner): string[] {
+  return ["claude", "opencode", "codex"].filter((bin) => runner([bin, "--version"])[0] !== 127);
+}
+
 /**
  * The tools setup cannot install itself: a harness, git, Node.js and Docker with Compose v2.
  * Four required rows; `machine setup` stops on any miss before its first question (SW-637).
@@ -2710,9 +2715,7 @@ export function checkPrerequisites(
   runner: Runner = defaultRunner,
   nodeVersion: string = process.versions.node,
 ): Step[] {
-  const found = ["claude", "opencode", "codex"].filter(
-    (bin) => runner([bin, "--version"])[0] !== 127,
-  );
+  const found = installedHarnesses(runner);
   const harness: Step = found.length
     ? { label: "harness", ok: true, detail: found.join(", ") }
     : {

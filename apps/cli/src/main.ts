@@ -508,8 +508,11 @@ const SPECS: CommandSpec[] = [
         )
         .option("--dry-run", "Show the report and the proposed YAML; write nothing")
         .option("-y, --yes", "Write without asking")
-        .option("--assist", "Ask Claude to resolve the fields the scan had to guess")
-        .option("--no-assist", "Never ask Claude");
+        .option(
+          "--assist",
+          "Ask the machine's default harness (Claude unless set) to resolve the fields the scan had to guess",
+        )
+        .option("--no-assist", "Never ask it");
     },
     namespace: ([repo], o) => ({
       repo: repo ?? null,

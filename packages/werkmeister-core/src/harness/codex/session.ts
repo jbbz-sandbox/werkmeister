@@ -4,22 +4,24 @@
  * resume command.
  */
 import { shellQuote } from "../../tool_bins.js";
-import { processOpenIn, signalFrom } from "../sessions.js";
+import { isReconcileDir, processOpenIn, signalFrom } from "../sessions.js";
 import { runTurn } from "../turn.js";
 import type { ResumeOptions, SessionSignal, TurnOptions, TurnResult } from "../types.js";
-import { resolveCodexBin } from "./cli.js";
+import { ISOLATED, resolveCodexBin } from "./cli.js";
 import { CODEX_LAUNCH } from "./index.js";
 import { parseCodexLines } from "./transcript.js";
 
 /**
- * `codex` argv for one headless turn, always with `sandbox_mode` workspace-write: `exec resume`
- * takes no `-s`, and without the override it would follow ~/.codex/config.toml's sandbox_mode.
+ * `codex` argv for one headless turn, always with a `sandbox_mode`: `exec resume` takes no
+ * `-s`, and without the override it would follow ~/.codex/config.toml's sandbox_mode.
+ * `readOnly` also leaves that config out, so none of its MCP servers start.
  */
 export function codexSendArgs(
   body: string,
   sessionId: string | null,
   model: string | null,
   json = false,
+  readOnly = false,
 ): string[] {
   return [
     "exec",
@@ -27,8 +29,9 @@ export function codexSendArgs(
     "--skip-git-repo-check",
     ...(json ? ["--json"] : []),
     ...(model ? ["-m", model] : []),
+    ...(readOnly ? ISOLATED : []),
     "-c",
-    'sandbox_mode="workspace-write"',
+    `sandbox_mode="${readOnly ? "read-only" : "workspace-write"}"`,
     "--",
     body,
   ];
@@ -48,7 +51,9 @@ export async function codexStartTurn(
   model: string | null,
   opts: TurnOptions = {},
 ): Promise<TurnResult | null> {
-  const args = codexSendArgs(body, sessionId, model, Boolean(opts.wait));
+  // SECURITY: a PR-reconcile chat holds third-party PR text and has no gate, so it stays as
+  // locked down as `codexReconcileCommand` started it.
+  const args = codexSendArgs(body, sessionId, model, Boolean(opts.wait), isReconcileDir(cwd));
   const stdout = await runTurn(key, await resolveCodexBin(), args, cwd, Boolean(opts.wait));
   return stdout === null ? null : { denied: [] };
 }

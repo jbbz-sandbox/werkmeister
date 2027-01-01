@@ -29,7 +29,7 @@ transport differs per entrypoint (`mcp-app`/`mcp-list` via ext-apps,
 
 Deliberately unused: MCP elicitation (Claude Code/Desktop don't render it) and
 sampling (no host implements it) — prompt refinement goes through the
-`refine-prompt` tool → local `claude` CLI.
+`refine-prompt` tool → the machine's default harness (Claude unless set).
 
 ## Tools
 

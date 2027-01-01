@@ -171,8 +171,11 @@ const EMPTY: ChatState = {
   sending: false,
 };
 
-const turnFailed = (error?: string | null) =>
-  `Turn failed — ${error || "unknown error"}. You can retry, or open it with ↗ Continue in Terminal.`;
+/** No terminal hint in a PR-reconcile chat: most harnesses refuse to open one there. */
+const orTerminal = (name: string) =>
+  name.startsWith("reconcile:") ? "" : ", or open it with ↗ Continue in Terminal";
+export const turnFailed = (name: string, error?: string | null) =>
+  `Turn failed — ${error || "unknown error"}. You can retry${orTerminal(name)}.`;
 const SEND_FAILED =
   "Couldn’t start the turn — check that the session and `claude` CLI are reachable, then retry.";
 
@@ -238,7 +241,7 @@ function StreamedChat(p: ChatPanelProps) {
           setSt((s) => ({
             ...s,
             sending: state === "running",
-            error: state === "failed" ? turnFailed(error) : s.error,
+            error: state === "failed" ? turnFailed(name, error) : s.error,
           }));
         },
         onReady(meta) {
@@ -394,7 +397,7 @@ function PolledChat(p: ChatPanelProps) {
       }
       if (status?.state === "done" || status?.state === "failed") {
         if (status.state === "failed" && g === gen.current)
-          set({ error: turnFailed(status.error) });
+          set({ error: turnFailed(name, status.error) });
         try {
           await sync(g);
         } catch {
@@ -419,8 +422,7 @@ function PolledChat(p: ChatPanelProps) {
     try {
       await bridge.callTool("claude-send", { workspace: name, message: text, sessionId: pinned });
       if (!(await pollForReply(g)))
-        error =
-          "Claude is still working after 30 min — hit Refresh later, or open it with ↗ Continue in Terminal.";
+        error = `Claude is still working after 30 min — hit Refresh later${orTerminal(name)}.`;
     } catch {
       error = SEND_FAILED;
     }

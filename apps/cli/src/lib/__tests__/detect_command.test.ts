@@ -1,6 +1,6 @@
 /**
  * `sandbox detect` end to end through runDetect with injected tools, so
- * nothing shells out to git or helm and nothing talks to Claude.
+ * nothing shells out to git or helm and nothing talks to a real harness.
  */
 
 import * as fs from "node:fs";
@@ -21,8 +21,7 @@ vi.mock("werkmeister-core/fragment_detect", async (orig) => {
   };
 });
 
-import { type DetectDeps, runDetect } from "../../commands/detect.js";
-import { SdkMissingError } from "../harness/claude/assist_resolver.js";
+import { type DetectDeps, run, runDetect } from "../../commands/detect.js";
 
 const noTools: Runner = (cmd) =>
   cmd[0] === "git" ? [128, "fatal: not a git repository"] : [127, `${cmd[0]}: command not found`];
@@ -52,6 +51,7 @@ function deps(reposRoot: string, over: Partial<DetectDeps> = {}): DetectDeps {
   return {
     runner: noTools,
     resolver: async () => [],
+    assistant: "Claude",
     interactive: false,
     reposRoot,
     localPath: path.join(reposRoot, "no-local.yaml"),
@@ -135,7 +135,7 @@ describe("sandbox detect", () => {
     );
     expect(resolver).toHaveBeenCalledOnce();
     expect(fs.readFileSync(path.join(root, ".werkmeister/services.yaml"), "utf8")).toContain(
-      "command: cd services/api && exec go run . # inferred by Claude: README dev section",
+      "command: cd services/api && exec go run . # inferred by --assist: README dev section",
     );
   });
 
@@ -152,20 +152,54 @@ describe("sandbox detect", () => {
     );
   });
 
-  it("a missing SDK prints its install hint, keeps the guesses and exits 0", async () => {
-    const { root, reposRoot } = repo(GO_APP);
-    const resolver: Resolver = async () => {
-      throw new SdkMissingError();
-    };
+  /** What `run()` warns on a machine set to *harness*, with the harness's CLI at *bin*. */
+  async function runAssist(reposRoot: string, harness: string, bin: string): Promise<string> {
+    vi.stubEnv("WERKMEISTER_CONFIG_FILE", path.join(reposRoot, "home", "config.yaml"));
+    // Fixture mode takes *_BIN as given, so a missing fake never falls back to a real CLI.
+    vi.stubEnv("WERKMEISTER_FIXTURE", "1");
+    vi.stubEnv(`${harness.toUpperCase()}_BIN`, bin);
+    fs.mkdirSync(path.join(reposRoot, "home"));
+    fs.writeFileSync(
+      path.join(reposRoot, "home", "config.yaml"),
+      `version: 1\nharness: ${harness}\npaths: { repos_root: ${reposRoot} }\n`,
+    );
     const events: LogEvent[] = [];
     const reporter = { emit: (e: LogEvent) => void events.push(e), passthrough: false };
-    const code = await withReporter(reporter, () =>
-      runDetect(args({ yes: true, assist: true }), deps(reposRoot, { resolver })),
+    await withReporter(reporter, () =>
+      run({ repo: path.join(reposRoot, "shop"), yes: true, assist: true }),
     );
-    expect(code).toBe(0);
-    const warned = events.flatMap((e) => (e.level === "warn" ? [e.msg] : [])).join("\n");
-    expect(warned).toContain("npm install -g @anthropic-ai/claude-agent-sdk");
-    expect(warned).not.toContain("Claude pass failed");
+    return events.flatMap((e) => (e.level === "warn" ? [e.msg] : [])).join("\n");
+  }
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("--assist asks the machine's default harness and writes its answer (SW-1539)", async () => {
+    const { root, reposRoot } = repo(GO_APP);
+    const answers = [
+      { item: "api.command", value: "exec go run .", reason: "README", files_read: ["README.md"] },
+    ];
+    const bin = path.join(reposRoot, "codex");
+    fs.writeFileSync(
+      bin,
+      `#!${process.execPath}
+const a = process.argv;
+process.stdin.resume().on("end", () =>
+  require("node:fs").writeFileSync(a[a.indexOf("-o") + 1], ${JSON.stringify(JSON.stringify({ result: JSON.stringify({ answers }) }))}));
+`,
+      { mode: 0o755 },
+    );
+    expect(await runAssist(reposRoot, "codex", bin)).not.toContain("pass failed");
+    expect(fs.readFileSync(path.join(root, ".werkmeister/services.yaml"), "utf8")).toContain(
+      "command: exec go run . # inferred by --assist: README",
+    );
+  });
+
+  it("a missing install names the harness and how to install it, and keeps the guesses", async () => {
+    const { root, reposRoot } = repo(GO_APP);
+    const warned = await runAssist(reposRoot, "codex", path.join(reposRoot, "no-codex"));
+    expect(warned).toContain("Codex pass failed (Could not find the `codex` CLI.");
+    expect(warned).toContain("npm install -g @openai/codex");
+    expect(warned).toContain("keeping the deterministic guesses");
+    expect(warned).not.toContain("Claude");
     expect(fs.readFileSync(path.join(root, ".werkmeister/services.yaml"), "utf8")).toContain(
       "# guessed:",
     );

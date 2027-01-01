@@ -18,9 +18,10 @@ Each harness has two halves:
 - an **adapter** (`HarnessAdapter`): how werkmeister drives and reads its sessions.
 
 Callers never name a harness. They ask `harnessLayoutFor(workspace)` for the layout and
-`harnessFor(workspace)` for the adapter, both in `harness/layout.ts`. Code with no workspace (the
-Jira fallback, refine, PR reconcile) uses `harness()` in `harness/index.ts`, which is always Claude
-Code. The generic `mcp` harness has no session store werkmeister reads, so it uses Claude's adapter.
+`harnessFor(workspace)` for the adapter, both in `harness/layout.ts`. Code with no workspace (refine,
+the issue form, `detect --assist`, PR reconcile) uses `harness()`, also there: the adapter that
+`harness:` in `~/.werkmeister/config.yaml` names, or Claude Code
+([the machine's default harness](../harnesses.md#the-machines-default-harness)). The generic `mcp` harness has no session store werkmeister reads, so it uses Claude's adapter.
 
 ## The layout contract
 
@@ -73,7 +74,26 @@ for example, fails a PreToolUse hook whose output also ends the turn, so its den
 - `turnStatus(key)` is `idle`, `running`, `done` or `failed`. `idle` means this process started no
   turn under that key, which is also the case after a restart.
 - `ask`, `askJson` and `askOrThrow` run one headless question with no session.
+- `askRepo(repoRoot, prompt, schema)` runs one read-only question about a repo and returns JSON that
+  matches `schema`, or throws a `WorkspaceError` that says why there is none. The repo may be
+  untrusted: load none of its config, plugins or MCP servers, and allow no writes. A harness that
+  can't enforce a schema uses `schemaPrompt` and `checkedAnswer` from `harness/answer.ts`.
 - `harness/turn.ts` is the shared runner: detaching, the start grace period and the turn registry.
+
+## Using a harness's SDK
+
+Prefer the harness's own CLI: the person already has it, with their login. If you need an SDK, nobody
+on another harness should have to install it:
+
+- Import it only under `harness/<id>/`. The conformance suite fails on an import anywhere else; add
+  the package to its `SDKS` map.
+- Load it on first use with `await import(…)`, never at the top of a file. `import type` is fine.
+- In `packages/werkmeister-core/package.json`, make it an optional peer (`peerDependencies` plus
+  `peerDependenciesMeta`). In `apps/cli/package.json`, put it in `optionalDependencies`, and add it to
+  `external` in `apps/cli/esbuild.mjs`.
+- Turn "not installed" into a `WorkspaceError` that names the install command, as `sdkLoadError` in
+  `harness/claude/cli.ts` does.
+- Add its row to [Third-party software](../third-party.md), with its licence.
 
 ## Opening and resuming sessions
 
