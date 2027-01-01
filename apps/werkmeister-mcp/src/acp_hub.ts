@@ -160,6 +160,11 @@ const ENTRY: z.ZodType<AcpEntry> = z.discriminatedUnion("type", [
       ])
       .optional(),
   }),
+  z.object({
+    ...base,
+    type: z.literal("turn-end"),
+    reason: z.enum(["finished", "cancelled", "failed"]),
+  }),
   z.object({ ...base, type: z.literal("reset") }),
 ]);
 

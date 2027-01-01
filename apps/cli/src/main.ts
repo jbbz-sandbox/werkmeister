@@ -1458,6 +1458,10 @@ const SPECS: CommandSpec[] = [
         "Remove the launchd agent or systemd unit; `infra connect` starts the daemon again",
       ],
       ["restart", "Restart the daemon, through launchd or systemd when one owns it"],
+      [
+        "ahp-url",
+        "Print the address that lets VS Code's Agents window follow the relayed sessions, read-only",
+      ],
     ] as const
   ).map(
     ([action, description]): CommandSpec => ({
@@ -1468,8 +1472,14 @@ const SPECS: CommandSpec[] = [
       configure: (cmd) => {
         cmd.description(description);
         if (action === "status") cmd.option("--json", "Print JSON");
+        if (action === "ahp-url")
+          cmd.option("--new-token", "Replace the token; clients using the old one are cut off");
       },
-      namespace: (_a, o) => ({ action, json: Boolean(o.json) }),
+      namespace: (_a, o) => ({
+        action,
+        json: Boolean(o.json),
+        new_token: Boolean(o.newToken),
+      }),
     }),
   ),
   // SW-186 split these out of `stop`, `status` and `close-out`, whose specs above stay whole (deprecated).

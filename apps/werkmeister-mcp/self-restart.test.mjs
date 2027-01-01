@@ -97,7 +97,7 @@ test("without a supervisor it reports stale and never exits", () => {
   assert.equal(state.exits, 0);
 });
 
-test("the built daemon under launchd's label reports its build, holds for a queued feature, then exits 0", async () => {
+test("the built daemon under launchd's label reports its build, holds for a queued feature, then exits 0 with an /ahp client connected", async () => {
   // A private copy of dist to touch without racing other tests; under node_modules so bare imports still resolve.
   const dist = path.join(import.meta.dirname, "dist");
   const copy = fs.mkdtempSync(path.join(import.meta.dirname, "node_modules", ".self-restart-"));
@@ -170,6 +170,14 @@ test("the built daemon under launchd's label reports its build, holds for a queu
     assert.equal(held.onDisk, "9.9.9 @ 2026-11-01T21:54:00Z");
     await sleep(300);
     assert.equal(server.exitCode, null, "exited with a feature still queued");
+
+    // SW-1645: VS Code holds /ahp open for hours, and the HTTP server's close() waits for a WebSocket.
+    fs.writeFileSync(path.join(home, ".werkmeister", "ahp-token"), "c".repeat(64));
+    const ahp = new WebSocket(`ws://127.0.0.1:${port}/ahp?tkn=${"c".repeat(64)}`);
+    await new Promise((resolve, reject) => {
+      ahp.onopen = resolve;
+      ahp.onerror = () => reject(new Error("/ahp did not open"));
+    });
 
     fs.writeFileSync(queue, "[]");
     await status("9.9.9 @ 2026-11-01T21:54:00Z").catch(() => {});

@@ -51,7 +51,7 @@ environment to both apps and the dashboard is unauthenticated.
 
 ## Authentication
 
-Two kinds of bearer token, both 32 random bytes of hex at mode 0600:
+Three kinds of bearer token, each 32 random bytes of hex at mode 0600:
 
 - **The machine token**, `~/.werkmeister/mcp-token`, created on first start: every
   tool and every endpoint. Host clients (VS Code, the CLI) send it.
@@ -62,12 +62,18 @@ Two kinds of bearer token, both 32 random bytes of hex at mode 0600:
   that workspace, and naming any other workspace fails with code `SCOPE`.
   `/api/tool` refuses it. It is an identity, not a security boundary, while
   `~/repos` and `~/features` mount read-write into the container.
+- **The `/ahp` token**, `~/.werkmeister/ahp-token`, made by `werkmeister daemon ahp-url`
+  (SW-1645): reads every relayed conversation on `/ahp`. Every other route answers it
+  with 401. The machine token is refused on `/ahp`, because VS Code keeps the address it
+  is given as plain text.
 
 A bearer token is required on every bind (a container's request reaches a
 loopback bind from 127.0.0.1 too). A host-local client should use `werkmeister internal mcp`,
 which sends the machine token for it. Any request carrying an `Origin` header is refused: this
 server has no browser UI, so an `Origin` means a browser found something that
-was not meant for it.
+was not meant for it. The one exception is a WebSocket to `/ahp` from VS Code, whose
+`Origin` starts with `vscode-file://`. `/ahp` is also the only route that takes its token
+as `?tkn=`, the one way VS Code can send it.
 
 ## Endpoints
 
@@ -77,6 +83,7 @@ was not meant for it.
 | `POST /api/tool` | machine | `{ name, arguments }` → `{ structuredContent, text }`, or 400 `{ error, code }`. With request header `x-werkmeister-stream: 1` (SW-700): 200 at once with the header echoed, a space every 60 s, then the same JSON plus `status` |
 | `GET /api/logs/stream?feature=<ws>&service=<svc>` | machine, or the workspace's own | SSE: each `data:` is a JSON string chunk; `event: end` when the containers stop |
 | `GET /api/events/stream` | machine, or a workspace's own channel | SSE: `event: snapshot` with `[{ channel, type, value }]`, then `event: action` with one `{ channel, type, value }` per change; `value` is null once it is gone. Channels: `workspace:/<name>`, `daemon:/` |
+| `/ahp` | `/ahp`, or the workspace's own | WebSocket: a read-only Agent Host Protocol host (`src/ahp_host.ts`) that lists the relayed sessions and streams their conversations |
 
 `WERKMEISTER_FIXTURE=1` keeps the daemon (and any core caller) off Caddy, k8s
 forwards, telepresence, `/etc/hosts` and the real `gh`: the switch tests use.

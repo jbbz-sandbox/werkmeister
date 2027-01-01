@@ -7,7 +7,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { authorized, readOrCreateToken, scopeOf, tokenPath } from "./dist/lib/token.js";
+import { ahpScopeOf, authorized, readOrCreateToken, scopeOf, tokenPath } from "./dist/lib/token.js";
 
 function withHome(fn) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-token-"));
@@ -65,6 +65,26 @@ test("scopeOf: the machine token is the host, a workspace token is that workspac
       name: "proj-b",
     });
     assert.equal(scopeOf(bearer("z".repeat(64)), "m".repeat(64)), null);
+  });
+});
+
+test("ahpScopeOf knows the /ahp and workspace tokens, never the machine's; scopeOf never the /ahp one", () => {
+  withHome((home) => {
+    const dot = path.join(home, ".werkmeister");
+    fs.mkdirSync(path.join(dot, "tokens"), { recursive: true });
+    fs.writeFileSync(path.join(dot, "tokens", "proj-a"), `${"a".repeat(64)}\n`);
+    const machine = readOrCreateToken();
+    const ahp = `Bearer ${"c".repeat(64)}`;
+    assert.equal(ahpScopeOf(ahp), null);
+    fs.writeFileSync(path.join(dot, "ahp-token"), `${"c".repeat(64)}\n`);
+    assert.deepEqual(ahpScopeOf(ahp), { scope: "ahp" });
+    assert.deepEqual(ahpScopeOf(`Bearer ${"a".repeat(64)}`), {
+      scope: "workspace",
+      name: "proj-a",
+    });
+    for (const header of [`Bearer ${machine}`, "Bearer ", undefined])
+      assert.equal(ahpScopeOf(header), null);
+    assert.equal(scopeOf(ahp, machine), null);
   });
 });
 

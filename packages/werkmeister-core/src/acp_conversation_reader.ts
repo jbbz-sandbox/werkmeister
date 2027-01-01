@@ -49,6 +49,8 @@ type Tool = Extract<AcpEntryBody, { type: "tool" }>;
 export class ConversationReader {
   /** Client request id → the session its session/load replays. */
   private readonly loading = new Map<string, string>();
+  /** Client request id → the session its session/prompt drives. */
+  private readonly prompting = new Map<string, string>();
   /** Agent request id → the permission it asks for. */
   private readonly permissions = new Map<string, { sessionId: string; asked: Permission }>();
   /** Session → tool call id → its last state. */
@@ -71,6 +73,7 @@ export class ConversationReader {
       this.tools.delete(sessionId);
       this.other(sessionId, { type: "reset", id: randomUUID() });
     } else if (msg.method === "session/prompt") {
+      this.prompting.set(id, sessionId);
       this.speaking.delete(sessionId);
       this.say(sessionId, "user", listOf(msg.params?.["prompt"]).map(blockText).join("\n"));
     }
@@ -80,12 +83,36 @@ export class ConversationReader {
     const id = key(msg.id);
     const sessionId = str(msg.params?.["sessionId"]);
     if (msg.method === undefined) {
-      if (id) this.loading.delete(id);
+      if (id) this.answered(id, msg);
     } else if (!sessionId) return;
     else if (msg.method === "session/update")
       this.onUpdate(sessionId, fieldsOf(msg.params?.["update"]));
     else if (msg.method === "session/request_permission" && id)
       this.permissionAsked(id, sessionId, msg.params ?? {});
+  }
+
+  /** The agent is gone: nothing still waiting for an answer will get one. */
+  close(): void {
+    const waiting = [...this.prompting.values(), ...this.loading.values()];
+    this.prompting.clear();
+    this.loading.clear();
+    for (const sessionId of waiting) this.ended(sessionId, "cancelled");
+  }
+
+  private answered(id: string, msg: Rpc): void {
+    const loaded = this.loading.get(id);
+    const prompted = this.prompting.get(id);
+    this.loading.delete(id);
+    this.prompting.delete(id);
+    if (loaded) this.ended(loaded, "finished");
+    // A prompt sent before this answer is still being worked on, and its turn is the open one.
+    if (!prompted || [...this.prompting.values()].includes(prompted)) return;
+    const cancelled = msg.result?.["stopReason"] === "cancelled";
+    this.ended(prompted, msg.error !== undefined ? "failed" : cancelled ? "cancelled" : "finished");
+  }
+
+  private ended(sessionId: string, reason: "finished" | "cancelled" | "failed"): void {
+    this.other(sessionId, { type: "turn-end", id: randomUUID(), reason });
   }
 
   private onUpdate(sessionId: string, update: Fields): void {

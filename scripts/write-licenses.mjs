@@ -11,6 +11,11 @@ const NO_LICENCE_FILE = {
   "split-ca": "https://github.com/bushong1/split-ca (author Charles Bushong)",
 };
 
+// Packages whose licence text is in their repository but not in their npm package: a copy of it, in scripts/licenses/.
+const LICENCE_COPY = {
+  "@microsoft/agent-host-protocol": "agent-host-protocol.txt",
+};
+
 /**
  * SW-63, SW-74: a published bundle carries this repo's LICENSE and NOTICE, and the
  * licence file of every package the bundle inlined. Minified output keeps only the
@@ -33,8 +38,10 @@ export function writeLicenses({ outputs }, { outDir, bundled }) {
     if (!file && NO_LICENCE_FILE[name]) {
       return `${name}@${version} (${license})\n\nThe package declares this licence in package.json but ships no licence text.\nSource: ${NO_LICENCE_FILE[name]}\n`;
     }
-    if (!file) throw new Error(`${name}@${version} is bundled but ships no licence file`);
-    return `${name}@${version} (${license})\n\n${readFileSync(join(dir, file), "utf8").trim()}\n`;
+    const copy = LICENCE_COPY[name];
+    if (!file && !copy) throw new Error(`${name}@${version} is bundled but ships no licence file`);
+    const text = file ? join(dir, file) : join(ROOT, "scripts/licenses", copy);
+    return `${name}@${version} (${license})\n\n${readFileSync(text, "utf8").trim()}\n`;
   });
   writeFileSync(
     join(outDir, "THIRD-PARTY-LICENSES.txt"),

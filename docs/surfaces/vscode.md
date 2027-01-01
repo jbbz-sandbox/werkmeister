@@ -62,6 +62,16 @@ The panel still owns the session, so `/remote-control` works as it does without 
 
 ![The VS Code tree: three demo workspaces with their services and PRs](../images/uis/vscode-tree.png)
 
+## Follow sessions in the Agents window
+
+1. Run `werkmeister daemon ahp-url` and copy the address it prints.
+2. Open the Agents window with `code --agents`.
+3. In the command palette, run **Sessions: Add WebSocket Host...**, paste the address and give it a name.
+
+The window lists each session that runs through `werkmeister internal acp` in a workspace, grouped by workspace, and follows it live. It is read-only: answer prompts and permission requests where the session runs. VS Code keeps the address, token included, as plain text in its `settings.json`. The token only reads these conversations. It can't start, stop or change anything. To replace it, run `werkmeister daemon ahp-url --new-token` and add the host again.
+
+After the daemon restarts, a conversation is empty until its session says something new. With `acp_conversation: false` no sessions are listed.
+
 ## Tasks
 
 - [Run a workspace](../tasks/run-workspace.md)

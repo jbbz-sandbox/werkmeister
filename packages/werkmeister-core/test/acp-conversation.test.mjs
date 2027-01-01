@@ -299,7 +299,54 @@ test("a loaded session resets, then its replay is read once; a live echo of a pr
   r.agent(user("new"));
   assert.deepEqual(
     sent.map((e) => e.text ?? e.type),
-    ["tool", "reset", "old prompt", "tool", "new"],
+    ["tool", "reset", "old prompt", "tool", "turn-end", "new"],
+  );
+});
+
+test("a turn ends as finished, cancelled or failed, by the prompt's own answer", () => {
+  const { r, sent } = reader();
+  const ask = (id, answer) => {
+    r.client(rpc({ id, method: "session/prompt", params: { sessionId: "s1", prompt: [] } }));
+    r.agent(rpc({ id: 99, result: { stopReason: "end_turn" } }));
+    r.agent(rpc({ id, ...answer }));
+  };
+  ask(3, { result: { stopReason: "end_turn" } });
+  ask(4, { result: { stopReason: "cancelled" } });
+  ask(5, { error: { code: -32000, message: "boom" } });
+  assert.deepEqual(sent.map(said), [
+    { type: "turn-end", reason: "finished" },
+    { type: "turn-end", reason: "cancelled" },
+    { type: "turn-end", reason: "failed" },
+  ]);
+  assert.equal(new Set(sent.map((e) => e.id)).size, 3);
+});
+
+test("with a second prompt already sent, only the last answer ends the turn", () => {
+  const { r, sent } = reader();
+  const ends = () => sent.filter((e) => e.type === "turn-end").map((e) => [e.sessionId, e.reason]);
+  const ask = (id, sessionId) =>
+    r.client(rpc({ id, method: "session/prompt", params: { sessionId, prompt: [] } }));
+  ask(3, "s1");
+  ask(4, "s1");
+  ask(5, "s2");
+  r.agent(rpc({ id: 3, result: { stopReason: "cancelled" } }));
+  assert.deepEqual(ends(), []);
+  r.agent(rpc({ id: 4, result: { stopReason: "end_turn" } }));
+  assert.deepEqual(ends(), [["s1", "finished"]]);
+});
+
+test("close() ends a prompt and a load that are still waiting, once", () => {
+  const { r, sent } = reader();
+  r.client(rpc({ id: 3, method: "session/prompt", params: { sessionId: "s1", prompt: [] } }));
+  r.client(rpc({ id: 4, method: "session/load", params: { sessionId: "s2", cwd: "/x" } }));
+  r.close();
+  r.close();
+  assert.deepEqual(
+    sent.filter((e) => e.type === "turn-end").map((e) => [e.sessionId, e.reason]),
+    [
+      ["s1", "cancelled"],
+      ["s2", "cancelled"],
+    ],
   );
 });
 
@@ -312,7 +359,7 @@ test("no entries outside a workspace or without emitEntry, and the activity line
     return { sent, lines: lines.map((a) => [a.kind, a.text]) };
   };
   const on = drive(reader());
-  assert.equal(on.sent.length, 3);
+  assert.equal(on.sent.length, 4);
   assert.deepEqual(on.lines, [
     ["prompt", "Working on a prompt"],
     ["message", "Writing a reply"],

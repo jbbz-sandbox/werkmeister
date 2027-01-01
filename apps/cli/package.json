@@ -107,7 +107,8 @@
     "./man/werkmeister-daemon-status.1",
     "./man/werkmeister-daemon-install.1",
     "./man/werkmeister-daemon-uninstall.1",
-    "./man/werkmeister-daemon-restart.1"
+    "./man/werkmeister-daemon-restart.1",
+    "./man/werkmeister-daemon-ahp-url.1"
   ],
   "repository": {
     "type": "git",

@@ -1485,6 +1485,7 @@ The host daemon is the werkmeister MCP server on port 3002 (`overrides.mcp_port`
 - `install` writes or refreshes the launchd agent or systemd unit: the same step `werkmeister machine setup` offers.
 - `uninstall` removes the agent or unit and stops its copy; `infra connect` starts it again.
 - `restart` restarts it, through launchd or systemd when one owns it.
+- `ahp-url` prints the address that lets VS Code's Agents window, or another Agent Host Protocol client, list the relayed sessions and follow them, read-only. The address contains a token kept in `~/.werkmeister/ahp-token`, made on first use. Anyone who has the address can read those conversations. `--new-token` replaces the token, and clients using the old one are cut off within 30 seconds.
 
 Under launchd or systemd the daemon restarts itself on a new build: once its entry changes and no call or queued feature is in flight, it exits and the service manager starts it on the new code. A PID-file daemon only reports `stale`; run `restart`. The CLI warns once per run when it reaches a daemon on another build.
 
@@ -1495,6 +1496,7 @@ Claude Code and Claude Desktop sessions reach it through `werkmeister internal m
 ```sh
 werkmeister daemon status
 werkmeister daemon install
+werkmeister daemon ahp-url
 ```
 
 #### werkmeister daemon status
@@ -1522,6 +1524,14 @@ Remove the launchd agent or systemd unit; `infra connect` starts the daemon agai
 Restart the daemon, through launchd or systemd when one owns it
 
 `werkmeister daemon restart`
+
+#### werkmeister daemon ahp-url
+
+Print the address that lets VS Code's Agents window follow the relayed sessions, read-only
+
+`werkmeister daemon ahp-url`
+
+- `--new-token`: Replace the token; clients using the old one are cut off
 
 <!-- /generated -->
 
