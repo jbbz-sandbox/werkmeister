@@ -58,6 +58,8 @@ function c8Command(cmd, temp) {
   const reports = ["json-summary", "lcov", "html"].flatMap((r) => ["-r", r]);
   return [
     process.execPath,
+    // The report merges every test process's dump here: core's no longer fits the 1.5 GB a 3 GB container gives.
+    "--max-old-space-size=2560",
     c8,
     "--exclude-after-remap",
     ...reports,

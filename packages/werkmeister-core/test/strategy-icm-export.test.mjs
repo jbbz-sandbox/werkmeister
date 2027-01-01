@@ -280,6 +280,30 @@ test("SW-1121: a non-autonomous export whose human check was edited warns, not r
   });
 });
 
+test("SW-1708: a custom self-check before the build exports without a sentence of ours", async () => {
+  await withSandboxHome(async (home) => {
+    const demo = path.join(sandboxHome(), "workflows", "demo");
+    exportWorkflow(initWs(home, "feature", false), demo);
+    const md = path.join(demo, "stages", "spec.md");
+    const own = "## Self-check\nRead the spec once more.\n";
+    const exported = fs.readFileSync(md, "utf8");
+    assert.doesNotMatch(exported, /## Self-check/);
+    fs.writeFileSync(md, `${exported.trimEnd()}\n\n${own}`);
+
+    const ws = initWs(home, "demo", true);
+    assert.match(
+      fs.readFileSync(path.join(ws, "stages", "02_spec", "CONTEXT.md"), "utf8"),
+      /Read the spec once more\. Then commit/,
+      "the handover sentence was rendered after it",
+    );
+    const out = path.join(home, "export");
+    exportWorkflow(ws, out);
+    const spec = fs.readFileSync(path.join(out, "stages", "spec.md"), "utf8");
+    assert.match(spec, /## Self-check\nRead the spec once more\.\n/);
+    assert.doesNotMatch(spec, /start the next stage|in a new session/);
+  });
+});
+
 test("SW-1121: a self-check recovered from an external workflow keeps its {{at:…}} variables", async () => {
   await withSandboxHome(async (home) => {
     // A user workflow `demo`: the feature export, its propose self-check pointing at research.
