@@ -17,6 +17,7 @@ import { generatedFileCheck } from "../generated_file_check.js";
 import {
   APPROVAL_NOTE,
   CHAT_APPROVAL,
+  DEPENDENT_TESTS,
   HOST_CODE_READS,
   HOST_SCRIPT_RULE,
   HOST_SCRIPT_RULE_NO_PROBE,
@@ -166,6 +167,7 @@ const FIX_TEST_STEP =
   HOST_TESTS +
   TEST_REACH +
   "Record its exit code. The full gate (`werkmeister pr gate --tests`) runs once, in the exercise stage after the review, not here. " +
+  `${DEPENDENT_TESTS} ` +
   TEST_TAIL;
 const HOST_TEST_STEP = `${HOST_TESTS}${TEST_REACH}Record its exit code. ${TEST_TAIL}`;
 // SW-1659: sw-1516 noticed the missing assertion only in the PR file, after the full gate, which then ran again.
