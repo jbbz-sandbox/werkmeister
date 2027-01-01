@@ -129,7 +129,8 @@ for (const end of ["exit 0", "[ ! -e last ] || exit 3"])
       const planted = path.join(fx.tmp, "planted");
       const marker = path.join(fx.tmp, "ran");
       git(fx.tmp, "init", "-q", planted);
-      git(planted, "commit", "-q", "--allow-empty", "-m", "s");
+      // Newer git's background maintenance adds and removes a file in .git while it is copied (SW-1770).
+      git(planted, "-c", "maintenance.auto=false", "commit", "-q", "--allow-empty", "-m", "s");
       const sub = path.join(fx.wt, "sub");
       fs.cpSync(planted, sub, { recursive: true });
       git(fx.wt, "-c", "advice.addEmbeddedRepo=false", "add", "sub");
