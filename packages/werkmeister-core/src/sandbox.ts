@@ -121,6 +121,7 @@ import {
   trackerById,
 } from "./issue_tracker.js";
 import { checkForwardHealth, forwarderNeeded } from "./k8s.js";
+import { workspaceLogPath } from "./logger.js";
 import { loadProjects } from "./projects.js";
 import { originSlug, registryOwners } from "./repo_origin.js";
 import { type CrashLoop, type ProjectHealth, projectHealth, type Started } from "./resources.js";
@@ -166,7 +167,7 @@ import {
   originBase,
   removalBlockers,
 } from "./pr_state.js";
-import { type RecordGit, recordGit } from "./record_git.js";
+import { CommitUnsure, type RecordIndex, recordGit, recordIndex } from "./record_git.js";
 import { workspaceServices } from "./registry_sync.js";
 import { collectingReporter, info, warn, withReporter } from "./reporter.js";
 import { DAEMON_SUPERVISOR_ENV, DASHBOARD, status as webStatus } from "./web_servers.js";
@@ -3085,7 +3086,7 @@ export async function commitAndPush(
   message = `chore: handoff ${path.basename(dir)} before workspace teardown`,
   // Only these paths (relative to *dir*), e.g. the PR files a record commit is about; default: every tracked change.
   paths: string[] = [],
-  opts: { keepDir?: string; push?: boolean; record?: RecordGit } = {},
+  opts: { keepDir?: string; push?: boolean; record?: RecordIndex } = {},
 ): Promise<{ ok: boolean; message: string }> {
   const label = path.basename(dir);
   const git = (...args: string[]) =>
@@ -3128,13 +3129,24 @@ export async function commitAndPush(
   const lines: string[] = [];
   const committed = staged?.code === 1;
   if (committed) {
-    // --allow-empty: a commit that finds no change prints a status, which runs git in each submodule (SW-1731).
-    const c = await git("commit", "--allow-empty", "-m", message, ...only).catch(() => null);
-    if (c?.code !== 0) {
-      return {
-        ok: false,
-        message: `${label}: commit failed — ${c ? gitErrorLine(c.stderr || c.stdout) : "spawn error"}`,
-      };
+    if (opts.record) {
+      try {
+        const notSaved = opts.record.commit(message, paths);
+        if (notSaved) return { ok: false, message: `${label}: committed, but ${notSaved}` };
+      } catch (e) {
+        if (e instanceof CommitUnsure) return { ok: false, message: `${label}: ${e.message}` };
+        const why = gitErrorLine((e as Error).message);
+        return { ok: false, message: `${label}: commit failed — ${why}` };
+      }
+    } else {
+      // --allow-empty: a commit that finds no change prints a status, which runs git in each submodule (SW-1731).
+      const c = await git("commit", "--allow-empty", "-m", message, ...only).catch(() => null);
+      if (c?.code !== 0) {
+        return {
+          ok: false,
+          message: `${label}: commit failed — ${c ? gitErrorLine(c.stderr || c.stdout) : "spawn error"}`,
+        };
+      }
     }
     if (!paths.length) {
       const stat = await git("show", "--stat", "--format=", "HEAD");
@@ -3156,6 +3168,20 @@ export async function commitAndPush(
         `  ${kept.length} untracked file(s) left off the branch, kept in ${path.join(keepDir, `${label}.tgz`)}:`,
         ...kept.map((f) => `    ${f}`),
       );
+    // The commit has each file as `git add` read it, and close-out deletes the folder next.
+    // Ignoring submodules also keeps git from running in one. Werkmeister's own calls here can add to its tracked log.
+    const but = `:(exclude)${path.relative(dir, workspaceLogPath(dir))}`;
+    const diff = ["diff", "--name-only", "--ignore-submodules=all", "HEAD", "--", ".", but];
+    const changed = opts.record
+      ? await git(...diff).catch(() => null)
+      : { code: 0, stdout: "", stderr: "" };
+    if (changed?.code !== 0)
+      return { ok: false, message: `${label}: could not compare its files with the commit` };
+    if (changed.stdout)
+      return {
+        ok: false,
+        message: `${label}: changed since the commit read it, try again: ${changed.stdout.trim().split("\n").join(", ")}`,
+      };
   }
   const status = (head: string) => ({
     ok: true,
@@ -3214,11 +3240,35 @@ export async function commitAndPushRecord(
   paths?: string[],
   opts: { keepDir?: string; push?: boolean } = {},
 ): Promise<{ ok: boolean; message: string }> {
-  const record = recordGit(ws);
+  const record = recordIndex(ws);
   // Not left to commitAndPush, which looks again: a `.git` put there meanwhile would run unchecked.
   if (!record) return noRepository(ws);
   if ("why" in record) return { ok: false, message: `${path.basename(ws)}: ${record.why}` };
-  return commitAndPush(ws, message, paths, { ...opts, record });
+  try {
+    return await commitAndPush(ws, message, paths, { ...opts, record });
+  } finally {
+    record.close();
+  }
+}
+
+/** Stages those of *files* that exist in *ws*'s record. One that git refuses, such as an ignored one, is left out. */
+async function stageInRecord(ws: string, files: string[]): Promise<void> {
+  const record = recordIndex(ws);
+  if (!record) return;
+  if ("why" in record) throw new Error(record.why);
+  try {
+    for (const file of files)
+      if (existsSync(path.join(ws, file)))
+        await runCapture(
+          "git",
+          ["-C", ws, "add", "--", file, ...record.skip],
+          undefined,
+          record.pin,
+        ).catch(() => {});
+    record.save();
+  } finally {
+    record.close();
+  }
 }
 
 /**
@@ -3295,7 +3345,7 @@ export async function removeWorkspace(
   // close-out writes closeout.md and the usage (SW-206), context (SW-318) and coverage (SW-405) snapshots just before
   // this, and postmortem.md (SW-108) may be uncommitted; all belong on the record branch, but the
   // handoff only commits tracked changes, so stage them by name (docs/workspace-lifecycle.md).
-  for (const file of [
+  await stageInRecord(target, [
     "closeout.md",
     "postmortem.md",
     "usage.md",
@@ -3305,14 +3355,11 @@ export async function removeWorkspace(
     "metrics.jsonl",
     "logs/werkmeister.jsonl",
     "coverage.json",
-  ])
-    if (record && existsSync(path.join(target, file)))
-      await runCapture(
-        "git",
-        ["-C", target, "add", "--", file, ...record.skip],
-        undefined,
-        record.pin,
-      ).catch(() => {});
+  ]).catch((e) => {
+    throw new WorkspaceError(
+      `Workspace '${name}' NOT deleted — ${target}: ${(e as Error).message}`,
+    );
+  });
   const pushes = [];
   for (const wt of worktrees) {
     if (wt === target) {

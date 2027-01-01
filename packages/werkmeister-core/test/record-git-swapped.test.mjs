@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import { defaultDeps } from "../dist/pr_lifecycle.js";
-import { recordGit } from "../dist/record_git.js";
+import { recordGit, recordIndex } from "../dist/record_git.js";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { commitAndPush, commitAndPushRecord, removeWorkspace } from "../dist/sandbox.js";
 import { commitRecord, ensureGeneratedIgnored } from "../dist/worktrees.js";
@@ -172,12 +172,13 @@ for (const [helper, commit] of Object.entries(HELPERS))
 for (const what of ["another workspace's", "a plain repo"])
   test(`a .git swapped for ${what} after the check changes nothing: the record is still committed (SW-1731)`, async () => {
     await withWorkspaces(async (w) => {
-      const record = recordGit(w.ws);
+      const record = recordIndex(w.ws);
       const others = () => git(w.record, "rev-parse", `${user}/other`);
       const before = others();
       SWAPS[what](w);
       fs.rmSync(w.marker, { force: true });
       const r = await commitAndPush(w.ws, "chore: x", ["note.md"], { record });
+      record.close();
       assert.ok(!fs.existsSync(w.marker), "the planted command ran");
       assert.equal(others(), before, "the other workspace's branch moved");
       assert.equal(r.ok, true, r.message);
@@ -204,7 +205,7 @@ test("a git that can't run is a refusal with the reason, not a crash (SW-1731)",
     const { PATH } = process.env;
     try {
       process.env.PATH = path.join(w.tmp, "nothing-here");
-      assert.match(recordGit(w.ws).why, /cannot read its index or hooks path: .*git/);
+      assert.match(recordGit(w.ws).why, /cannot read its hooks path: .*git/);
     } finally {
       process.env.PATH = PATH;
     }
@@ -387,7 +388,7 @@ test("a submodule whose path is not UTF-8 is a refusal: it can't be skipped by n
     const sha = git(w.ws, "rev-parse", "HEAD");
     const input = Buffer.concat([Buffer.from(`160000 ${sha}\tsub`), Buffer.from([0xff, 0x0a])]);
     execFileSync("git", ["update-index", "--add", "--index-info"], { cwd: w.ws, input });
-    assert.match(recordGit(w.ws).why ?? "accepted", /submodule.*not UTF-8/);
+    assert.match(recordIndex(w.ws).why ?? "accepted", /submodule.*not UTF-8/);
   });
 });
 
