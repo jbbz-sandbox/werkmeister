@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { checkName, oldNameFiles } from "./check-name.mjs";
 
@@ -44,4 +44,16 @@ test("oldNameFiles includes untracked files and skips gitignored ones", () => {
   for (const f of ["tracked.md", "new.md", "ign.md"]) writeFileSync(join(root, f), "sandbox\n");
   execFileSync("git", ["add", "tracked.md"], { cwd: root });
   assert.deepEqual(oldNameFiles(root).sort(), ["new.md", "tracked.md"]);
+});
+
+test("SW-1723: recorded eval runs are skipped, the suite's own source is not", () => {
+  const root = mkdtempSync(join(tmpdir(), "check-name-"));
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  const suite = "packages/werkmeister-eval";
+  const src = `${suite}/src/standards-delivery/run.ts`;
+  for (const f of [`${suite}/standards-delivery/results/runs/grid-new-model.json`, src]) {
+    mkdirSync(dirname(join(root, f)), { recursive: true });
+    writeFileSync(join(root, f), "sandbox\n");
+  }
+  assert.deepEqual(oldNameFiles(root), [src]);
 });
