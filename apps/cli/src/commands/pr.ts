@@ -42,7 +42,7 @@ import { waitForDocker } from "werkmeister-core/docker";
 import { installPrWatchSchedule, uninstallPrWatchSchedule } from "werkmeister-core/machine_setup";
 import { findRecordRoot } from "werkmeister-core/pr_guard";
 import { defaultDeps, detachedGaveUp, stopGateOnSignal } from "werkmeister-core/pr_lifecycle";
-import { error } from "../lib/config.js";
+import { error, warn } from "../lib/config.js";
 import { followDetached, recordDetached } from "../lib/detach.js";
 
 export async function run(args: Record<string, unknown>): Promise<void> {
@@ -98,6 +98,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
     process.exit(1);
   }
   if (args.action === "gate" || args.action === "open") {
+    if (!detached) remindDetach(args);
     stopGateOnSignal(ws);
     // --revert-only is git alone.
     if (!args.revertOnly) await waitForDocker();
@@ -132,6 +133,18 @@ export async function run(args: Record<string, unknown>): Promise<void> {
       `pr open: ${"retry" in result && result.retry ? "retry later, " : ""}exit ${exitOf(result)}`,
     );
   print(result, args);
+}
+
+/** SW-1740: an agent's run without --detach ends when its session's background jobs do. A person's terminal is left alone. */
+function remindDetach(args: Record<string, unknown>): void {
+  // --detach conflicts with --json, and --revert-only takes seconds.
+  if (args.json || args.revertOnly || process.env.WERKMEISTER_NO_DETACH_REMINDER) return;
+  if (!process.env.CLAUDECODE && process.stdin.isTTY) return;
+  const what = [args.action, args.repo, args.tests && "--tests"].filter(Boolean).join(" ");
+  const command = `werkmeister pr ${what} --detach`;
+  warn(
+    `An agent runs this as \`${command}\`: without --detach it stops when the session's jobs do.`,
+  );
 }
 
 /** 75 (EX_TEMPFAIL) when every failure was a capacity wait: rerun, nothing for a person to answer (SW-668). */
