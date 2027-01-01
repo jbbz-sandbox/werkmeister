@@ -876,7 +876,7 @@ const SPECS: CommandSpec[] = [
         .addArgument(
           new Argument(
             "<action>",
-            "gate: deny or allow an Edit/Write per the standards gate; pr-guard: deny opening a PR except via `werkmeister pr open`, and shell edits of code; " +
+            "gate: deny or allow an Edit/Write per the standards gate; pr-guard: deny opening a PR except via `werkmeister pr open`, shell edits of code, and a `docker run` with the Docker socket; " +
               "agent-state: record working / needs-you / done for the workspace pane and dashboard",
           ).choices(["gate", "pr-guard", "agent-state"]),
         );
@@ -1700,7 +1700,10 @@ const SPECS: CommandSpec[] = [
   ...(
     [
       ["gate", "Deny or allow an Edit/Write per the standards gate"],
-      ["pr-guard", "Deny opening a PR except via `werkmeister pr open`, and shell edits of code"],
+      [
+        "pr-guard",
+        "Deny opening a PR except via `werkmeister pr open`, shell edits of code, and a `docker run` with the Docker socket",
+      ],
       ["agent-state", "Record working / needs-you / done for the workspace pane and dashboard"],
     ] as const
   ).map(

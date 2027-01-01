@@ -1,6 +1,6 @@
 # Guardrails
 
-What stops an agent in a workspace from doing X? Eight things do. This page says, for each, what it blocks, when it applies, which harnesses enforce it, where it leaks and how to get past it legitimately. The detail stays in the feature docs it links to.
+What stops an agent in a workspace from doing X? Nine things do. This page says, for each, what it blocks, when it applies, which harnesses enforce it, where it leaks and how to get past it legitimately. The detail stays in the feature docs it links to.
 
 **None of them is a security boundary.** They steer an agent that is trying to follow the rules. Most are prefix or pattern matches, and each hook fails open: if it errors, the action goes through. Do not rely on one to contain an agent you do not trust.
 
@@ -9,6 +9,7 @@ What stops an agent in a workspace from doing X? Eight things do. This page says
 | [Autonomous rules](#autonomous-allow-and-deny-rules) | risky commands in an `autonomous` run | yes | yes | deny list only | no hooks |
 | [PR guard](#pr-guard) | opening a PR around `werkmeister pr open` | yes | yes | yes | no hooks |
 | [Shell edit guard](#shell-edit-guard) | shell edits of code, and restores over uncommitted changes | yes | yes | yes | no hooks |
+| [Docker socket guard](#docker-socket-guard) | a `docker run` that hands a new container the Docker socket | yes | yes | yes | no hooks |
 | [Standards gate](#standards-gate) | the first edit before standards are loaded | yes | yes | yes | no hooks |
 | [Queued-session deny](#queued-session-deny) | container and CPU commands while queued or paused | yes | yes | yes | no hooks |
 | [Scheduler budget](#scheduler-budget-and-admission) | starting a feature that does not fit the machine | yes | yes | yes | yes |
@@ -46,6 +47,16 @@ Detail: [Workspace lifecycle, The PR guard](workspace-lifecycle.md#the-pr-guard)
 - **Get past it.** Edit the file with Edit or Write. Rename a tracked file with `git mv`. A binary file, which neither tool can write, is yours to copy in from your own terminal. To drop a change on purpose, commit it first, then restore.
 
 Source: `packages/werkmeister-core/src/edit_guard.ts` and its tests (`edit-guard.test.mjs`).
+
+## Docker socket guard
+
+- **Blocks / lets through.** Denies a `docker run` or `docker create` that gives the new container the Docker socket, which controls every container and the host. That is `-v` or `--mount` of the socket, `--use-api-socket`, and `--volumes-from` a container that mounts it. Read-only (`:ro`) changes nothing. A path counts as the socket when its name is `docker.sock`, or when it is, or is a folder that holds, `/var/run/docker.sock` with links followed, so `-v /:/host` is denied too. For `--volumes-from` the guard asks Docker for that container's mounts. It also denies when it can't read them: an unknown name, a word that is no container name, or no answer within 3 seconds. The same goes for a name in a variable the command didn't set, and for a `docker` option before `run`, such as `--context`. Lets through a run that mounts only other folders, such as the worktree, and every other `docker` command. What follows the image is the container's own command and is not read. A `-v` or `--mount` path that starts with an unknown variable passes unless it ends in `docker.sock`; `${NAME:-path}` counts as the value the command set, or else as `path`.
+- **When it applies.** Every workspace, both strategies, interactive or autonomous. It is part of the PR guard's hook (`werkmeister internal pr-guard`), so an existing workspace gets it with the CLI upgrade. The containers werkmeister starts itself, such as with `werkmeister feature up`, are not affected: the hook sees only commands the agent types.
+- **Harnesses.** Claude Code, Codex and OpenCode. Not MCP.
+- **Known gaps.** `docker compose run -v`, a `docker run` in a script or inside `docker exec`, and a mount hidden in a variable (`docker run $OPTS`) pass. So does a socket path the shell completes in any other way. Examples are a variable in its middle (`/var/run/$F`), one the command sets twice or in a `for`, a default inside a default, and `${NAME:=path}`. Others are `$PWD` or `$(pwd)` in the socket's folder, a glob and braces. So do `docker $FLAGS run`, other programs such as `docker-compose` and `podman`, rootless Docker's folder, and a `docker run` behind a wrapper the scanner doesn't know (`setsid`, `stdbuf`, `ionice`, `doas`, `sg`, or `sudo` and `timeout` with some options). So do a named volume whose driver options point at the socket, and a remote engine reached over TCP. `DOCKER_HOST=…` or `DOCKER_CONTEXT=…` before `docker run --volumes-from` is ignored: the lookup uses the hook's own engine. A value counts as set even when it never takes effect: in a branch that doesn't run, before an `unset`, or not exported to an inner `sh -c`. The guard reads the state before the whole command runs, so a link, a `docker rename` or a `docker context use` earlier on the same line isn't seen. A path that `xargs` or `find -exec` fills in, a relative path after a `cd` to an unknown folder, and a link the guard may not read (`/proc/1/root`) pass too. Mounts of `~/.werkmeister` and `~/.kube` are not checked. Any other error lets the command through.
+- **Get past it.** Mount only the folders the command needs, or run the command in your own terminal.
+
+Source: `packages/werkmeister-core/src/docker_guard.ts` and its tests (`docker-guard.test.mjs`).
 
 ## Standards gate
 

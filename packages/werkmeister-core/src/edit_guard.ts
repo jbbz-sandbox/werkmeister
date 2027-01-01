@@ -13,6 +13,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { dockerDeny } from "./docker_guard.js";
 import { findRecordRoot } from "./dot_dir.js";
 import {
   EXEC_OPTIONS,
@@ -281,6 +282,7 @@ function commandDeny(
   const name = path.posix.basename(words[k]);
   const args = xargsFilled(words.slice(0, k), words.slice(k + 1));
   if (name === "git") return gitDeny(args, cwd);
+  if (name === "docker") return dockerDeny(args, fill, (w) => resolveWord(fill(w), cwd));
   if (name === "eval") return editDeny(args.join(" "), cwd, depth + 1, fill);
   const script = shellScript(name, args);
   if (script !== null) return editDeny(script, cwd, depth + 1, fill);
