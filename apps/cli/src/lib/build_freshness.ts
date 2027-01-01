@@ -26,11 +26,12 @@ export const BUILD_STAMP: BuildStamp | undefined =
 
 export const REBUILD_COMMAND = "pnpm turbo run build --filter=werkmeister";
 
-/** esbuild.mjs's entry points, the workspace package they import, and the lockfile pinning the rest. */
+/** esbuild.mjs's entry points, the workspace packages they import, and the lockfile pinning the rest. */
 export const BUNDLE_SOURCES = [
   "apps/cli",
   "apps/werkmeister-mcp",
   "packages/werkmeister-core",
+  "packages/werkmeister-eval",
   "pnpm-lock.yaml",
 ];
 

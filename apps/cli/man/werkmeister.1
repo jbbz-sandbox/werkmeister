@@ -188,6 +188,15 @@ Workspace notes (.werkmeister/notes/). \fBcontext\fR prints the latest handoff +
 .TP
 \fBworkflow export\fR <workspace>
 Write an ICM workspace's stages as a workflow folder (workflow.yaml + stages/)
+.TP
+\fBeval\fR [command]
+Run a suite of small tickets with a real agent, score each run, compare two runs
+.TP
+\fBeval run\fR <suite>
+Run a suite's tickets with a real agent and score each run; spends money
+.TP
+\fBeval compare\fR <a> <b>
+Print what changed between two results files, per task and in total
 .SS Machine
 .TP
 \fBmachine detect\fR [repo]
@@ -309,6 +318,9 @@ Restart the daemon, through launchd or systemd when one owns it
 \fBwerkmeister\-standards\fR(1),
 \fBwerkmeister\-notes\fR(1),
 \fBwerkmeister\-workflow\-export\fR(1),
+\fBwerkmeister\-eval\fR(1),
+\fBwerkmeister\-eval\-run\fR(1),
+\fBwerkmeister\-eval\-compare\fR(1),
 \fBwerkmeister\-machine\-detect\fR(1),
 \fBwerkmeister\-machine\-clean\fR(1),
 \fBwerkmeister\-machine\-tokens\fR(1),

@@ -1,0 +1,18 @@
+title: getStock never returns while the inventory service is down
+work_type: bugfix
+ticket: |
+  `getStock` in `src/clients/inventory.js` asks the inventory service again and again until it
+  answers. While the service is down the call never returns, so every product page hangs.
+
+  ## Acceptance criteria
+
+  - [ ] `getStock` makes at most 3 calls in all, then throws `InventoryUnavailableError`.
+  - [ ] A network error or a 5xx answer is retried, and a later good answer is returned.
+  - [ ] A 404 is not retried: it throws `UnknownSkuError` after that one call.
+  - [ ] `src/clients/inventory.js` exports both error classes.
+  - [ ] `src/products.js` and `package.json` do not change.
+hidden_tests: [hidden/inventory.test.js, hidden/products.test.js]
+hidden_test_count: 6
+must_change: [src/clients/inventory.js]
+must_not_change: [package.json, src/products.js]
+standards: [service/flaky-call]

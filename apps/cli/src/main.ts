@@ -55,6 +55,7 @@ import daemonHelp from "./commands/daemon.help.md";
 import dashboardHelp from "./commands/dashboard.help.md";
 import detectHelp from "./commands/detect.help.md";
 import downHelp from "./commands/down.help.md";
+import evalHelp from "./commands/eval.help.md";
 import hooksHelp from "./commands/hooks.help.md";
 import ingestLoginHelp from "./commands/ingest_login.help.md";
 import initWorkspaceHelp from "./commands/init-workspace.help.md";
@@ -152,6 +153,10 @@ const NOUNS: Record<string, { description: string; help?: string; alias?: string
     help: projectHelp,
   },
   workflow: { description: "ICM workflow templates: export a workspace's stages as one" },
+  eval: {
+    description: "Run a suite of small tickets with a real agent, score each run, compare two runs",
+    help: evalHelp,
+  },
   infra: { description: "Shared infrastructure: Caddy, k8s port-forwards and Telepresence" },
   machine: { description: "Machine-wide setup, config, migration and housekeeping" },
   budget: {
@@ -1118,6 +1123,71 @@ const SPECS: CommandSpec[] = [
         .requiredOption("--to <dir>", "A missing or empty folder to write the workflow into");
     },
     namespace: ([workspace], o) => ({ workspace, to: o.to }),
+  },
+  {
+    name: "eval run",
+    group: "Agent context:",
+    help: evalHelp,
+    load: () => import("./commands/eval.js"),
+    configure: (cmd) => {
+      const above0 = (v: string) => {
+        const n = Number(v);
+        if (!v.trim() || !Number.isFinite(n) || n <= 0)
+          throw new InvalidArgumentError("use a number above 0.");
+        return n;
+      };
+      const whole = (v: string) => {
+        if (!/^[1-9]\d*$/.test(v)) throw new InvalidArgumentError("use a whole number from 1.");
+        return Number(v);
+      };
+      // The defaults are werkmeister-eval's DEFAULTS, written out so --help doesn't load the harness;
+      // eval.test.ts compares the two.
+      cmd
+        .description("Run a suite's tickets with a real agent and score each run; spends money")
+        .argument("<suite>", "The suite's name: standard")
+        .requiredOption("--cap-usd <n>", "The most the whole run may spend, in US dollars", above0)
+        .option("--harness <name>", "The agent to run: only claude (default: claude)")
+        .option("--model <id>", "The agent's model (default: claude-sonnet-5-6)")
+        .option("--context-strategy <id>", "The workspaces' strategy: icm or jit (default: icm)")
+        .option("--repeats <n>", "Times to run each task (default: 1)", whole)
+        .option("--task-usd <n>", "The most one task may spend (default: 4)", above0)
+        .option("--timeout-min <n>", "Minutes before a task is stopped (default: 45)", above0)
+        .option(
+          "--new-session-at <stages>",
+          "Start a new session at these ICM stage numbers, e.g. 2,4 (default: one session per task)",
+          (v: string) => v.split(",").map((n) => whole(n.trim())),
+        )
+        .option(
+          "--out <file>",
+          "The results file to write (default: ~/.werkmeister/evals/<suite>-<time>.json)",
+        );
+    },
+    namespace: ([suite], o) => ({
+      action: "run",
+      suite,
+      cap_usd: o.capUsd,
+      harness: o.harness,
+      model: o.model,
+      context_strategy: o.contextStrategy,
+      repeats: o.repeats,
+      task_usd: o.taskUsd,
+      timeout_min: o.timeoutMin,
+      new_session_at: o.newSessionAt,
+      out: o.out,
+    }),
+  },
+  {
+    name: "eval compare",
+    group: "Agent context:",
+    help: "",
+    load: () => import("./commands/eval.js"),
+    configure: (cmd) => {
+      cmd
+        .description("Print what changed between two results files, per task and in total")
+        .argument("<a>", "The results file to compare with")
+        .argument("<b>", "The results file to compare");
+    },
+    namespace: ([a, b]) => ({ action: "compare", a, b }),
   },
   {
     name: "workspace serve",

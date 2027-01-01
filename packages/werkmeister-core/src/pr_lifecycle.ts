@@ -184,10 +184,12 @@ import { loadConfigFile, readAutonomous } from "./workspace_prompts.js";
 export {
   abandonWorkspace,
   commitsAhead,
+  isPrFileText,
   type Lifecycle,
   lifecycleOf,
   originBase,
   type PrFile,
+  parsePrFile,
   prFileDir,
   type Run,
   readPrFiles,
@@ -568,11 +570,26 @@ function macLoadReruns(ws: string, stem: string, op?: "count" | null): number {
 
 // ---- Gate ------------------------------------------------------------------
 
+/**
+ * One row of a PR file's gate.
+ *
+ * @example
+ * ```ts
+ * import { type GateCheck, gatePrs } from "werkmeister-core/sdk";
+ *
+ * const { gates = [] } = await gatePrs("/path/to/workspace");
+ * const failed: GateCheck[] = gates.flatMap((g) => g.checks).filter((c) => !c.ok);
+ * ```
+ */
 export interface GateCheck {
+  /** The row's name, e.g. `acceptance`, or `test <service>` for a service's tests. */
   name: string;
+  /** False when the row failed. */
   ok: boolean;
+  /** What the row found, for a person to read. */
   detail: string;
-  /** Failed only for want of capacity or Docker, or for a container that lack never brought up (SW-668, SW-1606). */
+  // SW-668, SW-1606
+  /** Failed only for want of capacity or Docker, or for a container that lack never brought up. */
   retry?: true;
 }
 export interface GateResult {
@@ -3473,8 +3490,9 @@ export function formatGate(dir: string, g: GateResult): string[] {
  *   folder name, to gate just that one.
  * @param deps - The services it uses; leave it at its default.
  * @returns `ok`, false when any gate failed; `lines`, the report to print, one
- *   block per PR file; and `retry`, set when every failure was the machine
- *   being too busy or low on memory, so running it again later may pass.
+ *   block per PR file; `gates`, the same checks as data; and `retry`, set when
+ *   every failure was the machine being too busy or low on memory, so running
+ *   it again later may pass.
  * @throws {@link WorkspaceError} when the workspace has no matching PR file.
  *
  * @example
@@ -3497,10 +3515,20 @@ export async function gatePrs(
   lines: string[];
   /** Set when every failure was a capacity wait (load or memory): rerun later; the command exits 75. */
   retry?: true;
+  /** Each PR file's checks as data: every row `lines` prints. */
+  gates?: {
+    /** The PR file's name without `pr-` and `.md`. */
+    pr: string;
+    /** False when this PR file's gate failed. */
+    ok: boolean;
+    /** Its rows, in the order they are printed. */
+    checks: GateCheck[];
+  }[];
 }> {
   const all = readPrFiles(ws);
   const files = selectFiles(ws, all, only, (f) => !superseded(f, all));
   const lines: string[] = [];
+  const gates: { pr: string; ok: boolean; checks: GateCheck[] }[] = [];
   let ok = true;
   // Every failure a capacity wait: the command exits 75, rerun (SW-668).
   let retryOnly = true;
@@ -3510,8 +3538,9 @@ export async function gatePrs(
     ok &&= g.ok;
     if (!g.ok && !g.retry) retryOnly = false;
     lines.push(...formatGate(f.stem, g));
+    gates.push({ pr: f.stem, ok: g.ok, checks: g.checks });
   }
-  return { ok, lines, ...(!ok && retryOnly && { retry: true as const }) };
+  return { ok, lines, ...(!ok && retryOnly && { retry: true as const }), gates };
 }
 
 /** The code worktrees a `pr gate --tests` or `--revert-only` run covers: all, or the one *only* names. */

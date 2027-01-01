@@ -88,6 +88,9 @@
     "./man/werkmeister-standards.1",
     "./man/werkmeister-notes.1",
     "./man/werkmeister-workflow-export.1",
+    "./man/werkmeister-eval.1",
+    "./man/werkmeister-eval-run.1",
+    "./man/werkmeister-eval-compare.1",
     "./man/werkmeister-machine-detect.1",
     "./man/werkmeister-machine-clean.1",
     "./man/werkmeister-machine-tokens.1",
@@ -135,7 +138,7 @@
   "optionalDependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.288"
   },
-  "//devDependencies": "werkmeister-core and werkmeister-mcp are bundled from source by esbuild.mjs. They are declared only so turbo's hash for `build` covers their sources (SW-131); keep in step with BUNDLE_SOURCES in src/lib/build_freshness.ts.",
+  "//devDependencies": "werkmeister-core, werkmeister-eval and werkmeister-mcp are bundled by esbuild.mjs. They are declared only so turbo's hash for `build` covers their sources (SW-131); keep in step with BUNDLE_SOURCES in src/lib/build_freshness.ts.",
   "devDependencies": {
     "@inquirer/prompts": "^8.5.2",
     "@types/node": "^22.13.0",
@@ -149,6 +152,7 @@
     "vitest": "^3.1.0",
     "werkmeister-core": "workspace:*",
     "werkmeister-dashboard": "workspace:*",
+    "werkmeister-eval": "workspace:*",
     "werkmeister-mcp": "workspace:*",
     "yaml": "^2.7.0"
   }

@@ -1,6 +1,7 @@
 # Reference
 
 - [CLI reference](../cli-reference.md): every command and option.
+- [Agent evals](../agent-evals.md): score an agent on fixed tickets, and compare two runs.
 - [Topology](../topology.md): which machine and container each piece runs in.
 - [Architecture](../werkmeister-architecture.md): how Werkmeister is built.
 - [Advanced troubleshooting](../troubleshooting-advanced.md): the runbook for debugging infrastructure issues.

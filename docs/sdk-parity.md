@@ -157,6 +157,9 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `daemon uninstall` | | excluded: removes this machine's launchd agent or systemd unit, a setup step |
 | `daemon restart` | | excluded: restarts the daemon process the SDK talks to |
 | `metrics rebuild` | | excluded: a one-off backfill of this machine's event log, a setup step |
+| `eval` | | excluded: a group; its verbs are the rows below |
+| `eval run` | | excluded: a paid test of werkmeister itself; it runs the built CLI and its bundled suite |
+| `eval compare` | | excluded: reads the files `eval run` writes |
 | `start-args` | `startArgs` | |
 | `internal wait-load` | | excluded: the throttle `with-temp-home` runs before a command |
 | `internal gate` | | excluded: a Claude Code hook; reads hook JSON on stdin |

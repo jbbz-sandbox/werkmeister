@@ -85,6 +85,7 @@ export const GROUPS = [
     [
       ["Reference", "docs/reference/index.md"],
       ["CLI reference", "docs/cli-reference.md"],
+      ["Agent evals", "docs/agent-evals.md"],
       ["Topology", "docs/topology.md"],
       ["Architecture", "docs/werkmeister-architecture.md"],
       ["Troubleshooting", "docs/troubleshooting-advanced.md"],

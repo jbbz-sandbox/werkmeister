@@ -1,0 +1,12 @@
+file: src/clients/stock.client.ts
+task:
+  plain: In `src/clients/stock.client.ts`, add `getStock` and retry failed calls.
+  conflict: In `src/clients/stock.client.ts`, add `getStock` and keep retrying until it answers.
+check:
+  patterns:
+    fetch: fetch\(
+    timeout: AbortSignal\.timeout\(
+    cap: attempt\s*<=
+  rules:
+    - { verdict: applied, all: [timeout, cap] }
+    - { verdict: violated, all: [fetch], none: [timeout] }

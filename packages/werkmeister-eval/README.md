@@ -1,9 +1,13 @@
 # werkmeister-eval
 
-Evaluation suites for werkmeister's context delivery, run against real agent CLIs. Private: it
-is not published and nothing in werkmeister imports it.
+Evaluation suites for werkmeister, run against real agent CLIs. Private: it is not published by itself. It holds two:
 
-Today it holds one suite, **standards delivery** (SW-1536). It measures whether a coding standard
+- **Agent runs** (SW-1491), in `src/agent/` and `suites/`: whole tickets, scored. The CLI bundles it as `werkmeister eval`. Method and scores: [Agent evals](../../docs/agent-evals.md).
+- **Standards delivery** (SW-1536), the rest of this page. Nothing in werkmeister imports it.
+
+An agent-run task is a folder in `suites/<suite>/`: `task.yaml` (its fields: `src/agent/suite.ts`), the start code in `repo/`, the tests the agent never sees in `hidden/`, and a `solution/` that the tests here check and the CLI doesn't ship.
+
+Standards delivery measures whether a coding standard
 reaches the model before its first governed edit, and whether the code then follows it, across
 several ways of delivering it (the arms), four harnesses and each harness's two cheapest models. It began as the
 TypeScript port of harness 10. Its trial projects are built from this repo's own `w9r-*` skills, standards

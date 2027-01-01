@@ -171,6 +171,7 @@ export {
   closeOut,
   type Deps,
   defaultDeps,
+  type GateCheck,
   gatePrs,
   type Lifecycle,
   lifecycleOf,
