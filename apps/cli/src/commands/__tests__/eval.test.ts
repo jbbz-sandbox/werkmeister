@@ -346,11 +346,13 @@ describe.concurrent("eval run", () => {
     ]);
   });
 
-  it("the shipped suite leaves out the sample solutions", () => {
+  it("both suites ship, without the sample solutions", () => {
     const shipped = fs
       .readdirSync(path.join(CLI_DIR, "dist/eval-suites"), { recursive: true })
       .map(String);
     for (const t of TASKS) expect(shipped).toContain(`standard/${t}/task.yaml`);
+    for (const t of ["sw-1722-migrate-config-secret", "sw-1753-repeated-usage"])
+      expect(shipped).toContain(`replay/${t}/task.yaml`);
     expect(shipped.filter((f) => f.split("/").includes("solution"))).toEqual([]);
   });
 

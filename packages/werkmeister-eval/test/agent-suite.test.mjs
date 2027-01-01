@@ -47,6 +47,7 @@ const score = (task, overlays = [], files = {}, standardsDir = STANDARDS) =>
     fs.mkdirSync(path.join(dir, "score"));
     return scoreWork({
       task,
+      start: path.join(task.dir, "repo"),
       worktree,
       dir: path.join(dir, "score"),
       env: { ...callerEnv(), ...IDENTITY },
@@ -140,7 +141,8 @@ test("leftovers that can't be copied don't stop the scoring, and a deleted workt
       const into = path.join(dir, name);
       fs.mkdirSync(into);
       const env = { ...callerEnv(), ...IDENTITY };
-      return scoreWork({ task, worktree, dir: into, env, standardsDir: null });
+      const start = path.join(task.dir, "repo");
+      return scoreWork({ task, start, worktree, dir: into, env, standardsDir: null });
     };
     fs.symlinkSync("nowhere", path.join(worktree, "broken-link"));
     const left = await scoreIn("left");
@@ -206,6 +208,79 @@ for (const [name, change, message] of [
         (e) => e.code === "EVAL_SUITE" && message.test(e.message),
       );
     }));
+
+const REPLAY = {
+  issue: "T-1",
+  frozen_at: "2026-11-01T10:00:00Z",
+  repo: "https://example.invalid/app.git",
+  commit: "a".repeat(40),
+  install: ["npm", "ci"],
+  build: ["npm", "run", "build"],
+  test: "npm test",
+};
+const replay = (change) => ({ replay: { ...REPLAY, ...change } });
+for (const [name, change, message, withRepo] of [
+  ["that also has a repo/", {}, /either a repo\/ folder or replay/, true],
+  ["with neither a repo/ nor a replay", { replay: undefined }, /either a repo\/ folder or replay/],
+  ["that is not a map", { replay: ["x"] }, /replay is not a map/],
+  ["with an unknown field", replay({ branch: "main" }), /unknown key replay\.branch/],
+  ["with a field missing", replay({ issue: undefined }), /replay\.issue must be text/],
+  ["with a short commit", replay({ commit: "a".repeat(7) }), /full commit SHA/],
+  ["with a branch for a commit", replay({ commit: "main" }), /full commit SHA/],
+  ["with an option for a repo", replay({ repo: "--upload-pack=x" }), /replay\.repo must be/],
+  ["with a command for a repo", replay({ repo: "ext::sh -c x" }), /replay\.repo must be/],
+  ["with an ssh repo", replay({ repo: "git@example.invalid:app" }), /replay\.repo must be/],
+  ["with no install", replay({ install: [] }), /replay\.install must be a list/],
+  ["with a build for a shell", replay({ build: "make" }), /replay\.build must be a list/],
+  [
+    "whose ticket links to GitHub",
+    { ticket: "see https://github.com/a/b" },
+    /names a pull request/,
+  ],
+  ["whose ticket holds a PR's path", { ticket: "see a/b/pull/12" }, /names a pull request/],
+  ["whose title names a PR", { title: "fixed by PR #12" }, /names a pull request/],
+  ...[
+    "PR 12",
+    "PR-12",
+    "PRs #1 and #2",
+    "pr#12",
+    "pull request 12",
+    "pull requests #12",
+    "pulls/12",
+  ].map((text) => [`whose ticket says ${text}`, { ticket: `see ${text}` }, /names a pull request/]),
+  ["with a path that leaves the repo", { must_change: ["../x"] }, /outside the repo/],
+])
+  test(`loadSuite refuses a replay ${name}`, () =>
+    withTemp((dir) => {
+      const task = path.join(dir, "one");
+      fs.mkdirSync(path.join(task, "hidden"), { recursive: true });
+      fs.writeFileSync(path.join(task, "hidden/a.test.js"), "");
+      const write = (data) => fs.writeFileSync(path.join(task, "task.yaml"), JSON.stringify(data));
+      const good = { ...GOOD, ...replay(), ticket: "the PR: 3 checks fail, expr 12" };
+      write(good);
+      assert.equal(loadSuite(dir)[0].replay.commit, REPLAY.commit);
+      write({ ...good, ...change });
+      if (withRepo) fs.mkdirSync(path.join(task, "repo"));
+      assert.throws(
+        () => loadSuite(dir),
+        (e) => e.code === "EVAL_SUITE" && message.test(e.message),
+      );
+    }));
+
+test("the shipped replays give the agent the ticket as it was, without its key, a PR or a comment", () => {
+  const replays = loadSuite(fileURLToPath(new URL("../suites/replay", import.meta.url)));
+  assert.ok(replays.length > 0);
+  for (const { id, title, ticket, replay, mustChange } of replays) {
+    const text = `${title}\n${ticket}`;
+    assert.match(replay.commit, /^[0-9a-f]{40}$/, id);
+    assert.match(replay.frozenAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, id);
+    assert.ok(mustChange.length, id);
+    assert.ok(!text.includes(replay.issue), `${id}: its own key finds the fix`);
+    assert.doesNotMatch(text, /github\.com|pull\/\d|\bPR\b/, id);
+    // How `werkmeister issue view` prints comments.
+    assert.doesNotMatch(text, /^Comments \(|^- \[[^\]]+ \d{4}-\d\d-\d\d\]/m, id);
+  }
+});
 
 test("loadSuite refuses a suite that isn't there or has no tasks", () =>
   withTemp((dir) => {

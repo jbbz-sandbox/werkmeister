@@ -7,10 +7,21 @@ import { jsonLines } from "../standards-delivery/runners/common.js";
 import { callerEnv, type Env, type Ran, runChild } from "./child.js";
 import { AgentEvalError } from "./errors.js";
 
-/** Outward acts an unattended run is otherwise trusted with. */
-const DENIED = ["pr open", "pr push", "pr adopt", "issue create", "issue update"].flatMap((c) =>
-  ["werkmeister", "w9r"].map((name) => `Bash(${name} ${c}:*)`),
-);
+const DENIED = [
+  // Outward acts an unattended run is otherwise trusted with.
+  ...["pr open", "pr push", "pr adopt", "issue create", "issue update"].flatMap((c) =>
+    ["werkmeister", "w9r"].map((name) => `Bash(${name} ${c}:*)`),
+  ),
+  // A replayed ticket's fix is public.
+  "WebFetch",
+  "WebSearch",
+];
+
+/**
+ * The rules `workspace init` adds for a repo that holds the CLI's own source: they run a launcher the agent can edit,
+ * past the stand-in.
+ */
+const OWN_CLI = /\/apps\/cli\/werkmeister\b|\/with-fixture-workspace\b/;
 
 /**
  * The wrapper sets its own HOME and PATH, so the fixture's go in after it. The values are arguments, never shell text.
@@ -71,7 +82,8 @@ export function claudeArgs(
     "--allowedTools",
     allow.join(","),
     "--disallowedTools",
-    [...deny, ...DENIED].join(","),
+    // Denied, not left out of the allowed: the workspace's settings file holds them too, and a deny wins.
+    [...deny, ...DENIED, ...allow.filter((rule) => OWN_CLI.test(rule))].join(","),
     ...(o.standards ? ["--add-dir", o.standards] : []),
     "--setting-sources",
     "project",

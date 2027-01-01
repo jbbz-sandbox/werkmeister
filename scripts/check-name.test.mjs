@@ -57,3 +57,15 @@ test("SW-1723: recorded eval runs are skipped, the suite's own source is not", (
   }
   assert.deepEqual(oldNameFiles(root), [src]);
 });
+
+test("SW-1771: a replayed ticket's text is skipped, nothing else in the suites is", () => {
+  const root = mkdtempSync(join(tmpdir(), "check-name-"));
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  const suites = "packages/werkmeister-eval/suites";
+  const checked = [`${suites}/replay/a/notes.md`, `${suites}/standard/a/task.yaml`];
+  for (const f of [`${suites}/replay/a/task.yaml`, ...checked]) {
+    mkdirSync(dirname(join(root, f)), { recursive: true });
+    writeFileSync(join(root, f), "sandbox\n");
+  }
+  assert.deepEqual(oldNameFiles(root).sort(), checked);
+});

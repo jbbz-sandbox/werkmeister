@@ -35,7 +35,7 @@ The results file to write (default: ~/.werkmeister/evals/\e<suite>\-\e<time>.jso
 .PP
 \fBeval run <suite>\fR runs each of a suite's small tickets with a real, unattended Claude Code agent, one at a time, each in its own throwaway workspace. It scores every run and writes one JSON results file. \fBeval compare <a> <b>\fR prints what changed between two of those files. Use the pair to see whether a change to werkmeister, the standards, the model or the context strategy helps agents or hurts them.
 .PP
-One suite ships with werkmeister: \fBstandard\fR, with a bug fix, a feature and a refactor.
+Two suites ship with werkmeister. \fBstandard\fR has a bug fix, a feature and a refactor, all made up. \fBreplay\fR has real werkmeister tickets that already merged, each started from the commit before its fix; it needs network access and \fBpnpm\fR.
 .PP
 \fBIt spends money.\fR \fB\-\-cap\-usd\fR is required: a task starts only when what is spent so far plus \fB\-\-task\-usd\fR fits under it. Claude Code checks its budget between turns, so a task can end slightly above \fB\-\-task\-usd\fR.
 .PP
@@ -66,6 +66,7 @@ werkmeister eval run standard \-\-cap\-usd 12
 werkmeister eval run standard \-\-cap\-usd 12 \-\-context\-strategy jit \-\-out jit.json
 werkmeister eval run standard \-\-cap\-usd 3 \-\-task\-usd 1 \-\-model claude\-haiku\-5\-5
 werkmeister eval run standard \-\-cap\-usd 12 \-\-new\-session\-at 3
+werkmeister eval run replay \-\-cap\-usd 8
 werkmeister eval compare icm.json jit.json
 .RE
 .fi

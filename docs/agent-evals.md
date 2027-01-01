@@ -31,6 +31,63 @@ Every option is in the [CLI reference](cli-reference.md).
 
 Each task starts in a new temporary workspace with its own HOME. The agent gets the ticket and the same stage contracts a real workspace gets. It never sees the hidden tests.
 
+## Replay merged tickets
+
+The `replay` suite gives the agent real tickets that already merged, each started from the commit before its fix.
+
+```sh
+werkmeister eval run replay --cap-usd 8
+```
+
+| Task | Work | What it asks for |
+|---|---|---|
+| `sw-1722-migrate-config-secret` | bug fix | stop `machine migrate` from printing a line of a broken config file, which can hold a secret |
+| `sw-1753-repeated-usage` | bug fix | count the tokens of a Claude response once, not once for each transcript line |
+
+It needs network access and `pnpm`: each task fetches its commit from GitHub, then installs and builds it. A task that can't be fetched, installed or built ends as `harness-error` before the agent starts, and spends nothing. The start code is installed once more for the scoring, in a clean copy. If that fails, for example because the network is down, the task ends as `harness-error` with its money spent and no score.
+
+A replay is scored like any other task. Its hidden tests are the real fix's own. An agent whose code doesn't build fails all of them.
+
+### How the answer is kept out
+
+- Only the commit before the fix is fetched. Its files go into a new repo as one commit, so the agent's copy has no history and no git remote on GitHub. The repo's `.claude/` and `.werkmeister/services.yaml` are left out: the workspace has its own.
+- The ticket's text is the one it had when work on it began. Comments, links to GitHub and mentions of the pull request that fixed it are left out. A suite is refused when a replay's text links to GitHub or names a pull request in a usual form, such as `PR #12`. The check can miss other forms, so read the text too.
+- Every eval session runs without Claude Code's web tools, `WebFetch` and `WebSearch`.
+
+Some ways stay open:
+
+- The installed werkmeister is newer than the fix, so its code holds the fix, and its suites hold the hidden tests. The agent runs as your user and could read them.
+- A model may have been trained on the fix. Nothing here can tell.
+
+### Add a ticket
+
+Pick one whose fix is a single commit in a repo that anyone can fetch. Make a folder in `packages/werkmeister-eval/suites/replay/` with no `repo/`, and a `task.yaml` like this one:
+
+```yaml
+title: "machine migrate: a pre-rename config.yaml that doesn't parse can print the bad line, secret included"
+work_type: bugfix
+ticket: |
+  …
+replay:
+  issue: SW-1722
+  frozen_at: 2026-12-31T04:11:39Z
+  repo: https://github.com/jbbz-sandbox/werkmeister.git
+  commit: e2b5244e5dfbb9b246ca5002cdc40a7d11df2189
+  install: [pnpm, install, --frozen-lockfile, --filter, werkmeister-core...]
+  build: [pnpm, --filter, werkmeister-core, run, build]
+  test: "pnpm --filter werkmeister-core run build && cd packages/werkmeister-core && node --test 'test/migrate*.test.mjs'"
+hidden_tests: [hidden/packages/werkmeister-core/test/migrate-config-secret.test.mjs]
+hidden_test_count: 2
+must_change: [packages/werkmeister-core/src/migrate.ts]
+must_not_change: [package.json, pnpm-lock.yaml]
+standards: []
+```
+
+1. Set `commit` to the full SHA of the commit before the fix.
+2. Set `frozen_at` to the time the ticket moved to In Progress, or to the fix's author date if it never did. In the ticket's history in Jira, undo each later edit to the title and description. Leave the comments out, and cut links to GitHub and mentions of the fix's pull request. `issue` is for people: the agent is never given it.
+3. `install` and `build` are commands as lists, run with no shell. `test` is a shell command, which the gate runs in the agent's workspace. Keep it well under 4 minutes, the gate's limit there.
+4. Copy the fix's own test files into `hidden/`, at the paths they have in the repo. Check that they fail on the start code and pass on the fix, in under a minute, and that they don't fail another correct fix over its wording.
+
 ## What each score means
 
 The results file is JSON, with one entry per task. It is saved after every task, so a stopped run keeps what it has.
@@ -84,7 +141,7 @@ With ICM, `--new-session-at 3` starts a new session at stage 3 and hands over on
 - Only Claude Code is supported.
 - The agent is not isolated from your machine. `gh` and `docker` are stand-ins, and `werkmeister` commands that reach outside the workspace are switched off. A command that names a real path can still reach it.
 - Claude Code checks its budget between turns, so a task can end slightly above `--task-usd`.
-- The tasks are small. They show whether the workflow holds up, and say little about large changes.
+- The `standard` suite's tasks are small and made up. They show whether the workflow holds up, and say little about large changes.
 - Nothing deletes old results in `~/.werkmeister/evals`. They hold full transcripts.
 - What the agent leaves running is ended with its session, except a process that started a session of its own.
 - A run that is killed outright leaves a `werkmeister-eval-` folder in the system's temp folder.

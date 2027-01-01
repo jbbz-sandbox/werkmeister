@@ -30,6 +30,7 @@ import {
   stagesOf,
 } from "./score_run.js";
 import { checkLogin, runSession, type Session } from "./session.js";
+import { fetchStart } from "./start.js";
 import { loadSuite, type Task } from "./suite.js";
 
 export const DEFAULTS = {
@@ -195,13 +196,14 @@ interface TaskRun {
   charge: (usd: number) => void;
 }
 
-async function scoreTask(r: TaskRun, open: OpenTask, work: Work): Promise<void> {
+async function scoreTask(r: TaskRun, start: string, open: OpenTask, work: Work): Promise<void> {
   const { entry, raw } = r;
   const { fx, env } = open;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "werkmeister-eval-"));
   try {
     const scored = await scoreWork({
       task: r.task,
+      start,
       worktree: fx.repo,
       dir,
       env,
@@ -250,10 +252,13 @@ async function scoreTask(r: TaskRun, open: OpenTask, work: Work): Promise<void> 
 
 async function runTask(r: TaskRun): Promise<void> {
   const { s, task, entry, raw } = r;
+  const startDir = fs.mkdtempSync(path.join(os.tmpdir(), "werkmeister-eval-"));
   try {
     fs.mkdirSync(raw);
+    const start = await fetchStart(task, startDir, callerEnv(), s.signal);
     const open = await openTask({
       task,
+      start,
       build: s.build,
       model: s.model,
       strategy: s.contextStrategy,
@@ -263,7 +268,7 @@ async function runTask(r: TaskRun): Promise<void> {
     try {
       const work = await runSessions(s, open, r.wrapper, raw, r.charge);
       s.signal?.throwIfAborted();
-      await scoreTask(r, open, work);
+      await scoreTask(r, start, open, work);
       if (work.end !== "interrupted") entry.status = work.end;
     } finally {
       // Reported only: a failure here must not replace the score, or the error that came first.
@@ -281,6 +286,8 @@ async function runTask(r: TaskRun): Promise<void> {
     }
     entry.status = "harness-error";
     entry.error = (error as Error).message;
+  } finally {
+    fs.rmSync(startDir, { recursive: true, force: true });
   }
 }
 

@@ -2,7 +2,7 @@
 
 `eval run <suite>` runs each of a suite's small tickets with a real, unattended Claude Code agent, one at a time, each in its own throwaway workspace. It scores every run and writes one JSON results file. `eval compare <a> <b>` prints what changed between two of those files. Use the pair to see whether a change to werkmeister, the standards, the model or the context strategy helps agents or hurts them.
 
-One suite ships with werkmeister: `standard`, with a bug fix, a feature and a refactor.
+Two suites ship with werkmeister. `standard` has a bug fix, a feature and a refactor, all made up. `replay` has real werkmeister tickets that already merged, each started from the commit before its fix; it needs network access and `pnpm`.
 
 **It spends money.** `--cap-usd` is required: a task starts only when what is spent so far plus `--task-usd` fits under it. Claude Code checks its budget between turns, so a task can end slightly above `--task-usd`.
 
@@ -29,5 +29,6 @@ werkmeister eval run standard --cap-usd 12
 werkmeister eval run standard --cap-usd 12 --context-strategy jit --out jit.json
 werkmeister eval run standard --cap-usd 3 --task-usd 1 --model claude-haiku-5-5
 werkmeister eval run standard --cap-usd 12 --new-session-at 3
+werkmeister eval run replay --cap-usd 8
 werkmeister eval compare icm.json jit.json
 ```

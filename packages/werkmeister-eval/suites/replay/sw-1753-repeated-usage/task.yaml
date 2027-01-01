@@ -1,0 +1,68 @@
+title: Claude token reader counts one response once per transcript line, inflating tokens, turns and cost
+work_type: bugfix
+ticket: |
+  - **Type:** bug
+  - **Workspace:** sw-1491-agent-eval-harness (01_research)
+  - **Severity:** major
+  - **Area:** CLI, usage and cost numbers for Claude Code sessions
+  - **Status:** open.
+
+  **Ran**
+
+  In the folder of one Claude Code 2.1.358 session's transcript:
+
+  ```
+  jq -r 'select(.type=="assistant" and .message.usage) | [.message.id, .message.usage.output_tokens, .message.usage.cache_read_input_tokens] | @tsv' <session>.jsonl | sort | uniq -c
+  ```
+
+  **Expected**
+
+  Each model response is counted once in tokens, turns and estimated cost.
+
+  **Actual**
+
+  - (observed) The transcript held 40 assistant lines with usage for 10 distinct `message.id`s. Every line of one id repeated the same output and cache-read counts.
+  - (read from code, not run) `reduceSession` adds the usage of every assistant line and adds one turn per line, with no check on `message.id`. On that transcript it would count 40 turns, not 10.
+  - (read from code, not run) `reduceSessionContext` counts turns the same way. Its peak is a maximum, so repeated lines don't change it.
+
+  The ratio varies by session: it depends on how many content blocks each response has.
+
+  **Evidence**
+
+  ```
+  assistant lines 40 distinct id+usage 10 repeated 9
+  distinct message ids: 10
+  ```
+
+  **Workaround**
+
+  None in the tool. The command above gives the per-response figures.
+
+  **Suspected cause / where to look**
+
+  - `packages/werkmeister-core/src/harness/claude/usage.ts:72` (`reduceSession`)
+  - `packages/werkmeister-core/src/context_snapshot.ts:166` (`reduceSessionContext`)
+
+  Claude Code writes one transcript line per content block and repeats the response's usage on each (inferred from the counts). Keep one usage per `message.id`.
+
+  After the fix, token and cost figures drop, so they don't compare with figures recorded before it. Whether stored usage snapshots should be recomputed was not checked. The Codex and Grok readers were not checked.
+
+  **Related, not part of this bug:** subagent transcripts (`<session>/subagents/agent-*.jsonl`) are not read by `listSessionFiles` (`packages/werkmeister-core/src/harness/claude/transcript.ts:53`), so their tokens are missing from the totals. SW-1491 adds them to its own scores.
+replay:
+  issue: SW-1753
+  # The fix's author date: it never moved to In Progress. Cut from the status line: which pull request fixed it.
+  frozen_at: 2027-01-01T07:58:19Z
+  repo: https://github.com/jbbz-sandbox/werkmeister.git
+  commit: f57b00084b746c7fb87e558afc907e4167cc5a5a
+  install: [pnpm, install, --frozen-lockfile, --filter, werkmeister-core...]
+  build: [pnpm, --filter, werkmeister-core, run, build]
+  test: pnpm --filter werkmeister-core run build && cd packages/werkmeister-core && node --test test/context-snapshot.test.mjs test/stage-tokens.test.mjs
+hidden_tests:
+  - hidden/packages/werkmeister-core/test/context-snapshot.test.mjs
+  - hidden/packages/werkmeister-core/test/stage-tokens.test.mjs
+hidden_test_count: 22
+must_change:
+  - packages/werkmeister-core/src/context_snapshot.ts
+  - packages/werkmeister-core/src/harness/claude/usage.ts
+must_not_change: [package.json, pnpm-lock.yaml]
+standards: []
