@@ -19,6 +19,7 @@ import {
   healthEndpointOf,
   IDLE_SERVICE_TYPES,
 } from "./config.js";
+import { coverageDetail } from "./gate_coverage.js";
 import { gateExec, hostFailure } from "./gate_exec.js";
 import { cellsOf, type GateResult, passTable, type TableRow } from "./gate_files.js";
 import {
@@ -633,6 +634,7 @@ export async function gateChecks(
       );
     } else if (stale) add("tests", true, `rerunning — ${stale} since the recorded pass`);
   }
+  pass.since = new Date(began).toISOString();
   const reused = Boolean(pass.reused);
   // SW-1626: the rows that passed in a run that ended `retry later` don't run again on the same key.
   if (pass.key && !reused) {
@@ -642,6 +644,7 @@ export async function gateChecks(
       (k) => was?.[k] === key[k],
     );
     pass.kept = was && same ? was.rows : {};
+    if (was?.since && same) pass.since = was.since;
     const from = (at: string) =>
       `passed in the gate run of ${at}, which ended \`retry later\`: same files, base and commands`;
     for (const [row, at] of Object.entries(pass.kept)) {
@@ -1190,6 +1193,15 @@ export async function gateChecks(
           : `covered by ${by}, which failed`,
       ...(row?.retry && { retry: true as const }),
     });
+  }
+
+  const coverageCheck = repo["coverage_check"];
+  // A failed row's report covers only the tests that ran.
+  if (coverageCheck && !checks.some((c) => c.name.startsWith("test ") && !c.ok)) {
+    const mergeBase = (await mergeBaseOnce()).stdout.trim();
+    const since = Date.parse(pass.since);
+    const detail = await coverageDetail(dir, mergeBase, coverageCheck, since, deps);
+    if (detail) add("coverage", true, detail);
   }
 
   if (testsOnly) return done();

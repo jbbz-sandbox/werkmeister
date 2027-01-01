@@ -103,7 +103,13 @@ interface GatePass {
 }
 type GateKey = Omit<GatePass, "at" | "by">;
 /** What gateChecks hands back to runGate: the key once it reached the rows, whether it reused a pass, and the rows it kept (SW-1626). */
-export type PassState = { key?: GateKey; reused?: boolean; kept?: Record<string, string> };
+export type PassState = {
+  key?: GateKey;
+  reused?: boolean;
+  kept?: Record<string, string>;
+  /** When the run that wrote the oldest of these rows' coverage reports began (SW-1744). */
+  since?: string;
+};
 
 export const gatePassPath = (ws: string, dir: string) =>
   path.join(logsDir(ws), `gate-pass-${dir}.json`);
@@ -134,7 +140,7 @@ export function saveGatePass(ws: string, dir: string, pass: GatePass | null): vo
 }
 
 /** SW-1626: the rows that passed in a gate that ended `retry later`, each with when, for the next run on the same key. */
-type GateRows = GateKey & { rows: Record<string, string> };
+type GateRows = GateKey & { rows: Record<string, string>; since?: string };
 
 const gateRowsPath = (ws: string, dir: string) => path.join(logsDir(ws), `gate-rows-${dir}.json`);
 
@@ -142,7 +148,9 @@ export function readGateRows(ws: string, dir: string): GateRows | null {
   try {
     const r = JSON.parse(fs.readFileSync(gateRowsPath(ws, dir), "utf8")) as GateRows;
     const rows = Object.values(r.rows);
-    return typeof r.tree === "string" && rows.every((at) => typeof at === "string") ? r : null;
+    // A record from before SW-1744 has no `since`.
+    const dated = [r.since, ...rows].every((at) => typeof at === "string");
+    return typeof r.tree === "string" && dated ? r : null;
   } catch {
     return null;
   }
@@ -166,7 +174,7 @@ export function saveGateRows(
       if (c.ok && /^(lint|test .+)$/.test(c.name) && !c.detail.startsWith("skipped: "))
         rows[c.name] = at;
     fs.mkdirSync(logsDir(ws), { recursive: true });
-    const record: GateRows = { ...pass.key, rows };
+    const record: GateRows = { ...pass.key, rows, since: pass.since };
     fs.writeFileSync(gateRowsPath(ws, dir), `${JSON.stringify(record, null, 2)}\n`);
   } catch {
     /* best effort */

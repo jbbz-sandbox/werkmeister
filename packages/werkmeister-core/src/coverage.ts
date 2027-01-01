@@ -41,7 +41,7 @@ const pctOf = (c: Counts[Metric]) => (typeof c.pct === "number" ? c.pct : 100);
 const pct = (covered: number, total: number) =>
   total ? Math.round((covered / total) * 10000) / 100 : 100;
 // Some filesystems (a bind mount from macOS) keep whole-second mtimes: a report written in the gate's first second reads as older.
-const floorSecond = (ms: number) => Math.floor(ms / 1000) * 1000;
+export const floorSecond = (ms: number) => Math.floor(ms / 1000) * 1000;
 const readJson = (file: string) => JSON.parse(fs.readFileSync(file, "utf8"));
 
 const subdirs = (dir: string) => {

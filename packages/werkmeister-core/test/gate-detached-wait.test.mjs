@@ -103,7 +103,7 @@ const git = (dir, ...args) =>
   ).trim();
 
 /** The rows run by a second `pr gate --tests` after a first found no room for `tool`; *between* runs in between. */
-function secondRun(between = () => ({})) {
+function secondRun(between = () => ({}), services = REGISTRY) {
   return withFixtureWorkspace(
     async (fx) => {
       await init(fx);
@@ -132,9 +132,49 @@ function secondRun(between = () => ({})) {
       assert.equal(second.ok, true, second.lines.join("\n"));
       return { ran: rows().slice(2), out: second.lines.join("\n") };
     },
-    { gate: true, services: REGISTRY, workspaceServices: ["lib", "tool"] },
+    { gate: true, services, workspaceServices: ["lib", "tool"] },
   );
 }
+
+test("the next run compares the coverage of the rows it kept, from when the first run began (SW-1744)", async () => {
+  const hoursAgo = (h) => new Date(Date.now() - h * 3_600_000);
+  const { ran, out } = await secondRun((fx) => {
+    // As if the first run began two hours ago, and its lib row wrote this report an hour ago.
+    const record = path.join(fx.workspace, ".werkmeister/logs/gate-rows-app.json");
+    const rows = JSON.parse(fs.readFileSync(record, "utf8"));
+    fs.writeFileSync(record, JSON.stringify({ ...rows, since: hoursAgo(2).toISOString() }));
+    const exclude = git(
+      fx.repo,
+      "rev-parse",
+      "--path-format=absolute",
+      "--git-path",
+      "info/exclude",
+    );
+    fs.mkdirSync(path.dirname(exclude), { recursive: true });
+    fs.appendFileSync(exclude, "coverage/\n");
+    const report = path.join(fx.repo, "packages/lib/coverage/coverage-summary.json");
+    const of = (pct) => ({ total: 100, covered: pct, pct });
+    const total = { lines: of(90), branches: of(90), functions: of(90), statements: of(90) };
+    fs.mkdirSync(path.dirname(report));
+    fs.writeFileSync(report, JSON.stringify({ total }));
+    fs.utimesSync(report, hoursAgo(1), hoursAgo(1));
+    const head_sha = git(fx.repo, "merge-base", "origin/main", "HEAD");
+    const { run } = defaultDeps();
+    return {
+      run: async (bin, args, ...rest) => {
+        if (bin !== "gh") return run(bin, args, ...rest);
+        if (args[0] === "run") {
+          const summary = path.join(args[args.indexOf("-D") + 1], "summary.json");
+          fs.writeFileSync(summary, JSON.stringify({ packages: { lib: { lines: 95 } } }));
+        }
+        const stdout = JSON.stringify({ workflow_runs: [{ id: 1, head_sha }] });
+        return { code: 0, stdout, stderr: "" };
+      },
+    };
+  }, `${REGISTRY}    coverage_check: { workflow: ci.yml, max_drop: 1 }\n`);
+  assert.deepEqual(ran, ["tool"], out);
+  assert.match(out, /✓ coverage: warning: lib lines 90 % \(was 95 %, -5 points, limit 1\)/);
+});
 
 test("the next run on the same files, base and commands starts with the rows that had no room (SW-1626)", async () => {
   const { ran, out } = await secondRun();
