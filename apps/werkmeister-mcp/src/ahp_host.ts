@@ -348,7 +348,9 @@ class AhpHost {
 
   /** Those the client may see. The others are left out: a session can be gone by now. */
   private subscribeAll(client: Client, channels: unknown): Snapshot[] {
-    return (Array.isArray(channels) ? channels : []).flatMap((channel) => {
+    // Each once: a small request naming one large chat many times would get a reply that fills memory.
+    const wanted = new Set((Array.isArray(channels) ? channels : []).map(String));
+    return [...wanted].flatMap((channel) => {
       try {
         return this.subscribe(client, channel);
       } catch (e) {
@@ -431,6 +433,12 @@ class AhpHost {
     const { id, method } = message;
     // No method: an answer, and this host asks nothing.
     if (method === undefined) return;
+    // An id is echoed back, and a deeply nested one overflows JSON.stringify, in the catch below too.
+    if (id !== undefined && id !== null && typeof id !== "string" && typeof id !== "number") {
+      const error = { code: JsonRpcErrorCodes.InvalidRequest, message: "Invalid request" };
+      this.send(client, { id: null, error });
+      return;
+    }
     const params = fieldsOf(message["params"]);
     // Around notifications too: `String()` of a parsed object can throw, and that would end the daemon.
     try {
