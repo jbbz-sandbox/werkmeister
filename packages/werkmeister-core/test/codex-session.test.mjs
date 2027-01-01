@@ -94,6 +94,7 @@ require("node:fs").writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.
       ...["--disable", "remote_plugin", "--disable", "browser_use"],
       ...["--disable", "browser_use_external", "--disable", "in_app_browser"],
       ...["--disable", "computer_use", "-c", "web_search=disabled"],
+      ...["-c", "project_doc_max_bytes=0", "-c", "skills.include_instructions=false"],
       ...["--disable", "shell_tool", "--disable", "view_image"],
       ...["-c", 'sandbox_mode="read-only"', "--", "go on"],
     ]);
