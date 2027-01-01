@@ -352,7 +352,7 @@ test("code under scoring finds stand-ins that refuse, and the fixture's engine",
   ]);
 });
 
-test("a file the install made that .gitignore does not name is not the agent's", async () => {
+test("a file that only the scoring's install made is not the agent's", async () => {
   const replay = { install: ["sh", "-c", "node install.mjs && : >made.txt"] };
   assert.equal((await score("unignored", {}, { replay })).diff, "");
 });
@@ -418,6 +418,8 @@ test("a commit that can't be fetched, or start code that can't be prepared, is a
     d: { build: fail("no compiler") },
     e: { install: ["no-such-command"] },
     f: { install: ["node", "-e", "process.kill(process.pid, 'SIGKILL')"] },
+    g: { install: ["sh", "-c", "node install.mjs && : >made.txt"] },
+    h: { build: ["sh", "-c", "node build.mjs && echo >>README.md"] },
   });
   const started = path.join(dir, "started");
   const results = await run(
@@ -433,10 +435,39 @@ test("a commit that can't be fetched, or start code that can't be prepared, is a
     /exited 1: no compiler/,
     /^no-such-command: .*ENOENT/,
     /was killed, or did not end in 5 min/,
+    /git doesn't ignore.*\n\?\? made\.txt$/,
+    /git doesn't ignore.*\n M README\.md$/,
   ].entries()) {
     assert.equal(results.tasks[i].status, "harness-error");
     assert.match(results.tasks[i].error, why);
   }
+});
+
+test("an install that fails in the scoring is a harness error, and the agent's money is counted", async () => {
+  const dir = path.join(tmp, "late");
+  const worked = path.join(dir, "worked");
+  const install = `[ ! -e '${worked}' ] || { echo "no network" >&2; exit 1; }; node install.mjs`;
+  suite(path.join(dir, "suites/replay"), { one: { install: ["sh", "-c", install] } });
+  const results = await run(
+    dir,
+    `#!/bin/sh
+[ "$1" = --version ] && echo 1 && exit
+: >'${worked}'
+echo '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.25}'
+`,
+  );
+  const [task] = results.tasks;
+  assert.equal(task.status, "harness-error");
+  assert.match(task.error, /exited 1: no network/);
+  assert.equal(task.success, null);
+  assert.equal(results.spentUsd, 0.25);
+});
+
+test("a build of the agent's code that is killed, as at the time limit, fails every hidden test", async () => {
+  const build = ["sh", "-c", "! grep -q 'a + b' src/add.js || kill -9 $$; node build.mjs"];
+  const { success, tests } = await score("killed", { "src/add.js": FIXED }, { replay: { build } });
+  assert.deepEqual(success.hiddenTests, { passed: 0, failed: 2 });
+  assert.match(tests, /does not build/);
 });
 
 test("an abort during the fetch reaches the caller as it is", async () => {

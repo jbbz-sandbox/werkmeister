@@ -85,7 +85,7 @@ standards: []
 
 1. Set `commit` to the full SHA of the commit before the fix.
 2. Set `frozen_at` to the time the ticket moved to In Progress, or to the fix's author date if it never did. In the ticket's history in Jira, undo each later edit to the title and description. Leave the comments out, and cut links to GitHub and mentions of the fix's pull request. `issue` is for people: the agent is never given it.
-3. `install` and `build` are commands as lists, run with no shell. `test` is a shell command, which the gate runs in the agent's workspace. Keep it well under 4 minutes, the gate's limit there.
+3. `install` and `build` are commands as lists, run with no shell. They may only make files that the repo's `.gitignore` names, and may not change a tracked file: otherwise the task ends as `harness-error` before the agent starts. `test` is a shell command, which the gate runs in the agent's workspace. Keep it well under 4 minutes, the gate's limit there.
 4. Copy the fix's own test files into `hidden/`, at the paths they have in the repo. Check that they fail on the start code and pass on the fix, in under a minute, and that they don't fail another correct fix over its wording.
 
 ## What each score means
