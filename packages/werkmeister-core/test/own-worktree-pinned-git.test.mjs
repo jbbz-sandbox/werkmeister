@@ -23,7 +23,9 @@ import { pinWerkmeisterRoot, withFixtureWorkspace } from "./fixtures.mjs";
 
 pinWerkmeisterRoot();
 
-const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+/** Newer git starts maintenance in the background after a commit or a fetch, and it races `plant`'s copy (SW-1770). */
+const git = (cwd, ...args) =>
+  execFileSync("git", ["-c", "maintenance.auto=false", ...args], { cwd, encoding: "utf8" }).trim();
 
 /** An open PR of two commits, and `plant`: a git folder on the same branch whose config leaves a marker when git runs its commands. */
 async function openPr(fx) {
