@@ -10,7 +10,7 @@ import YAML from "yaml";
 
 import { dotDir, workspacesRoot } from "./config.js";
 import { WorkspaceError } from "./errors.js";
-import { updateNoteStatus } from "./graduate.js";
+import { FRONTMATTER, updateNoteStatus } from "./graduate.js";
 import { mayUseWorktreeConfig, ownBranch, strayWorkspace, worktreeGitdir } from "./record_git.js";
 import { warn } from "./reporter.js";
 import { standardsEditBlocker } from "./standards_pr.js";
@@ -133,11 +133,11 @@ function readPrText(p: string): string {
 }
 
 export function parsePrFile(p: string): PrFile {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(readPrText(p));
+  const m = FRONTMATTER.exec(readPrText(p));
   let fm: unknown = null;
   let yamlError = "";
   try {
-    fm = m ? YAML.parse(m[1]) : null;
+    fm = m ? YAML.parse(m[1] ?? "") : null;
   } catch (e) {
     yamlError = ` YAML error: ${(e as Error).message}\nQuote values that contain a colon, e.g. skip_release: "no release entry: docs only".`;
   }
@@ -146,7 +146,8 @@ export function parsePrFile(p: string): PrFile {
       `${p}: PR file needs YAML frontmatter between --- lines (see pr-rules.md).${yamlError}`,
     );
   }
-  const heading = /^#\s+(.+)$/m.exec(m[2]);
+  const rest = m[2].replace(/^\r?\n/, "");
+  const heading = /^#\s+(.+)$/m.exec(rest);
   const stem = path.basename(p).replace(/^pr-/, "").replace(/\.md$/, "");
   const worktree = (fm as Record<string, unknown>)["worktree"];
   return {
@@ -156,7 +157,7 @@ export function parsePrFile(p: string): PrFile {
     stem,
     fm: fm as Record<string, unknown>,
     title: heading ? heading[1].trim() : "",
-    body: heading ? m[2].slice(heading.index + heading[0].length).replace(/^\s*\n/, "") : m[2],
+    body: heading ? rest.slice(heading.index + heading[0].length).replace(/^\s*\n/, "") : rest,
   };
 }
 

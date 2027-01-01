@@ -19,7 +19,7 @@ import * as path from "node:path";
 import * as YAML from "yaml";
 
 import { dotDir } from "./config.js";
-import { SandboxError } from "./errors.js";
+import { SandboxError, WorkspaceError } from "./errors.js";
 import { standardsDirPath } from "./global_config.js";
 import { type Note, openDecisions } from "./notes.js";
 import { run } from "./proc.js";
@@ -177,18 +177,21 @@ export function matchDomainsForRefs(
   return [...matched].sort();
 }
 
+/**
+ * The frontmatter's text (undefined when it is empty), then all after its closing `---`: the first one that starts a
+ * line, not one in a value or a comment (SW-1774). parsePrFile reads by it too, so a write keeps what it reads.
+ */
+export const FRONTMATTER = /^---[ \t]*\r?\n(?:|([\s\S]*?)\r?\n)---([\s\S]*)$/;
+
 /** Rewrite frontmatter fields on a note file; body is preserved exactly. Also used for PR files (pr_lifecycle.ts). */
 export function updateNoteStatus(
   notePath: string,
   fields: Record<string, string | undefined>,
 ): void {
   const text = fs.readFileSync(notePath, "utf8");
-  // Split on the first two "---" only: the frontmatter is between them and
-  // everything after the second is body (further "---" left intact).
-  const i1 = text.indexOf("---");
-  const i2 = text.indexOf("---", i1 + 3);
-  const fmText = text.slice(i1 + 3, i2);
-  const rest = text.slice(i2 + 3);
+  const m = FRONTMATTER.exec(text);
+  if (!m) throw new WorkspaceError(`${notePath}: no frontmatter between --- lines to write to`);
+  const [, fmText = "", rest] = m;
   const frontmatter: Record<string, any> = YAML.parse(fmText) ?? {};
   Object.assign(frontmatter, fields);
   const newFm = YAML.stringify(frontmatter);

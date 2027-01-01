@@ -7768,7 +7768,7 @@ test("pr thread refuses with the scope fix before replying when the token can't 
     assert.deepEqual(writes(d), [], "no reply, so a retry posts it once");
     const ask = await threadVerdict(ws, "app", "PRRT_1", { ask: "A --- or B?" }, d);
     assert.ok(ask.ok, "asking needs no resolve");
-    assert.match(readPrFiles(ws)[0].fm.review_asks, /A — or B\?$/);
+    assert.match(readPrFiles(ws)[0].fm.review_asks, /A --- or B\?$/);
   } finally {
     clean(ws);
   }
