@@ -49,6 +49,8 @@ export const RUNTIME_FILES = [
   ".werkmeister/starts.json",
   // SW-777: which stages already have their stage.done event.
   ".werkmeister/stage-done/",
+  // SW-1780: the window read for each session's one context warning.
+  ".werkmeister/context-warned/",
   // SW-1533: holds the workspace token on harness: cursor.
   ".cursor/mcp.json",
   ".werkmeister/token",

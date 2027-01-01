@@ -12,6 +12,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { sandboxHome } from "./config.js";
+import { contextWarning } from "./context_warning.js";
 import { dotDir } from "./dot_dir.js";
 import { readEnvFile } from "./env_file.js";
 import { WRAP_UP } from "./harness/claude/desktop.js";
@@ -1263,6 +1264,18 @@ export function record(
   return file;
 }
 
+/** Prints the context warning (SW-1780) once it is due; the pending read keeps the hook alive until then. */
+function warnContext(root: string, input: Record<string, any>): void {
+  const id = input["session_id"];
+  const transcript = input["transcript_path"];
+  if (typeof id !== "string" || !SESSION_ID.test(id) || typeof transcript !== "string") return;
+  contextWarning(root, id, tailOf(transcript, NOTICE_TAIL))
+    .then((out) => out && console.log(JSON.stringify(out)))
+    .catch(() => {
+      // a hook must never break the session
+    });
+}
+
 /**
  * Hook entrypoint: reads the event from stdin and always exits 0. Prints only a
  * gate's deny; a blocked event records nothing, so a paused one can't read as `working`.
@@ -1307,8 +1320,11 @@ export function main(): void {
     if (wake && parsed["hook_event_name"] === "Stop") return;
     record(parsed, new Date(), claim);
     // The agent commits stage output itself, so the next tool call is the first werkmeister sees of it (SW-777).
-    if (root && parsed["hook_event_name"] === "PostToolUse" && !parsed["agent_id"])
+    if (root && parsed["hook_event_name"] === "PostToolUse" && !parsed["agent_id"]) {
       recordStageDone(root);
+      // One JSON reply per hook: with another one printed, the warning waits for the next tool call.
+      if (!wait && !wake) warnContext(root, parsed);
+    }
   } catch {
     // a hook must never break the session
   }

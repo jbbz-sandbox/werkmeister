@@ -122,6 +122,7 @@ export function runCapture(
   args: string[],
   cwd: string = os.homedir(),
   pin: Record<string, string> = {},
+  timeoutMs = 120_000,
 ): Promise<{ stdout: string; stderr: string; code: number | null }> {
   const start = Date.now();
   return new Promise((resolve, reject) => {
@@ -134,8 +135,13 @@ export function runCapture(
     let stderr = "";
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      reject(new SandboxError("The `claude` CLI timed out after 120s.", WORKSPACE_ERROR_CODE));
-    }, 120_000);
+      reject(
+        new SandboxError(
+          `The \`claude\` CLI timed out after ${timeoutMs / 1000}s.`,
+          WORKSPACE_ERROR_CODE,
+        ),
+      );
+    }, timeoutMs);
     child.stdout.on("data", (d) => (stdout += d.toString()));
     child.stderr.on("data", (d) => (stderr += d.toString()));
     child.on("error", (e) => {
