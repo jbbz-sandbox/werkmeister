@@ -178,6 +178,30 @@ flag your adapter uses with `<bin> <cmd> --help`, and every plugin API and event
 plugin load (the plugin runs and the event fires). Write the version beside each fact. A fact only
 the harness's docs support is unverified: mark it so, and don't build on it.
 
+## Before a harness takes untrusted text
+
+An issue, a PR or a scanned repo can hold text that tries to steer the model. Before your adapter sends
+any, list what each headless call gives the model, and measure it with the real binary and a fake
+model. Flags and docs are not enough.
+
+- The person's config, MCP servers, connected apps and plugins.
+- Shell, image and web tools, and what they can read outside the repo, environment variables included.
+- The repo's instructions, skills, config and plugins.
+- The same again on a follow-up turn, for an agent the model spawns, and when the session is opened in
+  a terminal.
+
+For each limit, also run the call without it and see the secret read or the text arrive. Otherwise the
+check may be testing nothing.
+
+`packages/werkmeister-core/test/real-harness-limits.test.mjs` does this for Codex and OpenCode. It needs
+both programs but no login, and spends no model turns. Add your harness to it, and run every
+`real-harness-*` test again when a harness's version changes, from `packages/werkmeister-core` after a
+build:
+
+```sh
+WERKMEISTER_REAL_HARNESS_LIMITS=1 node --test test/real-harness-*.test.mjs
+```
+
 ## Checks
 
 From `packages/werkmeister-core`, after a build:

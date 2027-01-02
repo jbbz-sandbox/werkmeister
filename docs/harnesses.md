@@ -86,6 +86,10 @@ plugins or MCP servers, so a login or provider set in `~/.claude/settings.json` 
 For every question, OpenCode's free hosted models are off, so your text never goes to a service you
 didn't choose. With no provider connected it answers `No model is available`: run `opencode auth login`.
 
+For every question on OpenCode, none of the MCP servers in your config start. Your own OpenCode plugins
+still load. In `--assist`, OpenCode follows a symlink in the repo that points outside it, so don't run
+it on a repo you don't trust until that is fixed.
+
 ## Connecting a generic MCP harness
 
 1. **The daemon must be running.** `werkmeister daemon status` says whether it is;
