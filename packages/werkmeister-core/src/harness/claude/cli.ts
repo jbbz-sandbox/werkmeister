@@ -58,11 +58,12 @@ const TEXT_SCHEMA = {
 };
 
 /**
- * One Agent SDK run of *prompt* on the user's own `claude` (their auth, settings,
- * plugins and MCP servers), from $HOME so a project's files can't leak in, capped
- * at 120 s like runCapture was. `tools` is the old --dangerously-skip-permissions:
+ * One Agent SDK run of *prompt* on the user's own `claude` and login, from $HOME so a
+ * project's files can't leak in, capped at 120 s like runCapture was. `tools` is the old
+ * --dangerously-skip-permissions, with the user's settings, plugins and MCP servers:
  * MCP tools are deferred, so an allow-list cannot pre-approve them headless.
- * Without it the model holds no tools at all.
+ * SECURITY: without it the prompt can hold an issue's text, so those three are shut out:
+ * `tools: []` alone drops only the built-in tools, and an MCP tool the user allows still ran (SW-1768).
  */
 async function runQuery(
   prompt: string,
@@ -86,7 +87,7 @@ async function runQuery(
         outputFormat: { type: "json_schema", schema },
         ...(opts.tools
           ? { permissionMode: "bypassPermissions" as const, allowDangerouslySkipPermissions: true }
-          : { tools: [] }),
+          : { tools: [], settingSources: [], strictMcpConfig: true, plugins: [] }),
       },
     })) {
       if (m.type === "result") return m;
