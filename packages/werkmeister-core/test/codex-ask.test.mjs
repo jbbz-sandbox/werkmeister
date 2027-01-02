@@ -137,7 +137,14 @@ test("askRepo runs in the repo, read-only, and starts nobody's MCP servers", asy
   assert.deepEqual(answer, { port: 8080 });
   const argv = fake.argv();
   assert.equal(argv[argv.indexOf("-C") + 1], "/repos/shop");
-  assert.equal(argv[argv.indexOf("-s") + 1], "read-only");
+  // `-s` would cancel the profile that limits it to the repo.
+  assert.ok(!argv.includes("-s"));
+  for (const set of [
+    'default_permissions="werkmeister"',
+    `permissions.werkmeister.filesystem={":minimal"="read",":workspace_roots"="read","/private/tmp"="deny",${JSON.stringify(fs.realpathSync(fake.bin))}="read"}`,
+    "shell_environment_policy.inherit=core",
+  ])
+    assert.equal(argv[argv.indexOf(set) - 1], "-c", set);
   for (const flag of ["--ephemeral", "--ignore-user-config", "--ignore-rules", "apps", "plugins"])
     assert.ok(argv.includes(flag), flag);
   assert.ok(!argv.includes("shell_tool"), "it reads the repo through the shell");
@@ -145,6 +152,37 @@ test("askRepo runs in the repo, read-only, and starts nobody's MCP servers", asy
   for (const set of ["project_doc_max_bytes=0", "skills.include_instructions=false"])
     assert.equal(argv[argv.indexOf(set) - 1], "-c", set);
   assert.ok(fake.stdin().includes(JSON.stringify(SCHEMA)));
+});
+
+// On Linux Codex starts itself again inside its sandbox, and every command fails if it can't read itself.
+test("askRepo lets Codex read its own program: through a link, on PATH, or its npm folder", async () => {
+  const fake = fakeCodex(JSON.stringify({ result: '{"port":8080}' }));
+  const link = path.join(process.env.HOME, ".cargo", "bin", "codex");
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  const npm = path.join(path.dirname(fake.bin), "@openai");
+  const shim = path.join(npm, "codex", "bin", "codex.js");
+  fs.mkdirSync(path.dirname(shim), { recursive: true });
+  fs.copyFileSync(fake.bin, shim);
+  // Earlier on childEnv()'s PATH than the link: a folder that only has the program's name.
+  const folder = path.join(process.env.HOME, ".local", "bin", "codex");
+  fs.mkdirSync(folder, { recursive: true });
+  try {
+    for (const [target, bin, readable] of [
+      [fake.bin, link, fake.bin],
+      [fake.bin, "codex", fake.bin],
+      [shim, "codex", npm],
+    ]) {
+      fs.rmSync(link, { force: true });
+      fs.symlinkSync(target, link);
+      await withBin({ bin }, () => codexAdapter.askRepo("/repos/shop", "q", SCHEMA));
+      const profile = fake.argv().find((a) => a.startsWith("permissions.werkmeister.filesystem="));
+      const entry = `,${JSON.stringify(fs.realpathSync(readable))}="read"}`;
+      assert.ok(profile?.endsWith(entry), `${bin} -> ${target}: ${profile}`);
+    }
+  } finally {
+    fs.rmSync(link, { force: true });
+    fs.rmdirSync(folder);
+  }
 });
 
 // The prompt can hold an issue's text, which anyone who can comment on it may write.

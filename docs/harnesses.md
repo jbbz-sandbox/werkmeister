@@ -62,9 +62,12 @@ Without Claude, `npm install -g werkmeister --omit=optional` leaves out the Clau
 - **Codex** ignores your `config.toml` and rules, so none of your MCP servers start, and turns off
   plugins, browser and computer use, web search, and the apps connected to your ChatGPT account.
   The repo's `AGENTS.md` and skills are left out too; your own `~/.codex/AGENTS.md` still applies.
-  Its read-only mode stops writes, but lets it read files outside the repo.
-- **OpenCode** gets only its read, glob and grep tools, inside the repo, and ignores the repo's own
-  config and plugins. It keeps your model and login.
+  It can't write, and it reads only the repo and system files such as those in `/usr` and `/etc`, not
+  the rest of your home folder. It sees only basic environment variables such as `HOME` and `PATH`, not
+  your tokens.
+- **OpenCode** gets only its read, glob and grep tools, and ignores the repo's own config and plugins.
+  It is refused a path outside the repo, but not a symlink in the repo that points there. It keeps your
+  model and login.
 
 Refine and the issue forms can carry text from an issue, and a PR-reconcile chat holds text from the
 PR's author. Other people can write both, so there Codex has the same limits as `--assist`, with no
