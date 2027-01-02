@@ -8,6 +8,7 @@ import * as path from "node:path";
 
 import { SandboxError } from "../errors.js";
 import { run as procRun } from "../proc.js";
+import { type RecordIndex, recordIndex } from "../record_git.js";
 import { success, warn } from "../reporter.js";
 import { readWorkspaceField } from "../workspace_prompts.js";
 import { icm } from "./icm.js";
@@ -96,15 +97,13 @@ export function leftoverPaths(root: string, from: ContextStrategy, to: ContextSt
 // Tracked and clean is the only state git can put back, so it is the only
 // state --prune-context deletes. Untracked, ignored, modified and non-git
 // paths are kept.
-function restorable(root: string, rel: string): boolean {
-  const tracked = procRun(["git", "-C", root, "ls-files", "--error-unmatch", "--", rel], {
-    capture: true,
-  });
-  if (tracked.status !== 0) return false;
-  const status = procRun(
-    ["git", "-C", root, "status", "--porcelain", "--ignored", "--untracked-files=all", "--", rel],
-    { capture: true },
-  );
+function restorable(root: string, rel: string, pin: RecordIndex["pin"]): boolean {
+  const git = (...args: string[]) =>
+    procRun(["git", "-C", root, ...args, "--", rel], { capture: true, pin });
+  const tracked = git("ls-files", "--stage");
+  // Git can't put a submodule's files back, and a status would run git in it, with a config the workspace writes.
+  if (tracked.status !== 0 || !tracked.stdout || /^160000 /m.test(tracked.stdout)) return false;
+  const status = git("status", "--porcelain", "--ignored", "--untracked-files=all");
   return status.status === 0 && !status.stdout.trim();
 }
 
@@ -124,12 +123,21 @@ export function reportLeftovers(
     );
     return;
   }
-  for (const rel of left) {
-    if (restorable(root, rel)) {
-      fs.rmSync(path.join(root, rel), { recursive: true, force: true });
-      success(`Pruned ${rel}`);
-    } else {
-      warn(`Kept ${rel}: untracked, ignored or modified — git could not restore it`);
+  const record = recordIndex(root);
+  if (!record || "why" in record) {
+    warn(`Kept ${left.join(", ")}: ${record?.why ?? "not in a git repository"}`);
+    return;
+  }
+  try {
+    for (const rel of left) {
+      if (restorable(root, rel, record.pin)) {
+        fs.rmSync(path.join(root, rel), { recursive: true, force: true });
+        success(`Pruned ${rel}`);
+      } else {
+        warn(`Kept ${rel}: untracked, ignored or modified — git could not restore it`);
+      }
     }
+  } finally {
+    record.close();
   }
 }

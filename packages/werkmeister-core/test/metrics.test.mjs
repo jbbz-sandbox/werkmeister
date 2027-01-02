@@ -17,21 +17,19 @@ import {
   metricsPath,
   noteSlow,
   recordEvent,
-  recordStageDone,
   recordTimed,
   runTag,
-  stageDoneTimes,
   timed,
   workspaceLogSlice,
-  workspaceSlice,
   workTypeOf,
 } from "../dist/metrics.js";
 import { defaultDeps, gatePrs, openPrs, refreshPrStatus } from "../dist/pr_lifecycle.js";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
+import { recordStageDone, stageDoneTimes, workspaceSlice } from "../dist/run_history.js";
 import { requestAdmission } from "../dist/scheduler_state.js";
 import { stageDirs, templateFor } from "../dist/strategies/icm_templates.js";
 import { initWorkspace, writeWorkspaceConfig } from "../dist/workspace_init.js";
-import { pinWerkmeisterRoot, withFixtureWorkspace } from "./fixtures.mjs";
+import { asRecordWorktree, pinWerkmeisterRoot, withFixtureWorkspace } from "./fixtures.mjs";
 
 pinWerkmeisterRoot();
 
@@ -953,7 +951,7 @@ test("every writer that queues a feature writes a queue.wait naming it", async (
 // SW-1104: close-out pushes this slice; a reused name's earlier run (a commit not in HEAD) stays out.
 test("workspaceSlice keeps this run's lines verbatim, oldest month first", async () => {
   await withFixtureWorkspace(async (fx) => {
-    const ws = path.join(fx.root, "ws-s");
+    const ws = path.join(fx.root, "ws", "ws-s");
     fs.mkdirSync(ws);
     const g = (...a) =>
       execFileSync("git", ["-C", ws, "-c", "user.email=t@t", "-c", "user.name=t", ...a], {
@@ -961,6 +959,7 @@ test("workspaceSlice keeps this run's lines verbatim, oldest month first", async
       }).trim();
     g("init", "-q");
     g("commit", "-q", "--allow-empty", "-m", "x");
+    asRecordWorktree(ws, path.join(fx.root, "repos"));
     const head = g("rev-parse", "HEAD");
     const old = "0".repeat(40);
     recordEvent({ event: "pr.merged", workspace: "ws-s", pr: "u" }, "2026-12-01T00:00:00.000Z");
@@ -998,7 +997,7 @@ test("workspaceSlice drops a reused name's lines from before the record branch's
     fs.mkdirSync(main);
     run(main, null, "init", "-q", "-b", "main");
     run(main, "2026-10-01T00:00:00Z", "commit", "-q", "--allow-empty", "-m", "scaffold");
-    const ws = path.join(fx.root, "ws-r");
+    const ws = path.join(fx.root, "ws", "ws-r");
     run(fx.root, null, "clone", "-q", main, ws);
     run(ws, null, "checkout", "-q", "-b", "me/ws-r");
     run(ws, "2026-11-05T00:00:00Z", "commit", "-q", "--allow-empty", "-m", "init");
@@ -1018,6 +1017,7 @@ test("workspaceSlice drops a reused name's lines from before the record branch's
       ],
       { cwd: ws, env: { ...process.env, GIT_COMMITTER_DATE: "2026-11-20T00:00:00Z" } },
     );
+    asRecordWorktree(ws, path.join(fx.root, "repos"));
     const head = run(ws, null, "rev-parse", "HEAD");
     const issue = (ticket, at) =>
       recordEvent({ event: "issue.start", workspace: "ws-r", ticket }, at);
@@ -1078,7 +1078,7 @@ test("workspaceSlice keeps two same-named runs' overlapping lines apart by run i
 // (made before SW-1140) never wrote a tagged line, so a tagged line of its name is another run's.
 test("init makes a run id once, migrate none; stage.done carries it (SW-1140)", async () => {
   await withFixtureWorkspace(async (fx) => {
-    const ws = path.join(fx.root, "ws-i");
+    const ws = path.join(fx.root, "ws", "ws-i");
     const g = (...a) =>
       execFileSync("git", ["-C", ws, "-c", "user.email=t@t", "-c", "user.name=t", ...a], {
         encoding: "utf8",
@@ -1103,6 +1103,7 @@ test("init makes a run id once, migrate none; stage.done carries it (SW-1140)", 
     fs.writeFileSync(path.join(ws, "stages", "01_r", "output", "a.md"), "x");
     g("add", ".");
     g("commit", "-q", "-m", "x");
+    asRecordWorktree(ws, path.join(fx.root, "repos"));
     recordStageDone(ws);
     const done = lines().filter((l) => l.event === "stage.done");
     assert.deepEqual(

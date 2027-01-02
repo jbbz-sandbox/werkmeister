@@ -10,11 +10,12 @@ import { test } from "node:test";
 import { promisify } from "node:util";
 
 import { sandboxHome } from "../dist/config.js";
-import { metricsPath, workspaceSlice } from "../dist/metrics.js";
+import { metricsPath } from "../dist/metrics.js";
 import { collectingReporter, withReporter } from "../dist/reporter.js";
+import { workspaceSlice } from "../dist/run_history.js";
 import { recordStandardLoads, standardLoads } from "../dist/standard_loads.js";
 import { writeUsageSnapshot } from "../dist/usage_snapshot.js";
-import { pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
+import { asRecordWorktree, pinWerkmeisterRoot, withSandboxHome } from "./fixtures.mjs";
 
 pinWerkmeisterRoot();
 
@@ -296,6 +297,7 @@ for (const strategy of ["icm", "jit"])
     await commit("2026-10-01T00:00:00Z");
     await git(ws, "update-ref", "refs/remotes/origin/main", "HEAD");
     await commit("2026-11-30T00:00:00Z");
+    asRecordWorktree(ws, path.join(root, "repos"));
 
     try {
       await withSandboxHome(
@@ -390,7 +392,7 @@ for (const strategy of ["icm", "jit"])
           assert.equal(read().length, want.length, "a close-out retry logs nothing more");
         },
         {
-          config: `overrides:\n  standards_dir: ${tree}\n`,
+          config: `overrides:\n  standards_dir: ${tree}\npaths:\n  workspaces_root: ${root}\n  repos_root: ${root}/repos\n`,
           services: "services: {}\nrepos:\n  lib:\n    standards_remove: [comments]\n",
         },
       );

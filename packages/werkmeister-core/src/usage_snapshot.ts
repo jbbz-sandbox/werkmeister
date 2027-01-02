@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { sandboxRoot } from "./config.js";
 import { issueIdOf } from "./issue_tracker.js";
-import { firstFill, recordStageDone, stageDoneTimes } from "./metrics.js";
+import { firstFill, recordStageDone, stageDoneTimes } from "./run_history.js";
 import {
   type ModelUsage,
   type SessionUsage,

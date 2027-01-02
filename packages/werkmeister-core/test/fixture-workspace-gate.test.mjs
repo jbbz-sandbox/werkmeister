@@ -78,7 +78,7 @@ test("with merged the fake gh reports the PR merged, so a run reaches workspace 
       assert.equal(fs.existsSync(fx.workspace), false, "the workspace is removed");
       assert.match(fs.readFileSync(fx.dockerLog, "utf8"), /^compose .* down /m);
     },
-    { gate: true, merged: true },
+    { gate: true, merged: true, worktrees: true },
   );
 });
 
@@ -157,7 +157,7 @@ test("with issue, pr open, pr status and workspace close move it through the fak
       assert.match(gh, /^issue comment 1 -R o\/app --body /m);
       assert.doesNotMatch(closed.text(), /no Jira REST credentials/);
     },
-    { gate: true, merged: true, issue: "o/app#1" },
+    { gate: true, merged: true, worktrees: true, issue: "o/app#1" },
   );
 });
 

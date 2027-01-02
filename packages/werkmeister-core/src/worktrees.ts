@@ -335,16 +335,6 @@ export function repoSourceProblem(
   }
 }
 
-/** True when `dir` is a git working tree (worktree `.git` file or a `.git` dir). */
-export async function hasGit(dir: string): Promise<boolean> {
-  try {
-    await fs.promises.access(path.join(dir, ".git"));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** The workspace's git worktrees (the repo checkouts). */
 export async function listRepoWorktrees(
   workspaceDir: string,

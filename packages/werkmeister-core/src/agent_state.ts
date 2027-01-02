@@ -19,8 +19,9 @@ import { readEnvFile } from "./env_file.js";
 import { WRAP_UP } from "./harness/claude/desktop.js";
 import { denyMayStopTurn } from "./harness/hook_output.js";
 import { homeReadDeny } from "./home_guard.js";
-import { type MetricsEvent, recordEvent, recordStageDone, runTag } from "./metrics.js";
+import { type MetricsEvent, recordEvent, runTag } from "./metrics.js";
 import { findRecordRoot, SHELL_TOOLS } from "./pr_guard.js";
+import { recordStageDone } from "./run_history.js";
 import { EXEC_OPTIONS, programAt, shellScript, simpleCommands } from "./shell_scan.js";
 import { childEnv, dockerBin } from "./tool_bins.js";
 

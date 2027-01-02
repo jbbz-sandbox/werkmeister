@@ -9,7 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { sandboxHome } from "../dist/config.js";
+import { getReposRoot, sandboxHome } from "../dist/config.js";
 import {
   changedFileCoverage,
   coverageRows,
@@ -18,7 +18,7 @@ import {
   writeCoverageSnapshot,
 } from "../dist/coverage.js";
 import { metricsPath, recordEvent } from "../dist/metrics.js";
-import { withSandboxHome } from "./fixtures.mjs";
+import { asCodeWorktree, withSandboxHome } from "./fixtures.mjs";
 
 const Ajv2020 = createRequire(import.meta.url)("ajv/dist/2020.js").default;
 const schema = JSON.parse(
@@ -192,9 +192,11 @@ function workspace() {
   return { ws, wt };
 }
 
-test("writeCoverageSnapshot: only the diff's files, from a report newer than HEAD; a retry keeps the first", () => {
-  const { ws, wt } = workspace();
-  try {
+test("writeCoverageSnapshot: only the diff's files, from a report newer than HEAD; a retry keeps the first", (t) =>
+  withSandboxHome(() => {
+    const { ws, wt } = workspace();
+    t.after(() => fs.rmSync(ws, { recursive: true, force: true }));
+    asCodeWorktree(wt, getReposRoot());
     const stale = path.join(wt, "coverage", "coverage-summary.json");
     pkg(wt, ".", "app", { "src/a.ts": [1, 4], "src/b.ts": [4, 4] });
     const old = Date.now() / 1000 - 86400 * 2;
@@ -232,10 +234,7 @@ test("writeCoverageSnapshot: only the diff's files, from a report newer than HEA
       JSON.parse(fs.readFileSync(path.join(ws, "coverage.json"), "utf8")).total.lines,
       25,
     );
-  } finally {
-    fs.rmSync(ws, { recursive: true, force: true });
-  }
-});
+  }));
 
 test("recordGateCoverage logs only the reports written since the gate started", async () => {
   await withSandboxHome(async () => {

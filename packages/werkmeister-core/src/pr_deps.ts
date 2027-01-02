@@ -39,6 +39,7 @@ import { execRun, type Run } from "./pr_state.js";
 import { branchRegistry, type MergedRegistry, syncRegistry } from "./registry_sync.js";
 import {
   commitAndPushRecord,
+  ownCodeWorktrees,
   removeWorkspace,
   resolveSessionSource,
   sessionStartDir,
@@ -111,6 +112,8 @@ export interface Deps {
     /** One report line: what was committed and pushed, or why not. */
     message: string;
   }>;
+  /** Throws when `remove` would refuse *ws* for its code folders' git, so close-out can stop before it moves the issue. */
+  checkRemovable: (ws: string) => Promise<unknown>;
   /** *abandoned*: don't push a code branch that would hold only the handoff commit. */
   remove: (
     name: string,
@@ -235,6 +238,7 @@ export function defaultDeps(opts: { detached?: boolean } = {}): Deps {
     archetypes: loadArchetypes(),
     repos: loadReposConfig(),
     commitRecord: commitAndPushRecord,
+    checkRemovable: ownCodeWorktrees,
     remove: (name, abandoned) =>
       removeWorkspace(name, {
         closedOut: true,

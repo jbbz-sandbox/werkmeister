@@ -111,7 +111,7 @@ export interface FixtureOptions {
   postmortem?: boolean;
   /** `<repos_root>/ws`, a clone of the record origin (`o/ws`, the configured `workspace_repo`) as `machine setup` clones it, so `metrics rebuild` reads the record branch (SW-1126) and `workspace new` has a record repo (SW-1309). Default true; false tests the refusal. */
   workspaceRepo?: boolean;
-  /** Each repo a worktree of its source clone, as init makes them, on `<os user>/demo`, so `pr push` takes it (SW-896). */
+  /** Each repo a worktree of its source clone, as init makes them, on `<os user>/demo`, so `pr push` and close-out take it (SW-896). */
   worktrees?: boolean;
   /** JIRA_BASE_URL for the fixture (a fake Jira's URL, `startFakeJira`). Default: blank Jira credentials. */
   jira?: string;

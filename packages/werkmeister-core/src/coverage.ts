@@ -8,8 +8,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { type MetricsEvent, recordEvent } from "./metrics.js";
+import { execRun, ownWorktree } from "./pr_state.js";
 import { warn } from "./reporter.js";
-import { repoDir } from "./workspace_layout.js";
 
 const METRICS = ["lines", "branches", "functions", "statements"] as const;
 type Metric = (typeof METRICS)[number];
@@ -166,8 +166,9 @@ export function changedFileCoverage(reports: CoverageReport[], changed: string[]
   return { files, notMeasured, sum };
 }
 
-function git(dir: string, ...args: string[]): string | null {
-  const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+function git(dir: string, args: string[], pin?: Record<string, string>): string | null {
+  const env = { ...process.env, ...pin };
+  const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", env });
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
@@ -180,7 +181,7 @@ export function recordGateCoverage(
   runId?: string,
 ): number {
   try {
-    const commit = git(worktree, "rev-parse", "HEAD");
+    const commit = git(worktree, ["rev-parse", "HEAD"]);
     if (!commit) return 0;
     const fresh = findCoverageReports(worktree).filter((r) => r.mtimeMs >= floorSecond(sinceMs));
     const rows = coverageRows(
@@ -210,11 +211,17 @@ export function writeCoverageSnapshot(
     const sum = zero();
     let measuredAt = 0;
     for (const { dir, base } of prs) {
-      const wt = repoDir(ws, dir);
-      const [commit = "", time = "0"] = (git(wt, "log", "-1", "--format=%H %ct") ?? "").split(" ");
+      const own = ownWorktree(ws, dir, execRun);
+      if ("why" in own) {
+        warn(`coverage: skipped ${dir}: ${own.why}`);
+        continue;
+      }
+      const wt = own.dir;
+      const log = git(wt, ["log", "-1", "--format=%H %ct"], own.pin);
+      const [commit = "", time = "0"] = (log ?? "").split(" ");
       const reports = findCoverageReports(wt).filter((r) => r.mtimeMs >= Number(time) * 1000);
       if (!commit || !reports.length || repos[dir]) continue;
-      const changed = (git(wt, "diff", "--name-only", `origin/${base}...HEAD`) ?? "")
+      const changed = (git(wt, ["diff", "--name-only", `origin/${base}...HEAD`], own.pin) ?? "")
         .split("\n")
         .filter(Boolean);
       const c = changedFileCoverage(reports, changed);

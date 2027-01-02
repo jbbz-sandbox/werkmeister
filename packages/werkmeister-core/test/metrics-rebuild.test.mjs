@@ -11,9 +11,9 @@ import { test } from "node:test";
 
 import { sandboxHome, workspacesRoot } from "../dist/config.js";
 import { writeFakes } from "../dist/fixture_fakes.js";
-import { workspaceSlice } from "../dist/metrics.js";
 import { rebuildMetrics } from "../dist/metrics_rebuild.js";
 import { metricsReport } from "../dist/metrics_report.js";
+import { workspaceSlice } from "../dist/run_history.js";
 import { withSandboxHome } from "./fixtures.mjs";
 
 const Ajv2020 = createRequire(import.meta.url)("ajv/dist/2020.js").default;

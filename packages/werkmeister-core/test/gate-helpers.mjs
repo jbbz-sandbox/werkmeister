@@ -126,6 +126,7 @@ export function deps(table, over = {}) {
     },
     statuses: resolveIssueStatuses({ in_review: "Peer Review" }, "github"),
     commitRecord: async () => ({ ok: true, message: "record pushed" }),
+    checkRemovable: async () => {},
     remove: async () => ({ output: "removed" }),
     terminals: async () => [],
     sourceOf: async () => "/src/app",

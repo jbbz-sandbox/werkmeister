@@ -11,7 +11,7 @@ import { refuseAppToken } from "./github_app.js";
 import { issueRefsOf } from "./issue_tracker.js";
 import { currentLogger } from "./logger.js";
 import { queuePositions } from "./merge_queue.js";
-import { metricsPath, recordEvent, runTag, workspaceSlice } from "./metrics.js";
+import { metricsPath, recordEvent, runTag } from "./metrics.js";
 import {
   FAILED_RUN,
   FAILED_STATUS,
@@ -42,6 +42,7 @@ import {
 } from "./pr_state.js";
 import { threadLines } from "./pr_threads.js";
 import { prTimeline } from "./pr_timeline.js";
+import { workspaceSlice } from "./run_history.js";
 import { repoDir, repoRel } from "./workspace_layout.js";
 import { loadConfigFile } from "./workspace_prompts.js";
 

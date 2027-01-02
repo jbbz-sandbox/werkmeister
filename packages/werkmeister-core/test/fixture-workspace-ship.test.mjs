@@ -109,7 +109,7 @@ test("with released, one pr status ships the PR on a tag holding its merge, and 
       );
       assert.equal(fs.existsSync(fx.workspace), false, "the workspace is removed");
     },
-    { gate: true, released: true },
+    { gate: true, released: true, worktrees: true },
   );
 });
 
