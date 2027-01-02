@@ -239,7 +239,7 @@ A repo's `main` ruleset can require conversation resolution (`required_review_th
 
 | Verdict | Reply | Then |
 |---|---|---|
-| `--fixed <sha>` | `Fixed in <sha>.` (refused unless `<sha>` is on the PR head: push the fix first) | resolved |
+| `--fixed <sha>` | `Fixed in <sha>.` (refused unless `<sha>` is on the PR head, or, for an open PR, on origin's branch while GitHub still shows the old head: push the fix first) | resolved |
 | `--declined "<reason>"` | `Not changing this: <reason>` (a false positive, out of scope) | resolved |
 | `--outdated "<what changed>"` | `Outdated: <what changed>`, after it re-checks that GitHub marks the thread outdated and the line it pointed at is gone from that file at the PR head (refused while the line is still there: use `--fixed` or `--declined`) | resolved |
 | `--ask "<question>"` | the question | left open, listed in the PR file's `review_asks:` and shown at `/check-in` as a `review-question`; the session resolves it with `--fixed` or `--declined` once the person answers |

@@ -39,7 +39,7 @@ export interface ReviewThread {
 
 // SW-1458: main's ruleset requires every review thread resolved before the queue takes a PR.
 const THREADS_QUERY =
-  "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){headRefOid headRefName isCrossRepository reviewThreads(first:100){nodes{id isResolved isOutdated viewerCanResolve path comments(first:1){nodes{url diffHunk}}}}}}}";
+  "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){state headRefOid headRefName isCrossRepository reviewThreads(first:100){nodes{id isResolved isOutdated viewerCanResolve path comments(first:1){nodes{url diffHunk}}}}}}}";
 
 /** *url*'s `owner/name` and PR number, or null when it is not a PR URL. */
 function prOfUrl(url: string): { repo: string; n: number } | null {
@@ -52,7 +52,9 @@ function prOfUrl(url: string): { repo: string; n: number } | null {
 export async function reviewThreads(
   url: string,
   deps: Pick<Deps, "run">,
-): Promise<{ head: string; branch: string; fork: boolean; threads: ReviewThread[] } | string> {
+): Promise<
+  { state: string; head: string; branch: string; fork: boolean; threads: ReviewThread[] } | string
+> {
   const pr = prOfUrl(url);
   if (!pr) return `not a GitHub PR URL: ${url}`;
   const [o, r] = pr.repo.split("/") as [string, string];
@@ -81,6 +83,7 @@ export async function reviewThreads(
     }>;
     if (nodes.length >= 100) return "100 or more review threads; resolve them on GitHub";
     return {
+      state: String(p.state ?? ""),
       head: String(p.headRefOid ?? ""),
       branch: String(p.headRefName ?? ""),
       fork: Boolean(p.isCrossRepository),
@@ -198,9 +201,25 @@ export async function threadVerdict(
   if ("fixed" in verdict) {
     const sha = verdict.fixed.trim();
     if (!/^[0-9a-f]{7,40}$/.test(sha)) return refuse(`${sha} is not a commit SHA`);
-    const on = await deps.run("git", ["-C", dir, "merge-base", "--is-ancestor", sha, read.head]);
-    if (on.code !== 0)
-      return refuse(`${sha} is not on the PR head ${read.head.slice(0, 7)}: push the fix first`);
+    const isOn = async (head: string) =>
+      (await deps.run("git", ["-C", dir, "merge-base", "--is-ancestor", sha, head])).code === 0;
+    // SW-1798: for a few seconds after a push GitHub's API still gives the old head; origin has the new one.
+    const pushed = async () => {
+      const ref = `refs/heads/${read.branch}`;
+      const r = await deps.run("git", ["-C", dir, "ls-remote", "origin", ref]);
+      const head = r.stdout.split(/\s/)[0] ?? "";
+      return r.code === 0 && /^[0-9a-f]{40,64}$/.test(head) && (await isOn(head));
+    };
+    // A merged or closed PR's head never moves again, so a later push is not on the PR.
+    const open = read.state === "OPEN";
+    if (!(await isOn(read.head)) && !(open && (await pushed())))
+      return refuse(
+        `${sha} is not on the PR head ${read.head.slice(0, 7)}: ${
+          open
+            ? "push the fix first"
+            : `the PR is ${read.state.toLowerCase()}, so it can't get there`
+        }`,
+      );
     body = `Fixed in ${sha}.`;
   } else if ("outdated" in verdict) {
     if (!t.isOutdated) return refuse(`${t.url} is not outdated: use --fixed or --declined`);
