@@ -75,6 +75,8 @@ test("ask and askOrThrow return the last message's text, with every tool denied"
   assert.equal(call.stdin, prompt);
   assert.equal(call.cwd, process.env.HOME);
   assert.deepEqual(permission(call), { "*": "deny" });
+  // The person's MCP servers would start even though the model can't call them.
+  assert.deepEqual(JSON.parse(call.env.OPENCODE_CONFIG_CONTENT).plugins, ["-opencode.config.mcp"]);
 });
 
 test("askJson returns the object in the answer, or null", async () => {

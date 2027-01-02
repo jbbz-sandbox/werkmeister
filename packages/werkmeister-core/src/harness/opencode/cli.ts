@@ -55,7 +55,11 @@ async function runQuestion(
         cwd: opts.cwd,
         env: {
           ...childEnv(),
-          OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: opts.permission }),
+          OPENCODE_CONFIG_CONTENT: JSON.stringify({
+            permission: opts.permission,
+            // The built-in plugin that starts the MCP servers in the person's config.
+            plugins: ["-opencode.config.mcp"],
+          }),
           // Without it OpenCode runs the plugins the repo ships in .opencode/plugins.
           OPENCODE_DISABLE_PROJECT_CONFIG: "1",
           // Without it, no usable model means the prompt goes to OpenCode's own hosted models.
