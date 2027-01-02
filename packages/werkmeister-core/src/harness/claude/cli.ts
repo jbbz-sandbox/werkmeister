@@ -152,6 +152,12 @@ export async function askClaudeStrict(prompt: string, opts: AskOpts = {}): Promi
   return out;
 }
 
+/**
+ * Denied on every turn of a PR-reconcile chat: `--resume` does not keep the first turn's flags (SW-1765).
+ * NotebookEdit by name, as denying Edit does not cover it.
+ */
+export const RECONCILE_DENY = ["Bash", "Edit", "Write", "NotebookEdit"];
+
 /** The Terminal command line that starts a PR-reconcile session in *dir*. */
 export function reconcileCommand(dir: string, ctxFile: string, prompt: string): string {
   // SECURITY: the system prompt is built from third-party content (the PR
@@ -165,11 +171,14 @@ export function reconcileCommand(dir: string, ctxFile: string, prompt: string): 
   //     tries to invoke is DENIED rather than auto-approved (verified: a planted
   //     "run bash" payload was refused and executed nothing).
   //   • --disallowedTools hard-blocks the write/exec surface as defence in depth.
+  //   • --strict-mcp-config starts none of the user's MCP servers: a tool their
+  //     settings allow would run without asking (SW-1765).
+  //   • --permission-mode beats a bypassPermissions default in their settings.
   // NOT --bare: it skips keychain reads, which leaves the session unauthenticated
   // ("Please run /login"). We lose --bare's leanness to keep working auth.
   // The browser chat continues the session via `claude-send` (also `-p --resume`).
   return (
-    `cd ${shellQuote(dir)} && claude -p --disallowedTools Bash Edit Write ` +
-    `--append-system-prompt-file ${shellQuote(ctxFile)} ${shellQuote(prompt)}`
+    `cd ${shellQuote(dir)} && claude -p --strict-mcp-config --disallowedTools ${RECONCILE_DENY.join(" ")} ` +
+    `--permission-mode acceptEdits --append-system-prompt-file ${shellQuote(ctxFile)} ${shellQuote(prompt)}`
   );
 }
