@@ -65,7 +65,8 @@ export const GITHUB_HINT =
 /**
  * Fetch origin's *base* into `refs/remotes/origin/<base>`, and write no other ref (SW-1674): an agent can write a
  * PR file's `base:`, and one like `+main:refs/heads/x` is a refspec that writes another workspace's ref in the
- * shared clone. No tags, and no auto-repack there either (SW-1125).
+ * shared clone. No tags, and no auto-repack there either (SW-1125). Nor into a submodule: the branch brings its git
+ * config, which can name a command (SW-1782).
  */
 export async function fetchBase(
   dir: string,
@@ -78,7 +79,7 @@ export async function fetchBase(
     return { code: 1, stdout: "", stderr: `base: ${base} is not a branch name` };
   const quiet = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
   const refspec = `+refs/heads/${base}:refs/remotes/origin/${base}`;
-  const fetch = ["fetch", "-q", "--no-tags", "--", "origin", refspec];
+  const fetch = ["fetch", "-q", "--no-tags", "--no-recurse-submodules", "--", "origin", refspec];
   return deps.run("git", ["-C", dir, ...quiet, ...fetch], undefined, undefined, timeoutMs);
 }
 

@@ -2369,7 +2369,7 @@ test("gate: a branch up to date with origin/<base> passes the base row (SW-669)"
 
 // SW-1660: `pr gate --tests` never looked at the base, so a pass on a stale one was followed by `pr open`'s rebase and a second full run.
 const FETCH =
-  /-c gc\.auto=0 -c maintenance\.auto=false fetch -q --no-tags -- origin \+refs\/heads\/main:refs\/remotes\/origin\/main$/;
+  /-c gc\.auto=0 -c maintenance\.auto=false fetch -q --no-tags --no-recurse-submodules -- origin \+refs\/heads\/main:refs\/remotes\/origin\/main$/;
 /**
  * Runs `pr gate --tests` on `me/ws` with *table* stubbed; *log* holds each printed line and each command, in order.
  * With *clone*, the fetch runs for real in that git clone.

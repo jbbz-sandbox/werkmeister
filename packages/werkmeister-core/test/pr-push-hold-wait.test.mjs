@@ -60,6 +60,8 @@ async function push(heads, prFields = {}, { lift = pushPrs, origin = { stdout: O
       }
       if (/ push .*--force-with-lease/.test(line)) events.push("push");
       if (line.startsWith("gh pr ready")) events.push("ready");
+      // The look for the base's new commits: it can take a minute, so it comes after the PR is ready.
+      if (/ fetch /.test(line)) events.push("fetch the base");
       return run(bin, args, ...rest);
     };
     d.sleep = async (ms) => {
@@ -85,6 +87,7 @@ test("pr push marks a held PR ready only once GitHub shows the pushed head (SW-1
     "wait",
     `read ${NEW}`,
     "ready",
+    "fetch the base",
   ]);
   assert.equal(r.fixing, undefined);
 });
@@ -101,7 +104,7 @@ test("when GitHub never shows the pushed head, the PR stays on hold and the line
 test("a PR that stays a draft for another reason is not waited for (SW-1736)", async () => {
   const r = await push([OLD], { hold: "the ruleset" });
   assert.equal(r.ok, true, r.out);
-  assert.deepEqual(r.events, ["push", `read ${OLD}`]);
+  assert.deepEqual(r.events, ["push", `read ${OLD}`, "fetch the base"]);
   assert.equal(r.fixing, undefined);
 });
 
