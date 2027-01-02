@@ -12,6 +12,7 @@ import { success, warn } from "../reporter.js";
 import { claudeProbe, writeClaudeProbe } from "../temp_home.js";
 import { readWorkspaceField } from "../workspace_fields.js";
 import { claudeAdapter } from "./claude/index.js";
+import { claudeResumeCommand } from "./claude/session.js";
 import { codexAdapter } from "./codex/adapter.js";
 import { codexLayout } from "./codex/index.js";
 import { cursorAdapter } from "./cursor/adapter.js";
@@ -115,7 +116,12 @@ export function harnessFor(workspaceRoot: string): HarnessAdapter {
   // shortcut: a reconcile chat started under the old default looks empty after the default changes; record the harness per dir if that bites.
   if (isReconcileDir(workspaceRoot)) {
     const adapter = harness();
-    if (adapter === claudeAdapter) return adapter;
+    if (adapter === claudeAdapter)
+      return {
+        ...adapter,
+        resumeCommand: (sessionId, model, prompt, opts) =>
+          claudeResumeCommand(sessionId, model, prompt, { ...opts, reconcile: true }),
+      };
     // SECURITY: the chat holds third-party PR text. An interactive Codex can't leave out the user's
     // config and its MCP servers, and OpenCode and Cursor have no reconcile limits at all.
     const resumeCommand = () => {

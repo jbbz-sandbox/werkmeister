@@ -72,6 +72,10 @@ shell and no opening of local images either: it can't read your files. OpenCode 
 issue forms with every tool denied. An open `codex` can't be limited that way, so Continue in Terminal
 refuses for a PR-reconcile chat on Codex; carry on in the dashboard's chat panel.
 
+On Claude Code every turn of a PR-reconcile chat runs with Bash, Edit, Write and NotebookEdit blocked
+and none of your MCP servers. So does the terminal window that Continue in Terminal opens for it; the
+VS Code launcher can't open one.
+
 On Codex all these calls ignore `config.toml`, so a model or provider set there is not used. Nor is
 `cli_auth_credentials_store`: if that keeps your login in the system keychain, Codex may say you are
 not logged in.

@@ -8,7 +8,7 @@ import path from "node:path";
 import { findWorkspaceRoot } from "../../gate.js";
 import { candidateWorkspaceRoots } from "../../global_config.js";
 import { shellQuote } from "../../tool_bins.js";
-import { processOpenIn, signalFrom } from "../sessions.js";
+import { isReconcileDir, processOpenIn, signalFrom } from "../sessions.js";
 import { runTurn } from "../turn.js";
 import type {
   ResumeOptions,
@@ -18,7 +18,7 @@ import type {
   TurnResult,
   TurnState,
 } from "../types.js";
-import { resolveClaudeBin } from "./cli.js";
+import { RECONCILE_DENY, resolveClaudeBin } from "./cli.js";
 import { workspaceAllowRules, workspaceDenyRules } from "./hooks_gen.js";
 import { findClaudeProjectDir, parseSessionLines, sessionPermissionMode } from "./transcript.js";
 
@@ -58,10 +58,17 @@ export function claudeSendArgs(
   body: string,
   sessionId: string | null,
   model: string | null,
-  opts: { allow?: string[]; deny?: string[]; json?: boolean; mode?: "auto" | "acceptEdits" } = {},
+  opts: {
+    allow?: string[];
+    deny?: string[];
+    json?: boolean;
+    mode?: "auto" | "acceptEdits";
+    strictMcp?: boolean;
+  } = {},
 ): string[] {
   return [
     "-p",
+    ...(opts.strictMcp ? ["--strict-mcp-config"] : []),
     // Comma-joined, and followed by another flag: both are variadic and would take the body as a rule.
     ...(opts.allow?.length ? ["--allowedTools", opts.allow.join(",")] : []),
     ...(opts.deny?.length ? ["--disallowedTools", opts.deny.join(",")] : []),
@@ -116,6 +123,13 @@ export async function startTurn(
     ...(mode === "auto" && {
       mode,
       deny: workspaceDenyRules(findWorkspaceRoot(cwd, candidateWorkspaceRoots()) ?? cwd, true),
+    }),
+    // SECURITY: the chat holds the PR author's text. Last, so it wins over a recorded `auto`; the unattended
+    // deny floor stays under it, as it also refuses werkmeister's own MCP tools.
+    ...(isReconcileDir(cwd) && {
+      mode: "acceptEdits" as const,
+      deny: [...RECONCILE_DENY, ...workspaceDenyRules(cwd, true)],
+      strictMcp: true,
     }),
   });
 
@@ -183,10 +197,18 @@ export function claudeResumeCommand(
   sessionId: string | null,
   model: string | null,
   prompt?: string,
-  opts: ResumeOptions = {},
+  opts: ResumeOptions & { reconcile?: boolean } = {},
 ): string {
   return [
     "claude",
+    // `=`, as the flag is variadic: after a space it would take a prompt that follows as a rule.
+    ...(opts.reconcile
+      ? [
+          "--strict-mcp-config",
+          `--disallowedTools=${RECONCILE_DENY.join(",")}`,
+          "--permission-mode acceptEdits",
+        ]
+      : []),
     ...(model ? ["--model", shellQuote(model)] : []),
     ...(opts.last ? ["--continue"] : sessionId ? ["--resume", sessionId] : []),
     ...(opts.remoteControl ? ["--remote-control", shellQuote(opts.remoteControl)] : []),

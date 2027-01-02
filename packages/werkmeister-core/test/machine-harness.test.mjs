@@ -90,11 +90,17 @@ test("a PR-reconcile folder is read by the machine's harness, and follows a chan
   }));
 
 // The chat holds a PR author's text, and only Codex's headless form can leave the user's own config out.
-test("a PR-reconcile chat opens in a terminal on Claude only", async () => {
+test("a PR-reconcile chat opens in a terminal on Claude only, with writing and commands blocked", async () => {
   const rec = (home) => path.join(home, "reconcile", "app-12");
-  await withHarness(null, (home) =>
-    assert.equal(harnessFor(rec(home)).resumeCommand("s1", null), "claude --resume s1"),
-  );
+  await withHarness(null, (home) => {
+    const { resumeCommand } = harnessFor(rec(home));
+    const blocked =
+      "claude --strict-mcp-config --disallowedTools=Bash,Edit,Write,NotebookEdit --permission-mode acceptEdits";
+    assert.equal(resumeCommand("s1", null), `${blocked} --resume s1`);
+    // The prompt is not taken as one more denied tool.
+    assert.equal(resumeCommand(null, null, "go on"), `${blocked} 'go on'`);
+    assert.equal(harnessFor(workspace(home, null)).resumeCommand("s1", null), "claude --resume s1");
+  });
   for (const id of ["codex", "opencode", "cursor"])
     await withHarness(id, (home) => {
       assert.throws(() => harnessFor(rec(home)).resumeCommand("s1", null), {
