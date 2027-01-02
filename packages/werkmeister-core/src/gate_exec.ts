@@ -13,7 +13,7 @@ import { reserveRow, rowMemory, waitForRowMemory } from "./gate_rows.js";
 import { macLoadReruns, touchExecMarker } from "./gate_state.js";
 import { elapsedText, startHeartbeat } from "./heartbeat.js";
 import { FAILING_TEST, failedRowExcerpt } from "./pr_common.js";
-import type { Run } from "./pr_state.js";
+import { type Run, readPrFiles, statusOf } from "./pr_state.js";
 import { loadNote } from "./resources.js";
 import {
   hostLoadLimit,
@@ -217,6 +217,9 @@ export function gateExec({ ws, file, deps, run }: GateRunInput, rows: GateRowLog
       );
       killedIn.add(container);
       add(name, false, lines.join("\n"));
+    } else if (gone?.merged) {
+      // SW-1795: no flag set, so neither this row nor the ones it leaves unrun ask for a rerun.
+      add(name, false, [...lines, gone.note].join("\n"));
     } else if (docker) {
       // `gone` still says who stopped or restarted the container, when Docker is back to tell.
       lines.push(`${docker}. ${gone?.note ?? DOCKER_RERUN}`);
@@ -284,13 +287,14 @@ export function gateExec({ ws, file, deps, run }: GateRunInput, rows: GateRowLog
   };
   /**
    * Who stopped *container* during a row that *began* then, from werkmeister's stop record; null while it runs.
-   * *down*: it is still stopped, not restarted.
+   * *down*: it is still stopped, not restarted. *merged*: werkmeister stopped it, and the PR has merged since the gate
+   * read its file.
    */
   const stoppedUnder = async (
     container: string,
     began: number,
     startedBefore: string | undefined,
-  ): Promise<{ down: boolean; note: string } | null> => {
+  ): Promise<{ down: boolean; merged?: boolean; note: string } | null> => {
     const state = await deps.run("docker", [
       "inspect",
       "-f",
@@ -309,14 +313,19 @@ export function gateExec({ ws, file, deps, run }: GateRunInput, rows: GateRowLog
       };
     if (!["exited", "dead"].includes(status ?? "")) return null;
     const last = stopSince(container, began, startedBefore);
+    const now = last && readPrFiles(ws).find((f) => f.path === file.path);
+    const merged = !!now && ["merged", "shipped"].includes(statusOf(now));
     return {
       down: true,
+      merged,
       note:
         `${container} stopped while this row ran: ` +
         (last
           ? `werkmeister stopped it at ${last.at} (${last.why})`
           : "werkmeister recorded no stop (Docker or something else outside werkmeister did)") +
-        ". The change didn't fail: rerun `werkmeister pr open`.",
+        (merged
+          ? ". The PR has merged, so no rerun is needed."
+          : ". The change didn't fail: rerun `werkmeister pr open`."),
     };
   };
   return execCheck;

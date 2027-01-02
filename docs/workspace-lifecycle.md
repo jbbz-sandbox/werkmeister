@@ -296,7 +296,7 @@ A workspace's containers stop once its PR opens cleanly, when it merges, and aft
 A workspace's feature containers stop at these points. Stopping keeps the containers, the slot and the volumes, and `werkmeister feature up` brings them back. Shared infra is never stopped.
 
 - `werkmeister pr open`: once a pass opens a PR and nothing in it failed. If any file failed its gate or push, the containers stay up so the session can fix it. A session woken for a CI fix runs `werkmeister feature up` before it re-gates.
-- `werkmeister pr status`: when a pass records a PR as merged or shipped.
+- `werkmeister pr status`: when a pass records a PR as merged or shipped. While a gate runs in the workspace it leaves them up and says so; the idle reaper stops them later.
 - The idle reaper: `werkmeister internal reap <minutes> [feature]` stops each feature that nothing has used for that many minutes. Without `[feature]` it covers every workspace. Something counts as use when:
   - a Claude session in the workspace is busy, or became idle less than N minutes ago (an open session that has sat idle longer does not keep the containers). A session waiting on a person's answer (a question or plan prompt) for N minutes or more does not count while another feature waits for capacity: its containers stop and the line reads `stopped (waiting on a person ≥ N min, others queued)`. With nobody queued it keeps them. A tool-permission prompt is not waiting on a person, however long it is open: it is mid-turn, often on a `docker exec` into these containers, so the session stays busy and keeps them, as preemption does;
   - a container started less than N minutes ago;
