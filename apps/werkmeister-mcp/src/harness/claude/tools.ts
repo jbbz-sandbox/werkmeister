@@ -256,7 +256,8 @@ export function registerClaudeTools(
           .describe(
             "Resume this specific session instead of the newest. When it opens in VS Code and " +
               "another session is already running in the workspace, there or elsewhere, this one is not " +
-              "opened unless it is running in that window too: the person sees the other one or a warning instead.",
+              "opened unless it is running in that window or in the workspace's tmux session: the person sees the " +
+              "other one or a warning instead.",
           ),
         new: z
           .boolean()

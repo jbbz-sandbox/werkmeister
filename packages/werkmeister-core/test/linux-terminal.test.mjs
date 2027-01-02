@@ -19,7 +19,7 @@ process.env.WERKMEISTER_WORKSPACES_ROOT = path.join(t, "features");
 process.env.HOME = t;
 // It wins over HOME, so openStart would write in the real home.
 delete process.env.WERKMEISTER_CONFIG_FILE;
-const { followLogsInTerminal, openStart, resumeClaudeInTerminal } = await import(
+const { followLogsInTerminal, openStart, resumeClaudeInTerminal, tmuxSessionPids } = await import(
   "../dist/sandbox.js"
 );
 const { tmuxSessionName } = await import("../dist/tmux_command.js");
@@ -209,6 +209,16 @@ test("linux: a tmux session of that name is left alone, and the error says how t
     resumeClaudeInTerminal("my.ws", undefined, true),
     /duplicate session: my_ws\. It is still open.*type exit there.*: tmux attach -t '=my_ws'$/,
   );
+});
+
+test("a tmux session's pids are its panes' and clients', by its exact name; none when tmux fails (SW-1748)", async () => {
+  fake("tmux", "printf '12\\n34\\n'");
+  assert.deepEqual(await tmuxSessionPids("my.ws"), [12, 34]);
+  assert.deepEqual(calls("tmux"), [
+    "tmux list-panes -s -t =my_ws: -F #{pane_pid} ; list-clients -t =my_ws: -F #{client_pid}",
+  ]);
+  fake("tmux", "exit 1");
+  assert.deepEqual(await tmuxSessionPids("my.ws"), []);
 });
 
 test("macOS: osascript for a terminal, open for VS Code, never tmux", async () => {

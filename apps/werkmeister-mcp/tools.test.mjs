@@ -112,6 +112,52 @@ test("the Claude harness tools keep their names and workspace argument (SW-187)"
   assert.ok(resume.inputSchema.properties.prompt, "claude-resume takes a prompt");
 });
 
+test("claude-resume in VS Code: the reply says another running session may show instead (SW-1748)", async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mcp-resume-")));
+  const saved = { platform: process.platform, PATH: process.env.PATH };
+  t.after(() => {
+    Object.defineProperty(process, "platform", { value: saved.platform });
+    process.env.PATH = saved.PATH;
+    delete process.env.WERKMEISTER_LAUNCHER;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const ws = path.join(root, "ws");
+  fs.mkdirSync(path.join(ws, ".werkmeister"), { recursive: true });
+  fs.writeFileSync(path.join(ws, ".werkmeister/workspace.yml"), "feature: f1\n");
+  const bin = path.join(root, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "open"), `#!/bin/sh\necho "$*" >"${root}/opened"\n`, {
+    mode: 0o755,
+  });
+  const client = await connect();
+  await withSandboxHome(
+    async () => {
+      const sessions = path.join(
+        process.env.HOME,
+        ".claude/projects",
+        ws.replace(/[^a-zA-Z0-9]/g, "-"),
+      );
+      fs.mkdirSync(sessions, { recursive: true });
+      fs.writeFileSync(path.join(sessions, "s-1.jsonl"), "");
+      // Only the fake `open`; VS Code is opened on macOS alone.
+      process.env.PATH = bin;
+      process.env.WERKMEISTER_LAUNCHER = "vscode";
+      Object.defineProperty(process, "platform", { value: "darwin" });
+      const r = await client.callTool({
+        name: "claude-resume",
+        arguments: { workspace: "ws", sessionId: "s-1" },
+      });
+      assert.equal(
+        r.content[0].text,
+        `Asked VS Code to resume session s-1 in ${ws}. If a session is already running in the workspace, ` +
+          "VS Code shows that one or a warning instead.",
+      );
+    },
+    { config: `paths:\n  workspaces_root: ${root}\n` },
+  );
+  assert.match(fs.readFileSync(path.join(root, "opened"), "utf8"), /mode=resume&session=s-1/);
+});
+
 test("the UI-only tools are visible to the app only", async () => {
   const { tools } = await (await connect()).listTools();
   for (const n of APP_ONLY) {

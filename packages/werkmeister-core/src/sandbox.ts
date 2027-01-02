@@ -4509,6 +4509,23 @@ const openTimeout = () => ({ timeout: Number(envVar("OPEN_TIMEOUT_MS")) || 30_00
 const timedOut = (e: unknown) => (e as { killed?: boolean }).killed === true;
 
 /**
+ * The pids of *name*'s tmux session: what its panes run, and the `tmux attach` clients showing it. Empty when tmux
+ * can't say (SW-1748).
+ */
+export async function tmuxSessionPids(name: string): Promise<number[]> {
+  // The colon: without it, list-panes takes `=name` for a longer name's session too.
+  const target = `=${tmuxSessionName(name)}:`;
+  const panes = ["list-panes", "-s", "-t", target, "-F", "#{pane_pid}"];
+  const clients = ["list-clients", "-t", target, "-F", "#{client_pid}"];
+  try {
+    const { stdout } = await execFileAsync("tmux", [...panes, ";", ...clients], { timeout: 3_000 });
+    return stdout.trim().split("\n").map(Number);
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Run `script` in a detached tmux session, for hosts without Terminal.app (SW-1580). Returns the command that
  * attaches to it.
  */
