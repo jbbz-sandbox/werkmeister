@@ -22,7 +22,13 @@ import {
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { leftoverPaths, reportLeftovers, strategyById } from "../dist/strategies/index.js";
 import { initWorkspace } from "../dist/workspace_init.js";
-import { pinWerkmeisterRoot, withAgentState, withSandboxHome } from "./fixtures.mjs";
+import {
+  asRecordWorktree,
+  pinWerkmeisterRoot,
+  withAgentState,
+  withRecordWorktree,
+  withSandboxHome,
+} from "./fixtures.mjs";
 
 pinWerkmeisterRoot();
 
@@ -85,7 +91,9 @@ test("prune deletes tracked clean paths only", async () => {
   const root = jitWorkspace();
   try {
     const c = collectingReporter();
-    await withReporter(c, async () => reportLeftovers(root, jit, icm, true));
+    await withRecordWorktree(root, () =>
+      withReporter(c, async () => reportLeftovers(root, jit, icm, true)),
+    );
     assert.ok(!fs.existsSync(path.join(root, ".claude", "skills", "w9r-research")));
     assert.ok(!fs.existsSync(path.join(root, ".claude", "settings.json")));
     assert.ok(fs.existsSync(path.join(root, ".claude", "skills", "mine", "SKILL.md")), "not jit's");
@@ -265,9 +273,12 @@ test("initWorkspace --prune-context removes tracked jit leftovers after a switch
     await jitThenSwitchToIcm(root, std);
 
     const c = collectingReporter();
+    asRecordWorktree(root, path.join(std, "repos"));
     await withSandboxHome(
       async () => withReporter(c, () => initWorkspace({ prune_context: true }, root)),
-      { config: `overrides:\n  standards_dir: ${std}\n` },
+      {
+        config: `overrides:\n  standards_dir: ${std}\npaths:\n  workspaces_root: ${path.dirname(root)}\n  repos_root: ${path.join(std, "repos")}\n`,
+      },
     );
     assert.ok(
       !fs.existsSync(path.join(root, ".claude", "skills", "w9r-research")),

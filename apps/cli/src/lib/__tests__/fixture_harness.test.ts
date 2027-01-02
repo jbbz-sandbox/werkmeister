@@ -241,6 +241,7 @@ describe("--workflow and --then-append", () => {
     const r = await harness([
       "--postmortem",
       "--workspace-repo",
+      "--worktrees",
       "workspace",
       "init",
       "--no-build",

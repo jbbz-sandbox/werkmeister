@@ -8,10 +8,16 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { recordEvent } from "../dist/metrics.js";
 import { stageTimings } from "../dist/usage_snapshot.js";
+import { asRecordWorktree } from "./fixtures.mjs";
 
 // stage.done events go to a log of this file's own, never ~/.werkmeister.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "stages-home-"));
 process.env.WERKMEISTER_CONFIG_FILE = path.join(home, "config.yaml");
+const repos = path.join(home, "repos");
+fs.writeFileSync(
+  process.env.WERKMEISTER_CONFIG_FILE,
+  `paths:\n  workspaces_root: ${os.tmpdir()}\n  repos_root: ${repos}\n`,
+);
 after(() => fs.rmSync(home, { recursive: true, force: true }));
 
 // The host's signing and hooks would make the fixture's commits prompt or fail.
@@ -31,6 +37,9 @@ function workspace() {
   git(ws, {}, "init", "-q");
   git(ws, {}, "config", "user.email", "t@example.com");
   git(ws, {}, "config", "user.name", "t");
+  git(ws, {}, "commit", "-q", "--allow-empty", "-m", "scaffold");
+  fs.rmSync(repos, { recursive: true, force: true });
+  asRecordWorktree(ws, repos);
   return ws;
 }
 

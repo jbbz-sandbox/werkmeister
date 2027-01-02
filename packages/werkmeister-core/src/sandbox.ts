@@ -14,7 +14,7 @@
  * convenience.
  */
 import { execFile, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -160,18 +160,31 @@ import { recordTimed } from "./metrics.js";
 import { listNotes } from "./notes.js";
 import {
   abandonWorkspace,
+  branchTakenBy,
   commitsAhead,
+  execRun,
   isPrFileText,
   type Lifecycle,
   lifecycleOf,
   originBase,
+  ownBranch,
+  ownWorktree,
+  type Run,
   removalBlockers,
 } from "./pr_state.js";
-import { CommitUnsure, type RecordIndex, recordGit, recordIndex } from "./record_git.js";
+import {
+  CommitUnsure,
+  type RecordGit,
+  type RecordIndex,
+  recordGit,
+  recordIndex,
+  worktreeGitdir,
+} from "./record_git.js";
 import { workspaceServices } from "./registry_sync.js";
 import { collectingReporter, info, warn, withReporter } from "./reporter.js";
 import { DAEMON_SUPERVISOR_ENV, DASHBOARD, status as webStatus } from "./web_servers.js";
 import { provisionWorkspace, WorkspaceInitError } from "./workspace_init.js";
+import { repoDirs } from "./workspace_layout.js";
 import {
   computePromptSpec,
   isTrue,
@@ -188,7 +201,9 @@ import {
 } from "./workspace_state.js";
 import { revokeWorkspaceToken } from "./workspace_token.js";
 import { reclaimFiles } from "./worktree_removal.js";
-import { editorTarget, hasGit, listRepoWorktrees } from "./worktrees.js";
+import { editorTarget, listRepoWorktrees } from "./worktrees.js";
+
+type Pin = RecordGit["pin"];
 
 export type {
   Activity,
@@ -3024,35 +3039,124 @@ export async function fetchIssueCard(text: string): Promise<Issue> {
   return card ?? { ref, url: tracker.url(ref) ?? undefined };
 }
 
-/** The git worktrees in a workspace: the root (workspace repo) + each repo subdir. */
-async function listWorkspaceWorktrees(workspaceDir: string): Promise<string[]> {
-  const dirs = [workspaceDir, ...(await listRepoWorktrees(workspaceDir)).map((r) => r.dir)];
-  const out: string[] = [];
-  for (const d of dirs) if (await hasGit(d)) out.push(d);
-  return out;
+/** The workspace or code folder, other than *dir*, that also has *gitdir* as its git folder. No git runs. */
+function otherFolderOn(dir: string, gitdir: string): string | undefined {
+  const root = workspacesRoot();
+  const self = realpathSync(dir);
+  return readdirSync(root)
+    .map((name) => path.join(root, name))
+    .flatMap((ws) => [ws, ...repoDirs(ws)])
+    .find((other) => {
+      const git = worktreeGitdir(other);
+      return "gitdir" in git && git.gitdir === gitdir && realpathSync(other) !== self;
+    });
 }
 
 /**
- * The source clones that own the given worktrees, de-duped — resolved via each
- * worktree's git common dir. Collected BEFORE a delete so we can
- * `git worktree prune` them afterwards.
+ * The git folder, other than the pinned one, with a rebase or bisect of *branch* under way: `git worktree list` shows
+ * that worktree as detached. One whose state can't be read counts too. Plain fs: no git runs.
  */
-export async function worktreeSources(worktrees: string[]): Promise<string[]> {
-  const srcs = new Set<string>();
-  for (const d of worktrees) {
-    const res = await runCapture("git", [
-      "-C",
-      d,
-      "rev-parse",
-      "--path-format=absolute",
-      "--git-common-dir",
-    ]).catch(() => null);
-    if (res && res.code === 0) {
-      const common = stripAnsi(res.stdout).trim();
-      if (common) srcs.add(path.dirname(common)); // <src>/.git → <src>
+function heldBy(pin: Pin, branch: string): string | undefined {
+  const common = pin["GIT_COMMON_DIR"] as string;
+  const trees = path.join(common, "worktrees");
+  const gitdirs = [common, ...readdirSync(trees).map((name) => path.join(trees, name))];
+  return gitdirs.find(
+    (gitdir) =>
+      gitdir !== pin["GIT_DIR"] &&
+      [
+        "rebase-merge/head-name",
+        "rebase-merge/update-refs",
+        "rebase-apply/head-name",
+        "BISECT_START",
+      ].some((name) => {
+        const file = path.join(gitdir, name);
+        try {
+          // A container can write these: a pipe would hang the read.
+          if (!statSync(file).isFile()) return true;
+          const lines = readFileSync(file, "utf8").split("\n");
+          return lines.some((line) => line.trim().replace(/^refs\/heads\//, "") === branch);
+        } catch (e) {
+          return !["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? "");
+        }
+      }),
+  );
+}
+
+/**
+ * *ws*'s code worktrees, each with the git folders to pin, and a *run* that pins them all. Throws when one isn't the
+ * workspace's own, before git runs in it: its config can name commands, and the handoff commits and pushes (SW-1754).
+ * shortcut: a container can still check out another workspace's branch after this; pin the branch if one does.
+ */
+export async function ownCodeWorktrees(
+  ws: string,
+): Promise<{ worktrees: Array<{ repo: string; dir: string; pin: Pin }>; run: Run }> {
+  const worktrees: Array<{ repo: string; dir: string; pin: Pin }> = [];
+  const refused: string[] = [];
+  let run = execRun;
+  for (const { repo, dir } of await listRepoWorktrees(ws)) {
+    const own = ownWorktree(ws, repo, run);
+    if ("why" in own && own.unset)
+      throw new WorkspaceError(
+        `Workspace '${path.basename(ws)}' NOT deleted — ${repo}: ${own.why}. Then run this again.`,
+      );
+    if ("why" in own) {
+      refused.push(`${repo}: ${own.why}`);
+      continue;
     }
+    // A `.git` copied from another workspace is a real worktree too, and the handoff would push that one's branch.
+    const sharer = otherFolderOn(dir, own.pin["GIT_DIR"] as string);
+    if (sharer) {
+      refused.push(
+        `${repo}: shares its git folder with ${sharer}; if that one is a copy or a leftover, move that one out of ${workspacesRoot()} instead`,
+      );
+      continue;
+    }
+    // Exits 1 on a detached HEAD, which has no branch to push.
+    const head = await own.run("git", ["-C", dir, "symbolic-ref", "-q", "HEAD"]);
+    const branch = head.stdout.trim().replace(/^refs\/heads\//, "");
+    const other = branchTakenBy(branch, ownBranch(ws));
+    // A copied `.git`, or `checkout --ignore-other-worktrees`, can put this folder on a branch whose name doesn't say
+    // whose it is. No `-z`, which needs git 2.36: a line break in a path can only add a refusal.
+    const list = await own.run("git", ["-C", dir, "worktree", "list", "--porcelain"]);
+    const elsewhere = list.stdout
+      .split("\n\n")
+      .map((entry) => entry.split("\n"))
+      .filter((lines) => branch && lines.includes(`branch refs/heads/${branch}`))
+      .map((lines) => (lines[0] ?? "").replace(/^worktree /, ""))
+      .find((p) => !existsSync(p) || realpathSync(p) !== realpathSync(dir));
+    const busy = branch && heldBy(own.pin, branch);
+    if (head.code > 1) refused.push(`${repo}: can't read its HEAD: ${gitErrorLine(head.stderr)}`);
+    else if (list.code)
+      refused.push(`${repo}: can't list its repo's worktrees: ${gitErrorLine(list.stderr)}`);
+    else if (other) refused.push(`${repo}: on ${branch}, a branch of the workspace ${other}`);
+    else if (elsewhere)
+      refused.push(
+        `${repo}: on ${branch}, which ${elsewhere} has checked out; ${
+          existsSync(elsewhere)
+            ? "switch one of them to another branch"
+            : "that folder is gone, so run `git worktree repair` here if this one was moved, or `git worktree prune`"
+        }`,
+      );
+    else if (busy)
+      refused.push(
+        `${repo}: on ${branch}, which a rebase or bisect in ${busy} holds; finish that one first`,
+      );
+    worktrees.push({ repo, dir, pin: own.pin });
+    run = own.run;
   }
-  return [...srcs];
+  if (refused.length)
+    throw new WorkspaceError(
+      `Workspace '${path.basename(ws)}' NOT deleted — a code folder's git is not this workspace's own:\n${refused.map((r) => `  ${r}`).join("\n")}\n` +
+        "Commit and push what you need from it by hand, move or delete that folder, then run this again.",
+    );
+  return { worktrees, run };
+}
+
+/** The source clones that own the given worktrees, de-duped. No git runs, so a swapped `.git` has no say (SW-1754). */
+export async function worktreeSources(worktrees: string[]): Promise<string[]> {
+  const found = worktrees.map(worktreeGitdir).flatMap((g) => ("gitdir" in g ? [g.gitdir] : []));
+  // <src>/.git/worktrees/<name> → <src>
+  return [...new Set(found.map((gitdir) => path.resolve(gitdir, "../../..")))];
 }
 
 /**
@@ -3086,11 +3190,11 @@ export async function commitAndPush(
   message = `chore: handoff ${path.basename(dir)} before workspace teardown`,
   // Only these paths (relative to *dir*), e.g. the PR files a record commit is about; default: every tracked change.
   paths: string[] = [],
-  opts: { keepDir?: string; push?: boolean; record?: RecordIndex } = {},
+  opts: { keepDir?: string; push?: boolean; record?: RecordIndex; pin?: Pin } = {},
 ): Promise<{ ok: boolean; message: string }> {
   const label = path.basename(dir);
-  const git = (...args: string[]) =>
-    runCapture("git", ["-C", dir, ...args], undefined, opts.record?.pin);
+  const pin = opts.record?.pin ?? opts.pin;
+  const git = (...args: string[]) => runCapture("git", ["-C", dir, ...args], undefined, pin);
   // SW-1309: a plain folder (no clone at create) read as a detached HEAD. Its own .git, not a parent's.
   if (!existsSync(path.join(dir, ".git"))) return noRepository(dir);
   const br = await git("rev-parse", "--abbrev-ref", "HEAD").catch(() => null);
@@ -3101,8 +3205,9 @@ export async function commitAndPush(
     // SW-372: after a merge a code worktree can be left detached at the base with its
     // branch deleted. Clean and already on origin it has nothing to lose: pass it.
     const st = await git("status", "--porcelain").catch(() => null);
-    const base = await originBase(dir);
-    const ahead = await commitsAhead(dir, base);
+    const run: Run = (bin, args) => execRun(bin, args, undefined, pin);
+    const base = await originBase(dir, run);
+    const ahead = await commitsAhead(dir, base, run);
     if (st?.code === 0 && !st.stdout.trim() && ahead === 0)
       return {
         ok: true,
@@ -3322,8 +3427,9 @@ export async function removeWorkspace(
   const record = recordGit(target);
   if (record && "why" in record)
     throw new WorkspaceError(`Workspace '${name}' NOT deleted — ${target}: ${record.why}`);
+  const code = await ownCodeWorktrees(target);
   if (!opts.closedOut) {
-    const blockers = await removalBlockers(target, await listRepoWorktrees(target));
+    const blockers = await removalBlockers(target, code.worktrees, code.run);
     if (blockers.length && !opts.abandon?.trim()) {
       throw new WorkspaceError(
         `Workspace '${name}' NOT removed — it holds unshipped work:\n${blockers.map((b) => `  ${b}`).join("\n")}\n` +
@@ -3332,8 +3438,9 @@ export async function removeWorkspace(
     }
     if (opts.abandon?.trim()) abandonWorkspace(target, opts.abandon.trim());
   }
-  const worktrees = await listWorkspaceWorktrees(target);
-  const sources = await worktreeSources(worktrees);
+  const worktrees = [...(record ? [{ dir: target, pin: record.pin }] : []), ...code.worktrees];
+  const sourceOf = (pin: Pin) => path.dirname(pin["GIT_COMMON_DIR"] as string);
+  const sources = [...new Set(worktrees.map((wt) => sourceOf(wt.pin)))];
   const parts: string[] = [];
 
   // 1. Handoff — commit + push every branch. Abort the whole teardown if any
@@ -3361,13 +3468,10 @@ export async function removeWorkspace(
     );
   });
   const pushes = [];
-  for (const wt of worktrees) {
-    if (wt === target) {
-      pushes.push(await commitAndPushRecord(wt, undefined, [], { keepDir }));
-      continue;
-    }
-    const push = !(abandoned && (await commitsAhead(wt)) === 0);
-    pushes.push(await commitAndPush(wt, undefined, [], { keepDir, push }));
+  if (record) pushes.push(await commitAndPushRecord(target, undefined, [], { keepDir }));
+  for (const { dir, pin } of code.worktrees) {
+    const push = !(abandoned && (await commitsAhead(dir, undefined, code.run)) === 0);
+    pushes.push(await commitAndPush(dir, undefined, [], { keepDir, push, pin }));
   }
   parts.push(...pushes.map((p) => p.message));
   if (pushes.some((p) => !p.ok)) {
@@ -3380,7 +3484,7 @@ export async function removeWorkspace(
   if (!existsSync(path.join(target, ".git"))) {
     const tarball = path.join(keepDir, `${name}-record.tgz`);
     await fs.mkdir(keepDir, { recursive: true });
-    const excludes = worktrees.map((wt) => `--exclude=./${path.basename(wt)}`);
+    const excludes = worktrees.map((wt) => `--exclude=./${path.basename(wt.dir)}`);
     const t = await runCapture("tar", ["-czf", tarball, ...excludes, "-C", target, "."]);
     if (t.code !== 0)
       throw new WorkspaceError(
@@ -3435,13 +3539,12 @@ export async function removeWorkspace(
   // (<user>/<name>, or a `pr new` follow-up <user>/<name>-*): another branch someone switched to stays.
   const own = `${os.userInfo().username}/${name}`;
   const branches: Array<{ src: string; branch: string }> = [];
-  for (const wt of worktrees) {
-    const [src] = await worktreeSources([wt]);
-    const head = await runCapture("git", ["-C", wt, "rev-parse", "--abbrev-ref", "HEAD"]).catch(
-      () => null,
-    );
+  for (const { dir, pin } of worktrees) {
+    const src = sourceOf(pin);
+    const args = ["-C", dir, "rev-parse", "--abbrev-ref", "HEAD"];
+    const head = await runCapture("git", args, undefined, pin).catch(() => null);
     const branch = head?.code === 0 ? stripAnsi(head.stdout).trim() : "";
-    if (src && src !== target && (branch === own || branch.startsWith(`${own}-`)))
+    if (src !== target && (branch === own || branch.startsWith(`${own}-`)))
       branches.push({ src, branch });
   }
 

@@ -253,26 +253,32 @@ export async function withSandboxHome(
   }
 }
 
+/** Make *dir*, a plain repo with a commit, a worktree of *source*, a folder this makes, on *branch* at the same commit. */
+function asWorktree(dir, source, branch) {
+  const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" });
+  fs.mkdirSync(source, { recursive: true });
+  fs.renameSync(path.join(dir, ".git"), path.join(source, ".git"));
+  git(source, "checkout", "-q", "--detach");
+  git(source, "branch", "-f", branch);
+  // `worktree add` takes no folder with files in it: add an empty one, then move its `.git` here.
+  const empty = path.join(`${source}-worktree`, path.basename(dir));
+  git(source, "worktree", "add", "-q", "--no-checkout", empty, branch);
+  fs.renameSync(path.join(empty, ".git"), path.join(dir, ".git"));
+  fs.rmSync(path.dirname(empty), { recursive: true });
+  git(source, "worktree", "repair", dir);
+  git(dir, "reset", "-q");
+}
+
 /**
  * Make *ws*, a plain repo with a commit, what `workspace new` makes: a worktree of `<repos>/record` on the
  * workspace's own branch. Record commits run in no other (SW-1731).
  */
-export function asRecordWorktree(ws, repos) {
-  const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" });
-  const record = path.join(repos, "record");
-  const branch = `${os.userInfo().username}/${path.basename(ws)}`;
-  fs.mkdirSync(record, { recursive: true });
-  fs.renameSync(path.join(ws, ".git"), path.join(record, ".git"));
-  git(record, "checkout", "-q", "--detach");
-  git(record, "branch", "-f", branch);
-  // `worktree add` takes no folder with files in it: add an empty one, then move its `.git` here.
-  const empty = path.join(repos, "..", "record-worktree", path.basename(ws));
-  git(record, "worktree", "add", "-q", "--no-checkout", empty, branch);
-  fs.renameSync(path.join(empty, ".git"), path.join(ws, ".git"));
-  fs.rmSync(path.dirname(empty), { recursive: true });
-  git(record, "worktree", "repair", ws);
-  git(ws, "reset", "-q");
-}
+export const asRecordWorktree = (ws, repos) =>
+  asWorktree(ws, path.join(repos, "record"), `${os.userInfo().username}/${path.basename(ws)}`);
+
+/** Make *dir*, a plain repo with a commit, a code worktree of `<repos>/<its name>` on *branch*. Close-out takes no other (SW-1754). */
+export const asCodeWorktree = (dir, repos, branch = "me/ws") =>
+  asWorktree(dir, path.join(repos, path.basename(dir)), branch);
 
 /** Run *fn* with *ws* made a record worktree, on a machine whose workspaces root is the folder it is in. */
 export async function withRecordWorktree(ws, fn) {

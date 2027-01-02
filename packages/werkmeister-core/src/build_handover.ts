@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { dotDir } from "./dot_dir.js";
 import { BUILD_STAGES, currentStage, HANDOVER_PHRASE, stageDirs } from "./icm_stage.js";
 import { claudeLauncher, claudeLaunchUri } from "./launcher.js";
-import { stageDoneDir } from "./metrics.js";
+import { stageDoneDir } from "./run_history.js";
 import { tmuxSessionName, tmuxShell } from "./tmux_command.js";
 import { shellQuote } from "./tool_bins.js";
 import { readAutonomous, readWorkspaceField } from "./workspace_fields.js";

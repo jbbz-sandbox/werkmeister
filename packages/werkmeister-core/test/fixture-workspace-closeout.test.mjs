@@ -158,7 +158,7 @@ test("postmortem and jira: abandon runs without --skip-postmortem and moves the 
       );
       assert.match(comment ?? "", /Post-mortem: postmortem\.md/, fx.jiraCalls.join("\n"));
     },
-    { postmortem: true, jira: true, workspace: { issue_id: "SW-2" } },
+    { worktrees: true, postmortem: true, jira: true, workspace: { issue_id: "SW-2" } },
   );
 });
 
@@ -210,7 +210,7 @@ test("the caller's CLAUDE_BIN, CODEX_BIN, OPENCODE_BIN, WERKMEISTER_WORKSPACE_CO
         await startIssue(fx.workspace);
         await closeOut("demo", { abandon: "fixture probe" });
       },
-      { postmortem: true, workspace: { issue_id: "SW-2" } },
+      { worktrees: true, postmortem: true, workspace: { issue_id: "SW-2" } },
     );
     assert.equal(fs.existsSync(hits) ? fs.readFileSync(hits, "utf8") : "", "", "caller's bins ran");
     assert.equal(
@@ -357,7 +357,7 @@ test("close-out pushes this workspace's metrics slice on the record branch to it
         "the log is under the fixture",
       );
     },
-    { postmortem: true, jira: true, workspace: { issue_id: "SW-2" } },
+    { worktrees: true, postmortem: true, jira: true, workspace: { issue_id: "SW-2" } },
   );
 });
 
@@ -402,6 +402,6 @@ test("close-out pushes this run's log as logs/werkmeister.jsonl, scrubbed, on th
       assert.equal(msgs.includes("earlier run"), false);
       assert.equal(/AKIA[0-9A-Z]{16}/.test(pushed), false, "no key in the pushed record");
     },
-    { postmortem: true, jira: true, workspace: { issue_id: "SW-2" } },
+    { worktrees: true, postmortem: true, jira: true, workspace: { issue_id: "SW-2" } },
   );
 });

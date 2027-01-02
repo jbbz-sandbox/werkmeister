@@ -12,6 +12,13 @@ process.env.HOME = home;
 process.env.WERKMEISTER_CONFIG_FILE = path.join(home, ".werkmeister", "config.yaml");
 after(() => fs.rmSync(home, { recursive: true, force: true }));
 const { buildUsageSnapshot, stageTokens } = await import("../dist/usage_snapshot.js");
+const { asRecordWorktree } = await import("./fixtures.mjs");
+const repos = path.join(home, "repos");
+fs.mkdirSync(path.dirname(process.env.WERKMEISTER_CONFIG_FILE));
+fs.writeFileSync(
+  process.env.WERKMEISTER_CONFIG_FILE,
+  `paths:\n  workspaces_root: ${os.tmpdir()}\n  repos_root: ${repos}\n`,
+);
 
 const git = (cwd, env, ...args) =>
   execFileSync("git", ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], {
@@ -78,6 +85,7 @@ test("a transcript over two stages: each turn counts in its stage's window, late
     commitAt(ws, "2026-11-01T09:00:00Z", "README.md");
     commitAt(ws, "2026-11-01T10:00:00Z", "stages/01_research/output/inventory.md");
     commitAt(ws, "2026-11-01T11:00:00Z", "stages/02_spec/output/spec.md");
+    asRecordWorktree(ws, repos);
 
     const project = path.join(home, ".claude", "projects", ws.replace(/[^a-zA-Z0-9]/g, "-"));
     fs.mkdirSync(project, { recursive: true });

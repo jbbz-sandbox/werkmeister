@@ -265,6 +265,7 @@ export function notOwnWorktree(ws: string, name: string): string | null {
  * workspace (SW-717). A workspace can rewrite that file, and its containers the git folder's `commondir`, after the
  * check, so git is told both folders and reads its config from the source repo (SW-1679).
  * *unset*: it is one, refused only for a git option, and this turns that off (SW-1751).
+ * *pin*: those folders as git's env, for a caller that doesn't use a {@link Run}.
  * shortcut: git still finds refs through `commondir`, so it can be shown wrong branches, but runs nothing from there;
  * revisit when a git version takes refs from GIT_COMMON_DIR too.
  */
@@ -272,7 +273,7 @@ export function ownWorktree(
   ws: string,
   name: string,
   run: Run,
-): { dir: string; run: Run } | { why: string; unset?: string } {
+): { dir: string; run: Run; pin: Record<string, string> } | { why: string; unset?: string } {
   const bad = notOwnWorktree(ws, name);
   if (bad) return { why: bad };
   const dir = repoDir(ws, name);
@@ -291,6 +292,7 @@ export function ownWorktree(
   const pin = { GIT_DIR: git.gitdir, GIT_COMMON_DIR: common, GIT_WORK_TREE: dir };
   return {
     dir,
+    pin,
     run: (bin, args, cwd, env, timeoutMs) => {
       const at = args.indexOf("-C");
       if (bin !== "git" || at < 0 || args[at + 1] !== dir)
@@ -314,18 +316,28 @@ export function strayFile(ws: string, f: PrFile): string | null {
 }
 
 /**
- * The other workspace that *branch*, an `<own>-…` one, belongs to by its name: its own branch or a follow-up of it.
+ * The workspace other than *own*'s that *branch* belongs to by its name: its own branch or a follow-up of it. The
+ * longest name that fits has it: `demo-b`, not `demo`, has `<user>/demo-b-fix`.
  * shortcut: a closed workspace, or one on another machine, isn't seen; ask GitHub who opened the PR if that matters.
  */
 export function branchTakenBy(branch: string, own: string): string | undefined {
   const root = workspacesRoot();
-  if (!fs.existsSync(root)) return undefined;
-  const name = path.basename(own) + branch.slice(own.length);
-  return fs
+  const mine = path.basename(own);
+  const user = `${path.dirname(own)}/`;
+  if (!fs.existsSync(root) || !branch.startsWith(user)) return undefined;
+  const name = branch.slice(user.length);
+  // By default the source clones are in this root too. A workspace whose `.git` was swapped for a clone's still counts.
+  const isSourceClone = (dir: string) =>
+    fs.existsSync(path.join(dir, ".git", "HEAD")) &&
+    !fs.existsSync(path.join(dir, ".werkmeister", "workspace.yml"));
+  const [longest] = fs
     .readdirSync(root, { withFileTypes: true })
-    .filter((e) => !e.isFile() && e.name.startsWith(`${path.basename(own)}-`))
+    .filter((e) => !e.isFile() && !isSourceClone(path.join(root, e.name)))
     .map((e) => e.name)
-    .find((w) => name === w || name.startsWith(`${w}-`) || name.startsWith(`${w}/`));
+    .concat(mine)
+    .filter((w) => name === w || name.startsWith(`${w}-`) || name.startsWith(`${w}/`))
+    .sort((a, b) => b.length - a.length);
+  return longest === mine ? undefined : longest;
 }
 
 /**

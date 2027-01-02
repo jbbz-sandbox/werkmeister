@@ -8,8 +8,9 @@ import * as path from "node:path";
 
 import { PERL_IN_PLACE, resolveWord, SED_IN_PLACE } from "./edit_guard.js";
 import { findClaudeProjectDir, listSessionFiles } from "./harness/claude/transcript.js";
-import { recordEvent, runStart, runTag } from "./metrics.js";
+import { recordEvent, runTag } from "./metrics.js";
 import { warn } from "./reporter.js";
+import { runStart } from "./run_history.js";
 import { programAt, simpleCommands } from "./shell_scan.js";
 import { skillNameFor } from "./skill_gen.js";
 import { fnmatch, moduleBody, repoDirs } from "./standards.js";

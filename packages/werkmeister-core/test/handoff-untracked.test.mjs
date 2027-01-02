@@ -10,7 +10,7 @@ import { test } from "node:test";
 
 import { collectingReporter, withReporter } from "../dist/reporter.js";
 import { commitAndPush, removeWorkspace } from "../dist/sandbox.js";
-import { asRecordWorktree } from "./fixtures.mjs";
+import { asCodeWorktree, asRecordWorktree } from "./fixtures.mjs";
 
 const ident = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"];
 const git = (cwd, ...args) =>
@@ -107,6 +107,7 @@ test("removeWorkspace --abandon: closeout.md rides the record branch; a handoff-
 
     const code = worktree();
     fs.renameSync(code.wt, path.join(ws, "sandbox"));
+    asCodeWorktree(path.join(ws, "sandbox"), path.join(tmp, "repos"), "u/ws");
 
     const r = await withReporter(collectingReporter(), () =>
       removeWorkspace("fx", { closedOut: true, abandon: "throwaway" }),

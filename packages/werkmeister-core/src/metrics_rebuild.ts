@@ -18,7 +18,6 @@ import { originMismatch, recordCheckout, workspaceRepoUrl } from "./machine_setu
 import {
   appendLogLine,
   branchFiles,
-  firstFill,
   type MetricsEvent,
   postmortemProblems,
   recordEvent,
@@ -31,6 +30,7 @@ import { readMetricsEvents } from "./metrics_report.js";
 import { execRun } from "./pr_state.js";
 import { type PrTimeline, prTimeline, releaseQueuedAt } from "./pr_timeline.js";
 import { warn } from "./reporter.js";
+import { firstFill } from "./run_history.js";
 import { runCapture } from "./tool_bins.js";
 import { type ClosedRun, escapedDefects } from "./tracker_defects.js";
 

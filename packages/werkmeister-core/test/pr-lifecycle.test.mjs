@@ -60,7 +60,13 @@ import { withReporter } from "../dist/reporter.js";
 import { removeWorkspace, WorkspaceError } from "../dist/sandbox.js";
 import { lowMemory as lowMemoryNote } from "../dist/scheduler_state.js";
 import { STDIN_GUARD, TEMP_HOME_SCRIPT } from "../dist/temp_home.js";
-import { withFakeGh, withSandboxHome, writeSessions } from "./fixtures.mjs";
+import {
+  asCodeWorktree,
+  asRecordWorktree,
+  withFakeGh,
+  withSandboxHome,
+  writeSessions,
+} from "./fixtures.mjs";
 import {
   API_EXEC,
   answer,
@@ -4135,17 +4141,27 @@ const inWorkspacesRoot = (ws, fn) =>
     config: `paths:\n  workspaces_root: ${path.dirname(ws)}\n`,
   });
 
+function initRepo(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const git = (...a) => execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
+  git("init", "-q");
+  git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
+  return dir;
+}
+/** A real code worktree `app` in *ws*. Call it inside {@link inWorkspacesRoot}, whose repos root holds its source. */
+const codeWorktree = (ws) => asCodeWorktree(initRepo(path.join(ws, "app")), getReposRoot());
+
 test("removeWorkspace refuses while a PR is open, before touching anything", async () => {
   const ws = icmWorkspace({ files: { app: prFile({ status: "open", extra: "url: u\n" }) } });
-  fs.mkdirSync(path.join(ws, "app", ".git"), { recursive: true });
   fs.rmdirSync(path.join(ws, ".git")); // the helper's empty one is refused first (SW-1731)
   try {
-    const err = await inWorkspacesRoot(ws, (name) =>
-      removeWorkspace(name).then(
+    const err = await inWorkspacesRoot(ws, (name) => {
+      codeWorktree(ws);
+      return removeWorkspace(name).then(
         () => null,
         (e) => e,
-      ),
-    );
+      );
+    });
     assert.ok(err instanceof WorkspaceError, String(err));
     assert.match(err.message, /app: PR is open/);
     assert.match(err.message, /workspace abandon "<reason>"/);
@@ -4418,32 +4434,27 @@ test("closeOut --abandon on Jira: moves the issue to Done with the reason, the p
   const ws = icmWorkspace({ files: { app: prFile({ status: "open", extra: "url: u\n" }) } });
   try {
     let updated = null;
-    const d = deps(
-      [[/rev-parse --abbrev-ref HEAD$/, { stdout: "jayboyer/sw-751-cold-builds\n" }]],
-      {
-        tracker: {
-          fetchIssue: async () => ({
-            ref: "SW-751",
-            status: "In Progress",
-            statusCategory: "indeterminate",
-          }),
-          updateIssue: async (ref, u) => (updated = [ref, u]),
-        },
-        statuses: resolveIssueStatuses({}, "jira"),
-        remove: async (_name, abandoned) => ({ output: `removed abandoned=${abandoned}` }),
+    const d = deps([], {
+      tracker: {
+        fetchIssue: async () => ({
+          ref: "SW-751",
+          status: "In Progress",
+          statusCategory: "indeterminate",
+        }),
+        updateIssue: async (ref, u) => (updated = [ref, u]),
       },
-    );
-    const r = await inWorkspacesRoot(ws, (name) =>
-      closeOut(name, { abandon: "no gain: A/B medians 155.5 s vs 156.7 s" }, d),
-    );
+      statuses: resolveIssueStatuses({}, "jira"),
+      remove: async (_name, abandoned) => ({ output: `removed abandoned=${abandoned}` }),
+    });
+    const r = await inWorkspacesRoot(ws, (name) => {
+      asRecordWorktree(initRepo(ws), getReposRoot());
+      return closeOut(name, { abandon: "no gain: A/B medians 155.5 s vs 156.7 s" }, d);
+    });
     assert.equal(updated?.[1].status, "Done");
     const comment = updated[1].comment;
     assert.match(comment, /no gain: A\/B medians 155\.5 s vs 156\.7 s/, "the reason, verbatim");
-    assert.match(
-      comment,
-      /Post-mortem: postmortem\.md on branch jayboyer\/sw-751-cold-builds/,
-      "where the post-mortem is",
-    );
+    const own = `${os.userInfo().username}/${path.basename(ws)}`;
+    assert.ok(comment.includes(`Post-mortem: postmortem.md on branch ${own}, pushed`), comment);
     assert.match(comment, /abandoned, not shipped/i);
     assert.match(r.output, /Issue: .*→ Done/);
   } finally {
@@ -4738,7 +4749,10 @@ test("closeOut writes coverage.json for the PR's changed files before removal (S
         return { output: "removed" };
       },
     });
-    await inWorkspacesRoot(ws, (name) => closeOut(name, {}, d));
+    await inWorkspacesRoot(ws, (name) => {
+      asCodeWorktree(wt, getReposRoot());
+      return closeOut(name, {}, d);
+    });
     assert.deepEqual(atRemoval, ["usage.json", "coverage.json"]);
     const snap = JSON.parse(fs.readFileSync(path.join(ws, "coverage.json"), "utf8"));
     assert.deepEqual(snap.repos.app.files, [
@@ -5565,11 +5579,7 @@ test("spike close-out: with a PR file it waits for ship then takes the PR path; 
 // ---- no PR needed (SW-270): the fix lived outside every repo ----------------------
 
 /** A finished ICM workspace with no PR files and one code worktree, `app`. */
-function noPrWorkspace(opts = {}) {
-  const ws = icmWorkspace({ files: {}, ...opts });
-  fs.mkdirSync(path.join(ws, "app", ".git"), { recursive: true });
-  return ws;
-}
+const noPrWorkspace = (opts = {}) => icmWorkspace({ files: {}, ...opts });
 const rejection = (p) =>
   p.then(
     () => null,
@@ -5586,7 +5596,10 @@ test("closeOut --no-pr: a clean, untouched workspace closes as done, not abandon
         updateIssue: async (ref, u) => (issue = [ref, u.status, u.comment]),
       },
     });
-    await inWorkspacesRoot(ws, (name) => closeOut(name, { noPr: "fix lived in ~/.claude" }, d));
+    await inWorkspacesRoot(ws, (name) => {
+      codeWorktree(ws);
+      return closeOut(name, { noPr: "fix lived in ~/.claude" }, d);
+    });
     assert.deepEqual(issue?.slice(0, 2), ["o/app#7", "closed"]);
     assert.match(issue[2], /No PR needed: fix lived in ~\/\.claude/);
     const closeout = fs.readFileSync(path.join(ws, "closeout.md"), "utf8");
@@ -5608,9 +5621,10 @@ test("closeOut --no-pr refuses dirty, ahead-of-main or un-post-mortemed workspac
   for (const [opts, table, re] of cases) {
     const ws = noPrWorkspace(opts);
     try {
-      const err = await inWorkspacesRoot(ws, (name) =>
-        rejection(closeOut(name, { noPr: "outside every repo" }, deps(table))),
-      );
+      const err = await inWorkspacesRoot(ws, (name) => {
+        codeWorktree(ws);
+        return rejection(closeOut(name, { noPr: "outside every repo" }, deps(table)));
+      });
       assert.ok(err instanceof WorkspaceError, String(err));
       assert.match(err.message, re);
       assert.ok(!fs.existsSync(path.join(ws, "closeout.md")));

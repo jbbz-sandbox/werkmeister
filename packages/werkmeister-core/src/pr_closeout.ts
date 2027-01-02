@@ -12,7 +12,7 @@ import { writeCoverageSnapshot } from "./coverage.js";
 import { eachIssue, moveIssue } from "./issue_status.js";
 import { issueRefsOf } from "./issue_tracker.js";
 import type { IssueTrackerStrategy } from "./issue_trackers/types.js";
-import { timed, workspaceSlice, writeLogRecord } from "./metrics.js";
+import { timed, writeLogRecord } from "./metrics.js";
 import { shippedComment, takeLock, withTracking } from "./pr_common.js";
 import { type Deps, defaultDeps } from "./pr_deps.js";
 import {
@@ -20,11 +20,15 @@ import {
   commitsAhead,
   lifecycleOf,
   originBase,
+  ownBranch,
+  ownWorktree,
   type Run,
   readPrFiles,
   renderCloseout,
   statusOf,
 } from "./pr_state.js";
+import { recordGit } from "./record_git.js";
+import { workspaceSlice } from "./run_history.js";
 import { listRepoWorktrees, resolveWorkspaceDir, WorkspaceError } from "./sandbox.js";
 import { standardsEditBlocker } from "./standards_pr.js";
 import { releaseVscodeSessions } from "./terminal_sessions.js";
@@ -36,11 +40,17 @@ import { loadConfigFile } from "./workspace_prompts.js";
 async function untouchedBlockers(ws: string, run: Run): Promise<string[]> {
   const out: string[] = [];
   for (const { repo, dir } of await listRepoWorktrees(ws)) {
-    const status = await run("git", ["-C", dir, "status", "--porcelain"]);
+    const own = ownWorktree(ws, repo, run);
+    if ("why" in own) {
+      out.push(`${repo}: can't tell what it changed (${own.why})`);
+      continue;
+    }
+    // Not own.run, which leaves out edits inside a submodule: the removal would delete them.
+    const status = await run("git", ["-C", dir, "status", "--porcelain"], undefined, own.pin);
     if (status.code !== 0) out.push(`${repo}: can't tell whether it has uncommitted changes`);
     else if (status.stdout.trim()) out.push(`${repo}: uncommitted changes`);
-    const base = await originBase(dir, run);
-    const n = await commitsAhead(dir, base, run);
+    const base = await originBase(dir, own.run);
+    const n = await commitsAhead(dir, base, own.run);
     if (n === null) out.push(`${repo}: can't tell whether it has commits not on ${base}`);
     else if (n > 0) out.push(`${repo}: ${n} commit(s) not on ${base}`);
   }
@@ -48,14 +58,14 @@ async function untouchedBlockers(ws: string, run: Run): Promise<string[]> {
 }
 
 /** The abandon comment: the reason verbatim, and where the post-mortem survives the folder's removal (SW-795). */
-async function abandonComment(ws: string, why: string, deps: Deps): Promise<string> {
+function abandonComment(ws: string, why: string): string {
   const lines = [`Abandoned, not shipped: ${why}`];
   if (fs.existsSync(path.join(ws, "postmortem.md"))) {
-    const r = await deps.run("git", ["-C", ws, "rev-parse", "--abbrev-ref", "HEAD"]);
-    const branch = r.code === 0 ? r.stdout.trim() : "";
-    lines.push(
-      `Post-mortem: postmortem.md on ${branch && branch !== "HEAD" ? `branch ${branch}` : "the workspace's record branch"}, pushed at removal.`,
-    );
+    const record = recordGit(ws);
+    // A record that passes the check has its own branch checked out.
+    const where =
+      record && "pin" in record ? `branch ${ownBranch(ws)}` : "the workspace's record branch";
+    lines.push(`Post-mortem: postmortem.md on ${where}, pushed at removal.`);
   }
   return lines.join("\n");
 }
@@ -216,7 +226,11 @@ async function closeOutLocked(
   if (why && postmortemRefusal) throw new WorkspaceError(postmortemRefusal);
   // A retry after a failed removal: the issue already moved and has the comment, so it is not posted twice.
   const retry = fs.existsSync(path.join(ws, "closeout.md"));
-  if (why) abandonWorkspace(ws, why);
+  // Abandoning rewrites the PR files, so it checks here; a plain close checks once it knows the work shipped.
+  if (why) {
+    await deps.checkRemovable(ws);
+    abandonWorkspace(ws, why);
+  }
   const life = lifecycleOf(ws);
   const spikeDone =
     life.prs.length === 0 &&
@@ -268,6 +282,7 @@ async function closeOutLocked(
   }
   // After the ship check, so an unshipped workspace hears that first.
   if (postmortemRefusal) throw new WorkspaceError(postmortemRefusal);
+  if (!why) await deps.checkRemovable(ws);
   // Not from the state alone: shipped + newly abandoned PR files read `shipped`, and a retry reads
   // `closed-out`; neither may post "Shipped:" or delete branches.
   const abandoned =
@@ -279,7 +294,7 @@ async function closeOutLocked(
   const refs = issueRefsOf(cfg);
   let issueLine = "none";
   if (refs.length) {
-    const comment = why && !retry && (await abandonComment(ws, why, deps));
+    const comment = why && !retry && abandonComment(ws, why);
     // A tracker refusal or no project for the ref is a warning here, not a stopped close-out.
     issueLine = await eachIssue(refs, (ref) =>
       withTracking(cfg, ref, deps, async ({ tracker, statuses }) => {
