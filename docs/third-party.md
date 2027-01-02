@@ -317,9 +317,10 @@ Found by grepping for the process helpers: `run([…])`, `runCapture`, `runCmd`,
 | sudo | feature | `generate-certs.sh` (trust cert, `/etc/hosts`); Telepresence | ISC |
 | security (macOS) | feature | `infra.ts` (corporate CA), `generate-certs.sh` (`add-trusted-cert`) | Apple macOS component |
 | osascript (macOS) | feature | `sandbox.ts` (resume Claude in Terminal) | Apple macOS component |
-| tmux (not macOS) | feature | `sandbox.ts` (resume Claude, follow logs), next-wave's `start-rest.sh` | ISC |
+| tmux (not macOS) | feature | `sandbox.ts` (resume Claude, follow logs, a wave's session starts) | ISC |
 | systemd-run (Linux) | feature | `sandbox.ts` (gives tmux its own scope when the systemd-managed daemon starts it) | LGPL-2.1-or-later |
-| open / xdg-open | feature | `apps/werkmeister-mcp/src/workspace_tools.ts`, `apps/werkmeister-dashboard/src/lib/localhost-form.ts`, `register.tsx` | Apple / xdg-utils (MIT) |
+| pgrep (macOS) | feature | `sandbox.ts` (is VS Code running, before a wave's session opens there) | Apple macOS component |
+| open / xdg-open | feature | `sandbox.ts` (a wave's session starts), `apps/werkmeister-mcp/src/workspace_tools.ts`, `apps/werkmeister-dashboard/src/lib/localhost-form.ts`, `register.tsx` | Apple / xdg-utils (MIT) |
 | lsof | feature, best effort | `web_servers.ts`, `terminal_sessions.ts` | lsof licence (BSD-style) |
 | ps | feature | `terminal_sessions.ts` (close-out lists `claude` sessions) | system |
 | kubectl | optional | `k8s.ts`, `sandbox.ts`, `fragment_detect/kustomize.ts`; also inside the k8s-forwards image | Apache-2.0 |

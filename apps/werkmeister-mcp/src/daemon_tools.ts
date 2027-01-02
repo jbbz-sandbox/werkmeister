@@ -29,6 +29,7 @@ import {
 import { syncRegistry } from "werkmeister-core/registry_sync";
 import { getWorkspaceResources } from "werkmeister-core/resources";
 import { waitingQueue } from "werkmeister-core/scheduler_client";
+import { addStarts, clearStarts, pauseStarts, removeStart } from "werkmeister-core/session_starts";
 import { allocateSlot, releaseSlot, slotLease } from "werkmeister-core/slots";
 import { optimizeReport, runCollection } from "werkmeister-core/stats";
 import { interceptsSnapshot } from "werkmeister-core/status";
@@ -594,7 +595,19 @@ export function registerSchedulerTool(server: McpServer): void {
       description:
         "Internal: the CLI's scheduler calls (scheduler_client.ts), answered by the daemon.",
       inputSchema: {
-        op: z.enum(["allocate", "lease", "release", "admit", "grant", "grant-later", "queue"]),
+        op: z.enum([
+          "allocate",
+          "lease",
+          "release",
+          "admit",
+          "grant",
+          "grant-later",
+          "queue",
+          "starts-add",
+          "starts-remove",
+          "starts-pause",
+          "starts-clear",
+        ]),
         feature: z.string().optional(),
         workspace: z.string().nullable().optional(),
         preferredSlot: z.number().int().nullable().optional(),
@@ -604,6 +617,10 @@ export function registerSchedulerTool(server: McpServer): void {
           .object({ services: z.array(z.string()), gate: z.literal(true).optional() })
           .optional(),
         fromQueue: z.boolean().optional(),
+        workspaces: z.array(z.string()).optional(),
+        launcher: z.enum(["terminal", "vscode"]).optional(),
+        cap: z.number().int().nonnegative().nullable().optional(),
+        paused: z.boolean().optional(),
       },
     },
     async (a): Promise<CallToolResult> =>
@@ -618,6 +635,11 @@ export function registerSchedulerTool(server: McpServer): void {
           grant: () => grantWaiters(),
           "grant-later": () => grantInBackground(),
           queue: () => waitingQueue(),
+          "starts-add": () =>
+            addStarts(a.workspaces ?? [], a.launcher ?? "terminal", a.cap ?? null),
+          "starts-remove": () => removeStart(a.workspaces?.[0] ?? ""),
+          "starts-pause": () => pauseStarts(a.paused ?? true),
+          "starts-clear": () => clearStarts(),
         };
         return { value: (await timedOp(`${a.op} ${feature}`.trim(), ops[a.op])) ?? null };
       }),

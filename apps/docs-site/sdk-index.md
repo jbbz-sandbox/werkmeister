@@ -145,7 +145,7 @@ UI-only tools render an interface in an MCP App client and return little to a sc
 | `budget` | Scheduler budget, running and waiting | none |
 | `intercepts` | Telepresence intercept state | none |
 | `workspaces_pane_fill_create_form` | Fill the pane's create form | `fields: object` |
-| `scheduler` | Slot leases and the waiting queue | `op: "allocate" \| "lease" \| "release" \| "admit" \| "grant" \| "grant-later" \| "queue"`, `feature?: string`, `workspace?: string \| null`, `preferredSlot?: integer \| null`, `byPerson?: boolean`, `starting?: object`, `fromQueue?: boolean` |
+| `scheduler` | Slot leases and the waiting queue | `op: "allocate" \| "lease" \| "release" \| "admit" \| "grant" \| "grant-later" \| "queue" \| "starts-add" \| "starts-remove" \| "starts-pause" \| "starts-clear"`, `feature?: string`, `workspace?: string \| null`, `preferredSlot?: integer \| null`, `byPerson?: boolean`, `starting?: object`, `fromQueue?: boolean`, `workspaces?: string[]`, `launcher?: "terminal" \| "vscode"`, `cap?: integer \| null`, `paused?: boolean` |
 
 <!-- /generated -->
 

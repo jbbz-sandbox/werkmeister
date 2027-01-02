@@ -37,7 +37,6 @@ import {
   githubIngestBrokerConfig,
   githubIngestConfig,
 } from "werkmeister-core/github_ingest";
-import { grantAfterLoadDrop } from "werkmeister-core/lifecycle";
 import { createLogger } from "werkmeister-core/logger";
 import { watchPrs } from "werkmeister-core/pr_lifecycle";
 import { ownScheduler } from "werkmeister-core/scheduler_client";
@@ -51,6 +50,7 @@ import { resolveFeature, SCOPE_HEADER } from "./lib/feature.js";
 import { restartGuard } from "./lib/self_restart.js";
 import { readOrCreateToken, type Scope, scopeOf } from "./lib/token.js";
 import { createPrEvents } from "./pr_events.js";
+import { startSchedulerTimers } from "./scheduler_timers.js";
 import { connectInMemoryClient, createServer } from "./server.js";
 import { watchWorkspaces } from "./workspace_watch.js";
 
@@ -141,7 +141,7 @@ async function startHttp(): Promise<void> {
     log: (msg) => console.error(`[werkmeister-mcp] ${msg}`),
   });
   setInterval(() => guard.check(), 5000).unref();
-  setInterval(() => grantAfterLoadDrop(), 60_000).unref();
+  startSchedulerTimers(guard, (err) => daemonLog.error({ err }, "checking the wave starts failed"));
   live.source(() => watchWorkspaces(live));
 
   // Lifecycle notices stay on stderr, launchd's mcp-server.log: the daemon logs at error, which would drop them.

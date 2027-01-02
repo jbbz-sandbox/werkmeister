@@ -26,6 +26,16 @@ It reads only: with the host daemon up it asks the daemon for the queue, otherwi
 \fBbudget fits <workspace>\fR answers whether that workspace's \fBfeature up\fR would be admitted now. It takes the cost from the workspace's compose services, sized as the scheduler sizes it. The scheduler's own admission then checks that against what runs and what admitted starts have reserved, with the Mac's load under \fBbudget.host_load_mac\fR and nobody in the waiting queue. A fit reserves that cost in \fB~/.werkmeister/scheduler/starting.json\fR for 10 minutes or until its containers run, so a session started on it counts before its first \fBfeature up\fR. It exits 0 when it fits, 75 when it doesn't yet, and 1 when it never fits the whole budget or Docker can't be read. On 75 it prints what it needs against what is free, the Mac's load and limit when that holds it, and the waiter it is behind. \fB\-\-wait\fR re\-checks every 30 seconds until it fits, printing the reason again only when it changes. \fB\-\-json\fR prints one line per answer.
 .PP
 \fBbudget fits\fR also exits 75, with \fBdoesn't fit yet: sessions 3 of 3\fR, while the machine runs as many sessions as \fBbudget.sessions\fR allows. \fB\-\-sessions <n>\fR checks against that number instead. The limit doesn't hold a workspace that already has a live session, isn't labelled \fBfocus\fR or has every PR open (not a draft) or merged, since starting it adds no counted session.
+.PP
+\fBbudget starts\fR changes the list of wave sessions the host daemon still has to open. \fB/next\-wave\fR adds to it, and \fBbudget status\fR shows it under \fBWave starts\fR (\fBstarts\fR with \fB\-\-json\fR, null when the saved list can't be read). Every 30 seconds the daemon opens at most one session, the first that waits, when fewer sessions run than the limit and \fBbudget fits\fR would say yes.
+.IP \(bu 3
+\fBadd <workspace>...\fR puts workspaces at the end, in the order given. Each must be a folder directly under the workspaces root, labelled \fBfocus\fR; if one isn't, none is added. One that already has a live session is left out. \fB\-\-cap <n>\fR sets the session limit for these workspaces instead of \fBbudget.sessions\fR. Adding one that failed or wasn't confirmed tries it again.
+.IP \(bu 3
+\fBremove <workspace>\fR takes one off. \fBclear\fR empties the list. Neither closes an open session, and both leave alone one that is starting right now.
+.IP \(bu 3
+\fBpause\fR starts nothing more until \fBresume\fR.
+.PP
+Sessions open where \fBadd\fR ran, a VS Code terminal or a Terminal window (\fBWERKMEISTER_LAUNCHER\fR forces either), and off macOS in tmux. \fBbudget starts\fR exits 0 when done, 1 when it refused and changed nothing, and 3 when \fBadd\fR or \fBresume\fR saved the list but no daemon runs, so nothing starts until \fBwerkmeister infra connect\fR.
 .SH EXAMPLES
 .PP
 .nf
@@ -33,6 +43,8 @@ It reads only: with the host daemon up it asks the daemon for the queue, otherwi
 werkmeister budget status
 werkmeister budget status \-\-json
 werkmeister budget fits ~/features/sw\-1203\-capacity \-\-wait
+werkmeister budget starts add sw\-1203\-capacity sw\-1204\-limits \-\-cap 3
+werkmeister budget starts pause
 .RE
 .fi
 .SH SEE ALSO

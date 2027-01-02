@@ -355,6 +355,10 @@ const CASES: [string[], string[]][] = [
     ["metrics", "rebuild"],
     ["metrics", "rebuild"],
   ],
+  [
+    ["budget", "starts", "add", "sw-1", "sw-2", "--cap", "0"],
+    ["budget", "starts", "add", "sw-1", "sw-2", "--cap", "0"],
+  ],
 ];
 
 // Started by the first case, never at module load, so a failed spawn fails inside a test.

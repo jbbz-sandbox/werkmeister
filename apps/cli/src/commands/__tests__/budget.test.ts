@@ -118,6 +118,70 @@ it("shows the live focus sessions against budget.sessions, 4 when it isn't set (
   }
 });
 
+const start = (workspace: string, state: string, reason: string, over = {}) => ({
+  workspace: `/ws/${workspace}`,
+  launcher: "terminal",
+  cap: null,
+  state,
+  reason,
+  launched_at: null,
+  ...over,
+});
+
+it("budget status lists the wave starts with their reasons (SW-1763)", async () => {
+  const file = path.join(home, ".werkmeister", "scheduler", "starts.json");
+  const save = (starts: unknown) => fs.writeFileSync(file, JSON.stringify(starts));
+  const block = async () => {
+    const res = await budget();
+    expect(res.status, res.stderr).toBe(0);
+    return /^Wave starts[\s\S]*?(?=^Slots)/m.exec(res.stdout)?.[0].trimEnd().split("\n");
+  };
+  const entries = [
+    start("sw-1", "started", "in tmux", { attach: "tmux attach -t '=sw-1'" }),
+    start("sw-2", "needs-person", "open but hasn't begun"),
+    start("sw-3", "waiting", "sessions 3 of 3", { cap: 3 }),
+    start("sw-4", "waiting", "after sw-3", { cap: 0 }),
+  ];
+  const lines = [
+    "  1. sw-1  started in tmux  attach: tmux attach -t '=sw-1'",
+    "  2. sw-2  needs a person: open but hasn't begun",
+    "  3. sw-3  waiting: sessions 3 of 3 (cap 3)",
+    "  4. sw-4  waiting: after sw-3 (cap off)",
+  ];
+  try {
+    expect(await block()).toBeUndefined();
+    const fresh = { paused: false, checked_at: Date.now(), entries };
+    save(fresh);
+    expect(await block()).toEqual(["Wave starts:", ...lines]);
+    expect(JSON.parse((await budget("--json")).stdout).starts).toEqual(fresh);
+
+    save({ paused: true, checked_at: Date.now() - 12.2 * 60_000, entries });
+    expect(await block()).toEqual([
+      "Wave starts (paused):",
+      ...lines,
+      "  Last checked 12 min ago. Is the daemon running? werkmeister daemon status",
+    ]);
+
+    // A wave added just now, long after the last one's final check: the daemon has had no time to look yet.
+    save({ paused: false, checked_at: 1, added_at: Date.now(), entries });
+    expect(await block()).toEqual(["Wave starts:", ...lines]);
+    save({ paused: false, checked_at: null, added_at: Date.now() - 3 * 60_000, entries });
+    expect((await block())?.at(-1)).toBe(
+      "  Not checked yet. Is the daemon running? werkmeister daemon status",
+    );
+
+    // Nothing waits any more, so an old check is no sign of trouble.
+    save({ paused: false, checked_at: 1, entries: entries.slice(0, 1) });
+    expect(await block()).toEqual(["Wave starts:", lines[0]]);
+
+    fs.writeFileSync(file, "{");
+    expect(await block()).toEqual([expect.stringContaining("the saved list can't be read")]);
+    expect(JSON.parse((await budget("--json")).stdout).starts).toBeNull();
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});
+
 /** Built by turbo before this package: the CLI devDepends on werkmeister-mcp. */
 const MCP_DIR = path.resolve(CLI_DIR, "../werkmeister-mcp");
 // Run from MCP_DIR so the SDK's bare specifiers resolve from its node_modules.

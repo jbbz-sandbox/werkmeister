@@ -7,6 +7,9 @@
  *   (SW-169). Written only by `slots.ts`, under the `allocate` lock.
  * - `queue.json` — features waiting for capacity, first come first served,
  *   under the `scheduler` lock.
+ * - `starts.json` — agent sessions waiting to open, in rank order, under the
+ *   `starts` lock (`session_starts.ts`). A session can work for long without
+ *   containers, so the two queues stay apart.
  *
  * What is running, and what it costs, is never stored: `lifecycle.ts` reads it
  * from Docker on every decision, because `up` exits once containers start.
@@ -35,6 +38,7 @@ import { docker } from "./docker.js";
 import { SandboxError } from "./errors.js";
 import { load as loadGlobalConfig } from "./global_config.js";
 import { elapsedText, startHeartbeat } from "./heartbeat.js";
+import type { Launcher } from "./launcher.js";
 import { sandboxLock } from "./locks.js";
 import { recordEvent, runTag } from "./metrics.js";
 import { info } from "./reporter.js";
@@ -63,6 +67,8 @@ export const leasesPath = () => path.join(stateDir(), "leases.json");
 export const queuePath = () => path.join(stateDir(), "queue.json");
 /** Admitted starts whose containers may not run yet: feature → cost and when (SW-907). */
 export const startingPath = () => path.join(stateDir(), "starting.json");
+/** The sessions the daemon still has to open, under the `starts` lock (SW-1763). */
+export const startsPath = () => path.join(stateDir(), "starts.json");
 
 // shortcut: a start that fails after admit holds its reservation this long (only a success dequeues);
 // drop it on each failure path if that stalls the queue.
@@ -107,6 +113,103 @@ export function readQueue(): string[] {
 
 function writeQueue(q: string[]): void {
   writeJson(queuePath(), q);
+}
+
+/**
+ * One workspace on the daemon's list of agent sessions to start, as {@link sessionStarts} returns it.
+ *
+ * @example
+ * ```ts
+ * import { type SessionStart, sessionStarts } from "werkmeister-core/sdk";
+ *
+ * const next: SessionStart | undefined = (await sessionStarts()).entries.find(
+ *   (e) => e.state === "waiting",
+ * );
+ * if (next) console.log(`${next.workspace} waits: ${next.reason}`);
+ * ```
+ */
+export interface SessionStart {
+  /** The workspace folder's real path. */
+  workspace: string;
+  /** Where its session opens; off macOS it always opens in tmux. */
+  launcher: Launcher;
+  /** The most sessions that may run when it starts; null reads `budget.sessions` at each check, 0 is no limit. */
+  cap: number | null;
+  /**
+   * `waiting` for room; `starting` for up to 60 s after its window was opened; `needs-person` when it is open but
+   * hasn't begun; `not-confirmed` when no session appeared; `started`; or `failed`, which is not tried again.
+   */
+  state: "waiting" | "starting" | "needs-person" | "not-confirmed" | "started" | "failed";
+  /** Why it waits, where it opened, or what to do about it. */
+  reason: string;
+  /** When its window was opened, in milliseconds since 1970; null before that. */
+  launched_at: number | null;
+  /** The command that attaches to its tmux session; absent when a window opened. */
+  attach?: string;
+}
+
+/**
+ * The daemon's list of agent sessions to start, as {@link sessionStarts} returns it.
+ *
+ * @example
+ * ```ts
+ * import { type SessionStarts, sessionStarts } from "werkmeister-core/sdk";
+ *
+ * const starts: SessionStarts = await sessionStarts();
+ * console.log(starts.paused ? "paused" : `${starts.entries.length} on the list`);
+ * ```
+ */
+export interface SessionStarts {
+  /** True while the person has paused the list: nothing starts. */
+  paused: boolean;
+  /** When the daemon last checked the list, in milliseconds since 1970; null when it hasn't yet. */
+  checked_at: number | null;
+  /** When workspaces were last added, in milliseconds since 1970: a list with nothing to start isn't checked. */
+  added_at: number | null;
+  /** The workspaces, in the order they start. */
+  entries: SessionStart[];
+}
+
+const START_STATES = ["waiting", "starting", "needs-person", "not-confirmed", "started", "failed"];
+const isStart = (v: unknown): v is SessionStart =>
+  isDict(v) &&
+  typeof v["workspace"] === "string" &&
+  (v["launcher"] === "terminal" || v["launcher"] === "vscode") &&
+  (v["cap"] === null || Number.isInteger(v["cap"])) &&
+  START_STATES.includes(v["state"] as string) &&
+  typeof v["reason"] === "string" &&
+  (v["launched_at"] === null || Number.isFinite(v["launched_at"]));
+
+/**
+ * The saved list; a missing file is an empty one. One that can't be read throws `STARTS_UNREADABLE`, never
+ * reads as empty: the next write would drop the wave, or open its sessions twice.
+ */
+export function readStarts(): SessionStarts {
+  const empty = { paused: false, checked_at: null, added_at: null, entries: [] };
+  let why = "it isn't a list of starts";
+  try {
+    const v: unknown = JSON.parse(fs.readFileSync(startsPath(), "utf8"));
+    if (
+      isDict(v) &&
+      typeof v["paused"] === "boolean" &&
+      Array.isArray(v["entries"]) &&
+      v["entries"].every(isStart)
+    )
+      return v as unknown as SessionStarts;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return empty;
+    why = (e as Error).message;
+  }
+  throw new SandboxError(
+    `Can't read the saved wave starts in ${startsPath()} (${why}), so nothing starts from it. ` +
+      "To drop that list: werkmeister budget starts clear",
+    "STARTS_UNREADABLE",
+  );
+}
+
+/** Callers hold the `starts` lock. */
+export function writeStarts(starts: SessionStarts): void {
+  writeJson(startsPath(), starts);
 }
 
 type Reserved = Record<string, { cost: Cost; at: number }>;
@@ -244,7 +347,7 @@ function budgetNumber(key: string, fallback: number, config = loadGlobalConfig()
 
 /**
  * The most focus-workspace sessions this machine runs at once (SW-1485): `budget.sessions`, else 4; 0 is off.
- * Only a whole number counts: start-rest.sh compares it in bash, where 3.5 is an error and the cap would not hold.
+ * Only a whole number counts: nobody runs half a session, so 3.5 is a mistake and reads as unset.
  */
 export function sessionsLimit(config = loadGlobalConfig()): number {
   const v = budgetNumber("sessions", 4, config);
@@ -581,11 +684,17 @@ export function composeServices(
   workspace: string,
   composePath = path.join(workspace, COMPOSE_FILE),
 ): Record<string, ComposeService> {
+  let fd: number | undefined;
   try {
-    const doc = YAML.parse(fs.readFileSync(composePath, "utf8"));
+    // A container can write this file. Without O_NONBLOCK, opening a pipe waits for a writer and hangs the daemon.
+    fd = fs.openSync(composePath, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    if (!fs.fstatSync(fd).isFile()) return {};
+    const doc = YAML.parse(fs.readFileSync(fd, "utf8"));
     return isDict(doc?.services) ? (doc.services as Record<string, ComposeService>) : {};
   } catch {
     return {};
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 

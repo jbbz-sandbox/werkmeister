@@ -115,6 +115,7 @@
     "./scheduler": "./dist/scheduler.js",
     "./scheduler_client": "./dist/scheduler_client.js",
     "./scheduler_state": "./dist/scheduler_state.js",
+    "./session_starts": "./dist/session_starts.js",
     "./sdk": "./dist/sdk.js",
     "./secrets": "./dist/secrets.js",
     "./skill_gen": "./dist/skill_gen.js",

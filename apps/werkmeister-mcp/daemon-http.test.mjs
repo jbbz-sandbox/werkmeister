@@ -112,6 +112,7 @@ function freePort() {
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-daemon-http-"));
 const home = path.join(tmp, "home");
 const root = path.join(tmp, "workspaces");
+const startsFile = path.join(tmp, "registry", "scheduler", "starts.json");
 let base;
 let machineToken;
 let tokenA;
@@ -136,6 +137,25 @@ before(async () => {
     fs.mkdirSync(path.join(root, name), { recursive: true });
     fs.writeFileSync(path.join(root, name, ".env"), `FEATURE=${name}\n`);
   }
+  // The wave starts a daemon before this one left behind (SW-1763).
+  fs.mkdirSync(path.join(reg, "scheduler"));
+  fs.writeFileSync(
+    startsFile,
+    JSON.stringify({
+      paused: false,
+      checked_at: null,
+      entries: [
+        {
+          workspace: path.join(root, "gone"),
+          launcher: "terminal",
+          cap: null,
+          state: "waiting",
+          reason: "not checked yet",
+          launched_at: null,
+        },
+      ],
+    }),
+  );
   // State follows WERKMEISTER_CONFIG_FILE (SW-622): mint beside the config the server reads.
   const prevConfig = process.env.WERKMEISTER_CONFIG_FILE;
   process.env.WERKMEISTER_CONFIG_FILE = path.join(reg, "config.yaml");
@@ -159,6 +179,7 @@ before(async () => {
       WERKMEISTER_FIXTURE: "1",
       WERKMEISTER_DAEMON_HEARTBEAT_MS: "200",
       WERKMEISTER_DAEMON_ACP_BACKLOG: "1000000",
+      WERKMEISTER_DAEMON_STARTS_MS: "100",
     },
   });
   for (const out of [server.stdout, server.stderr])
@@ -515,6 +536,54 @@ test("grant-later answers at once with the queue length and drains it in the dae
   for (let i = 0; (await scheduler({ op: "queue" })).length; i++) {
     assert.ok(i < 50, "the background grant never drained the queue");
     await sleep(100);
+  }
+});
+
+test("a daemon that starts with a saved list of wave starts checks it (SW-1763)", async () => {
+  for (let i = 0; ; i++) {
+    const [e] = JSON.parse(fs.readFileSync(startsFile, "utf8")).entries;
+    if (e.state === "failed") {
+      assert.equal(e.reason, "its folder is gone");
+      return;
+    }
+    assert.ok(i < 100, `never checked: ${JSON.stringify(e)}\n${daemonOutput}`);
+    await sleep(100);
+  }
+});
+
+test("the scheduler tool changes the list of wave starts, and refuses a bad workspace or cap (SW-1763)", async () => {
+  const ws = path.join(root, "wave");
+  fs.mkdirSync(path.join(ws, ".werkmeister"), { recursive: true });
+  fs.writeFileSync(path.join(ws, ".werkmeister", "workspace.yml"), "labels: [focus]\n");
+  const add = { op: "starts-add", workspaces: [ws], launcher: "vscode", cap: 2 };
+  try {
+    await scheduler({ op: "starts-clear" });
+    // Paused first, so the daemon's own checks open nothing.
+    assert.equal((await scheduler({ op: "starts-pause", paused: true })).paused, true);
+    const { starts, live } = await scheduler(add);
+    assert.deepEqual(live, []);
+    assert.deepEqual(starts.entries, [
+      {
+        workspace: fs.realpathSync(ws),
+        launcher: "vscode",
+        cap: 2,
+        state: "waiting",
+        reason: "the list is paused",
+        launched_at: null,
+      },
+    ]);
+    for (const bad of [
+      { ...add, cap: -1 },
+      { ...add, workspaces: [path.join(root, "a")] },
+      { op: "starts-remove", workspaces: ["nope"] },
+    ])
+      assert.equal((await apiTool(machineToken, "scheduler", bad)).status, 400);
+    assert.equal((await apiTool(tokenA, "scheduler", add)).status, 403);
+    assert.deepEqual((await scheduler({ op: "starts-remove", workspaces: ["wave"] })).entries, []);
+    assert.equal((await scheduler({ op: "starts-pause", paused: false })).paused, false);
+  } finally {
+    await scheduler({ op: "starts-clear" });
+    fs.rmSync(ws, { recursive: true });
   }
 });
 

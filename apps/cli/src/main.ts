@@ -265,6 +265,11 @@ const workspaceInitNamespace = (o: Record<string, unknown>) => ({
   auto_stop: o.autoStop ?? null,
 });
 
+function wholeNumber(v: string): number {
+  if (!/^\d+$/.test(v)) throw new InvalidArgumentError("use a whole number, 0 or more.");
+  return Number(v);
+}
+
 const SPECS: CommandSpec[] = [
   {
     name: "feature up",
@@ -1489,10 +1494,7 @@ const SPECS: CommandSpec[] = [
         .option(
           "--sessions <n>",
           "Check against this many sessions instead of budget.sessions; 0 is no limit",
-          (v: string) => {
-            if (!/^\d+$/.test(v)) throw new InvalidArgumentError("use a whole number, 0 or more.");
-            return Number(v);
-          },
+          wholeNumber,
         )
         .option("--wait", "Re-check every 30 s until it fits")
         .option("--json", "Print JSON");
@@ -1503,6 +1505,32 @@ const SPECS: CommandSpec[] = [
       wait: Boolean(o.wait),
       json: Boolean(o.json),
     }),
+  },
+  {
+    name: "budget starts",
+    group: "Machine:",
+    help: "",
+    load: () => import("./commands/budget_starts.js"),
+    configure: (cmd) => {
+      cmd
+        .description("Change the list of wave sessions the daemon opens as room comes free")
+        .addArgument(
+          new Argument("<action>", "What to do with the list").choices([
+            "add",
+            "remove",
+            "pause",
+            "resume",
+            "clear",
+          ]),
+        )
+        .argument("[workspaces...]", "Workspace paths or folder names, in start order")
+        .option(
+          "--cap <n>",
+          "With add: start these only under this many sessions instead of budget.sessions; 0 is no limit",
+          wholeNumber,
+        );
+    },
+    namespace: ([action, workspaces], o) => ({ action, workspaces, cap: o.cap ?? null }),
   },
   {
     name: "metrics rebuild",
@@ -1748,7 +1776,7 @@ const SPECS: CommandSpec[] = [
       cmd
         .description(
           "Exit 0 and name the holder when a workspace already has a live Claude session, with or " +
-            "without --remote-control; else exit 3. next-wave's start-rest.sh asks it before each launch",
+            "without --remote-control; else exit 3. Kept for the start-rest.sh of older werkmeister plugins",
         )
         .argument("<dir>", "The workspace folder");
     },

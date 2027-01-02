@@ -150,7 +150,8 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `registry` | `syncRegistry` | |
 | `budget` | | excluded: a group; its verb is the row below |
 | `budget status` | `waitingQueue`, `sessionsFull` | `sessionsFull` gives the session count only when a start would go over the limit; the slot and budget figures are scheduler internals |
-| `budget fits` | | excluded: a scheduler check for next-wave's launcher script, which calls the CLI; it reserves room in the scheduler's files |
+| `budget fits` | | excluded: a scheduler check for scripts that start sessions; it reserves room in the scheduler's files |
+| `budget starts` | `sessionStarts` | `sessionStarts` reads the list; changing it is next-wave's and a person's, through the CLI |
 | `daemon` | | excluded: a group; its verbs are the rows below |
 | `daemon status` | `daemonStatus` | |
 | `daemon install` | | excluded: installs this machine's launchd agent or systemd unit, a setup step |
@@ -167,7 +168,7 @@ werkmeister's own apps (the MCP server and the CLI) import internal entries, not
 | `internal pr-guard` | | excluded: a Claude Code hook; reads hook JSON on stdin |
 | `internal agent-state` | `clearNotice` | a Claude Code hook; `clearNotice` clears what it records |
 | `internal session-end` | | excluded: a Claude Code hook; reads hook JSON on stdin |
-| `internal session-live` | | excluded: a launcher probe for `start-rest.sh`; the core `sessionLive` it calls is internal |
+| `internal session-live` | | excluded: a launcher probe for the `start-rest.sh` of older plugins; the core `sessionLive` it calls is internal |
 | `internal acp` | | excluded: an ACP relay an editor launches; speaks ACP on stdio |
 | `internal reap` | | excluded: the daemon's scheduled idle sweep across every workspace |
 | `internal dashboard` | | excluded: runs the dashboard server process |

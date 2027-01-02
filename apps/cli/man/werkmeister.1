@@ -241,6 +241,9 @@ Show the budget, the slots held and the features Waiting for room
 \fBbudget fits\fR <workspace>
 Exit 0 when a workspace's feature up would be admitted now with nobody queued, and reserve its room
 .TP
+\fBbudget starts\fR <action> [workspaces...]
+Change the list of wave sessions the daemon opens as room comes free
+.TP
 \fBmetrics rebuild\fR
 Backfill the metrics event log from record branches, GitHub and transcripts
 .TP
@@ -338,6 +341,7 @@ Print the address that lets VS Code's Agents window follow the relayed sessions,
 \fBwerkmeister\-budget\fR(1),
 \fBwerkmeister\-budget\-status\fR(1),
 \fBwerkmeister\-budget\-fits\fR(1),
+\fBwerkmeister\-budget\-starts\fR(1),
 \fBwerkmeister\-metrics\-rebuild\fR(1),
 \fBwerkmeister\-daemon\fR(1),
 \fBwerkmeister\-daemon\-status\fR(1),

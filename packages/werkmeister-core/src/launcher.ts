@@ -39,9 +39,11 @@ export function claudeLaunchUri(o: {
   workspace: string;
   sessionId: string | null;
   prompt?: string;
+  remoteControl?: boolean;
 }): string {
   const q = new URLSearchParams({ workspace: o.workspace, mode: o.sessionId ? "resume" : "new" });
   if (o.sessionId) q.set("session", o.sessionId);
+  if (o.remoteControl) q.set("remote_control", "1");
   if (o.prompt) q.set("prompt", o.prompt);
   return `${VSCODE_URI_BASE}/claude?${q}`;
 }
