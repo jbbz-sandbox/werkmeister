@@ -11,7 +11,7 @@ import { test } from "node:test";
 
 import { workspaceAllowRules } from "../dist/harness/claude/hooks_gen.js";
 import { autosquash, rebasePrs } from "../dist/pr_lifecycle.js";
-import { claudeAllows, withSandboxHome } from "./fixtures.mjs";
+import { claudeAllows, execOn, withSandboxHome } from "./fixtures.mjs";
 
 const REGEN = "ls src | wc -l | tr -d ' ' > gen.txt";
 const env = {
@@ -78,13 +78,7 @@ async function withConflict(
     fs.writeFileSync(path.join(bin, "docker"), FAKE_DOCKER, { mode: 0o755 });
     const deps = {
       services: { api: { repo: "app", ...(regenerate ? { regenerate } : {}) } },
-      run: async (cmd, args) => {
-        const r = spawnSync(cmd, args, {
-          encoding: "utf8",
-          env: { ...env, PATH: `${bin}:${process.env.PATH}` },
-        });
-        return { code: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
-      },
+      run: execOn({ ...env, PATH: `${bin}:${process.env.PATH}` }),
     };
     const rebase = async (fold) => {
       const { ok, lines } = await rebasePrs(ws, "app", deps, fold);

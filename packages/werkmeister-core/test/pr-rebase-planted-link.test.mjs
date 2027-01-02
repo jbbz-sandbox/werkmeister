@@ -2,13 +2,13 @@
 // its copy that became a link during one build sent the next build, or the amend, into another repo.
 
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { rebasePrs } from "../dist/pr_lifecycle.js";
-import { withSandboxHome } from "./fixtures.mjs";
+import { execOn, withSandboxHome } from "./fixtures.mjs";
 
 const env = {
   ...process.env,
@@ -110,11 +110,7 @@ async function rebase(linked, between = false) {
       ].join("\n"),
       { mode: 0o755 },
     );
-    const run = async (cmd, args, cwd) => {
-      const PATH = `${bin}:${process.env.PATH}`;
-      const r = spawnSync(cmd, args, { encoding: "utf8", cwd, env: { ...env, PATH } });
-      return { code: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
-    };
+    const run = execOn({ ...env, PATH: `${bin}:${process.env.PATH}` });
     const services = { api: { repo: "app", regenerate: COUNT } };
     let left = [];
     const r = await withSandboxHome(
