@@ -1,5 +1,21 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.152.0
+
+### Minor Changes
+
+- 629f3f0: `werkmeister pr gate` can warn about a coverage drop before the PR opens. A repo turns it on with `coverage_check: { workflow: ci.yml, max_drop: 1 }` under `repo:` in `.werkmeister/services.yaml`. After the test rows, the gate compares each package's lines % with the `coverage-summary` artifact of main's nearest merge-queue run and names each package that fell by more than the limit. It never fails the gate, and says so when there is no baseline.
+- d44c235: New suite for `werkmeister eval run`: `replay` gives the agent real werkmeister tickets that already merged, each started from the commit before its fix and scored with the fix's own tests. The agent's copy of the repo holds no later commit, and the ticket text is the one from before the work began. It needs network access and `pnpm`. Every eval session now runs without Claude Code's web tools.
+- 7b93425: In a workspace, the Bash hook now refuses a `docker run` or `docker create` that would give the new container the Docker socket, and says why: `-v` or `--mount` of the socket or a folder that holds it, `--use-api-socket`, and `--volumes-from` a container that mounts it, `:ro` included. It also refuses `--volumes-from` when that container's mounts can't be read. Existing workspaces get it with the upgrade. See "Docker socket guard" in `docs/guardrails.md`.
+
+### Patch Changes
+
+- 5b7de69: `werkmeister pr gate` and `pr open` no longer say "can push" when the branch changes a GitHub workflow file and the `gh` login lacks the `workflow` scope, which makes GitHub refuse the push. The push row fails before the tests and names the command that adds the scope. When the scope can't be read, the row passes and says so.
+- b3ef82f: `werkmeister pr gate` and `pr open` print a one-line reminder first when an agent runs them without `--detach`, since such a run stops when the session's background jobs do. A run in a person's terminal prints nothing new.
+- 6443e36: A submodule added to a workspace's git index while werkmeister commits the workspace's record can no longer run a command on the host. What someone stages in the workspace meanwhile stays staged. Nothing is committed, and the message says why, when another git holds the index lock for over 2 seconds, or when someone commits in the workspace while werkmeister commits everything there. Close-out keeps the workspace when a tracked file changed after it was committed.
+- 06ab10b: When a workspace has the same name as one of its code repos, a record commit and `werkmeister workspace close` now refuse that repo's worktree posing as the workspace's own `.git`. A workspace made before `overrides.workspace_repo` changed still commits and closes out in its old record repo.
+- a9976dd: Writing a field to a PR file or a decision note no longer fails, or drops other fields, when a value or comment in its frontmatter contains `---`. `werkmeister pr hold` and `werkmeister pr thread --ask` now keep `---` in your text instead of turning it into a dash.
+
 ## 0.151.0
 
 ### Minor Changes

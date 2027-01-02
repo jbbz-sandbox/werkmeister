@@ -1,5 +1,13 @@
 # sandbox-core
 
+## 0.152.0
+
+### Patch Changes
+
+- bb6923a: A relayed Claude session driven from remote control now shows each turn on its workspace card: "Working on a prompt" when the message arrives and "Finished its turn" when it is over, instead of staying on "Writing a reply". Approving a permission remotely clears "Needs you", and loading an old session no longer shows its history as new activity.
+- 9c632f2: Follow-up messages in a Claude PR-reconcile chat now keep the first turn's block on Bash, Edit and Write, whatever mode the chat last ran in, and Continue in Terminal opens the chat with the same limits. Every turn, the first one too, now also blocks NotebookEdit and starts none of your MCP servers, so you can't use your own MCP tools in these chats. The chat holds text written by the PR's author.
+- 8f66199: Text in an issue can no longer make Claude call your own MCP tools while it refines an issue, fills in an issue form or fills in a new workspace from its issue: those calls now load no settings, plugins or MCP servers. A login or provider set in `~/.claude/settings.json` (`env`, `apiKeyHelper`) is therefore no longer used there.
+
 ## 0.151.0
 
 ### Minor Changes

@@ -1,5 +1,15 @@
 # werkmeister-tui
 
+## 0.0.70
+
+### Patch Changes
+
+- Updated dependencies [bb6923a]
+- Updated dependencies [9c632f2]
+- Updated dependencies [8f66199]
+  - werkmeister-core@0.152.0
+  - werkmeister-vscode@0.152.0
+
 ## 0.0.69
 
 ### Patch Changes
