@@ -11,7 +11,7 @@ import YAML from "yaml";
 import { dotDir, sandboxHome } from "./config.js";
 import { countFolds, failedRowExcerpt } from "./pr_common.js";
 import type { Deps } from "./pr_deps.js";
-import { TEMP_HOME_SCRIPT } from "./temp_home.js";
+import { STDIN_GUARD, TEMP_HOME_SCRIPT } from "./temp_home.js";
 
 /** The part of `docker inspect <container>` the regenerate step reads. */
 type ContainerInspect = {
@@ -80,6 +80,8 @@ export async function regenerateArgs(
   return [
     "run",
     "--rm",
+    // With STDIN_GUARD, ends the container when this client is killed (SW-1784).
+    "-i",
     "-v",
     `${path.join(root, "app")}:/app`,
     ...own.flatMap((m) => ["-v", `${m.Name}:${m.Destination}`]),
@@ -91,6 +93,8 @@ export async function regenerateArgs(
     "sh",
     Image,
     "-c",
+    STDIN_GUARD,
+    "stdin-guard",
     // `rebase --exec` takes one line: the multi-line wrapper goes base64, eval'd with $0/$@ kept.
     `eval "$(printf %s ${Buffer.from(TEMP_HOME_SCRIPT).toString("base64")} | base64 -d)"`,
     "with-temp-home",

@@ -2,14 +2,14 @@
 // edit made there while regenerate: ran was committed, and one made before a stop was reset away by the abort.
 
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
 import { rebasePrs } from "../dist/pr_lifecycle.js";
-import { withSandboxHome } from "./fixtures.mjs";
+import { execOn, withSandboxHome } from "./fixtures.mjs";
 
 const ident = {
   GIT_AUTHOR_NAME: "t",
@@ -89,14 +89,12 @@ async function rebase(opts) {
       ].join("\n"),
       { mode: 0o755 },
     );
+    const exec = execOn({ ...process.env, ...ident, PATH: `${bin}:${process.env.PATH}` });
     const run = async (cmd, args) => {
-      const r = spawnSync(cmd, args, {
-        encoding: "utf8",
-        env: { ...process.env, ...ident, PATH: `${bin}:${process.env.PATH}` },
-      });
+      const r = await exec(cmd, args);
       for (const [sub, fn] of Object.entries(after))
         if (cmd === "git" && args.includes(sub) && !args.includes("--abort")) fn(wt);
-      return { code: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+      return r;
     };
     const services = { api: { repo: "app", ...(regenerate && { regenerate }) } };
     // A copy that regenerates is in the werkmeister home, any other in the temp folder: this run's own, as test

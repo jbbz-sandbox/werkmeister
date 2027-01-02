@@ -13,7 +13,7 @@
  *
  * Not named `*.test.mjs` on purpose: the suite globs that pattern.
  */
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import http from "node:http";
 import * as os from "node:os";
@@ -55,6 +55,21 @@ const PORTS = `feature_slots:
   base_port: 11100
   ports_per_slot: 20
 `;
+
+/**
+ * A `deps.run` on *env*. Like `execRun` it holds the child's stdin open while it runs: `spawnSync` ends it at once,
+ * which a regenerate's container takes for a killed caller (SW-1784).
+ */
+export const execOn = (env) => (cmd, args, cwd) =>
+  new Promise((resolve) => {
+    execFile(cmd, args, { cwd, env, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) =>
+      resolve({
+        code: err ? (typeof err.code === "number" ? err.code : 1) : 0,
+        stdout,
+        stderr,
+      }),
+    );
+  });
 
 /** Claude Code's matching: `:*` is a word-boundary prefix, any other rule exact (SW-560's probe). */
 export const claudeAllows = (rules, cmd) =>

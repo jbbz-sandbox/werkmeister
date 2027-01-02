@@ -3,14 +3,14 @@
 // branch code, so it refuses and names `pr rebase --autosquash`, which folds and regenerates at each commit.
 
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
 import { autosquash, rebasePrs } from "../dist/pr_lifecycle.js";
-import { withSandboxHome } from "./fixtures.mjs";
+import { execOn, withSandboxHome } from "./fixtures.mjs";
 
 const ident = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"];
 const git = (cwd, ...args) =>
@@ -70,20 +70,14 @@ function setup(readmeFixup = false) {
 
 const deps = (bin, services) => ({
   services,
-  run: async (cmd, args) => {
-    const r = spawnSync(cmd, args, {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH}`,
-        GIT_AUTHOR_NAME: "t",
-        GIT_AUTHOR_EMAIL: "t@t",
-        GIT_COMMITTER_NAME: "t",
-        GIT_COMMITTER_EMAIL: "t@t",
-      },
-    });
-    return { code: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
-  },
+  run: execOn({
+    ...process.env,
+    PATH: `${bin}:${process.env.PATH}`,
+    GIT_AUTHOR_NAME: "t",
+    GIT_AUTHOR_EMAIL: "t@t",
+    GIT_COMMITTER_NAME: "t",
+    GIT_COMMITTER_EMAIL: "t@t",
+  }),
 });
 
 /** Each commit on the branch past origin/main: its subject, its gen.txt, and the count it should hold. */
