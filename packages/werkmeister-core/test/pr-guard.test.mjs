@@ -7,6 +7,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
+import { AUTONOMOUS_DENY, GIT_OPTION_DENY } from "../dist/harness/autonomous_deny.js";
 import { decide, findRecordRoot, opensPr } from "../dist/pr_guard.js";
 
 function workspace() {
@@ -114,6 +115,95 @@ test("allows other commands, and everything outside a workspace", () => {
     assert.equal(decide(bash(ws, "sandbox pr open")), null);
     assert.equal(decide(bash(os.tmpdir(), "gh pr create")), null);
     assert.equal(decide({}), null);
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+// SW-1752: Claude Code's own refusal never says which text a deny rule matched. A hook's reason is shown instead of it.
+const withDeny = (deny, run) => {
+  const ws = workspace();
+  try {
+    fs.mkdirSync(path.join(ws, ".claude"));
+    fs.writeFileSync(
+      path.join(ws, ".claude", "settings.json"),
+      JSON.stringify({ permissions: { deny } }),
+    );
+    // OpenCode sends no permission_mode, and never gets these rules.
+    run((command, mode = { permission_mode: "auto" }) => decide({ ...bash(ws, command), ...mode }));
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+};
+
+test("SW-1752: a refused git command gets a reason that names the matched text", () =>
+  withDeny(AUTONOMOUS_DENY, (reasonFor) => {
+    for (const [cmd, text] of [
+      ['git commit -m "explain the --config flag"', "--config"],
+      ["git grep -c -e '--config' -- package.json", "--config"],
+      ["cd app && git log -1 && git grep -e '--config'", "--config"],
+      ['git commit -m "why --pathspec-from-file is denied"', "--pathspec-fr"],
+      ["echo a; for f in a; do git log --grep='--output-logs'; done", "--output"],
+      // A loop, subshell or substitution makes Claude Code match the whole line too, turbo's option included.
+      ["git log -1 | cat; for f in a; do turbo run build --output-logs=$f; done", "--output"],
+      ["git log -1 && (turbo run build --output-logs=none) | tail -n 3", "--output"],
+      ['git log -1 "$(echo HEAD)" && turbo run build --output-logs=none', "--output"],
+      ["git log -1; { turbo run build --output-logs=none; }", "--output"],
+      ["git commit -m \"$(cat <<'EOF'\nwhy --output-logs\nEOF\n)\"", "--output"],
+      ["echo \"$(git log --grep='--output-logs')\"", "--output"],
+      ["CI=1 git log --grep='--output-logs'", "--output"],
+      ["timeout 5 git log --grep='--output-logs'", "--output"],
+      ["git diff --output=x", "--output"],
+      ["git -C app add --pathspec-fr=/x", "--pathspec-fr"],
+      ["git --config-env=a=B log", "--config"],
+    ])
+      assert.ok(reasonFor(cmd)?.includes(`\`${text}\``), cmd);
+    const long = reasonFor(`git commit -m "${"a ".repeat(200)}the --config flag"`);
+    assert.match(long, /a the --config flag/);
+    assert.ok(long.length < 600, "a long command is cut around the match");
+  }));
+
+test("SW-1752: the hook refuses no git command the deny rules let through", () => {
+  withDeny(AUTONOMOUS_DENY, (reasonFor) => {
+    for (const cmd of [
+      "git log -1 && turbo run build --output-logs=none",
+      "turbo run build --output-logs=none && git log -1",
+      "git log -1\nturbo run build --output-logs=none",
+      "git log -1 2>&1 | tail -n 1 && turbo run build --output-logs=none 2>&1 | tail -n 3",
+      "echo a; for f in a; do git log -1; turbo run build --output-logs=$f; done",
+      "git log -1; if true; then turbo run build --output-logs=none; fi",
+      "git log -1; while false; do turbo run build --output-logs=none; done",
+      "echo a; (git log -1); turbo run build --output-logs=none",
+      "git hash-object --stdin <<'EOF' && (echo hi)\ntext --output-logs\nEOF",
+      "git hash-object --stdin <<'END-OF' && (echo hi)\ntext --output-logs\nEND-OF",
+      "git hash-object --stdin <<'END OF' && (echo hi)\ntext --output-logs\nEND OF",
+      "cat <<'END OF'\ngit log -1 --grep='--output-logs'\nEND OF",
+      "bash <<'EOF'\nout=$(git log -1 --grep='--output-logs')\nEOF",
+      "git log -1 && x=$(cat <<'EOF'\n--output-logs\nEOF\n)",
+      "git log -1 && echo \"$(cat <<'EOF'\n--output-logs\nEOF\n)\"",
+      "git log --grep=\"$(cat <<'EOF'\na\nEOF\n  )\" && turbo run build --output-logs=none && git log --grep=\"$(cat <<'EOF'\nb\nEOF\n)\"",
+      "git log --grep=\"$(cat <<'EOF'\nplain\nEOF\n)\" && turbo run build --output-logs=none",
+      "git log -1 && (echo hi) && grep -c '$(' && cat <<'EOF'\ntext --output-logs\nEOF",
+      "git log -1 \"$(echo HEAD)\" && cat <<'EOF'\ntext --output-logs\nEOF",
+      "echo \"$(date)\"; bash <<'EOF'\ngit log -1 --grep=--output-logs\nEOF",
+      // `git * --config*` wants a space before the flag.
+      "git log -1 --grep=--config",
+      "grep -e '--config' package.json",
+      'git commit -m "fix config"',
+    ])
+      assert.equal(reasonFor(cmd), null, cmd);
+    assert.equal(reasonFor('git commit -m "the --config flag"', {}), null, "OpenCode");
+  });
+  // An interactive workspace has no `--config` rule.
+  withDeny(GIT_OPTION_DENY, (reasonFor) =>
+    assert.equal(reasonFor('git commit -m "the --config flag"'), null),
+  );
+  for (const deny of [[], "Bash(git *--output*)", undefined])
+    withDeny(deny, (reasonFor) => assert.equal(reasonFor("git diff --output=x"), null));
+  const ws = workspace();
+  try {
+    const input = { ...bash(ws, "git diff --output=x"), permission_mode: "auto" };
+    assert.equal(decide(input), null, "no settings.json");
   } finally {
     fs.rmSync(ws, { recursive: true, force: true });
   }
