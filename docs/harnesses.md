@@ -80,6 +80,9 @@ On Codex all these calls ignore `config.toml`, so a model or provider set there 
 `cli_auth_credentials_store`: if that keeps your login in the system keychain, Codex may say you are
 not logged in.
 
+On Claude Code refine, the issue forms and filling in a new workspace from its issue load no settings,
+plugins or MCP servers, so a login or provider set in `~/.claude/settings.json` is not used there.
+
 For every question, OpenCode's free hosted models are off, so your text never goes to a service you
 didn't choose. With no provider connected it answers `No model is available`: run `opencode auth login`.
 
