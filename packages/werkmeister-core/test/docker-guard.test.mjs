@@ -262,6 +262,23 @@ test("does not block werkmeister's own self-hosting containers", () =>
       allows(run, cmd);
   }));
 
+// It runs on every Bash call, and CI skips the cold-start timing test (hook_timing.test.ts).
+test("the PR guard loads Node built-ins only", () => {
+  const seen = new Set();
+  const load = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    for (const [, from] of fs
+      .readFileSync(file, "utf8")
+      .matchAll(/^(?:import|export) (?:.* from )?"(.+)";$/gm))
+      if (from.startsWith(".")) load(path.resolve(path.dirname(file), from));
+      else assert.match(from, /^node:/, `${path.basename(file)} imports ${from}`);
+  };
+  const dist = path.resolve(import.meta.dirname, "../dist");
+  load(path.join(dist, "pr_guard.js"));
+  assert.ok(seen.has(path.join(dist, "docker_guard.js")));
+});
+
 test("allows everything outside a workspace", () =>
   withWorkspace(({ tmp, run }) => {
     const cmd = `docker run --rm --volumes-from ${CORE}:ro ubuntu:26.04 ls`;
