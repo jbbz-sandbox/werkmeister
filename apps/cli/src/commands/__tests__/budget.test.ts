@@ -142,6 +142,7 @@ it("budget status lists the wave starts with their reasons (SW-1763)", async () 
     start("sw-3", "waiting", "sessions 3 of 3", { cap: 3 }),
     start("sw-4", "waiting", "after sw-3", { cap: 0 }),
     start("sw-5", "starting", "its window closed before the session began"),
+    start("sw-6", "not-confirmed", "no session after 60 s", { attach: "tmux attach -t '=sw-6'" }),
   ];
   const lines = [
     "  1. sw-1  started in tmux  attach: tmux attach -t '=sw-1'",
@@ -149,6 +150,7 @@ it("budget status lists the wave starts with their reasons (SW-1763)", async () 
     "  3. sw-3  waiting: sessions 3 of 3 (cap 3)",
     "  4. sw-4  waiting: after sw-3 (cap off)",
     "  5. sw-5  starting: its window closed before the session began",
+    "  6. sw-6  not confirmed: no session after 60 s  attach: tmux attach -t '=sw-6'",
   ];
   try {
     expect(await block()).toBeUndefined();
