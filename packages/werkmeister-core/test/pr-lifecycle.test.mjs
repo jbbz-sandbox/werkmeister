@@ -7604,7 +7604,12 @@ const THREADS = (nodes, { head = "head99", branch = threadBranch } = {}) => [
     stdout: JSON.stringify({
       data: {
         repository: {
-          pullRequest: { headRefOid: head, headRefName: branch, reviewThreads: { nodes } },
+          pullRequest: {
+            state: "OPEN",
+            headRefOid: head,
+            headRefName: branch,
+            reviewThreads: { nodes },
+          },
         },
       },
     }),
