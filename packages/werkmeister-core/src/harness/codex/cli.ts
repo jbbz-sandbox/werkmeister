@@ -10,7 +10,14 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { isFixture } from "../../config.js";
 import { WorkspaceError } from "../../errors.js";
-import { childEnv, fixtureCodexBin, isExecutable, shellQuote, stripAnsi } from "../../tool_bins.js";
+import {
+  childEnv,
+  fixtureCodexBin,
+  isExecutable,
+  isFile,
+  shellQuote,
+  stripAnsi,
+} from "../../tool_bins.js";
 import { checkedAnswer, extractJson, extractResult, schemaPrompt } from "../answer.js";
 
 /** $CODEX_BIN → the usual install locations → bare `codex` (resolved against `childEnv`'s PATH). */
@@ -67,9 +74,55 @@ const READS_FILES = [
 export const ISOLATED = [...READS_FILES, ...disable("shell_tool", "view_image")];
 
 /**
+ * What Codex must be able to read to run a command on Linux, which starts Codex again: the program *bin*
+ * resolves to, or the `@openai` folder around an npm install's script. Null when there is none.
+ * shortcut: in another layout (pnpm's global store) Codex reads nothing on Linux and `--assist` keeps
+ * the scan's guesses; find the native program there when someone runs it that way.
+ */
+async function codexProgram(bin: string): Promise<string | null> {
+  const files = bin.includes(path.sep)
+    ? [bin]
+    : (childEnv().PATH ?? "").split(path.delimiter).map((dir) => path.join(dir, bin));
+  for (const file of files) {
+    // A folder named codex passes the X check too, and would become readable whole.
+    if (!(await isFile(file)) || !(await isExecutable(file))) continue;
+    const program = await fs.realpath(file);
+    return program.endsWith(path.join("@openai", "codex", "bin", "codex.js"))
+      ? path.resolve(program, "../../..")
+      : program;
+  }
+  return null;
+}
+
+/**
+ * SECURITY: the shell and view_image read only the repo (`-C`) and system files, write nothing, reach no
+ * network and see no variable that could hold a token. Never beside `-s`, which cancels the profile silently.
+ */
+function repoOnly(program: string | null): string[] {
+  const access = {
+    ":minimal": "read",
+    ":workspace_roots": "read",
+    // In `:minimal` on macOS, and anyone's files can be there.
+    "/private/tmp": "deny",
+    ...(program ? { [program]: "read" } : {}),
+  };
+  const entries = Object.entries(access).map(
+    ([k, v]) => `${JSON.stringify(k)}=${JSON.stringify(v)}`,
+  );
+  return [
+    "-c",
+    'default_permissions="werkmeister"',
+    "-c",
+    `permissions.werkmeister.filesystem={${entries.join(",")}}`,
+    "-c",
+    "shell_environment_policy.inherit=core",
+  ];
+}
+
+/**
  * One `codex exec` of *prompt* on the user's own `codex` and login, from $HOME so a project's
- * files can't leak in, capped at 120 s like the Claude side. Always read-only, and ISOLATED
- * unless it `readsFiles`.
+ * files can't leak in, capped at 120 s like the Claude side. Always read-only: ISOLATED, or
+ * limited to *cwd* when it `readsFiles`.
  */
 async function runExec(
   prompt: string,
@@ -88,15 +141,15 @@ async function runExec(
         "exec",
         "--skip-git-repo-check",
         "--ephemeral",
-        ...(readsFiles ? READS_FILES : ISOLATED),
+        ...(readsFiles
+          ? [...READS_FILES, ...repoOnly(await codexProgram(bin))]
+          : [...ISOLATED, "-s", "read-only"]),
         "-C",
         cwd,
         "--output-schema",
         schema,
         "-o",
         out,
-        "-s",
-        "read-only",
         "-",
       ],
       { env: childEnv(), timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 },
