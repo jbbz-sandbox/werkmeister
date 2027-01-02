@@ -1,5 +1,18 @@
 # @jbbz-sandbox/sandbox-cli
 
+## 0.152.1
+
+### Patch Changes
+
+- 584c182: When a workspace's deny rule for a git option such as `--config` or `--output` refuses a command, the refusal now names the rule and the text that matched in most cases, and says what to do. That covers `--config` in a commit message and turbo's `--output-logs` in a loop beside `git`. The deny rules themselves don't change. Existing workspaces get it with the upgrade.
+- b1d9839: `werkmeister workspace init --prune-context`, `workspace close`, `workspace abandon` and the run metrics no longer run git on a `.git` that is not the workspace's own. An agent or a container could replace it with one whose config runs a command on your machine, or that made `--prune-context` delete a file git can't restore. Close-out now refuses a code folder that is a standalone clone, has a replaced `.git`, or is on another workspace's branch: push what you need from it by hand, move or delete the folder, and close the workspace again.
+- 2622195: On OpenCode, refine, the issue forms and `machine detect --assist` no longer start the MCP servers in your config.
+- 57dc6bd: `machine detect --assist` on Codex reads only the scanned repo and system files, no longer the rest of your home folder, and its shell no longer sees your environment variables beyond basic ones such as `HOME` and `PATH`.
+- 717af29: `werkmeister pr push` now lists the base's new commits in the packages your branch changes or depends on, so you can rebase before CI fails on them.
+- 1fa79d8: A `werkmeister pr open` or `pr rebase` that is killed while it regenerates files no longer leaves its container running.
+- eebed12: A PR status check that finds the PR merged no longer stops the containers under a running gate. A gate whose containers were stopped after a merge now says the PR has merged, instead of asking for a rerun.
+- 76be592: `werkmeister pr thread --fixed` no longer refuses a commit you just pushed while GitHub still shows the PR's old head.
+
 ## 0.152.0
 
 ### Minor Changes
