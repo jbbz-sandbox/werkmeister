@@ -89,11 +89,13 @@ function gitOptionRules(root: string) {
   return (Array.isArray(deny) ? deny : []).flatMap((rule) => {
     const [, gap, flag] = /^Bash\(git (\*? ?)(--[\w-]+)\*\)$/.exec(String(rule)) ?? [];
     if (!flag) return [];
-    const matches = (text: string) =>
-      gap
-        ? text.startsWith("git ") && text.includes(gap.slice(1) + flag, 4)
-        : text.startsWith(`git ${flag}`);
-    return [{ rule, flag, matches }];
+    /** Where the rule matches *text*, or -1. */
+    const matchAt = (text: string) => {
+      if (!text.startsWith("git ")) return -1;
+      const at = text.indexOf(gap.slice(1) + flag, 4);
+      return gap || at === 4 ? at : -1;
+    };
+    return [{ rule, flag, matchAt }];
   });
 }
 
@@ -118,9 +120,9 @@ function gitOptionDeny(command: string, root: string): string | null {
   if (commands.some(({ words, scope }) => scope.parent || /^(for|\{)$/.test(words[0])))
     texts.push(command);
   for (const text of message ? [message] : texts) {
-    const hit = rules.find(({ matches }) => matches(text));
+    const hit = rules.find(({ matchAt }) => matchAt(text) >= 0);
     if (!hit) continue;
-    const at = text.indexOf(hit.flag);
+    const at = hit.matchAt(text);
     const shown = text.length > 120 ? `…${text.slice(Math.max(at - 60, 0), at + 60)}…` : text;
     return (
       `The deny rule \`${hit.rule}\` refuses this: it matches the text \`${hit.flag}\` anywhere in \`${shown}\`. ` +

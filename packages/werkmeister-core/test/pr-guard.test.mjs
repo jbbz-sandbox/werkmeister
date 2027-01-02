@@ -160,6 +160,9 @@ test("SW-1752: a refused git command gets a reason that names the matched text",
       assert.ok(reasonFor(cmd)?.includes(`\`${text}\``), cmd);
     const long = reasonFor(`git commit -m "${"a ".repeat(200)}the --config flag"`);
     assert.match(long, /a the --config flag/);
+    // `git * --config*` doesn't match the first mention, which has no space before it.
+    const twice = `git commit -m "drop --grep=--config ${"a ".repeat(100)}the --config flag"`;
+    assert.match(reasonFor(twice), /a the --config flag/);
     assert.ok(long.length < 600, "a long command is cut around the match");
   }));
 
