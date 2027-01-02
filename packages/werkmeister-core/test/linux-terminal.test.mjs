@@ -100,6 +100,22 @@ test("linux: a wave start runs in tmux with Remote Control, and leaves no prompt
   assert.deepEqual(startFiles(), []);
 });
 
+test("linux: a wave start on a codex workspace runs codex with its token (SW-1763)", async () => {
+  const config = path.join(ws, ".werkmeister", "workspace.yml");
+  const token = path.join(ws, ".werkmeister", "token");
+  const before = fs.readFileSync(config, "utf8");
+  fs.writeFileSync(config, `${before}harness: codex\n`);
+  fs.writeFileSync(token, "tok-1\n");
+  fake("codex", `echo "ran in $PWD with $WERKMEISTER_MCP_TOKEN" >>"${log}"`);
+  try {
+    await openStart(ws, "terminal");
+  } finally {
+    fs.writeFileSync(config, before);
+    fs.rmSync(token);
+  }
+  assert.deepEqual(calls("ran"), [`ran in ${ws} with tok-1`]);
+});
+
 test("linux: a wave start whose tmux is slow to answer counts as opened (SW-1763)", async () => {
   fake("tmux", '[ "$1" = -V ] && exit; exec sleep 60');
   process.env.WERKMEISTER_OPEN_TIMEOUT_MS = "5000";

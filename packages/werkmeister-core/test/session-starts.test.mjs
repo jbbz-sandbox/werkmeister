@@ -54,11 +54,12 @@ after(() => claude.kill());
 function wave(fn, { sessions = 2, budget = "" } = {}) {
   return withSandboxHome(
     async (home) => {
-      const bin = path.join(home, "bin");
+      // childEnv puts this folder first on PATH, before a real ps or lsof in /usr/bin.
+      const bin = path.join(process.env.HOME, ".local", "bin");
       const log = path.join(home, "opened.log");
       const procs = path.join(home, "procs");
       const cwds = path.join(home, "cwds");
-      fs.mkdirSync(bin);
+      fs.mkdirSync(bin, { recursive: true });
       for (const f of [log, procs, cwds]) fs.writeFileSync(f, "");
       const stub = (name, body) =>
         fs.writeFileSync(path.join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
@@ -341,6 +342,19 @@ test("a session opened by hand and left at the trust prompt is never followed by
     assert.equal((await w.states()).a, "starting: its window closed before the session began");
     for (const ms of [2 * MIN, 20 * MIN]) await w.pass(ms);
     assert.deepEqual(w.opened(), []);
+  }));
+
+test("a session reopened after its window closed reads started, with no old reason", () =>
+  wave(async (w) => {
+    w.ws("a");
+    await w.add(["a"]);
+    w.trustPrompt("a");
+    await w.pass(0);
+    w.trustPrompt(null);
+    await w.pass(30 * S);
+    w.begin("a");
+    await w.pass(45 * S);
+    assert.equal((await w.states()).a, "started: ");
   }));
 
 test("no session after 60 s reads not confirmed", () =>

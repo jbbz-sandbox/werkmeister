@@ -4551,11 +4551,10 @@ export async function openStart(
   await fs.mkdir(scripts, { recursive: true, mode: 0o700 });
   // `mode` applies only to a new file.
   await fs.rm(file, { force: true });
-  await fs.writeFile(
-    file,
-    `#!/bin/bash\nrm -f -- "$0"\ncd ${shellQuote(dir)} && exec ${command}\n`,
-    { mode: 0o700 },
-  );
+  // No `exec`: codex's command begins with an assignment, which `exec` would read as the program.
+  await fs.writeFile(file, `#!/bin/bash\nrm -f -- "$0"\ncd ${shellQuote(dir)} && ${command}\n`, {
+    mode: 0o700,
+  });
   try {
     if (platform !== "darwin")
       return { where, attach: await openTmuxRunning(shellQuote(file), name) };

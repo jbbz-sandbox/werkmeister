@@ -199,7 +199,8 @@ async function look(e: SessionStart, now: number, platform: NodeJS.Platform): Pr
   }
   const live = await sessionLive(e.workspace);
   if (live?.startsWith("session ")) {
-    if (e.state !== "starting") e.reason = "";
+    // Where it opened ("in Terminal") stays true; any other reason is over.
+    if (!e.reason.startsWith("in ")) e.reason = "";
     e.state = "started";
   } else if (live) {
     e.state = "needs-person";
