@@ -71,12 +71,18 @@ const { focusSessionTerminal, registerClaudeUriHandler, startWorkTerminal } = aw
 registerClaudeUriHandler();
 const { disposeTerminals } = await import("../out/terminal.js");
 
-/** A tmux with one session of this name; like the real one it takes `=name` as an exact match. */
-function fakeTmux(session) {
+/**
+ * A tmux with one session of this name; like the real one it takes `=name` as an exact match, and `=name:` where the
+ * target is a pane. *pids* are the session's panes and attached clients; without them, listing those fails.
+ */
+function fakeTmux(session, pids) {
+  const list = pids
+    ? `case "$*" in "list-panes -s -t =${session}: "*) printf '%s\\n' ${pids.join(" ")}; exit 0;; esac\n`
+    : "";
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(
     path.join(bin, "tmux"),
-    `#!/bin/sh\necho "$*" >>"${t}/calls.log"\n[ "$*" = "has-session -t =${session}" ] && exit 0\necho "can't find session" >&2\nexit 1\n`,
+    `#!/bin/sh\necho "$*" >>"${t}/calls.log"\n[ "$*" = "has-session -t =${session}" ] && exit 0\n${list}echo "can't find session" >&2\nexit 1\n`,
     { mode: 0o755 },
   );
 }
@@ -434,6 +440,184 @@ test("resume link for another session than tmux's: the warning comes only when t
   await vscodeWindow.open(resumeLink.replace("s-1", "s-2"));
   assert.deepEqual(sent(), [["tmux attach -t '=sw-1_my_ws'"]]);
   assert.deepEqual(vscodeWindow.warnings, []);
+});
+
+// SW-1748: two session records in one workspace.
+
+const LONG_AGO = new Date(Date.now() - 25 * 60 * 60_000).toISOString();
+const silent = { status: "busy", at: LONG_AGO, last: LONG_AGO };
+
+test("the session asked for is in tmux and another's tab is open: a new tab attaches, with no warning", async () => {
+  fakeTmux("sw-1_my_ws", [300]);
+  recordSession();
+  recordSession("s-2", 300);
+  fakePs([process.pid, SHELL, "claude"], [400, 1, "tmux new-session -d"], [300, 400, "claude"]);
+  const tab = openTab();
+  await vscodeWindow.open(resumeLink.replace("s-1", "s-2"));
+  assert.equal(tab.shown, 0);
+  assert.deepEqual(sent(), [[], ["tmux attach -t '=sw-1_my_ws'"]]);
+  assert.deepEqual(vscodeWindow.warnings, []);
+});
+
+test("the session asked for is in tmux and a tab is attached to it: that tab is shown, with no warning", async () => {
+  fakeTmux("sw-1_my_ws", [300, 200]);
+  recordSession();
+  recordSession("s-2", 300);
+  fakePs(
+    [process.pid, SHELL, "claude"],
+    [400, 1, "tmux new-session -d"],
+    [300, 400, "claude"],
+    [200, 102, "tmux attach"],
+  );
+  const tab = openTab();
+  const attached = openTab("zsh", { processId: Promise.resolve(102) });
+  await vscodeWindow.open(resumeLink.replace("s-1", "s-2"));
+  assert.deepEqual([tab.shown, attached.shown], [0, 1]);
+  assert.equal(vscodeWindow.terminals.length, 2);
+  assert.deepEqual(vscodeWindow.warnings, []);
+});
+
+test("two quick resume links for a session in tmux open one terminal", async () => {
+  fakeTmux("sw-1_my_ws", [300]);
+  recordSession();
+  recordSession("s-2", 300);
+  fakePs([process.pid, SHELL, "claude"], [400, 1, "tmux new-session -d"], [300, 400, "claude"]);
+  const tab = openTab();
+  const link = resumeLink.replace("s-1", "s-2");
+  await Promise.all([vscodeWindow.open(link), vscodeWindow.open(link)]);
+  assert.equal(tab.shown, 0);
+  assert.deepEqual(sent(), [[], ["tmux attach -t '=sw-1_my_ws'"]]);
+});
+
+test("a tab whose attach to the asked session's tmux just ended is not shown: a new one attaches", async () => {
+  fakeTmux("sw-1_my_ws", [300]);
+  recordSession("s-2", 300);
+  fakePs([400, 1, "tmux new-session -d"], [300, 400, "claude"]);
+  const link = resumeLink.replace("s-1", "s-2");
+  await vscodeWindow.open(link);
+  vscodeWindow.terminals[0].exitStatus = { code: 1 };
+  await vscodeWindow.open(link);
+  assert.equal(vscodeWindow.terminals[0].shown, 1);
+  assert.equal(vscodeWindow.terminals.length, 2);
+});
+
+test("another workspace's tab, just opened, is not taken for the one attaching to the asked session", async () => {
+  fakeTmux("sw-1_my_ws", [300]);
+  recordSession("s-2", 300);
+  fakePs([400, 1, "tmux new-session -d"], [300, 400, "claude"]);
+  const other = { name: "sw-9-other", path: path.join(t, "sw-9-other") };
+  fs.mkdirSync(other.path);
+  await focusSessionTerminal(other);
+  await vscodeWindow.open(resumeLink.replace("s-1", "s-2"));
+  assert.deepEqual(sent(), [["claude --continue"], ["tmux attach -t '=sw-1_my_ws'"]]);
+});
+
+test("the tab attached to the asked session's tmux also holds another session: no warning", async () => {
+  fakeTmux("sw-1_my_ws", [300, 200]);
+  recordSession();
+  recordSession("s-2", 300);
+  fakePs(
+    [process.pid, SHELL, "claude"],
+    [400, 1, "tmux new-session -d"],
+    [300, 400, "claude"],
+    [200, SHELL, "tmux attach"],
+  );
+  const tab = openTab();
+  await vscodeWindow.open(resumeLink.replace("s-1", "s-2"));
+  assert.equal(tab.shown, 1);
+  assert.deepEqual(vscodeWindow.warnings, []);
+});
+
+test("the asked session crashed and vim in tmux has its pid: the other's tab, and a warning", async () => {
+  fakeTmux("sw-1_my_ws", [300]);
+  recordSession();
+  recordSession("s-2", 300);
+  fakePs([process.pid, SHELL, "claude"], [400, 1, "tmux new-session -d"], [300, 400, "vim"]);
+  const tab = openTab();
+  await vscodeWindow.open(resumeLink.replace("s-1", "s-2"));
+  assert.equal(tab.shown, 1);
+  assert.match(vscodeWindow.warnings.join(), /so session s-2 was not opened\./);
+});
+
+test("ps can't list processes: whether the tab shown runs another session is unknown, so no warning", async () => {
+  recordSession();
+  stub("ps", 'case "$*" in *comm=*) echo claude;; *) exit 1;; esac');
+  const tab = openTab(ws.name, { processId: Promise.resolve(process.pid) });
+  await vscodeWindow.open(resumeLink.replace("s-1", "s-2"));
+  assert.equal(tab.shown, 1);
+  assert.deepEqual(vscodeWindow.warnings, []);
+});
+
+for (const [when, pids] of [
+  ["in some other tmux session", [500]],
+  ["in tmux, which can't list its panes", undefined],
+])
+  test(`the session asked for is ${when}: the other's tab, and a warning`, async () => {
+    fakeTmux("sw-1_my_ws", pids);
+    recordSession();
+    recordSession("s-2", 300);
+    fakePs([process.pid, SHELL, "claude"], [400, 1, "tmux new-session -d"], [300, 400, "claude"]);
+    const tab = openTab();
+    await vscodeWindow.open(resumeLink.replace("s-1", "s-2"));
+    assert.match(tmuxCalls(), /^list-panes /m);
+    assert.equal(tab.shown, 1);
+    assert.match(vscodeWindow.warnings.join(), /so session s-2 was not opened\./);
+  });
+
+test("the tab shown runs another session, busy but silent for a day: a warning says so", async () => {
+  recordSession("s-1", process.pid, silent);
+  fakePs([process.pid, SHELL, "claude"]);
+  const tab = openTab();
+  await vscodeWindow.open(resumeLink.replace("s-1", "s-2"));
+  assert.equal(tab.shown, 1);
+  assert.match(vscodeWindow.warnings.join(), /so session s-2 was not opened\./);
+});
+
+test("the session asked for is busy but silent for a day: its own tab is shown", async () => {
+  recordSession();
+  recordSession("s-2", 300, silent);
+  fakePs([process.pid, SHELL, "claude"], [300, 102, "claude"]);
+  const first = openTab();
+  const second = openTab(ws.name, { processId: Promise.resolve(102) });
+  await vscodeWindow.open(resumeLink.replace("s-1", "s-2"));
+  assert.deepEqual([first.shown, second.shown], [0, 1]);
+  assert.deepEqual(vscodeWindow.warnings, []);
+});
+
+test("another crashed session's pid, reused by a program in the tab shown, brings no warning", async () => {
+  recordSession("s-1", 300);
+  fakePs([300, SHELL, "vim"], [200, SHELL, "claude"]);
+  const table = path.join(t, "ps.txt");
+  stub("ps", `case "$*" in *comm=*) echo vim;; *) /bin/cat '${table}';; esac`);
+  const tab = openTab();
+  await vscodeWindow.open(resumeLink.replace("s-1", "s-2"));
+  assert.equal(tab.shown, 1);
+  assert.deepEqual(vscodeWindow.warnings, []);
+});
+
+test("resume link for another session, with a message: one warning says both, and the message can be copied", async () => {
+  recordSession();
+  fakePs([process.pid, SHELL, "claude"]);
+  const tab = openTab();
+  await vscodeWindow.open(`${resumeLink.replace("s-1", "s-2")}&prompt=go+on`);
+  assert.equal(tab.shown, 1);
+  assert.deepEqual(vscodeWindow.warnings, [
+    `werkmeister: ${ws.name} already has a session running, so session s-2 was not opened and the message was not sent.`,
+  ]);
+  assert.equal(globalThis.copied, "go on");
+});
+
+test("continue link while a session runs: its tab is shown, and only an unsent message brings a warning", async () => {
+  recordSession();
+  fakePs([process.pid, SHELL, "claude"]);
+  const tab = openTab();
+  const link = `${URI}/claude?${q}&mode=continue`;
+  await vscodeWindow.open(link);
+  assert.equal(tab.shown, 1);
+  assert.deepEqual(vscodeWindow.warnings, []);
+  await vscodeWindow.open(`${link}&prompt=go+on`);
+  assert.deepEqual(sent(), [[]]);
+  assert.match(vscodeWindow.warnings.join(), /running, so the message was not sent\./);
 });
 
 test("resume link while a session of unknown id runs: it may be that one, so nothing says it was not opened", async () => {

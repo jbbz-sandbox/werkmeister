@@ -10,6 +10,7 @@ import {
   sessionLive,
   startArgs,
   tmuxAttachCommand,
+  tmuxSessionPids,
 } from "werkmeister-core";
 import { readSessions, sessionHolder } from "werkmeister-core/agent_state";
 import { sessionsFull } from "werkmeister-core/budget_status";
@@ -30,14 +31,19 @@ export function openClaudeTerminal(ws: { name: string; path: string }, command: 
     iconPath: new vscode.ThemeIcon("terminal"),
   });
   trackSessionTerminal(term, ws.path);
-  launchedAt.set(term, Date.now());
+  launched.set(term, { at: Date.now(), command });
   term.sendText(command, true);
   term.show();
 }
 
-/** When each session terminal was opened: until its shell has started the command, it looks like one whose session exited. */
-const launchedAt = new WeakMap<vscode.Terminal, number>();
+/** What each session terminal was opened with: until its shell has started the command, it looks like one whose session exited. */
+const launched = new WeakMap<vscode.Terminal, { at: number; command: string }>();
 const LAUNCH_MS = 15_000;
+/** The command *t* was opened with, while its shell may not have started it yet. */
+const starting = (t: vscode.Terminal) => {
+  const l = launched.get(t);
+  return l && Date.now() - l.at <= LAUNCH_MS ? l.command : undefined;
+};
 
 /** `vscode://jbbz.werkmeister-vscode/…` from werkmeister-core's claude-resume / pr-reconcile (SW-195). */
 export function registerClaudeUriHandler(): vscode.Disposable {
@@ -128,7 +134,8 @@ async function processes(): Promise<{ pid: number; ppid: number; args: string }[
 /**
  * Continue, the card's Open terminal, and the focus and resume links (SW-496): the terminal the workspace's session
  * runs in if this window has it, else a new one attached to its tmux session (SW-1609), else a warning when it runs
- * outside this window, else *command* (Continue) in a new one. With *session*, that session's terminal comes first.
+ * outside this window, else *command* (Continue) in a new one. With *session*, that session's terminal comes first,
+ * or its tmux session when it runs there (SW-1748).
  * "started": *command* was run. Otherwise a session was already running: "other" when it is known not to be *session*.
  */
 export async function focusSessionTerminal(
@@ -137,8 +144,10 @@ export async function focusSessionTerminal(
   session: string | null = null,
 ): Promise<"started" | "running" | "other"> {
   const attach = await tmuxAttachCommand(ws.name);
+  const tmuxPids = session && attach ? await tmuxSessionPids(ws.name) : [];
   const holder = sessionHolder(ws.path, null);
-  const records = readSessions(ws.path);
+  // As of 0, so none is left out for its age: a session silent for a day may still run, and `ps` says so below.
+  const records = readSessions(ws.path, 0);
   const askedPid = session ? records[session]?.pid : undefined;
   // shortcut: core's `ps` and `lsof` may hang for minutes, so past 5 s a session with no record counts as none;
   // give the search its own timeout in core if a second session ever starts that way.
@@ -157,30 +166,38 @@ export async function focusSessionTerminal(
   // No await from here on: a second press must find the terminal the first one opened.
   const parents = new Map(ps?.map((p) => [p.pid, p.ppid]));
   // Any depth: `exec claude` is the tab's own process, and npm's `codex` runs under `node` under the shell.
-  const runsIn = (t: vscode.Terminal, pid: number) => {
-    const shell = shells.get(t);
-    for (let p: number | undefined = pid; p && shell; p = parents.get(p))
-      if (p === shell) return true;
+  const under = (pid: number, root: number | undefined) => {
+    for (let p: number | undefined = pid; p && root; p = parents.get(p))
+      if (p === root) return true;
     return false;
   };
+  const runsIn = (t: vscode.Terminal, pid: number) => under(pid, shells.get(t));
   const idle = (t: vscode.Terminal) =>
     ps !== null &&
     shells.get(t) !== undefined &&
-    Date.now() - (launchedAt.get(t) ?? 0) > LAUNCH_MS &&
+    starting(t) === undefined &&
     !ps.some((p) => SESSION_PROGRAM.test(p.args) && runsIn(t, p.pid));
   const all = vscode.window.terminals;
   // A crashed session's pid may belong to another program by now. Undefined when `ps` failed.
-  const askedRuns = ps?.some((p) => p.pid === askedPid && SESSION_PROGRAM.test(p.args));
+  const runs = (pid: number | undefined) =>
+    ps?.some((p) => p.pid === pid && SESSION_PROGRAM.test(p.args));
+  const askedRuns = runs(askedPid);
   const asked = all.find((t) => askedPid && askedRuns && runsIn(t, askedPid));
+  const askedInTmux = askedPid && askedRuns && tmuxPids.some((p) => under(askedPid, p));
   const held = all.find((t) => holder && runsIn(t, holder.pid));
-  const open =
-    asked ??
-    held ??
-    liveSessionTerminal(all, ws.name, harnessIdOf(ws.path), idle) ??
-    // A session whose hook recorded no pid; the cwd needs shell integration.
-    (live && !holder
-      ? all.find((t) => t.shellIntegration?.cwd?.fsPath === ws.path && !idle(t))
-      : undefined);
+  const open = askedInTmux
+    ? all.find(
+        (t) =>
+          t.exitStatus === undefined &&
+          (starting(t) === attach || tmuxPids.some((p) => runsIn(t, p))),
+      )
+    : (asked ??
+      held ??
+      liveSessionTerminal(all, ws.name, harnessIdOf(ws.path), idle) ??
+      // A session whose hook recorded no pid; the cwd needs shell integration.
+      (live && !holder
+        ? all.find((t) => t.shellIntegration?.cwd?.fsPath === ws.path && !idle(t))
+        : undefined));
   if (open) open.show();
   else if (attach) openClaudeTerminal(ws, attach);
   else if (live)
@@ -191,10 +208,12 @@ export async function focusSessionTerminal(
     openClaudeTerminal(ws, command);
     return "started";
   }
-  if (!session || asked) return "running";
+  if (!session || asked || askedInTmux) return "running";
   // Only what is known: a tab with no recorded session may run *session*, and so may tmux or another window.
   const other = open
-    ? Object.entries(records).some(([id, r]) => id !== session && r.pid && runsIn(open, r.pid))
+    ? Object.entries(records).some(
+        ([id, r]) => id !== session && r.pid && runs(r.pid) && runsIn(open, r.pid),
+      )
     : holder && holder.id !== session && (!askedPid || askedRuns === false);
   return other ? "other" : "running";
 }
