@@ -3,6 +3,7 @@
 import * as path from "node:path";
 
 import { getReposRoot } from "./config.js";
+import { baseMoved } from "./pr_base_moved.js";
 import { AFTER_REVIEW, mergesFromBase } from "./pr_common.js";
 import { type Deps, defaultDeps } from "./pr_deps.js";
 import { releaseHold } from "./pr_hold.js";
@@ -99,22 +100,26 @@ export async function pushPrs(
   let ok = true;
   for (const f of files) {
     let sha = "";
-    const line = await pushOne(ws, all, f, deps, (head) => {
+    let baseNews = async () => "";
+    const line = await pushOne(ws, all, f, deps, (head, moved) => {
       sha = head;
+      baseNews = moved;
     });
     if (line.startsWith("refused") || line.startsWith("failed")) ok = false;
     lines.push(`${f.stem}: ${line}`);
     const fixing = reason(f.fm["fixing"]);
-    if (!fixing) continue;
     // SW-1696: only a push that moved the branch can have put the fix `pr hold` waits for on the PR.
-    if (line.startsWith("pushed")) {
+    if (fixing && line.startsWith("pushed")) {
       const held = await releaseHold(ws, f, deps.run, { sha, sleep: deps.sleep });
       lines.push(`${f.stem}: ${held.line}`);
       if (!held.ok) ok = false;
-    } else
+    } else if (fixing)
       lines.push(
         `${f.stem}: still on hold: ${fixing} (if the fix is on the PR: werkmeister pr hold ${f.stem} --done)`,
       );
+    // Last: its fetch can take a minute, and the PR must not stay a draft if the command is stopped in it.
+    const news = await baseNews();
+    if (news) lines.push(`${f.stem}: ${news}`);
   }
   return { ok, lines };
 }
@@ -124,7 +129,7 @@ async function pushOne(
   all: PrFile[],
   f: PrFile,
   given: Deps,
-  onPushed: (sha: string) => void,
+  onPushed: (sha: string, moved: () => Promise<string>) => void,
 ): Promise<string> {
   const stray = strayFile(ws, f);
   if (stray) return `refused: ${stray}`;
@@ -190,7 +195,7 @@ async function pushOne(
     branch,
   );
   if (push.code) return `failed: ${(push.stderr || push.stdout).trim()}`;
-  onPushed(pushed);
+  onPushed(pushed, () => baseMoved(dir, base, deps.run));
   if (check)
     return `pushed ${branch} (lease ${lease.slice(0, 12)}); ${AFTER_REVIEW}, rerun the gate's tests`;
   const swapped = strayFile(ws, f);
