@@ -52,10 +52,11 @@ function printStarts(starts: SessionStarts | null): void {
   if (!entries.length) return;
   console.log(`Wave starts${paused ? " (paused)" : ""}:`);
   for (const [i, e] of entries.entries()) {
-    const where = e.state === "starting" || e.state === "started";
+    // `needs-person` has the command in its reason.
+    const opened = ["starting", "started", "not-confirmed"].includes(e.state);
     const why = e.reason && (e.reason.startsWith("in ") ? ` ${e.reason}` : `: ${e.reason}`);
     const cap = e.state === "waiting" && e.cap !== null ? ` (cap ${e.cap || "off"})` : "";
-    const attach = where && e.attach ? `  attach: ${e.attach}` : "";
+    const attach = opened && e.attach ? `  attach: ${e.attach}` : "";
     console.log(
       `  ${i + 1}. ${path.basename(e.workspace)}  ${START_LABEL[e.state]}${why}${cap}${attach}`,
     );

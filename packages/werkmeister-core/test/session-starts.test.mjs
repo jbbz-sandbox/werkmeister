@@ -25,7 +25,8 @@ const S = 1000;
 const MIN = 60 * S;
 const READ_DECISIONS =
   "Read `.werkmeister/next-wave-decisions.txt` before you start, and ask the person about each decision in it.";
-const RUN = { encoding: "utf8", timeout: 20_000 };
+// Loading dist alone took 25 s on a slow disk; only a hang takes longer than this.
+const RUN = { encoding: "utf8", timeout: 60_000 };
 const PS = execFileSync("sh", ["-c", "command -v ps"], RUN).trim();
 const MODULE = JSON.stringify(path.resolve(import.meta.dirname, "../dist/session_starts.js"));
 /** Run *code* in a process of its own, with the list's functions as `m`. */
@@ -903,6 +904,23 @@ test("a compose.yml that is a pipe or an endless device doesn't stop the daemon"
     elsewhere('await m.startsPass(Date.now(), "darwin")');
     assert.deepEqual(w.opened(), ["a", "b"]);
   }));
+
+for (const file of ["package-lock.json", "pnpm-lock.yaml", ".turbo/.werkmeister-install-hash"])
+  test(`a pipe as the install's ${file} doesn't stop the daemon`, () =>
+    wave(async (w) => {
+      const dir = w.ws("a");
+      const tree = path.join(dir, "code");
+      fs.writeFileSync(
+        path.join(dir, "compose.yml"),
+        `services:\n  install:\n    image: node:22\n    labels: { com.werkmeister.role: setup }\n    volumes: ["${tree}:/app"]\n`,
+      );
+      fs.mkdirSync(path.join(tree, ".turbo"), { recursive: true });
+      execFileSync("/usr/bin/mkfifo", [path.join(tree, file)], RUN);
+      await w.add(["a"]);
+      // In a process of its own, as above.
+      elsewhere('await m.startsPass(Date.now(), "darwin")');
+      assert.deepEqual(w.opened(), ["a"]);
+    }));
 
 test("a VS Code that is slow to open counts as opened, and one that can't be looked up opens Terminal", () =>
   wave(async (w) => {

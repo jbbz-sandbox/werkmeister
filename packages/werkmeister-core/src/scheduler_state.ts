@@ -680,21 +680,27 @@ export async function waitForSetupLoad(
 
 type ComposeService = Record<string, any>;
 
+/** A file a container can write: throws on a pipe or a device, which would hang the daemon. */
+function readRegular(file: string): Buffer {
+  // Without O_NONBLOCK, opening a pipe waits for a writer.
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  try {
+    if (!fs.fstatSync(fd).isFile()) throw new Error(`${file} is not a regular file`);
+    return fs.readFileSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 export function composeServices(
   workspace: string,
   composePath = path.join(workspace, COMPOSE_FILE),
 ): Record<string, ComposeService> {
-  let fd: number | undefined;
   try {
-    // A container can write this file. Without O_NONBLOCK, opening a pipe waits for a writer and hangs the daemon.
-    fd = fs.openSync(composePath, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
-    if (!fs.fstatSync(fd).isFile()) return {};
-    const doc = YAML.parse(fs.readFileSync(fd, "utf8"));
+    const doc = YAML.parse(readRegular(composePath).toString("utf8"));
     return isDict(doc?.services) ? (doc.services as Record<string, ComposeService>) : {};
   } catch {
     return {};
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 
@@ -772,7 +778,7 @@ function installStamped(svc: ComposeService | undefined): boolean {
   const lock = Buffer.concat(
     ["package-lock.json", "pnpm-lock.yaml"].flatMap((f) => {
       try {
-        return [fs.readFileSync(path.join(wt, f))];
+        return [readRegular(path.join(wt, f))];
       } catch {
         return [];
       }
@@ -780,9 +786,8 @@ function installStamped(svc: ComposeService | undefined): boolean {
   );
   const want = `${createHash("sha256").update(lock).digest("hex")} v${major}`;
   try {
-    return (
-      fs.readFileSync(path.join(wt, ".turbo/.werkmeister-install-hash"), "utf8").trim() === want
-    );
+    const stamp = readRegular(path.join(wt, ".turbo/.werkmeister-install-hash"));
+    return stamp.toString("utf8").trim() === want;
   } catch {
     return false;
   }
