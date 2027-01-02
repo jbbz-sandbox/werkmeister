@@ -9,6 +9,7 @@ import * as path from "node:path";
 import { ciNeverStarted, startCiCommands } from "./ci_start.js";
 import { refuseAppToken } from "./github_app.js";
 import { issueRefsOf } from "./issue_tracker.js";
+import { gateRunning } from "./lifecycle.js";
 import { currentLogger } from "./logger.js";
 import { queuePositions } from "./merge_queue.js";
 import { metricsPath, recordEvent, runTag } from "./metrics.js";
@@ -283,7 +284,12 @@ async function refreshPrStatusLocked(
   const moved = await moveIssueForPrs(ws, seen, deps);
   if (moved) lines.push(`issue ${moved}`);
   if (seen.merged.length || seen.shipped.length)
-    lines.push(await deps.stop(ws, "a PR status check that found the PR merged or shipped"));
+    // SW-1795: what the gate leaves up, the idle reaper stops.
+    lines.push(
+      gateRunning(ws)
+        ? "containers left up: a gate is running in this workspace"
+        : await deps.stop(ws, "a PR status check that found the PR merged or shipped"),
+    );
   if (changed.length)
     lines.push((await deps.commitRecord(ws, "chore: record PR status", changed)).message);
   return { lines, changed: changed.length > 0, views };

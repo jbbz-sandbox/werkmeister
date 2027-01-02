@@ -1475,6 +1475,10 @@ function mtimeMs(p: string): number | null {
   }
 }
 
+/** Whether a gate is running in *workspaceRoot*: stopping its containers now would fail its rows. */
+export const gateRunning = (workspaceRoot: string): boolean =>
+  Date.now() - (mtimeMs(gateRunningMarker(workspaceRoot)) ?? 0) < GATE_STALE_MS;
+
 const LABEL_WORKDIR = "com.docker.compose.project.working_dir";
 
 /** Running feature containers grouped by feature; null when docker cannot be read. */
@@ -1606,7 +1610,7 @@ export function idleStopFeature(input: IdleStopInput): string | null {
   if (handedOverFrom(workspaceRoot, sessionId)) return null;
   if (otherLiveSessions(workspaceRoot, sessionId).length) return null;
   // SW-1603: a detached gate outlives its session. What it leaves up when it ends, the idle reaper stops.
-  if (Date.now() - (mtimeMs(gateRunningMarker(workspaceRoot)) ?? 0) < GATE_STALE_MS) return null;
+  if (gateRunning(workspaceRoot)) return null;
   // A live whole-feature wait: its containers are already stopped, and a plain stop would drop the queued
   // start (SW-1017, SW-1033). A left-over waiting.json (out of the queue) does not hold the stop.
   const w = readWaiting(workspaceRoot);
