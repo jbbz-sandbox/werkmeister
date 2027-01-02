@@ -53,7 +53,7 @@ function printStarts(starts: SessionStarts | null): void {
   console.log(`Wave starts${paused ? " (paused)" : ""}:`);
   for (const [i, e] of entries.entries()) {
     const where = e.state === "starting" || e.state === "started";
-    const why = e.reason && (where ? ` ${e.reason}` : `: ${e.reason}`);
+    const why = e.reason && (e.reason.startsWith("in ") ? ` ${e.reason}` : `: ${e.reason}`);
     const cap = e.state === "waiting" && e.cap !== null ? ` (cap ${e.cap || "off"})` : "";
     const attach = where && e.attach ? `  attach: ${e.attach}` : "";
     console.log(

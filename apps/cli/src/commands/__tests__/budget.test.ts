@@ -141,12 +141,14 @@ it("budget status lists the wave starts with their reasons (SW-1763)", async () 
     start("sw-2", "needs-person", "open but hasn't begun"),
     start("sw-3", "waiting", "sessions 3 of 3", { cap: 3 }),
     start("sw-4", "waiting", "after sw-3", { cap: 0 }),
+    start("sw-5", "starting", "its window closed before the session began"),
   ];
   const lines = [
     "  1. sw-1  started in tmux  attach: tmux attach -t '=sw-1'",
     "  2. sw-2  needs a person: open but hasn't begun",
     "  3. sw-3  waiting: sessions 3 of 3 (cap 3)",
     "  4. sw-4  waiting: after sw-3 (cap off)",
+    "  5. sw-5  starting: its window closed before the session began",
   ];
   try {
     expect(await block()).toBeUndefined();

@@ -895,7 +895,16 @@ test("conversation text reaches no file, no daemon output and no error reply", a
     .filter((f) => f.isFile())
     .map((f) => path.join(f.parentPath, f.name));
   assert.ok(files.some((f) => f.endsWith("mcp-token")));
-  for (const f of files) assert.ok(!fs.readFileSync(f, "utf8").includes(marker), f);
+  for (const f of files) {
+    let text = "";
+    try {
+      text = fs.readFileSync(f, "utf8");
+    } catch (e) {
+      // The daemon's check of the wave starts makes and removes lock files meanwhile.
+      if (e.code !== "ENOENT") throw e;
+    }
+    assert.ok(!text.includes(marker), f);
+  }
 });
 
 /** The first event of `GET /api/events/stream`, then hangs up. */
