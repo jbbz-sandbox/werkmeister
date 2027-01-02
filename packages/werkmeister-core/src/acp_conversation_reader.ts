@@ -97,6 +97,10 @@ export class ConversationReader {
     const sessionId = str(msg.params?.["sessionId"]);
     if (msg.method === undefined) {
       if (id) this.answered(id, msg);
+    } else if (msg.method === "$/cancel_request") {
+      // A withdrawn permission request: the client may never answer it.
+      const asked = key(msg.params?.["requestId"] as Rpc["id"]);
+      if (asked) this.permissionAnswered(asked, msg);
     } else if (!sessionId) return;
     else if (msg.method === "session/update")
       this.onUpdate(sessionId, fieldsOf(msg.params?.["update"]));
