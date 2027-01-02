@@ -136,7 +136,8 @@
     "./worktrees": "./dist/worktrees.js"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "node prune-dist.mjs && tsc",
+    "prune-dist": "node prune-dist.mjs",
     "typecheck": "tsc --noEmit",
     "docs:links": "typedoc",
     "docs:sdk": "node ../../scripts/format-examples.mjs --check && typedoc --options typedoc.sdk.json",
