@@ -14,6 +14,14 @@
       // SW-1548: a container's safe.directory grant comes in these; without it the stamp is empty.
       "passThroughEnv": ["GIT_CONFIG_*"]
     },
+    // SW-1785: a cache hit replays dist/** over what is there and skips the build script, so the prune is its own uncached task.
+    "werkmeister-core#prune-dist": {
+      "cache": false
+    },
+    "werkmeister-core#build": {
+      "dependsOn": ["^build", "prune-dist"],
+      "outputs": ["dist/**"]
+    },
     "typecheck": {
       "dependsOn": ["^build"]
     },

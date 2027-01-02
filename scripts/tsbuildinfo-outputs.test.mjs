@@ -56,3 +56,13 @@ test("core and MCP typecheck depend on their own build", () => {
     'apps/werkmeister-mcp/turbo.json: typecheck must dependOn "build"',
   );
 });
+
+// SW-1785: a cache hit skips the build script, so without this a deleted source's output survives the replay.
+test("core's build prunes dist/ first, even on a cache hit", () => {
+  const { tasks } = readJsonc(join(root, "turbo.json"));
+  const { scripts } = readJsonc(join(root, "packages/werkmeister-core/package.json"));
+  assert.ok(tasks["werkmeister-core#build"]?.dependsOn?.includes("prune-dist"));
+  assert.ok(tasks["werkmeister-core#build"].outputs.includes("dist/**"));
+  assert.equal(tasks["werkmeister-core#prune-dist"]?.cache, false);
+  assert.ok(scripts["prune-dist"]);
+});
