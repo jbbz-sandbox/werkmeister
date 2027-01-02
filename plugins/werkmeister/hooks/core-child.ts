@@ -107,6 +107,8 @@ try {
     'start-args': () => core.startArgs(args.path),
     // A core older than SW-1485 has no session limit: no warning.
     'sessions-full': async () => (await core.sessionsFull?.(args.path)) ?? null,
+    // A core older than SW-1763 has no list of wave starts.
+    'session-starts': async () => (await core.sessionStarts?.()) ?? null,
     'pr-status': async () => ({ command: (await core.refreshPrStatus(args.path)).lines.join('\\n') || 'no PR files' }),
     // A core older than SW-272 has neither push call: the 10-minute pass alone then, as before.
     'pr-watch': async () => ({ ...(await core.watchPrs({ desktop: true })), pushDir: core.prPushDir?.() ?? null }),
@@ -209,6 +211,7 @@ export const POLLED = new Set([
   "restore-resume-nudge",
   "pr-watch",
   "pr-push",
+  "session-starts",
 ]);
 
 /** The argv `startCoreChild` spawns; the serve test runs this same array, so a broken one fails it (SW-1306). */

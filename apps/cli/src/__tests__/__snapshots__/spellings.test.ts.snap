@@ -1,5 +1,16 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`command spellings > ["budget","starts","add","sw-1","sw-2","--cap","0"] 1`] = `
+{
+  "action": "add",
+  "cap": 0,
+  "workspaces": [
+    "sw-1",
+    "sw-2",
+  ],
+}
+`;
+
 exports[`command spellings > ["cache","prune","pnpm","--dry-run"] 1`] = `
 {
   "action": "prune",

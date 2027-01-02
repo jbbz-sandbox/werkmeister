@@ -41,6 +41,13 @@ test("claude URI: mode from the session, prompt only when given, query-encoded",
   );
 });
 
+test("claude URI: remote_control=1 when asked for (SW-1763)", () => {
+  assert.equal(
+    claudeLaunchUri({ workspace: "ws-1", sessionId: null, prompt: "go", remoteControl: true }),
+    "vscode://jbbz.werkmeister-vscode/claude?workspace=ws-1&mode=new&remote_control=1&prompt=go",
+  );
+});
+
 test("reconcile URI carries the slug", () => {
   assert.equal(
     reconcileLaunchUri("my-repo-42"),

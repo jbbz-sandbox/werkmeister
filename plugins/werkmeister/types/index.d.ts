@@ -144,6 +144,18 @@ export type InterceptsSnapshot = {
   remote_services: string[];
 };
 
+/** The wave sessions the daemon still has to open: the fields the pane draws of werkmeister-core's `SessionStarts` (SW-1763). */
+export type SessionStarts = {
+  paused: boolean;
+  checked_at: number | null;
+  added_at: number | null;
+  entries: {
+    workspace: string;
+    state: "waiting" | "starting" | "needs-person" | "not-confirmed" | "started" | "failed";
+    reason: string;
+  }[];
+};
+
 /** One field of the Create tab's form, from the RJSF bundle getFormSchema builds. */
 export type FormField = {
   key: string;
@@ -206,6 +218,8 @@ declare module "claude-code" {
       resources: WorkspaceResources | null;
       /** The last intercept read; null when it failed or timed out. */
       intercepts: InterceptsSnapshot | null;
+      /** The last read of the wave starts; null when it failed or core is older than SW-1763. */
+      starts: SessionStarts | null;
       /** The configured issue tracker's sign-in check; null until checked or if the check failed. */
       tracker: { ok: boolean; reason?: string; fix: string } | null;
       /** Each workspace's repo PRs by workspace name; unset before the first poll (cards say `loading…`), refreshed slower than rows, as each is a `gh` call. */

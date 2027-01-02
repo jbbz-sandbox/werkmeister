@@ -17,7 +17,12 @@ fs.writeFileSync(path.join(ws, ".env"), "FEATURE=f1\n");
 
 process.env.WERKMEISTER_WORKSPACES_ROOT = path.join(t, "features");
 process.env.HOME = t;
-const { followLogsInTerminal, resumeClaudeInTerminal } = await import("../dist/sandbox.js");
+// It wins over HOME, so openStart would write in the real home.
+delete process.env.WERKMEISTER_CONFIG_FILE;
+const { followLogsInTerminal, openStart, resumeClaudeInTerminal } = await import(
+  "../dist/sandbox.js"
+);
+const { tmuxSessionName } = await import("../dist/tmux_command.js");
 
 const setPlatform = (value) => Object.defineProperty(process, "platform", { value });
 function fake(name, body) {
@@ -69,6 +74,69 @@ for (const launcher of ["terminal", "vscode"])
     assert.deepEqual(calls("ran"), [`ran in ${ws} [unset /p]`]);
     assert.deepEqual([...calls("osascript"), ...calls("open")], []);
   });
+
+const startFiles = () => fs.readdirSync(path.join(t, ".werkmeister", "scheduler", "starts"));
+
+test("linux: a wave start runs in tmux with Remote Control, and leaves no prompt behind (SW-1763)", async () => {
+  const config = path.join(ws, ".werkmeister", "workspace.yml");
+  const before = fs.readFileSync(config, "utf8");
+  // Over tmux's 16 KB limit on a command.
+  const model = `it's "$HOME" ${"x".repeat(20_000)} end`;
+  fs.writeFileSync(config, `${before}model: ${JSON.stringify(model)}\n`);
+  try {
+    assert.deepEqual(await openStart(ws, "vscode"), {
+      where: "in tmux",
+      attach: "tmux attach -t '=my_ws'",
+    });
+  } finally {
+    fs.writeFileSync(config, before);
+  }
+  const started = calls("claude")[0];
+  assert.match(started, /--remote-control my\.ws /);
+  assert.ok(!started.includes("--resume"), "a new session");
+  assert.match(fs.readFileSync(log, "utf8"), /it's "\$HOME" x{20000} end /);
+  assert.deepEqual(calls("ran"), [`ran in ${ws} [unset /p]`]);
+  assert.deepEqual([...calls("osascript"), ...calls("open")], []);
+  assert.deepEqual(startFiles(), []);
+});
+
+test("linux: a wave start whose tmux is slow to answer counts as opened (SW-1763)", async () => {
+  fake("tmux", '[ "$1" = -V ] && exit; exec sleep 60');
+  process.env.WERKMEISTER_OPEN_TIMEOUT_MS = "5000";
+  try {
+    assert.equal((await openStart(ws, "terminal")).attach, "tmux attach -t '=my_ws'");
+  } finally {
+    delete process.env.WERKMEISTER_OPEN_TIMEOUT_MS;
+  }
+  assert.deepEqual(startFiles(), ["my.ws.command"], "its session may still run it");
+});
+
+test("linux: a tmux that fails or hangs isn't called missing (SW-1763)", async () => {
+  process.env.WERKMEISTER_OPEN_TIMEOUT_MS = "500";
+  try {
+    for (const body of ["exit 1", "exec sleep 60"]) {
+      fake("tmux", body);
+      await assert.rejects(openStart(ws, "terminal"), (e) => {
+        assert.match(e.message, /^Could not open a terminal: .*tmux -V/);
+        assert.doesNotMatch(e.message, /not installed/);
+        return true;
+      });
+    }
+  } finally {
+    delete process.env.WERKMEISTER_OPEN_TIMEOUT_MS;
+  }
+});
+
+test("a tmux session name keeps only letters, digits, _ and - (SW-1763)", () => {
+  // tmux runs #(...) in a session name as a shell command.
+  assert.equal(tmuxSessionName("a.b:c#(touch x)-1_é"), "a_b_c__touch_x_-1__");
+});
+
+test("linux without tmux: a wave start fails with its name, and leaves no prompt behind (SW-1763)", async () => {
+  process.env.PATH = path.join(t, "empty");
+  await assert.rejects(openStart(ws, "terminal"), /tmux is not installed\. Install it/);
+  assert.deepEqual(startFiles(), []);
+});
 
 test("linux: following logs runs in its own tmux session", async () => {
   assert.deepEqual(await followLogsInTerminal("my.ws"), {

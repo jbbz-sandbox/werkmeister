@@ -192,6 +192,7 @@
       "includes": [
         "apps/cli/src/commands/budget.ts",
         "apps/cli/src/commands/budget_fits.ts",
+        "apps/cli/src/commands/budget_starts.ts",
         "apps/cli/src/commands/config.ts",
         "apps/cli/src/commands/daemon.ts",
         "apps/cli/src/commands/detect.ts",

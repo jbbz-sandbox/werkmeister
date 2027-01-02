@@ -22,7 +22,9 @@ import {
   loadBudget,
   readLeases,
   readQueue,
+  readStarts,
   readVmLoad,
+  type SessionStarts,
   sessionsLimit,
   waiters,
 } from "./scheduler_state.js";
@@ -89,14 +91,14 @@ export interface SessionCount {
 }
 
 /** The workspaces labelled `focus`; none when there is no workspaces root yet. */
-async function focusWorkspaces(): Promise<string[]> {
+export async function focusWorkspaces(): Promise<string[]> {
   if (!fs.existsSync(workspacesRoot())) return [];
   // Silent: it warns, once per file, about a stray pr-*.md in any workspace, and stdout may be carrying `--json`.
   const { workspaces } = await withReporter({ emit() {}, passthrough: false }, listWorkspaces);
   return workspaces.filter((w) => w.labels.includes("focus")).map((w) => w.path);
 }
 
-/** The sessions that use a slot, by the rule `internal session-live` gives next-wave's launcher (SW-1651). */
+/** The sessions that use a slot, by the rule `internal session-live` prints (SW-1651). */
 async function slotsUsed(dirs: string[]): Promise<number> {
   const used = await Promise.all(
     // slotFreedBy first: it only reads files, while sessionLive can cost a `ps` and an `lsof`.
@@ -113,6 +115,7 @@ async function slotsUsed(dirs: string[]): Promise<number> {
  *
  * @param dir - The workspace folder, e.g. from {@link resolveWorkspaceDir}.
  * @param limit - The limit to check against instead of `budget.sessions`; 0 means no limit.
+ * @param held - Workspace folders whose session was opened but hasn't appeared yet; each counts as one.
  * @returns The {@link SessionCount} when the limit is reached. Null when there is room or no
  *   limit, and when the start would add no counted session: the workspace isn't labelled
  *   `focus`, its PRs are all open (not a draft) or merged, or it already has a live session.
@@ -128,14 +131,26 @@ async function slotsUsed(dirs: string[]): Promise<number> {
 export async function sessionsFull(
   dir: string,
   limit: number = sessionsLimit(),
+  held: string[] = [],
 ): Promise<SessionCount | null> {
   if (!limit) return null;
   const focus = await focusWorkspaces();
   const real = fs.realpathSync(dir);
   if (!focus.some((d) => fs.realpathSync(d) === real)) return null;
   if ((await slotFreedBy(dir)) || (await sessionLive(dir))) return null;
-  const live = await slotsUsed(focus);
+  // Left out of the count, then added: one that appears between the two reads must not count twice.
+  const live =
+    (await slotsUsed(focus.filter((d) => !held.includes(fs.realpathSync(d))))) + held.length;
   return live >= limit ? { live, limit } : null;
+}
+
+/** The saved wave starts, or null when the file can't be read: the rest of the status still shows. */
+function startsOrNull(): SessionStarts | null {
+  try {
+    return readStarts();
+  } catch {
+    return null;
+  }
 }
 
 export async function budgetStatus() {
@@ -167,6 +182,7 @@ export async function budgetStatus() {
   const json = {
     budget: { memory: n(budget.memory), cpus: n(budget.cpus), preempt: budget.preempt },
     sessions,
+    starts: startsOrNull(),
     host_load: hostLoad,
     docker_silent: silent,
     leases,

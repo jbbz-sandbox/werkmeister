@@ -4399,6 +4399,12 @@ export async function tmuxAttachCommand(name: string): Promise<string | undefine
   }
 }
 
+/** Kept short: the daemon's check of the wave starts waits on these calls while it holds the `starts` lock. */
+const openTimeout = () => ({ timeout: Number(envVar("OPEN_TIMEOUT_MS")) || 30_000 });
+
+/** Whether *e* is a call that {@link openTimeout} ended: the window it asked for may still open. */
+const timedOut = (e: unknown) => (e as { killed?: boolean }).killed === true;
+
 /**
  * Run `script` in a detached tmux session, for hosts without Terminal.app (SW-1580). Returns the command that
  * attaches to it.
@@ -4413,14 +4419,17 @@ async function openTmuxRunning(script: string, name: string): Promise<string> {
     command.unshift("systemd-run", "--user", "--scope", "--quiet");
     for (const k of [DAEMON_SUPERVISOR_ENV, "PORT", "HOST"]) delete env[k];
   }
-  await execFileAsync("tmux", ["-V"]).catch(() => {
+  await execFileAsync("tmux", ["-V"], openTimeout()).catch((e: NodeJS.ErrnoException) => {
     throw new WorkspaceError(
-      "Could not open a terminal: tmux is not installed. Install it (e.g. sudo apt install tmux) and try again.",
+      e.code === "ENOENT"
+        ? "Could not open a terminal: tmux is not installed. Install it (e.g. sudo apt install tmux) and try again."
+        : `Could not open a terminal: ${e.message}`,
     );
   });
   try {
-    await execFileAsync(command[0], command.slice(1), { env });
+    await execFileAsync(command[0], command.slice(1), { env, ...openTimeout() });
   } catch (e) {
+    if (timedOut(e)) return attach;
     const err = e as Error & { stderr?: string };
     const why = err.stderr?.trim() || err.message;
     throw new WorkspaceError(
@@ -4483,6 +4492,83 @@ async function openClaudeSession(
     throw new WorkspaceError(`Could not open VS Code: ${(e as Error).message}`);
   }
   return { launcher };
+}
+
+/**
+ * Open a new session in workspace *dir* with its start prompt and Remote Control on (SW-1763), without waiting for
+ * it to begin. Returns where it opened, and off macOS the tmux command that attaches to it. A window that is slow to
+ * open counts as opened.
+ */
+export async function openStart(
+  dir: string,
+  launcher: Launcher,
+  platform: NodeJS.Platform = process.platform,
+): Promise<{ where: string; attach?: string }> {
+  const name = path.basename(dir);
+  const { background, prompt: start, model } = await startArgs(dir);
+  // The decisions next-wave wants an interactive run to ask about. Never opened here: a pipe would never end, and a
+  // link could pull any file into the prompt.
+  const notes = ".werkmeister/next-wave-decisions.txt";
+  const noted = await fs.lstat(path.join(dir, notes)).then(
+    () => true,
+    (e: NodeJS.ErrnoException) => e.code !== "ENOENT",
+  );
+  const decisions =
+    noted && `Read \`${notes}\` before you start, and ask the person about each decision in it.`;
+  const prompt = [background, start, decisions].filter(Boolean).join("\n\n");
+
+  let where = platform === "darwin" ? "in Terminal" : "in tmux";
+  if (platform === "darwin" && launcher === "vscode") {
+    const running = await execFileAsync("pgrep", ["-ax", "Code"], openTimeout()).then(
+      () => true,
+      () => false,
+    );
+    if (running) {
+      const uri = claudeLaunchUri({
+        workspace: name,
+        sessionId: null,
+        prompt,
+        remoteControl: true,
+      });
+      try {
+        await execFileAsync("open", [uri], openTimeout());
+      } catch (e) {
+        // Not the error's own message: it repeats the command, prompt and all.
+        if (!timedOut(e)) throw new WorkspaceError("Could not open VS Code");
+      }
+      return { where: "in VS Code" };
+    }
+    where = "in Terminal: VS Code wasn't running";
+  }
+
+  // A file, not a command line: Terminal opens only files without macOS's Automation permission, and tmux refuses
+  // a command over 16 KB. It holds the prompt, so only this user can read it and it deletes itself.
+  const scripts = path.join(sandboxHome(), "scheduler", "starts");
+  const file = path.join(scripts, `${name}.command`);
+  const command = harnessFor(dir).resumeCommand(null, model ?? null, prompt, {
+    remoteControl: name,
+  });
+  await fs.mkdir(scripts, { recursive: true, mode: 0o700 });
+  // `mode` applies only to a new file.
+  await fs.rm(file, { force: true });
+  await fs.writeFile(
+    file,
+    `#!/bin/bash\nrm -f -- "$0"\ncd ${shellQuote(dir)} && exec ${command}\n`,
+    { mode: 0o700 },
+  );
+  try {
+    if (platform !== "darwin")
+      return { where, attach: await openTmuxRunning(shellQuote(file), name) };
+    await execFileAsync("open", ["-a", "Terminal", file], openTimeout());
+    return { where };
+  } catch (e) {
+    // The script stays: a window that still opens runs it.
+    if (timedOut(e)) return { where };
+    await fs.rm(file, { force: true });
+    throw e instanceof WorkspaceError
+      ? e
+      : new WorkspaceError(`Could not open Terminal: ${(e as Error).message}`);
+  }
 }
 
 /**

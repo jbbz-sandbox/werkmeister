@@ -46,4 +46,12 @@ budget:
   sessions: 3
 ```
 
-`/next-wave` waits at the limit, and ▶ Start work warns but still starts. `werkmeister budget status` shows `Sessions: 2 of 3`. [Docker resources](../docker-resource-optimization.md#default-budget) says which sessions count.
+`/next-wave` hands its workspaces to the werkmeister daemon, which opens the next session when there is room. It goes on after you close the session that planned the wave. `werkmeister budget status` and the workspaces pane list the sessions still to start and why each one waits. To change that list:
+
+```bash
+werkmeister budget starts pause             # start nothing more; resume goes on
+werkmeister budget starts remove my-feature # take one off
+werkmeister budget starts clear             # drop the whole list
+```
+
+These never close a session that is open. ▶ Start work warns at the limit but still starts. `werkmeister budget status` shows `Sessions: 2 of 3`. [Docker resources](../docker-resource-optimization.md#default-budget) says which sessions count.

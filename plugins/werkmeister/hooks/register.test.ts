@@ -425,11 +425,59 @@ test("workspace data comes from the node child, not an MCP call", async ($, on) 
   ).toEqual([
     `${WS}/intercepts`,
     `${WS}/list-workspaces`,
+    `${WS}/session-starts`,
     `${WS}/tracker-auth`,
     `${WS}/workspace-prs`,
     `${WS}/workspace-resources`,
     `${WS}/workspace-status`,
   ]);
+});
+
+test("the pane lists sessions waiting to start with their reasons (SW-1763)", async ($, on) => {
+  const entry = (name: string, state: string, reason: string) => ({
+    workspace: `/ws/${name}`,
+    state,
+    reason,
+  });
+  const list = {
+    paused: false,
+    checked_at: null as number | null,
+    added_at: null as number | null,
+    entries: [
+      entry("sw-1", "started", "in Terminal"),
+      entry("sw-2", "needs-person", "open but hasn't begun"),
+      entry("sw-3", "waiting", "sessions 3 of 3"),
+    ],
+  };
+  let answer: unknown = list;
+  const w = world(on, stubs({ [`${WS}/session-starts`]: () => ok(answer) }));
+  // The mock clock's time can't be read, so fresh and stale are far on either side of it.
+  // Checked long ago, for the last wave; this one was added just now.
+  list.checked_at = -60 * 60_000;
+  list.added_at = Number.MAX_SAFE_INTEGER;
+  await openPane($);
+  await w.clock.settle();
+  const ui = await mountPane($);
+  const text = async (key: string) => (await ui.find({ key }))?.text;
+  const waiting = "Waiting to start1. sw-2 · needs person: open but hasn't begun2. sw-3 · waiting";
+  expect((await text("starts"))?.replaceAll("\n", "")).toContain(waiting);
+  expect(await text("start:/ws/sw-3")).toBe("2. sw-3 · waiting: sessions 3 of 3");
+  expect(await text("start:/ws/sw-1")).toBeUndefined();
+  expect(await text("starts-stale")).toBeUndefined();
+
+  list.paused = true;
+  list.added_at = list.checked_at = -3 * 60_000;
+  await w.clock.advance(5000);
+  expect(await text("starts")).toContain("Waiting to start (paused)");
+  expect(await text("starts-stale")).toContain("Is the daemon running?");
+
+  // All started, or a core with no such list: nothing drawn.
+  for (const none of [{ ...list, entries: list.entries.slice(0, 1) }, null]) {
+    answer = none;
+    await w.clock.advance(5000);
+    expect(await text("starts")).toBeUndefined();
+  }
+  await ui.unmount();
 });
 
 test("buildRows: the card's agent word is core's model, with its time and question (SW-46, SW-558)", () => {

@@ -6,9 +6,12 @@
  * The read itself is werkmeister-core's `budgetStatus`, shared with the `budget` tool.
  */
 
+import * as path from "node:path";
+
 import { budgetStatus, type hostLoads, type LoadReading } from "werkmeister-core/budget_status";
 import { DOCKER_ANSWER_S } from "werkmeister-core/docker";
 import { describeLease } from "werkmeister-core/lifecycle";
+import type { SessionStart, SessionStarts } from "werkmeister-core/scheduler_state";
 
 const GIB = 2 ** 30;
 const limit = (n: number, unit: string) =>
@@ -24,6 +27,47 @@ export function hostLoadText(
   const parts = [one(platform === "linux" ? "host" : "Docker VM", vm)];
   if (mac) parts.push(one("Mac", mac));
   return parts.join(", ");
+}
+
+const START_LABEL: Record<SessionStart["state"], string> = {
+  waiting: "waiting",
+  starting: "starting",
+  "needs-person": "needs a person",
+  "not-confirmed": "not confirmed",
+  started: "started",
+  failed: "failed",
+};
+/** The daemon checks every 30 s, so a list this old means that it isn't. */
+const STALE_MS = 2 * 60_000;
+
+/** The wave sessions the daemon still has to open (SW-1763); nothing when there are none. */
+function printStarts(starts: SessionStarts | null): void {
+  if (!starts) {
+    console.log(
+      "Wave starts: the saved list can't be read, so nothing starts from it. To drop it: werkmeister budget starts clear",
+    );
+    return;
+  }
+  const { entries, paused, checked_at, added_at } = starts;
+  if (!entries.length) return;
+  console.log(`Wave starts${paused ? " (paused)" : ""}:`);
+  for (const [i, e] of entries.entries()) {
+    const where = e.state === "starting" || e.state === "started";
+    const why = e.reason && (where ? ` ${e.reason}` : `: ${e.reason}`);
+    const cap = e.state === "waiting" && e.cap !== null ? ` (cap ${e.cap || "off"})` : "";
+    const attach = where && e.attach ? `  attach: ${e.attach}` : "";
+    console.log(
+      `  ${i + 1}. ${path.basename(e.workspace)}  ${START_LABEL[e.state]}${why}${cap}${attach}`,
+    );
+  }
+  if (!entries.some((e) => e.state === "waiting")) return;
+  const now = Date.now();
+  // The daemon doesn't check a list with nothing to start, so a new wave gets its own 2 min.
+  if (now - Math.max(checked_at ?? 0, added_at ?? 0) > STALE_MS)
+    console.log(
+      `  ${checked_at === null ? "Not checked yet" : `Last checked ${Math.round((now - checked_at) / 60_000)} min ago`}. ` +
+        "Is the daemon running? werkmeister daemon status",
+    );
 }
 
 export async function run(args: Record<string, unknown>): Promise<void> {
@@ -50,6 +94,7 @@ export async function run(args: Record<string, unknown>): Promise<void> {
   console.log(
     `Sessions: ${sessions.live} ${sessions.limit ? `of ${sessions.limit}` : "(no limit)"}`,
   );
+  printStarts(json.starts);
   const held = Object.entries(leases).sort(([, a], [, b]) => a.slot - b.slot);
   console.log(held.length ? "Slots:" : "Slots: none held");
   for (const [feature, lease] of held)

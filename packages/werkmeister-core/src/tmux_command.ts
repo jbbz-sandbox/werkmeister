@@ -1,8 +1,8 @@
 /** How a script runs in a tmux pane, shared by the launcher and the build handover (SW-1708). */
 import { shellQuote } from "./tool_bins.js";
 
-/** tmux turns . and : in a session name into _. */
-export const tmuxSessionName = (name: string) => name.replace(/[.:]/g, "_");
+/** tmux runs #(...) in a session name as a shell command, and turns . and : into _ itself. */
+export const tmuxSessionName = (name: string) => name.replace(/[^A-Za-z0-9_-]/g, "_");
 
 /**
  * The pane command for *script*. A tmux pane gets the tmux server's environment, maybe another Claude session's,

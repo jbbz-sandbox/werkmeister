@@ -17,6 +17,7 @@ import type {
   NeedItem,
   RepoPr,
   ServiceHealth,
+  SessionStarts,
   StateModel,
   WorkspaceResources,
   WorkspaceRow,
@@ -233,6 +234,11 @@ const INFRA = { plugin: "werkmeister", key: "infra" } as const;
 const ENGINE_ERROR = { plugin: "werkmeister", key: "engineError" } as const;
 const RESOURCES = { plugin: "werkmeister", key: "resources" } as const;
 const INTERCEPTS = { plugin: "werkmeister", key: "intercepts" } as const;
+const STARTS = { plugin: "werkmeister", key: "starts" } as const;
+const START_COLOR: Partial<Record<SessionStarts["entries"][number]["state"], "warning" | "error">> =
+  { "needs-person": "warning", "not-confirmed": "error", failed: "error" };
+/** The daemon checks the list every 30 s. */
+const STARTS_STALE_MS = 2 * 60_000;
 /** CONFIRM prefix for a pending intercept ON: `intercept:<workspace>/<service>`. */
 const INTERCEPT = "intercept:";
 const PRS = { plugin: "werkmeister", key: "prs" } as const;
@@ -1130,6 +1136,7 @@ async function tick($: EngineInterface, maxAgeMs?: number): Promise<void> {
   try {
     // Kept out of the Promise.all: a failed or slow telepresence read must never cost the rows.
     const intercepts = core<InterceptsSnapshot>($, "intercepts", {}, 20000).catch(() => null);
+    const starts = core<SessionStarts | null>($, "session-starts").catch(() => null);
     const [list, status, sessionsR] = await Promise.all([
       core<ListResult>($, "list-workspaces"),
       core<StatusResult>($, "workspace-status", { maxAgeMs }),
@@ -1147,6 +1154,7 @@ async function tick($: EngineInterface, maxAgeMs?: number): Promise<void> {
     await $.state.set(INFRA, status.infra ?? null);
     await $.state.set(ENGINE_ERROR, status.engineError ?? null);
     await $.state.set(INTERCEPTS, await intercepts);
+    await $.state.set(STARTS, await starts);
     await $.state.set(ERROR, "");
     if (Date.now() - trackerAt > TRACKER_TTL_MS) {
       trackerAt = Date.now();
@@ -2185,6 +2193,7 @@ export const register: Register = (on) => {
     const { value: engineError = null } = await $.state.get(ENGINE_ERROR);
     const { value: resources } = await $.state.get(RESOURCES);
     const { value: snap = null } = await $.state.get(INTERCEPTS);
+    const { value: starts = null } = await $.state.get(STARTS);
     const { value: tracker = null } = await $.state.get(TRACKER);
     const { value: polled } = await $.state.get(PRS);
     const prs = polled ?? {};
@@ -2212,6 +2221,7 @@ export const register: Register = (on) => {
       now,
     );
     const host = strip.host;
+    const toStart = starts?.entries.filter((s) => s.state !== "started") ?? [];
     const shown = visibleRows(rows, focus).map((r) => withLivePrs(r, prs[r.name] ?? []));
     // The strip chip's count, so the tab and the chip agree (SW-1044): no paused workspaces, PR needs in.
     const needing = strip.chips.find((c) => c.kind === "needs")?.count ?? 0;
@@ -2730,6 +2740,26 @@ export const register: Register = (on) => {
             />
           )}
         </Box>
+        {toStart.length > 0 && (
+          <Box key="starts" flexDirection="column" marginBottom={1}>
+            <Text bold>Waiting to start{starts?.paused ? " (paused)" : ""}</Text>
+            {toStart.map((s, i) => (
+              <Box key={`start:${s.workspace}`}>
+                <Text color={START_COLOR[s.state]}>
+                  {i + 1}. {s.workspace.split("/").at(-1)} · {s.state.replace("-", " ")}
+                  {s.reason && `: ${s.reason}`}
+                </Text>
+              </Box>
+            ))}
+            {toStart.some((s) => s.state === "waiting") &&
+              now.getTime() - Math.max(starts?.checked_at ?? 0, starts?.added_at ?? 0) >
+                STARTS_STALE_MS && (
+                <Box key="starts-stale">
+                  <Text dimColor>Not checked in the last 2 min. Is the daemon running?</Text>
+                </Box>
+              )}
+          </Box>
+        )}
         {legend && (
           <Box
             key="legend-box"

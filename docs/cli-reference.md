@@ -1514,12 +1514,22 @@ It reads only: with the host daemon up it asks the daemon for the queue, otherwi
 
 `budget fits` also exits 75, with `doesn't fit yet: sessions 3 of 3`, while the machine runs as many sessions as `budget.sessions` allows. `--sessions <n>` checks against that number instead. The limit doesn't hold a workspace that already has a live session, isn't labelled `focus` or has every PR open (not a draft) or merged, since starting it adds no counted session.
 
+`budget starts` changes the list of wave sessions the host daemon still has to open. `/next-wave` adds to it, and `budget status` shows it under **Wave starts** (`starts` with `--json`, null when the saved list can't be read). Every 30 seconds the daemon opens at most one session, the first that waits, when fewer sessions run than the limit and `budget fits` would say yes.
+
+- `add <workspace>...` puts workspaces at the end, in the order given. Each must be a folder directly under the workspaces root, labelled `focus`; if one isn't, none is added. One that already has a live session is left out. `--cap <n>` sets the session limit for these workspaces instead of `budget.sessions`. Adding one that failed or wasn't confirmed tries it again.
+- `remove <workspace>` takes one off. `clear` empties the list. Neither closes an open session, and both leave alone one that is starting right now.
+- `pause` starts nothing more until `resume`.
+
+Sessions open where `add` ran, a VS Code terminal or a Terminal window (`WERKMEISTER_LAUNCHER` forces either), and off macOS in tmux. `budget starts` exits 0 when done, 1 when it refused and changed nothing, and 3 when `add` or `resume` saved the list but no daemon runs, so nothing starts until `werkmeister infra connect`.
+
 **Examples**
 
 ```sh
 werkmeister budget status
 werkmeister budget status --json
 werkmeister budget fits ~/features/sw-1203-capacity --wait
+werkmeister budget starts add sw-1203-capacity sw-1204-limits --cap 3
+werkmeister budget starts pause
 ```
 
 #### werkmeister budget status
@@ -1539,6 +1549,14 @@ Exit 0 when a workspace's feature up would be admitted now with nobody queued, a
 - `--sessions <n>`: Check against this many sessions instead of budget.sessions; 0 is no limit
 - `--wait`: Re-check every 30 s until it fits
 - `--json`: Print JSON
+
+#### werkmeister budget starts
+
+Change the list of wave sessions the daemon opens as room comes free
+
+`werkmeister budget starts <action> [workspaces...]`
+
+- `--cap <n>`: With add: start these only under this many sessions instead of budget.sessions; 0 is no limit
 
 #### werkmeister metrics rebuild
 
