@@ -208,6 +208,23 @@ test("a permission request carries its options, then the answer under the same i
   assert.notEqual(sent[0].id, sent[2].id);
 });
 
+test("a permission request the agent withdraws is closed once, whether or not the client answers", () => {
+  const { r, sent } = reader();
+  r.agent(
+    rpc({
+      id: 7,
+      method: "session/request_permission",
+      params: { sessionId: "s1", toolCall: { title: "Run rm" }, options: [] },
+    }),
+  );
+  r.agent(rpc({ method: "$/cancel_request", params: { requestId: 7 } }));
+  const asked = { type: "permission", title: "Run rm", options: [] };
+  const closed = [asked, { ...asked, outcome: { outcome: "cancelled" } }];
+  assert.deepEqual(sent.map(said), closed);
+  r.client(rpc({ id: 7, error: { code: -32800, message: "Request cancelled" } }));
+  assert.deepEqual(sent.map(said), closed);
+});
+
 test("a permission request with no title takes its tool call's", () => {
   const { r, sent } = reader();
   r.agent(update({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Run npm test" }));

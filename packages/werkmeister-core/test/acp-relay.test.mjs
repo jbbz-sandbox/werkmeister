@@ -158,6 +158,7 @@ test("a loaded session takes the cwd its session/load names", () => {
       params: { sessionId: "old", cwd: "/features/sw-9", mcpServers: [] },
     }),
   );
+  r.agent(rpc({ id: 1, result: {} }));
   r.agent(
     rpc({
       method: "session/update",

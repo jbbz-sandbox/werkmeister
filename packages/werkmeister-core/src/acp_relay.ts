@@ -123,6 +123,8 @@ class AcpStreamReader implements AcpReader {
   private readonly pendingNew = new Map<string, string>();
   /** Client request id → the session its session/prompt drives. */
   private readonly pendingPrompt = new Map<string, string>();
+  /** Client request id → the session its session/load replays. */
+  private readonly pendingLoad = new Map<string, string>();
   /** Agent request id → the session asking permission. */
   private readonly pendingPermission = new Map<string, string>();
   private readonly sessionCwd = new Map<string, string>();
@@ -175,9 +177,10 @@ class AcpStreamReader implements AcpReader {
     const sessionId = str(params["sessionId"]);
     const cwd = str(params["cwd"]) ?? this.opts.cwd;
     if (msg.method === "session/new" && id) this.pendingNew.set(id, cwd);
-    else if ((msg.method === "session/load" || msg.method === "session/resume") && sessionId)
+    else if ((msg.method === "session/load" || msg.method === "session/resume") && sessionId) {
       this.sessionCwd.set(sessionId, cwd);
-    else if (msg.method === "session/prompt" && id && sessionId) {
+      if (msg.method === "session/load" && id) this.pendingLoad.set(id, sessionId);
+    } else if (msg.method === "session/prompt" && id && sessionId) {
       this.pendingPrompt.set(id, sessionId);
       this.emit(sessionId, "prompt", "Working on a prompt");
     }
@@ -193,6 +196,10 @@ class AcpStreamReader implements AcpReader {
         this.onUpdate(sessionId, update as Fields);
     } else if (msg.method === "session/request_permission" && id && sessionId) {
       this.permissionAsked(id, sessionId, params["toolCall"] as Fields | undefined);
+    } else if (msg.method === "$/cancel_request") {
+      // How the agent withdraws a permission request that was answered from remote control.
+      const asked = key(params["requestId"] as Rpc["id"]);
+      if (asked) this.permissionAnswered(asked);
     } else if (msg.method === undefined && id) {
       this.onResponse(id, msg);
     }
@@ -213,6 +220,7 @@ class AcpStreamReader implements AcpReader {
   }
 
   private onResponse(id: string, msg: Rpc): void {
+    if (this.pendingLoad.delete(id)) return;
     const cwd = this.pendingNew.get(id);
     if (cwd !== undefined) {
       this.pendingNew.delete(id);
@@ -229,6 +237,11 @@ class AcpStreamReader implements AcpReader {
         ? "Turn failed"
         : ((reason && STOP_REASONS[reason]) ?? "Finished its turn");
     this.emit(sessionId, "turn-end", text);
+  }
+
+  /** A turn driven from remote control has no session/prompt of the client's, so no answer to end it. */
+  private remoteTurn(sessionId: string): boolean {
+    return ![...this.pendingPrompt.values()].includes(sessionId);
   }
 
   private onUpdate(sessionId: string, update: Fields): void {
@@ -260,6 +273,14 @@ class AcpStreamReader implements AcpReader {
         return;
       case "agent_thought_chunk":
         this.emit(sessionId, "thinking", "Thinking");
+        return;
+      case "user_message_chunk":
+        if (this.remoteTurn(sessionId)) this.emit(sessionId, "prompt", "Working on a prompt");
+        return;
+      case "usage_update":
+        // claude-agent-acp sends usage all through a turn, and the cost only once it is over.
+        if (update["cost"] && this.remoteTurn(sessionId))
+          this.emit(sessionId, "turn-end", "Finished its turn");
         return;
     }
   }
@@ -295,6 +316,8 @@ class AcpStreamReader implements AcpReader {
   }
 
   private emit(sessionId: string, kind: AcpActivityKind, text: string): void {
+    // Until its load is answered, the agent replays the session's history: none of it happens now.
+    if ([...this.pendingLoad.values()].includes(sessionId)) return;
     const line = oneLine(text);
     const seen = `${kind}\0${line}`;
     if (!line || this.last.get(sessionId) === seen) return;
